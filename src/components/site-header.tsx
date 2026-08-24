@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { ButtonLink } from "./ui/button";
 
 const navigationItems = [
@@ -13,6 +14,11 @@ const navigationItems = [
 
 export function SiteHeader() {
   const pathname = usePathname();
+  const { status } = useAuthSession();
+
+  if (pathname.startsWith("/auth")) {
+    return null;
+  }
 
   return (
     <header className="bg-basic-white">
@@ -50,8 +56,12 @@ export function SiteHeader() {
             <Image src="/icon/24dp/alarm.svg" alt="알람" width={32} height={32} />
           </Link>
           <div className="w-[1px] h-[12px] bg-border" />
-          <ButtonLink href="/auth?mode=login" variant="primary" size="sm">
-            로그인 / 회원가입
+          <ButtonLink
+            href={status === "authenticated" ? "/my" : "/auth"}
+            variant="primary"
+            size="sm"
+          >
+            {status === "authenticated" ? "마이페이지" : "로그인 / 회원가입"}
           </ButtonLink>
         </div>
       </div>

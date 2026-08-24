@@ -45,6 +45,7 @@
   --danger: #c73636;
   --danger-emphasis: #ee2f3f;
   --danger-surface: #ffebee;
+  --provider-naver: #03c75a;
 
   --shadow-control: 0 0 10px rgb(0 0 0 / 8%);
   --shadow-floating: 0 8px 24px rgb(0 0 0 / 8%);
@@ -116,6 +117,7 @@
   --color-danger: var(--danger);
   --color-danger-emphasis: var(--danger-emphasis);
   --color-danger-surface: var(--danger-surface);
+  --color-provider-naver: var(--provider-naver);
   --text-heading-0: var(--font-size-heading-0);
   --text-heading-0--line-height: var(--line-height-140);
   --text-heading-1: var(--font-size-heading-1);
