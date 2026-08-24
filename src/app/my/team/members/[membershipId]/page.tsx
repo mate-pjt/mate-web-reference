@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
@@ -19,6 +20,9 @@ export default async function TeamMemberPage({
 
   return (
     <TeamPreviewLayout current="members">
+      <Link className="mb-6 inline-flex items-center gap-1 type-body-8 text-grayscale-500 hover:text-grayscale-700" href="/my/team">
+        ← 팀원 목록으로
+      </Link>
       <CompanyTeamAccess>
         <MemberPermissionPreviewConnected memberId={membershipId} />
       </CompanyTeamAccess>

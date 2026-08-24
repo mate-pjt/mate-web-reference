@@ -7,9 +7,9 @@ export const TEAM_PREVIEW_ONLY = true as const;
 export type PreviewRole = "VIEWER" | "AGENT" | "ADMIN";
 
 export const previewMembers = [
-  { id: "1", name: "김용찬", email: "owner@example.com", position: "대표자", representative: true, role: "ADMIN" },
-  { id: "2", name: "이영희", email: "younghee@example.com", position: "대리", representative: false, role: "AGENT" },
-  { id: "3", name: "최동욱", email: "dongwook@example.com", position: "사원", representative: false, role: "VIEWER" },
+  { id: "1", name: "김용찬", email: "owner@example.com", position: "대표자", representative: true, role: "ADMIN", joinedAt: "2024-03-15", lastLoginAt: "2026-08-25 14:32" },
+  { id: "2", name: "이영희", email: "younghee@example.com", position: "대리", representative: false, role: "AGENT", joinedAt: "2025-02-18", lastLoginAt: "2026-08-24 09:18" },
+  { id: "3", name: "최동욱", email: "dongwook@example.com", position: "사원", representative: false, role: "VIEWER", joinedAt: "2025-11-07", lastLoginAt: "2026-08-21 17:05" },
 ] as const;
 
 type PermissionPreset = {
