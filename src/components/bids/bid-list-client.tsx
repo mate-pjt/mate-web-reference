@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { Select } from "@/components/ui/select";
 import type { BidFilterOptions, BidListQuery, BidListResult } from "@/data/bids/contracts";
-import { isMockAuthenticated } from "@/lib/mock-auth";
+import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
 import { BidFilterToolbar } from "./bid-filter-toolbar";
 import { BidListEmpty } from "./bid-list-empty";
@@ -30,13 +30,14 @@ export function BidListClient({ filterOptions, result, state }: BidListClientPro
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { status: authStatus } = useAuthSession();
   const totalPages = Math.max(1, Math.ceil(result.totalCount / result.size));
 
   useEffect(() => {
-    if (state.view !== "recommended" || isMockAuthenticated()) return;
+    if (state.view !== "recommended" || authStatus !== "unauthenticated") return;
     const nextPath = `${pathname}?${searchParams.toString()}`;
-    router.replace(`/auth?mode=login&next=${encodeURIComponent(nextPath)}`);
-  }, [pathname, router, searchParams, state.view]);
+    router.replace(`/auth?next=${encodeURIComponent(nextPath)}`);
+  }, [authStatus, pathname, router, searchParams, state.view]);
 
   function updateParams(updates: Readonly<Record<string, string | undefined>>) {
     const next = new URLSearchParams(searchParams.toString());

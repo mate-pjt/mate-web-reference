@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "test": "node --experimental-strip-types --test src/data/auth/browser-session-mutation-lock.test.mjs src/data/auth/client.test.mjs src/features/auth/session/session-bootstrap-policy.test.mjs src/lib/auth-redirect.test.mjs",
     "start": "next start",
     "lint": "eslint",
     "storybook": "storybook dev -p 6006",

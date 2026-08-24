@@ -1,4 +1,4 @@
-const DEFAULT_AUTH_NEXT_PATH = "/bids?view=recommended";
+const DEFAULT_AUTH_NEXT_PATH = "/bids";
 const LOCAL_URL_ORIGIN = "https://mate.local";
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 

@@ -136,7 +136,6 @@ Mixed 전략을 사용한다.
 
 | Item | Location | Why accepted | Owner / Exit |
 | --- | --- | --- | --- |
-| 인증은 `localStorage` 기반 mock 상태 | `src/lib/mock-auth.ts` | 백엔드 인증 미연동 상태에서 CTA 흐름 검증을 위해 개발자가 승인 | 백엔드 인증 연결 시 실제 session adapter로 교체 |
 | 알림은 페이지 메모리 기반 mock 상태 | `/alarms` | 알림 API와 영속화 정책이 확정되기 전 Figma 상호작용 검증을 위해 개발자가 승인 | 백엔드 알림 API 연결 시 읽음·삭제 mutation과 서버 초기 상태로 교체 |
 | 홈 반응형 상세 스펙 미제공 | `/` | Figma가 1920px desktop frame만 제공 | 개발자 화면 검증 후 breakpoint 세부값 보정 |
 | 입찰공고 모바일 전용 카드 스펙 미제공 | `/bids` | Figma가 1920px desktop table frame만 제공 | 모바일 디자인 제공 전까지 필터 줄바꿈과 테이블 가로 스크롤을 유지 |
