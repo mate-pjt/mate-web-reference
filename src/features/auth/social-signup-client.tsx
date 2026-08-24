@@ -322,14 +322,14 @@ function SignupCompleted() {
           <span>바로 시작</span>
           <span className="type-caption-3 font-normal">입찰공고 보기</span>
         </ButtonLink>
-        <button className="min-h-28 cursor-not-allowed rounded-xl bg-grayscale-100 px-4 text-grayscale-500" disabled type="button">
-          <span className="block type-body-2">기존 회사 찾기</span>
-          <span className="mt-2 block type-caption-3">준비 중</span>
-        </button>
-        <button className="min-h-28 cursor-not-allowed rounded-xl bg-grayscale-100 px-4 text-grayscale-500" disabled type="button">
-          <span className="block type-body-2">회사 등록</span>
-          <span className="mt-2 block type-caption-3">준비 중</span>
-        </button>
+        <ButtonLink className="min-h-28 flex-col gap-2" href="/auth/company/find" size="lg" variant="secondary">
+          <span>기존 회사 찾기</span>
+          <span className="type-caption-3 font-normal">소속 신청하기</span>
+        </ButtonLink>
+        <ButtonLink className="min-h-28 flex-col gap-2" href="/auth/company/register" size="lg" variant="secondary">
+          <span>회사 등록</span>
+          <span className="type-caption-3 font-normal">인증 또는 미인증 등록</span>
+        </ButtonLink>
       </div>
     </section>
   );

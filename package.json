@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "node --experimental-strip-types --test src/data/auth/browser-session-mutation-lock.test.mjs src/data/auth/client.test.mjs src/features/auth/session/session-bootstrap-policy.test.mjs src/lib/auth-redirect.test.mjs",
+    "test": "node --experimental-strip-types --test src/data/auth/browser-session-mutation-lock.test.mjs src/data/auth/client.test.mjs src/data/company-onboarding/business-number-registration-state.test.mjs src/data/company-onboarding/client.test.mjs src/data/company-onboarding/document-recovery-ui.test.mjs src/data/company-onboarding/document-session.test.mjs src/data/company-onboarding/document-upload-execution.test.mjs src/data/company-onboarding/document-upload-plan.test.mjs src/data/company-onboarding/pending-document-route-guard.test.mjs src/data/company-onboarding/status.test.mjs src/data/company-team/client.test.mjs src/features/auth/session/session-bootstrap-policy.test.mjs src/features/company-onboarding/pending-document-react-integration.test.mjs src/features/team-preview/company-team-react-integration.test.mjs src/features/team-preview/preview-contract.test.mjs src/lib/auth-redirect.test.mjs",
     "start": "next start",
     "lint": "eslint",
     "storybook": "storybook dev -p 6006",
@@ -19,18 +19,19 @@
     "sonner": "^2.0.8"
   },
   "devDependencies": {
+    "@storybook/addon-docs": "^10.4.6",
+    "@storybook/nextjs-vite": "^10.4.6",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
+    "eslint-plugin-storybook": "^10.4.6",
+    "jsdom": "^30.0.1",
+    "storybook": "^10.4.6",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "storybook": "^10.4.6",
-    "@storybook/nextjs-vite": "^10.4.6",
-    "@storybook/addon-docs": "^10.4.6",
-    "vite": "^8.1.0",
-    "eslint-plugin-storybook": "^10.4.6"
+    "vite": "^8.1.0"
   }
 }

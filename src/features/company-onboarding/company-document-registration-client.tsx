@@ -1,0 +1,499 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { Button, ButtonLink } from "@/components/ui/button";
+import type {
+  CompanyDocumentProcessingResponse,
+  CompanyRegistrationProposalResponse,
+} from "@/data/company-onboarding/api-types";
+import {
+  CompanyOnboardingApiError,
+  completeCompanyDocumentUpload,
+  getCompanyDocumentProcessing,
+  getCompanyRegistrationProposal,
+  retryBusinessRegistrationVerification,
+  retryCompanyDocumentOcr,
+  sha256Hex,
+  uploadCompanyDocumentObject,
+} from "@/data/company-onboarding/client";
+import {
+  clearCompanyDocumentBrowserState,
+  digestCompanyDocumentMetadata,
+  loadCompanyDocumentBrowserState,
+  shouldClearCompanyDocumentStateAfterReadError,
+  type CompanyDocumentBrowserState,
+} from "@/data/company-onboarding/document-session";
+import { resolvePendingDocumentRecoveryUi } from "@/data/company-onboarding/document-recovery-ui";
+import {
+  CompanyDocumentMetadataMismatchError,
+  openCompanyDocumentUploadSession,
+} from "@/data/company-onboarding/document-upload-execution";
+import { resolveCompanyDocumentUploadPlan } from "@/data/company-onboarding/document-upload-plan";
+import {
+  isCompanyDocumentPollingStatus,
+  requiresCompanyDocumentReupload,
+} from "@/data/company-onboarding/status";
+import { CompanyInformationConfirmation } from "./company-information-confirmation";
+import { ContractPendingNotice } from "./company-onboarding-shell";
+import { CompanyOnboardingAccess } from "./company-onboarding-access";
+
+const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+type Phase = "select" | "uploading" | "processing" | "confirmation" | "error" | "complete";
+type Recovery = "upload" | "status" | null;
+
+export function CompanyDocumentRegistrationAccess() {
+  return (
+    <CompanyOnboardingAccess>
+      {({ accessToken, accountId }) => (
+        <CompanyDocumentRegistrationClient
+          accessToken={accessToken}
+          accountId={accountId}
+          key={accountId}
+        />
+      )}
+    </CompanyOnboardingAccess>
+  );
+}
+
+export function CompanyDocumentRegistrationClient({
+  accessToken,
+  accountId,
+}: {
+  readonly accessToken: string;
+  readonly accountId: number;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [phase, setPhase] = useState<Phase>("select");
+  const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
+  const [proposal, setProposal] = useState<CompanyRegistrationProposalResponse | null>(null);
+  const [browserState, setBrowserState] = useState<CompanyDocumentBrowserState | null>(null);
+  const [uploadInterrupted, setUploadInterrupted] = useState(false);
+  const [recovery, setRecovery] = useState<Recovery>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
+
+  const loadProcessing = useCallback(async (documentId: string) => {
+    const next = await getCompanyDocumentProcessing(accessToken, documentId);
+    setProcessing(next);
+    setError(null);
+    setRecovery(null);
+
+    if (next.status === "UPLOAD_READY") {
+      setUploadInterrupted(true);
+      setNotice("업로드가 완료되지 않은 문서가 있어요. 같은 파일을 다시 선택하면 이어서 올립니다.");
+      setPhase("select");
+      return;
+    }
+    setUploadInterrupted(false);
+    setNotice(null);
+
+    if (next.status === "COMPANY_CONFIRMATION_REQUIRED" && next.proposalId) {
+      const nextProposal = await getCompanyRegistrationProposal(accessToken, next.proposalId);
+      setProposal(nextProposal);
+      setPhase("confirmation");
+      return;
+    }
+    if (next.status === "VERIFIED") {
+      clearCompanyDocumentBrowserState(window.sessionStorage);
+      setBrowserState(null);
+      setPhase("complete");
+      return;
+    }
+    if (requiresCompanyDocumentReupload(next.status) || next.status === "VERIFICATION_FAILED") {
+      setPhase("error");
+      return;
+    }
+    if (!isCompanyDocumentPollingStatus(next.status)) {
+      setError("현재 문서 상태로는 등록을 계속할 수 없어요. 새 문서를 올려 주세요.");
+      setPhase("error");
+      return;
+    }
+    setPhase("processing");
+  }, [accessToken]);
+
+  useEffect(() => {
+    const restored = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
+    if (!restored) return;
+    let active = true;
+    void Promise.resolve()
+      .then(async () => {
+        if (!active) return;
+        setBrowserState(restored);
+        if (restored.state === "PENDING") {
+          setUploadInterrupted(true);
+          setNotice("이전 문서 생성 요청을 확인해야 해요. 같은 파일을 다시 선택하면 안전하게 이어갑니다.");
+          setPhase("select");
+          return;
+        }
+        setPhase("processing");
+        await loadProcessing(restored.documentId);
+      })
+      .catch((caught: unknown) => {
+        if (!active) return;
+        if (
+          caught instanceof CompanyOnboardingApiError &&
+          shouldClearCompanyDocumentStateAfterReadError(restored, caught.status)
+        ) {
+          clearCompanyDocumentBrowserState(window.sessionStorage);
+          setBrowserState(null);
+          setPhase("select");
+          return;
+        }
+        setError("진행 중이던 문서 상태를 불러오지 못했어요.");
+        setRecovery("status");
+        setPhase("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountId, loadProcessing]);
+
+  useEffect(() => {
+    if (phase !== "processing" || !processing || !isCompanyDocumentPollingStatus(processing.status)) return;
+
+    const timer = window.setTimeout(() => {
+      void loadProcessing(processing.documentId).catch(() => {
+        setError("처리 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.");
+        setRecovery("status");
+        setPhase("error");
+      });
+    }, 1_000);
+    return () => window.clearTimeout(timer);
+  }, [loadProcessing, phase, processing]);
+
+  function chooseFile(nextFile: File | null) {
+    setError(null);
+    setNotice(null);
+    if (!nextFile) {
+      setFile(null);
+      return;
+    }
+    if (!ALLOWED_CONTENT_TYPES.has(nextFile.type)) {
+      setError("PDF, JPG, PNG 형식의 사업자등록증명만 올릴 수 있어요.");
+      setFile(null);
+      return;
+    }
+    if (nextFile.size < 1 || nextFile.size > MAX_FILE_SIZE) {
+      setError("파일 크기는 10MB 이하여야 해요.");
+      setFile(null);
+      return;
+    }
+    setFile(nextFile);
+  }
+
+  async function startUpload() {
+    if (!file || phase === "uploading") return;
+    setPhase("uploading");
+    setError(null);
+    setNotice(null);
+    setRecovery(null);
+    let uploadSessionCreated = false;
+    let uploadedDocumentId: string | null = null;
+    try {
+      const metadata = {
+        documentType: "BUSINESS_REGISTRATION",
+        originalFilename: file.name,
+        contentType: file.type,
+        sizeBytes: file.size,
+        sha256: await sha256Hex(file),
+      } as const;
+      const metadataDigest = await digestCompanyDocumentMetadata(metadata);
+      const uploadPlan = resolveCompanyDocumentUploadPlan({
+        browserState,
+        processing,
+        uploadInterrupted,
+        ownerAccountId: accountId,
+        newIdempotencyKey: crypto.randomUUID(),
+        metadataDigest,
+      });
+      const { created } = await openCompanyDocumentUploadSession({
+        accessToken,
+        metadata,
+        onStateChange: setBrowserState,
+        plan: uploadPlan,
+        storage: window.sessionStorage,
+      });
+      uploadSessionCreated = true;
+      uploadedDocumentId = created.documentId;
+      await uploadCompanyDocumentObject(created.upload, file);
+      await completeCompanyDocumentUpload(accessToken, created.documentId, created.versionId);
+      setUploadInterrupted(false);
+    } catch (caught) {
+      const storedState = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
+      const recoverable = uploadSessionCreated || uploadInterrupted || storedState?.state === "PENDING";
+      setError(caught instanceof CompanyDocumentMetadataMismatchError
+        ? "이전 요청을 복구하려면 그때 선택한 것과 같은 파일을 올려 주세요."
+        : "문서를 업로드하지 못했어요. 파일을 확인한 뒤 다시 시도해 주세요.");
+      setBrowserState(storedState);
+      setUploadInterrupted(recoverable);
+      setRecovery(recoverable ? "upload" : null);
+      setPhase("error");
+      return;
+    }
+    try {
+      await loadProcessing(uploadedDocumentId!);
+    } catch {
+      setError("업로드는 완료됐지만 처리 상태를 불러오지 못했어요.");
+      setRecovery("status");
+      setPhase("error");
+    }
+  }
+
+  async function retryCurrent() {
+    if (!processing?.canRetry) return;
+    setPhase("processing");
+    setError(null);
+    setRecovery(null);
+    try {
+      if (processing.status === "VERIFICATION_FAILED") {
+        await retryBusinessRegistrationVerification(
+          accessToken,
+          crypto.randomUUID(),
+          processing.documentId,
+          processing.versionId,
+        );
+      } else {
+        await retryCompanyDocumentOcr(
+          accessToken,
+          crypto.randomUUID(),
+          processing.documentId,
+          processing.versionId,
+        );
+      }
+      await loadProcessing(processing.documentId);
+    } catch {
+      setError("재시도를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setRecovery("status");
+      setPhase("error");
+    }
+  }
+
+  function prepareReupload() {
+    setFile(null);
+    setProposal(null);
+    setError(null);
+    setNotice(null);
+    setRecovery(null);
+    setUploadInterrupted(false);
+    setPhase("select");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  function preparePendingReplay() {
+    if (!pendingRecoveryUi) return;
+    setProposal(null);
+    setFile(null);
+    setError(null);
+    setNotice("이전에 선택한 것과 같은 파일을 올리면 동일한 요청을 다시 확인합니다.");
+    setRecovery(null);
+    setUploadInterrupted(true);
+    setPhase("select");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function retryStatus() {
+    const documentId = browserState && "documentId" in browserState
+      ? browserState.documentId
+      : processing?.documentId;
+    if (!documentId) {
+      prepareReupload();
+      return;
+    }
+    setPhase("processing");
+    setError(null);
+    setRecovery(null);
+    try {
+      await loadProcessing(documentId);
+    } catch {
+      setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+      setRecovery("status");
+      setPhase("error");
+    }
+  }
+
+  if (phase === "confirmation" && proposal) {
+    return (
+      <div>
+        <CompanyInformationConfirmation
+          company={{
+            companyName: proposal.companyName,
+            businessNumber: proposal.businessNumber,
+            representativeName: proposal.representativeName,
+            primaryIndustryName: proposal.primaryIndustry?.name ?? null,
+            address: [proposal.baseAddress, proposal.detailAddress].filter(Boolean).join(" ") || null,
+            telephoneNumber: proposal.telephoneNumber,
+            openingDate: proposal.openingDate,
+            issueDate: processing?.extractedFields?.issueDate,
+          }}
+          confirmDisabled
+          confirmLabel="회사 등록 계속"
+          description="사업자등록증명과 국세청 검증을 통과해 인증 등록 후보가 만들어졌어요."
+          onReupload={prepareReupload}
+        />
+        <div className="mt-5">
+          <ContractPendingNotice>
+            대표자 여부와 직급을 함께 확정하는 MAT-144 등록 계약이 적용되면 마지막 버튼이 활성화됩니다.
+          </ContractPendingNotice>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "complete") {
+    return (
+      <StatePanel title="회사 등록이 완료됐어요" description="이제 회사 정보와 입찰공고를 확인할 수 있어요.">
+        <ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink>
+      </StatePanel>
+    );
+  }
+
+  if (phase === "processing" || phase === "uploading") {
+    const label = phase === "uploading" ? "사업자등록증명을 안전하게 올리고 있어요." : statusLabel(processing?.status);
+    return (
+      <StatePanel loading title="회사 정보를 확인하고 있어요" description={label}>
+        {processing?.extractedFields ? (
+          <div className="mt-6 rounded-xl bg-grayscale-50 p-4 text-left type-body-8 text-grayscale-700">
+            <p>사업자등록번호 {processing.extractedFields.businessNumber}</p>
+            <p className="mt-1">대표자 {processing.extractedFields.representativeName}</p>
+            <p className="mt-1">개업일 {processing.extractedFields.openingDate}</p>
+            {processing.extractedFields.issueDate ? <p className="mt-1">발급일 {processing.extractedFields.issueDate}</p> : null}
+          </div>
+        ) : null}
+      </StatePanel>
+    );
+  }
+
+  if (phase === "error") {
+    const reuploadRequired = processing ? requiresCompanyDocumentReupload(processing.status) : true;
+    return (
+      <StatePanel
+        title={reuploadRequired ? "문서에서 정보를 확인하지 못했어요" : "외부 확인을 완료하지 못했어요"}
+        description={error ?? failureMessage(processing)}
+      >
+        <div className="mt-6 flex justify-center gap-3">
+          {pendingRecoveryUi ? (
+            <>
+              <Button onClick={preparePendingReplay} size="lg">{pendingRecoveryUi.primaryLabel}</Button>
+              <ButtonLink href="/bids" size="lg" variant="secondary">{pendingRecoveryUi.secondaryLabel}</ButtonLink>
+            </>
+          ) : (
+            <>
+              {recovery && browserState && "documentId" in browserState ? <Button onClick={() => void retryStatus()} size="lg">상태 다시 확인</Button> : null}
+              {recovery === "upload" && file ? <Button onClick={() => void startUpload()} size="lg">업로드 이어서 하기</Button> : null}
+              {processing?.canRetry && recovery !== "status" ? <Button onClick={() => void retryCurrent()} size="lg">다시 확인</Button> : null}
+              <Button onClick={prepareReupload} size="lg" variant="secondary">재업로드</Button>
+              <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
+                사업자번호로 조회
+              </ButtonLink>
+            </>
+          )}
+        </div>
+        {!pendingRecoveryUi ? (
+          <ButtonLink className="mt-3" href="/bids" size="lg" variant="text_gray">회사 등록 없이 둘러보기</ButtonLink>
+        ) : null}
+      </StatePanel>
+    );
+  }
+
+  return (
+    <div>
+      <div className="rounded-xl bg-primary-100 px-5 py-4 type-body-7 text-primary-800">
+        최근 30일 이내 발급된 정확한 <strong>사업자등록증명</strong>을 올려주세요.
+        사업자등록증이나 다른 문서는 인증에 사용할 수 없어요.
+      </div>
+      {notice ? <p className="mt-4 rounded-xl bg-grayscale-50 p-4 type-body-8 text-grayscale-700">{notice}</p> : null}
+      {pendingRecoveryUi ? (
+        <div className="mt-3 flex items-center gap-3">
+          <Button onClick={() => fileInputRef.current?.click()} size="sm" variant="text_darkblue">
+            {pendingRecoveryUi.primaryLabel}
+          </Button>
+          <ButtonLink href="/bids" size="sm" variant="text_gray">{pendingRecoveryUi.secondaryLabel}</ButtonLink>
+        </div>
+      ) : null}
+
+      <button
+        className="mt-4 flex min-h-64 w-full cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-grayscale-300 bg-grayscale-50 p-8 hover:border-primary-400 hover:bg-primary-100"
+        onClick={() => fileInputRef.current?.click()}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          chooseFile(event.dataTransfer.files.item(0));
+        }}
+        type="button"
+      >
+        <span aria-hidden className="text-5xl">📄</span>
+        <strong className="mt-4 type-body-2 text-grayscale-800">
+          {file ? file.name : "파일을 끌어다 놓거나 클릭해서 선택하세요"}
+        </strong>
+        <span className="mt-2 type-caption-3 text-grayscale-600">PDF, JPG, PNG · 최대 10MB</span>
+      </button>
+      <input
+        accept="application/pdf,image/jpeg,image/png"
+        className="sr-only"
+        onChange={(event) => chooseFile(event.target.files?.item(0) ?? null)}
+        ref={fileInputRef}
+        type="file"
+      />
+      {error ? <p className="mt-3 type-body-8 text-danger" role="alert">{error}</p> : null}
+
+      <div className="mt-6 rounded-xl bg-grayscale-50 p-5">
+        <strong className="type-body-6 text-grayscale-800">확인해 주세요</strong>
+        <ul className="mt-3 list-disc space-y-2 pl-5 type-body-8 text-grayscale-600">
+          <li>발급 기관은 제한하지 않지만 문서 제목과 실제 양식이 사업자등록증명이어야 합니다.</li>
+          <li>모든 면과 글자가 선명하게 보여야 합니다.</li>
+          <li>정보가 다르면 재업로드, 사업자번호 조회, 둘러보기 중 선택할 수 있습니다.</li>
+        </ul>
+      </div>
+      <Button className="mt-6 h-14 w-full" disabled={!file} onClick={() => void startUpload()} size="lg">
+        {pendingRecoveryUi ? pendingRecoveryUi.primaryLabel : "정보 불러오기"}
+      </Button>
+    </div>
+  );
+}
+
+function StatePanel({
+  children,
+  description,
+  loading = false,
+  title,
+}: {
+  readonly children?: React.ReactNode;
+  readonly description: string;
+  readonly loading?: boolean;
+  readonly title: string;
+}) {
+  return (
+    <div className="py-12 text-center">
+      {loading ? (
+        <span aria-hidden className="mx-auto mb-6 block size-10 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400" />
+      ) : (
+        <span aria-hidden className="mb-5 block text-5xl">{title.includes("완료") ? "✅" : "⚠️"}</span>
+      )}
+      <h2 className="type-heading-7 text-grayscale-900">{title}</h2>
+      <p className="mt-3 type-body-8 text-grayscale-600">{description}</p>
+      {children}
+    </div>
+  );
+}
+
+function statusLabel(status?: string): string {
+  if (status?.startsWith("OCR_")) return "사업자등록증명 종류와 필수 정보를 읽고 있어요.";
+  if (status?.startsWith("VERIFICATION_")) return "발급일과 국세청 등록정보를 확인하고 있어요.";
+  return "회사 정보를 준비하고 있어요.";
+}
+
+function failureMessage(processing: CompanyDocumentProcessingResponse | null): string {
+  if (!processing) return "파일을 확인한 뒤 다시 시도해 주세요.";
+  if (processing.status === "VERIFICATION_REJECTED") {
+    return "문서에서 읽은 사업자 정보가 국세청 등록정보와 일치하지 않아요.";
+  }
+  if (processing.status === "VERIFICATION_FAILED") {
+    return "국세청 또는 회사 정보 제공 기관에 일시적인 문제가 있어요.";
+  }
+  return "사업자등록증명 종류, 발급일, 글자 선명도를 확인해 주세요.";
+}
