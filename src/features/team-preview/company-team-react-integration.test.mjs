@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test, { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { createServer } from "vite";
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const NOW = "2026-08-25T12:00:00Z";
+
+let dom;
+let vite;
+let PositionManagement;
+let MemberPermissionPreview;
+
+const virtualModules = {
+  "@/components/ui/input": `
+    import React from "react";
+    export function TextInput({ disabled, maxLength, onValueChange, placeholder, value }) {
+      return React.createElement("input", {
+        disabled,
+        maxLength,
+        onInput: (event) => onValueChange?.(event.currentTarget.value),
+        placeholder,
+        value,
+      });
+    }
+  `,
+  "next/image": `
+    import React from "react";
+    export default function Image({ src, alt = "", ...props }) {
+      return React.createElement("img", { src: typeof src === "string" ? src : "", alt, ...props });
+    }
+  `,
+};
+
+before(async () => {
+  dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+    url: "http://localhost/my/team/positions",
+  });
+  Object.defineProperties(globalThis, {
+    window: { configurable: true, value: dom.window },
+    document: { configurable: true, value: dom.window.document },
+    HTMLElement: { configurable: true, value: dom.window.HTMLElement },
+    HTMLInputElement: { configurable: true, value: dom.window.HTMLInputElement },
+    Event: { configurable: true, value: dom.window.Event },
+    MouseEvent: { configurable: true, value: dom.window.MouseEvent },
+    IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true, writable: true },
+  });
+
+  vite = await createServer({
+    root: PROJECT_ROOT,
+    appType: "custom",
+    logLevel: "silent",
+    resolve: {
+      alias: [
+        ...Object.keys(virtualModules).map((source) => ({
+          find: source,
+          replacement: `virtual:mate-test:${source}`,
+        })),
+        { find: "@", replacement: path.join(PROJECT_ROOT, "src") },
+      ],
+    },
+    server: { middlewareMode: true },
+    plugins: [{
+      name: "mate-team-react-integration-mocks",
+      enforce: "pre",
+      resolveId(source) {
+        const prefix = "virtual:mate-test:";
+        return source.startsWith(prefix) ? `\0mate-test:${source.slice(prefix.length)}` : null;
+      },
+      load(id) {
+        const prefix = "\0mate-test:";
+        return id.startsWith(prefix) ? virtualModules[id.slice(prefix.length)] : null;
+      },
+    }],
+  });
+
+  ({ PositionManagementPreview: PositionManagement } = await vite.ssrLoadModule(
+    "/src/features/team-preview/position-management-preview.tsx",
+  ));
+  ({ MemberPermissionPreview } = await vite.ssrLoadModule(
+    "/src/features/team-preview/member-permission-preview.tsx",
+  ));
+});
+
+after(async () => {
+  await vite?.close();
+  dom?.window.close();
+});
+
+test("position screen loads and mutates real versioned endpoints while locking a system type", async () => {
+  resetDom();
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  const originalConfirm = window.confirm;
+  window.confirm = () => true;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    const pathname = new URL(url).pathname;
+    if ((init.method ?? "GET") === "GET") {
+      return success([
+        position(1, "대표자", "REPRESENTATIVE", false, 1),
+        position(8, "사원", "CUSTOM", false, 1),
+      ]);
+    }
+    if (init.method === "POST") return success(position(9, "이사", "CUSTOM", false, 1), 201);
+    if (init.method === "PATCH") return success(position(9, "매니저", "CUSTOM", false, 2));
+    if (init.method === "DELETE") {
+      return success({ positionId: 9, version: 3, deletedAt: NOW });
+    }
+    throw new Error(`unexpected request ${pathname}`);
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    act(() => flushSync(() => root.render(
+      React.createElement(PositionManagement, {
+        accessToken: "mate-token",
+        accountId: 42,
+        companyId: 77,
+      }),
+    )));
+    await flushEffects();
+    assert.match(document.body.textContent, /대표자/);
+    assert.equal(enabledButton("이름 변경").disabled, false);
+    assert.equal(buttons("이름 변경").find((button) => button.closest("div")?.parentElement?.textContent.includes("대표자")).disabled, true);
+
+    await setInput(document.querySelector("input[placeholder='새 직급 이름']"), "이사");
+    await click(button("직급 추가"));
+    assert.match(document.body.textContent, /이사/);
+    const post = calls.find(({ init }) => init.method === "POST");
+    assert.deepEqual(JSON.parse(post.init.body), { name: "이사" });
+
+    await click(buttonInRow("이름 변경", "이사"));
+    const renameInput = [...document.querySelectorAll("input")].find((input) => input.value === "이사");
+    await setInput(renameInput, "매니저");
+    await click(button("저장"));
+    assert.match(document.body.textContent, /매니저/);
+    const patchCall = calls.find(({ init }) => init.method === "PATCH");
+    assert.deepEqual(JSON.parse(patchCall.init.body), { name: "매니저", expectedVersion: 1 });
+
+    await click(buttonInRow("삭제", "매니저"));
+    assert.doesNotMatch(document.body.textContent, /매니저/);
+    const deleteCall = calls.find(({ init }) => init.method === "DELETE");
+    assert.equal(new URL(deleteCall.url).searchParams.get("expectedVersion"), "2");
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+    window.confirm = originalConfirm;
+  }
+});
+
+test("member editor renders Backend category, leaf, description and preset without a fake save", async () => {
+  resetDom();
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    const pathname = new URL(url).pathname;
+    if (pathname === "/api/v1/company-permission-definitions") {
+      return success({
+        catalogVersion: "v1",
+        categories: [{
+          code: "BACKEND_CATEGORY",
+          name: "Backend 직원 관리",
+          permissions: [
+            { code: "VIEW", name: "Backend 조회", description: "Backend가 제공한 조회 설명" },
+            { code: "INVITE", name: "Backend 전용 직원 초대", description: "Backend가 제공한 초대 설명" },
+            { code: "MANAGE", name: "Backend 관리", description: "Backend가 제공한 관리 설명" },
+          ],
+        }],
+        presets: [
+          { role: "VIEWER", permissionCodes: ["VIEW"] },
+          { role: "AGENT", permissionCodes: ["VIEW", "INVITE"] },
+          { role: "ADMIN", permissionCodes: ["VIEW", "INVITE", "MANAGE"] },
+        ],
+      });
+    }
+    return success([
+      position(1, "대표자", "REPRESENTATIVE", true, 1),
+      position(8, "대리", "CUSTOM", false, 1),
+    ]);
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    act(() => flushSync(() => root.render(
+      React.createElement(MemberPermissionPreview, {
+        accessToken: "mate-token",
+        accountId: 42,
+        companyId: 77,
+        memberId: "2",
+      }),
+    )));
+    await flushEffects();
+
+    assert.match(document.body.textContent, /Backend 직원 관리/);
+    assert.match(document.body.textContent, /Backend 전용 직원 초대/);
+    assert.match(document.body.textContent, /Backend가 제공한 초대 설명/);
+    assert.equal(button("팀원 변경 API 준비 후 저장 가능").disabled, true);
+    assert.deepEqual(
+      calls.map(({ url }) => new URL(url).pathname).sort(),
+      ["/api/v1/companies/77/positions", "/api/v1/company-permission-definitions"].sort(),
+    );
+
+    await click(document.querySelector("button[aria-label='직급']"));
+    assert.doesNotMatch(document.body.textContent, /대표자/);
+    assert.match(document.body.textContent, /대리/);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("stale rename shows the stable error and reloads the latest position version", async () => {
+  resetDom();
+  let getCount = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init = {}) => {
+    if ((init.method ?? "GET") === "GET") {
+      getCount += 1;
+      return success([
+        position(8, getCount === 1 ? "사원" : "대리", "CUSTOM", false, getCount),
+      ]);
+    }
+    if (init.method === "PATCH") {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          isSuccess: false,
+          code: "CP005",
+          message: "회사 직급 정보가 이미 변경되었습니다.",
+        }),
+      };
+    }
+    throw new Error("unexpected request");
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    act(() => flushSync(() => root.render(
+      React.createElement(PositionManagement, {
+        accessToken: "mate-token",
+        accountId: 42,
+        companyId: 77,
+      }),
+    )));
+    await flushEffects();
+    await click(enabledButton("이름 변경"));
+    await setInput(document.querySelector("input"), "매니저");
+    await click(button("저장"));
+
+    assert.match(document.body.textContent, /최신 목록을 다시 불러왔습니다/);
+    assert.match(document.body.textContent, /대리/);
+    assert.equal(getCount, 2);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+  }
+});
+
+function position(id, name, type, system, version) {
+  return { id, name, type, system, version, createdAt: NOW, updatedAt: NOW };
+}
+
+function success(data, status = 200) {
+  return { ok: true, status, json: async () => ({ isSuccess: true, data }) };
+}
+
+function buttons(label) {
+  return [...document.querySelectorAll("button")].filter((candidate) => candidate.textContent.trim() === label);
+}
+
+function button(label) {
+  const found = buttons(label)[0];
+  assert.ok(found, `button not found: ${label}`);
+  return found;
+}
+
+function enabledButton(label) {
+  const found = buttons(label).find((candidate) => !candidate.disabled);
+  assert.ok(found, `enabled button not found: ${label}`);
+  return found;
+}
+
+function buttonInRow(label, rowText) {
+  const found = buttons(label).find((candidate) =>
+    candidate.parentElement?.parentElement?.textContent.includes(rowText),
+  );
+  assert.ok(found, `button not found in ${rowText} row: ${label}`);
+  return found;
+}
+
+async function click(element) {
+  assert.ok(element, "click target must exist");
+  await act(async () => {
+    element.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    await tick();
+  });
+}
+
+async function setInput(input, value) {
+  assert.ok(input, "input target must exist");
+  await act(async () => {
+    const previous = input.value;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    setter.call(input, value);
+    input._valueTracker?.setValue(previous);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await tick();
+  });
+}
+
+function resetDom() {
+  document.getElementById("root").replaceChildren();
+}
+
+async function flushEffects() {
+  await act(async () => {
+    await tick();
+    await tick();
+  });
+}
+
+function tick() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}

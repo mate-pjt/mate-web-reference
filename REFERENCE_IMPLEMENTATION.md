@@ -79,3 +79,58 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - `pnpm test`: 실제 refresh/logout/signup completion/OAuth completion 네 API가 공통 lock을 획득하고, signup과 OAuth completion의 동시 fetch가 직렬화되는지 검증한다.
 - `pnpm test`: callback과 signup route가 일반 refresh bootstrap 대상이 아님을 검증한다.
 - `pnpm test`: 내부 `returnTo`의 query/hash 보존과 외부 URL, protocol-relative URL, backslash, control character 거부를 검증한다.
+
+## 회사 온보딩·팀 권한 참고 화면
+
+### 화면 route
+
+- `/auth/company`: 가입 완료 후 회사 찾기, 신규 등록, 입찰공고 둘러보기를 선택한다.
+- `/auth/company/find`: 회사 검색·소속 신청 계약이 아직 없어 입력 UI와 신규 등록 분기만 제공한다.
+- `/auth/company/register`: 사업자등록증명 인증 등록과 사업자번호 미인증 조회를 구분한다.
+- `/auth/company/register/document`: 실제 회사 문서 upload session, presigned object PUT, upload completion, 처리 상태 polling, 등록 proposal 조회를 연결한다.
+- `/auth/company/register/business-number`: 실제 번호-only connection 생성과 3-step enrichment polling을 연결한다.
+- `/my/team`: 팀원 목록 API 준비 전 UX 미리보기다.
+- `/my/team/members/[membershipId]`: 실제 권한 정의·직급 목록으로 편집 UX를 검증하지만 팀원 변경 API가 없어 저장하지 않는다.
+- `/my/team/positions`: 실제 회사 직급 목록·추가·이름 변경·삭제 API를 연결한다.
+
+### 실제 Backend API
+
+- `POST /api/v1/company-documents` → 응답의 presigned URL로 직접 PUT → `POST /api/v1/company-documents/{documentId}/versions/{versionId}/upload-completions` 순서로 업로드한다.
+- 재업로드는 최초 생성 API를 반복하지 않고 `POST /api/v1/company-documents/{documentId}/versions`로 replacement version을 만든 뒤 같은 PUT·완료 순서를 수행한다.
+- `GET /api/v1/company-documents/{documentId}`를 1초 간격으로 polling하며 OCR·검증 진행, 재업로드 필요, 일시 실패, 회사 확인 상태를 분기한다.
+- `POST /api/v1/company-documents/{documentId}/versions/{versionId}/ocr-attempts`와 `/verification-attempts`는 Backend가 `canRetry=true`로 반환한 경우에만 노출한다.
+- `GET /api/v1/company-registration-proposals/{proposalId}`로 사용자 확인용 회사명·대표자·사업자번호·개업일·주소·전화·주력업종을 조회한다.
+- `POST /api/v1/account-business-connections`와 `GET /api/v1/account-business-connections/current`로 사업자번호 기반 보강 진행률을 조회한다. 다른 번호로 바꿀 때는 `DELETE /current`로 현재 연결을 먼저 해제한다.
+- `GET /api/v1/company-permission-definitions`의 `categories[].permissions[]`와 `presets[]`를 권한 이름·설명·최소 집합의 단일 원천으로 사용한다.
+- `GET/POST /api/v1/companies/{companyId}/positions`, `PATCH/DELETE /api/v1/companies/{companyId}/positions/{positionId}`로 회사 직급을 관리한다. 이름 변경·삭제에는 화면이 보유한 최신 `expectedVersion`을 전송하고 성공 응답의 새 version을 반영한다.
+- 보호 API는 메모리의 access token을 `Authorization: Bearer`로 전달한다. presigned object PUT에는 Mate cookie나 access token을 보내지 않는다.
+
+### 상태와 의도적인 비활성 경계
+
+- 업로드 안내는 발급기관을 제한하지 않고 정확한 `사업자등록증명`, 30일 이내 발급을 요구한다. `사업자등록증`은 허용 문서로 안내하지 않는다.
+- MAT-141이 추가할 정확한 문서 종류와 발급일은 현재 DTO의 optional 확장 경계에만 정의했다. Backend가 실제 반환하기 전에는 성공 판단에 사용하지 않는다.
+- verified proposal 확인 뒤 최종 등록은 MAT-144의 `representative`·`positionName` 계약이 적용되기 전까지 비활성이다. 사용자 선택을 버리고 기존 API를 호출하지 않는다.
+- 번호-only 응답은 현재 회사명·대표자·주소·전화번호를 제공하지 않는다. 제공된 사업자번호와 주력업종만 표시하고, 미인증 회사 생성 endpoint가 생길 때까지 확정 버튼을 비활성화한다.
+- 기존 회사 검색·소속 신청, 팀원 초대·목록·변경, 승인·알림 API는 추측하지 않는다.
+- 팀원 목록 fixture만 `src/features/team-preview/preview-contract.ts`에 격리한다. 권한 정의와 직급은 `src/data/company-team`의 실제 HTTP client를 사용하고, 팀원 저장은 endpoint가 생길 때까지 명시적으로 비활성화한다.
+- 문서 생성 POST를 보내기 전에 탭 범위 `sessionStorage`에 현재 account ID가 귀속된 `PENDING` intent를 기록한다. 최초 생성은 멱등 key와 업로드 metadata의 SHA-256 digest만, 교체 생성은 document UUID·교체 기준 version UUID·멱등 key·digest만 보존한다. 응답이 유실되면 같은 파일의 digest를 확인하고 같은 멱등 key·URL·body로 정확히 replay한 뒤, 응답을 받았을 때만 document/version UUID를 가진 `RESOLVED` session으로 승격한다. 로그인 계정이 바뀌면 다른 계정의 상태는 즉시 제거한다. 파일명 원문·추출값·presigned URL·access token은 저장하지 않는다. 공유 PC 영구 저장을 피하고 다른 탭의 별도 온보딩 흐름과 섞이지 않게 하려는 선택이다.
+- pending 복구 상태는 GET 실패나 파일 digest 불일치만으로 삭제하지 않는다. 현재 Backend에는 commit 여부와 document/version을 별도로 확정할 API가 없으므로 새 요청 시작을 지원하지 않으며, 같은 파일로 같은 멱등 요청을 다시 확인하거나 나중에 재시도할 수 있다.
+- account 귀속 pending 상태가 있으면 등록 방식 선택과 사업자번호 등록 route는 children을 mount하지 않고 문서 복구 route로 이동한다. 따라서 사업자번호 API도 시작되지 않는다. 문서 복구 화면의 뒤로가기도 pending 동안 숨긴다. resolved 또는 상태 없음일 때만 기존 탐색을 허용한다.
+- 문서·번호 polling의 일시적인 GET 실패는 식별자를 버리지 않고 화면에서 다시 조회할 수 있다. 번호-only run의 취소·identity 불일치는 성공 확인 화면과 분리하고, 일부 source의 `NO_DATA`·영구 실패는 부분 결과임을 표시한다.
+
+### 권한·직급 UX 규칙
+
+- permission category, leaf 이름·설명과 preset은 Backend 권한 정의 응답 순서 그대로 표시한다.
+- VIEWER/AGENT/ADMIN은 선택 시작용 preset이며 실제 표시 등급은 현재 leaf 집합으로 다시 계산한다.
+- VIEWER 최소 권한은 해제하지 못하고 추가 leaf를 체크할 수 있다. AGENT 최소 집합을 모두 포함하면 대리인, 전체 leaf를 포함하면 관리자로 표시한다.
+- 대표자는 `대표자` system position과 전체 ADMIN permission이 고정되어 직급과 leaf를 편집할 수 없다.
+- 직급 이름 변경은 같은 ID를 쓰는 회사 구성원 전체에 반영된다는 문구를 제공한다. 대표자 직급과 사용 중인 일반 직급은 삭제할 수 없다.
+- 시스템 직급 잠금은 표시 이름을 비교하지 않고 Backend의 `type=REPRESENTATIVE` 또는 `system=true` 계약으로 판단한다.
+
+### 검증
+
+- `pnpm test`: 최초 문서 create → presigned PUT → complete와 replacement version → PUT → complete의 실제 fetch 순서, presigned PUT의 `credentials: omit`, POST 응답 유실 뒤 동일 멱등 key replay, Backend와 같은 사업자번호 checksum을 검증한다.
+- jsdom + 기존 Vite/React DOM integration test는 실제 pending guard·사업자번호 access·뒤로가기·page wrapper를 렌더링한다. pending initial/replacement에서 사업자번호 fetch가 시작되지 않는지, same-tab 상태 event 직후 child/link가 닫히고 resolved/clear에서 다시 열리는지, account/path 전환 첫 render에 이전 ALLOW가 노출되지 않는지를 검증한다.
+- `pnpm test`: 탭 새로고침용 문서 식별자 저장 범위, 번호-only current restore → clear 순서, OCR 상태·terminal/partial 보강 결과, 사업자번호 정규화, permission threshold 기반 역할 계산을 검증한다.
+- `pnpm test`: 권한·직급 client의 실제 path/method/body/version query와 직급 생성 → 이름 변경(version 2) → 삭제(expectedVersion 2), Backend 권한 category·leaf·description 렌더링, 대표자 system 직급 잠금을 검증한다.
+- `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build`: 새 route와 client/server component 경계를 검증한다.

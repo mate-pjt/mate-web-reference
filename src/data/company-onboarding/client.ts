@@ -1,0 +1,200 @@
+import type { CommonResponse } from "@/data/auth/api-types";
+
+import type {
+  AccountBusinessConnectionResponse,
+  CompanyDocumentProcessingResponse,
+  CompanyRegistrationProposalResponse,
+  CompanyRegistrationResponse,
+  CreateCompanyDocumentRequest,
+  CreateCompanyDocumentResponse,
+  CreateCompanyDocumentVersionRequest,
+  CurrentCompanyRegistrationRequest,
+} from "./api-types";
+
+const DEFAULT_API_BASE_URL = "http://localhost:8080";
+
+export class CompanyOnboardingApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(status: number, code?: string) {
+    super(code ?? `COMPANY_ONBOARDING_HTTP_${status}`);
+    this.name = "CompanyOnboardingApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function apiUrl(path: string): string {
+  const baseUrl = process.env.NEXT_PUBLIC_MATE_API_BASE_URL ?? DEFAULT_API_BASE_URL;
+  return `${baseUrl.replace(/\/$/, "")}${path}`;
+}
+
+async function request<T>(
+  accessToken: string,
+  path: string,
+  init?: RequestInit,
+  requireData = true,
+): Promise<T> {
+  const response = await fetch(apiUrl(path), {
+    ...init,
+    cache: "no-store",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+      ...init?.headers,
+    },
+  });
+  const body = (await response.json()) as CommonResponse<T>;
+
+  if (!response.ok || !body.isSuccess || (requireData && body.data === undefined)) {
+    throw new CompanyOnboardingApiError(response.status, body.code);
+  }
+  return body.data as T;
+}
+
+export async function sha256Hex(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function createCompanyDocument(
+  accessToken: string,
+  idempotencyKey: string,
+  metadata: CreateCompanyDocumentRequest,
+): Promise<CreateCompanyDocumentResponse> {
+  return request(accessToken, "/api/v1/company-documents", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify(metadata),
+  });
+}
+
+export function createCompanyDocumentVersion(
+  accessToken: string,
+  idempotencyKey: string,
+  documentId: string,
+  metadata: CreateCompanyDocumentVersionRequest,
+): Promise<CreateCompanyDocumentResponse> {
+  return request(accessToken, `/api/v1/company-documents/${documentId}/versions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify(metadata),
+  });
+}
+
+export async function uploadCompanyDocumentObject(
+  upload: CreateCompanyDocumentResponse["upload"],
+  file: File,
+): Promise<void> {
+  const response = await fetch(upload.url, {
+    method: upload.method,
+    headers: upload.headers,
+    credentials: "omit",
+    body: file,
+  });
+  if (!response.ok) {
+    throw new CompanyOnboardingApiError(response.status, "COMPANY_DOCUMENT_UPLOAD_FAILED");
+  }
+}
+
+export function completeCompanyDocumentUpload(
+  accessToken: string,
+  documentId: string,
+  versionId: string,
+): Promise<{ readonly status: string }> {
+  return request(
+    accessToken,
+    `/api/v1/company-documents/${documentId}/versions/${versionId}/upload-completions`,
+    { method: "POST" },
+  );
+}
+
+export function getCompanyDocumentProcessing(
+  accessToken: string,
+  documentId: string,
+): Promise<CompanyDocumentProcessingResponse> {
+  return request(accessToken, `/api/v1/company-documents/${documentId}`);
+}
+
+export function getCompanyRegistrationProposal(
+  accessToken: string,
+  proposalId: string,
+): Promise<CompanyRegistrationProposalResponse> {
+  return request(accessToken, `/api/v1/company-registration-proposals/${proposalId}`);
+}
+
+export function registerVerifiedCompany(
+  accessToken: string,
+  idempotencyKey: string,
+  registration: CurrentCompanyRegistrationRequest,
+): Promise<CompanyRegistrationResponse> {
+  return request(accessToken, "/api/v1/company-registrations", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify(registration),
+  });
+}
+
+export function createAccountBusinessConnection(
+  accessToken: string,
+  idempotencyKey: string,
+  businessNumber: string,
+): Promise<AccountBusinessConnectionResponse> {
+  return request(accessToken, "/api/v1/account-business-connections", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify({ businessNumber }),
+  });
+}
+
+export function getCurrentAccountBusinessConnection(
+  accessToken: string,
+): Promise<AccountBusinessConnectionResponse> {
+  return request(accessToken, "/api/v1/account-business-connections/current");
+}
+
+export function clearCurrentAccountBusinessConnection(accessToken: string): Promise<void> {
+  return request(accessToken, "/api/v1/account-business-connections/current", {
+    method: "DELETE",
+  }, false);
+}
+
+export function retryCompanyDocumentOcr(
+  accessToken: string,
+  idempotencyKey: string,
+  documentId: string,
+  versionId: string,
+): Promise<{ readonly status: string }> {
+  return request(
+    accessToken,
+    `/api/v1/company-documents/${documentId}/versions/${versionId}/ocr-attempts`,
+    { method: "POST", headers: { "Idempotency-Key": idempotencyKey } },
+  );
+}
+
+export function retryBusinessRegistrationVerification(
+  accessToken: string,
+  idempotencyKey: string,
+  documentId: string,
+  versionId: string,
+): Promise<{ readonly status: string }> {
+  return request(
+    accessToken,
+    `/api/v1/company-documents/${documentId}/versions/${versionId}/verification-attempts`,
+    { method: "POST", headers: { "Idempotency-Key": idempotencyKey } },
+  );
+}

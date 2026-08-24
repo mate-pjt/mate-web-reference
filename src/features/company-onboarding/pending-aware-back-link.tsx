@@ -1,0 +1,59 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+
+import { hasAccountOwnedPendingCompanyDocument } from "@/data/company-onboarding/pending-document-route-guard";
+import { COMPANY_DOCUMENT_BROWSER_STATE_CHANGED_EVENT } from "@/data/company-onboarding/document-session";
+import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+
+export function PendingAwareBackLink({
+  hiddenWhenDocumentPending,
+  href,
+}: {
+  readonly hiddenWhenDocumentPending: boolean;
+  readonly href: string;
+}) {
+  const { authentication, status } = useAuthSession();
+  const [checked, setChecked] = useState<{
+    readonly accountId: number;
+    readonly hidden: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (!active) return;
+      if (!hiddenWhenDocumentPending || status !== "authenticated" || !authentication) {
+        setChecked(null);
+        return;
+      }
+      setChecked({
+        accountId: authentication.account.id,
+        hidden: hasAccountOwnedPendingCompanyDocument(
+          window.sessionStorage,
+          authentication.account.id,
+        ),
+      });
+    };
+    queueMicrotask(refresh);
+    window.addEventListener(COMPANY_DOCUMENT_BROWSER_STATE_CHANGED_EVENT, refresh);
+    return () => {
+      active = false;
+      window.removeEventListener(COMPANY_DOCUMENT_BROWSER_STATE_CHANGED_EVENT, refresh);
+    };
+  }, [authentication, hiddenWhenDocumentPending, status]);
+
+  const hidden = hiddenWhenDocumentPending && (
+    status === "loading" ||
+    (status === "authenticated" && authentication && (
+      checked?.accountId !== authentication.account.id || checked.hidden
+    ))
+  );
+  if (hidden) return null;
+  return (
+    <Link className="type-body-8 text-grayscale-600 hover:text-grayscale-800" href={href}>
+      ← 뒤로가기
+    </Link>
+  );
+}
