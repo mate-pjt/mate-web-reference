@@ -1,5 +1,13 @@
 # Mate AI Working Guide
 
+## Repository Identity
+
+- 이 저장소는 `mate-frontend`를 수정하지 않고 Backend API 연동을 검증하는 실행 가능한 참고 구현이다.
+- 모든 코드 변경은 이 저장소에서만 수행하며 원본 `mate-frontend`에는 commit, push, PR을 만들지 않는다.
+- `upstream`은 원본 비교와 읽기 전용 갱신 확인에만 사용한다. push 대상은 항상 이 저장소의 `origin`이다.
+- 화면을 구현할 때는 시각적 완성뿐 아니라 호출 API, request/response 사용 필드, loading/empty/error/권한 상태와 실제 E2E 흐름을 함께 남긴다.
+- 이 저장소의 구현을 제품 Frontend의 자동 병합 대상으로 간주하지 않는다. Frontend 개발자가 계약과 처리 흐름을 재현할 수 있는 참고 코드로 유지한다.
+
 Mate 프로젝트에서 AI 에이전트는 기능을 바로 구현하지 않는다. 먼저 요구사항을 구조화하고, 설계와 검증 방법을 제시한 뒤 구현한다.
 
 ## Core Rules
