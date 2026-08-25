@@ -6,12 +6,16 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import type {
   CompanyDocumentProcessingResponse,
   CompanyRegistrationProposalResponse,
+  CompanyRegistrationSelection,
+  IndustrySearchItemResponse,
+  VerifiedCompanyRegistrationResponse,
 } from "@/data/company-onboarding/api-types";
 import {
   CompanyOnboardingApiError,
   completeCompanyDocumentUpload,
   getCompanyDocumentProcessing,
   getCompanyRegistrationProposal,
+  registerVerifiedCompany,
   retryBusinessRegistrationVerification,
   retryCompanyDocumentOcr,
   sha256Hex,
@@ -34,9 +38,8 @@ import {
   isCompanyDocumentPollingStatus,
   requiresCompanyDocumentReupload,
 } from "@/data/company-onboarding/status";
-import { CompanyInformationConfirmation } from "./company-information-confirmation";
-import { ContractPendingNotice } from "./company-onboarding-shell";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
+import { CompanyRegistrationFlow } from "./company-registration-flow";
 
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -66,6 +69,7 @@ export function CompanyDocumentRegistrationClient({
   readonly accountId: number;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<Phase>("select");
   const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
@@ -75,6 +79,10 @@ export function CompanyDocumentRegistrationClient({
   const [recovery, setRecovery] = useState<Recovery>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
+  const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
+  const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
+  const [registering, setRegistering] = useState(false);
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
 
   const loadProcessing = useCallback(async (documentId: string) => {
@@ -95,6 +103,7 @@ export function CompanyDocumentRegistrationClient({
     if (next.status === "COMPANY_CONFIRMATION_REQUIRED" && next.proposalId) {
       const nextProposal = await getCompanyRegistrationProposal(accessToken, next.proposalId);
       setProposal(nextProposal);
+      setSelectedPrimaryIndustry(null);
       setPhase("confirmation");
       return;
     }
@@ -279,9 +288,59 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setNotice(null);
     setRecovery(null);
+    setRegistrationError(null);
+    setRegistrationResult(null);
+    setSelectedPrimaryIndustry(null);
+    registrationAttemptRef.current = null;
     setUploadInterrupted(false);
     setPhase("select");
     if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function registerCompany(selection: CompanyRegistrationSelection) {
+    if (!proposal || registering) return;
+    const companyName = proposal.companyName ?? proposal.companyProfile.companyName;
+    const primaryIndustryCode = selectedPrimaryIndustry?.code
+      ?? proposal.primaryIndustry?.code
+      ?? proposal.companyProfile.primaryIndustry?.code;
+    if (!companyName || !primaryIndustryCode) {
+      setRegistrationError("회사명과 주력 업종을 확인해야 인증 회사를 등록할 수 있어요.");
+      return;
+    }
+
+    setRegistering(true);
+    setRegistrationError(null);
+    try {
+      const request = {
+        proposalId: proposal.proposalId,
+        documentId: proposal.documentId,
+        versionId: proposal.versionId,
+        revision: proposal.revision,
+        companyName,
+        baseAddress: proposal.baseAddress ?? proposal.companyProfile.baseAddress ?? undefined,
+        detailAddress: proposal.detailAddress ?? proposal.companyProfile.detailAddress ?? undefined,
+        telephoneNumber: proposal.telephoneNumber
+          ?? proposal.companyProfile.telephoneNumber
+          ?? undefined,
+        primaryIndustryCode,
+        ...selection,
+      };
+      const payload = JSON.stringify(request);
+      const previousAttempt = registrationAttemptRef.current;
+      const idempotencyKey = previousAttempt?.payload === payload
+        ? previousAttempt.key
+        : crypto.randomUUID();
+      registrationAttemptRef.current = { key: idempotencyKey, payload };
+      const result = await registerVerifiedCompany(accessToken, idempotencyKey, request);
+      setRegistrationResult(result);
+      clearCompanyDocumentBrowserState(window.sessionStorage);
+      setBrowserState(null);
+      setPhase("complete");
+    } catch (caught) {
+      setRegistrationError(registrationErrorMessage(caught));
+    } finally {
+      setRegistering(false);
+    }
   }
 
   function preparePendingReplay() {
@@ -318,35 +377,42 @@ export function CompanyDocumentRegistrationClient({
 
   if (phase === "confirmation" && proposal) {
     return (
-      <div>
-        <CompanyInformationConfirmation
-          company={{
-            companyName: proposal.companyName,
-            businessNumber: proposal.businessNumber,
-            representativeName: proposal.representativeName,
-            primaryIndustryName: proposal.primaryIndustry?.name ?? null,
-            address: [proposal.baseAddress, proposal.detailAddress].filter(Boolean).join(" ") || null,
-            telephoneNumber: proposal.telephoneNumber,
-            openingDate: proposal.openingDate,
-            issueDate: processing?.extractedFields?.issueDate,
-          }}
-          confirmDisabled
-          confirmLabel="회사 등록 계속"
-          description="사업자등록증명과 국세청 검증을 통과해 인증 등록 후보가 만들어졌어요."
-          onReupload={prepareReupload}
-        />
-        <div className="mt-5">
-          <ContractPendingNotice>
-            대표자 여부와 직급을 함께 확정하는 MAT-144 등록 계약이 적용되면 마지막 버튼이 활성화됩니다.
-          </ContractPendingNotice>
-        </div>
-      </div>
+      <CompanyRegistrationFlow
+        alternativeHref="/auth/company/register/business-number"
+        alternativeLabel="사업자번호로 조회"
+        description="사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
+        error={registrationError}
+        onRestart={prepareReupload}
+        onSubmit={(selection) => void registerCompany(selection)}
+        primaryIndustrySelection={proposal.primaryIndustrySelectionRequired ? {
+          accessToken,
+          onSelect: setSelectedPrimaryIndustry,
+          selected: selectedPrimaryIndustry,
+        } : undefined}
+        profile={{
+          ...proposal.companyProfile,
+          companyName: proposal.companyName ?? proposal.companyProfile.companyName,
+          baseAddress: proposal.baseAddress ?? proposal.companyProfile.baseAddress,
+          detailAddress: proposal.detailAddress ?? proposal.companyProfile.detailAddress,
+          telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber,
+          primaryIndustry: proposal.primaryIndustry ?? proposal.companyProfile.primaryIndustry,
+        }}
+        restartLabel="재업로드"
+        submitting={registering}
+      />
     );
   }
 
   if (phase === "complete") {
     return (
-      <StatePanel title="회사 등록이 완료됐어요" description="이제 회사 정보와 입찰공고를 확인할 수 있어요.">
+      <StatePanel
+        title={registrationResult?.registrationMode === "CONVERTED"
+          ? "기존 회사를 인증 회사로 전환했어요"
+          : "인증 회사 등록이 완료됐어요"}
+        description={registrationResult?.registrationMode === "CONVERTED"
+          ? "기존 구성원과 권한은 그대로 유지됩니다."
+          : "첫 구성원은 관리자 권한으로 등록됐어요. 이제 회사 정보와 입찰공고를 확인할 수 있습니다."}
+      >
         <ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink>
       </StatePanel>
     );
@@ -454,6 +520,22 @@ export function CompanyDocumentRegistrationClient({
       </Button>
     </div>
   );
+}
+
+function registrationErrorMessage(caught: unknown): string {
+  if (!(caught instanceof CompanyOnboardingApiError)) {
+    return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
+  }
+  if (caught.status === 403) {
+    return "이 회사를 인증할 권한이 없어요.";
+  }
+  if (caught.status === 409) {
+    return "회사 상태나 인증 정보가 변경됐어요. 최신 상태를 다시 확인해 주세요.";
+  }
+  if (caught.status === 422) {
+    return "사업자등록증명 확인 정보가 오래됐거나 등록 조건을 충족하지 못했어요.";
+  }
+  return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
 }
 
 function StatePanel({

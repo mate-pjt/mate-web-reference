@@ -7,6 +7,9 @@ import {
   createCompanyDocument,
   createCompanyDocumentVersion,
   getCurrentAccountBusinessConnection,
+  registerUnverifiedCompany,
+  registerVerifiedCompany,
+  searchIndustries,
   uploadCompanyDocumentObject,
 } from "./client.ts";
 
@@ -119,4 +122,100 @@ test("business-number lifecycle restores the current run and clears it before an
     ["/api/v1/account-business-connections/current", "GET"],
     ["/api/v1/account-business-connections/current", "DELETE"],
   ]);
+});
+
+test("unverified registration sends only the connection and user choices with idempotency", async () => {
+  const calls = [];
+  await withFetchMock(async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return apiSuccess({
+      companyId: 7,
+      membershipId: 8,
+      role: "ADMIN",
+      verificationStatus: "UNVERIFIED",
+    }, 201);
+  }, async () => {
+    await registerUnverifiedCompany("mate-token", "unverified-idem", {
+      connectionId: "connection-1",
+      preferredBidNoticeAmountRange: "ANY",
+      representative: false,
+      positionName: "이사",
+    });
+  });
+
+  assert.equal(new URL(calls[0].url).pathname, "/api/v1/unverified-company-registrations");
+  assert.equal(new Headers(calls[0].init.headers).get("Idempotency-Key"), "unverified-idem");
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    connectionId: "connection-1",
+    preferredBidNoticeAmountRange: "ANY",
+    representative: false,
+    positionName: "이사",
+  });
+  assert.doesNotMatch(calls[0].init.body, /companyName|telephoneNumber|baseAddress/);
+});
+
+test("industry search encodes the public query and preserves the authenticated request", async () => {
+  const calls = [];
+  await withFetchMock(async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return apiSuccess({
+      items: [{
+        code: "42121",
+        name: "건축공사업",
+        classificationCode: "42",
+        classificationName: "종합 건설업",
+        categoryCodes: ["CONSTRUCTION"],
+      }],
+      totalCount: 1,
+    });
+  }, async () => {
+    const result = await searchIndustries("mate-token", "건축 공사");
+    assert.equal(result.items[0].code, "42121");
+  });
+
+  const url = new URL(calls[0].url);
+  assert.equal(url.pathname, "/api/v1/industries");
+  assert.equal(url.searchParams.get("keyword"), "건축 공사");
+  assert.equal(new Headers(calls[0].init.headers).get("Authorization"), "Bearer mate-token");
+});
+
+test("verified registration keeps the proposal contract and adds registration choices", async () => {
+  const calls = [];
+  await withFetchMock(async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return apiSuccess({
+      companyId: 7,
+      membershipId: 8,
+      role: "ADMIN",
+      documentStatus: "VERIFIED",
+      verificationStatus: "VERIFIED",
+      registrationMode: "CONVERTED",
+    }, 201);
+  }, async () => {
+    await registerVerifiedCompany("mate-token", "verified-idem", {
+      proposalId: "proposal-1",
+      documentId: "document-1",
+      versionId: "version-1",
+      revision: 3,
+      companyName: "메이트",
+      baseAddress: "서울시",
+      primaryIndustryCode: "42",
+      preferredBidNoticeAmountRange: "BELOW_100_MILLION",
+      representative: true,
+    });
+  });
+
+  assert.equal(new URL(calls[0].url).pathname, "/api/v1/company-registrations");
+  assert.equal(new Headers(calls[0].init.headers).get("Idempotency-Key"), "verified-idem");
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    proposalId: "proposal-1",
+    documentId: "document-1",
+    versionId: "version-1",
+    revision: 3,
+    companyName: "메이트",
+    baseAddress: "서울시",
+    primaryIndustryCode: "42",
+    preferredBidNoticeAmountRange: "BELOW_100_MILLION",
+    representative: true,
+  });
 });
