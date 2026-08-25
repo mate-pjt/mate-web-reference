@@ -1,16 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
-import type { AccountBusinessConnectionResponse } from "@/data/company-onboarding/api-types";
+import type {
+  AccountBusinessConnectionResponse,
+  CompanyRegistrationSelection,
+  UnverifiedCompanyRegistrationResponse,
+} from "@/data/company-onboarding/api-types";
 import { resolveBusinessNumberRegistrationView } from "@/data/company-onboarding/business-number-registration-state";
 import {
   CompanyOnboardingApiError,
   clearCurrentAccountBusinessConnection,
   createAccountBusinessConnection,
   getCurrentAccountBusinessConnection,
+  registerUnverifiedCompany,
 } from "@/data/company-onboarding/client";
 import {
   getBusinessConnectionCreationErrorMessage,
@@ -18,9 +23,8 @@ import {
   normalizeBusinessNumber,
   resolveBusinessEnrichmentOutcome,
 } from "@/data/company-onboarding/status";
-import { CompanyInformationConfirmation } from "./company-information-confirmation";
-import { ContractPendingNotice } from "./company-onboarding-shell";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
+import { CompanyRegistrationFlow } from "./company-registration-flow";
 
 export function BusinessNumberRegistrationAccess() {
   return (
@@ -33,6 +37,7 @@ export function BusinessNumberRegistrationAccess() {
 }
 
 export function BusinessNumberRegistrationClient({ accessToken }: { readonly accessToken: string }) {
+  const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [businessNumber, setBusinessNumber] = useState("");
   const [connection, setConnection] = useState<AccountBusinessConnectionResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -41,6 +46,9 @@ export function BusinessNumberRegistrationClient({ accessToken }: { readonly acc
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [registrationError, setRegistrationError] = useState<string | null>(null);
+  const [registrationResult, setRegistrationResult] = useState<UnverifiedCompanyRegistrationResponse | null>(null);
+  const [registering, setRegistering] = useState(false);
 
   const run = connection?.enrichmentRun;
   const outcome = connection ? resolveBusinessEnrichmentOutcome(connection) : null;
@@ -157,6 +165,8 @@ export function BusinessNumberRegistrationClient({ accessToken }: { readonly acc
       await clearCurrentAccountBusinessConnection(accessToken);
       setConnection(null);
       setBusinessNumber("");
+      setRegistrationError(null);
+      setRegistrationResult(null);
       setPollingPaused(false);
     } catch (caught) {
       if (caught instanceof CompanyOnboardingApiError && caught.status === 404) {
@@ -167,6 +177,30 @@ export function BusinessNumberRegistrationClient({ accessToken }: { readonly acc
       }
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function registerCompany(selection: CompanyRegistrationSelection) {
+    if (!connection || registering) return;
+    const request = { connectionId: connection.connectionId, ...selection };
+    const payload = JSON.stringify(request);
+    const previousAttempt = registrationAttemptRef.current;
+    const idempotencyKey = previousAttempt?.payload === payload
+      ? previousAttempt.key
+      : crypto.randomUUID();
+    registrationAttemptRef.current = { key: idempotencyKey, payload };
+    setRegistering(true);
+    setRegistrationError(null);
+    try {
+      setRegistrationResult(await registerUnverifiedCompany(
+        accessToken,
+        idempotencyKey,
+        request,
+      ));
+    } catch (caught) {
+      setRegistrationError(registrationErrorMessage(caught));
+    } finally {
+      setRegistering(false);
     }
   }
 
@@ -184,6 +218,17 @@ export function BusinessNumberRegistrationClient({ accessToken }: { readonly acc
   }
 
   if (connection) {
+    if (registrationResult) {
+      return (
+        <CenteredMessage title="미인증 회사 등록이 완료됐어요">
+          <p className="mb-5 type-body-8 text-grayscale-600">
+            첫 구성원은 관리자 권한으로 등록됐어요. 사업자등록증명을 제출하면 같은 회사를 인증할 수 있습니다.
+          </p>
+          <ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink>
+        </CenteredMessage>
+      );
+    }
+
     if (outcome === "POLLING" && pollingPaused) {
       return (
         <CenteredMessage title={connectionError ?? "회사 정보 진행 상태를 불러오지 못했어요"}>
@@ -227,32 +272,19 @@ export function BusinessNumberRegistrationClient({ accessToken }: { readonly acc
     }
 
     return (
-      <div>
-        <CompanyInformationConfirmation
-          company={{
-            companyName: null,
-            businessNumber: connection.businessNumber,
-            representativeName: null,
-            primaryIndustryName: connection.primaryIndustry?.name ?? null,
-            address: null,
-            telephoneNumber: null,
-            openingDate: null,
-          }}
-          confirmDisabled
-          confirmLabel="미인증 회사로 등록"
-          description={outcome === "PARTIAL"
-            ? "일부 공개 정보를 확인하지 못했습니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."
-            : "사업자번호를 기반으로 불러온 정보입니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."}
-          onReupload={() => void clearAndReset()}
-          reuploadLabel="다른 번호 입력"
-          showBusinessNumberAlternative={false}
-        />
-        <div className="mt-5">
-          <ContractPendingNotice>
-            현재 번호-only API는 회사명·대표자·주소·전화번호와 미인증 회사 생성 endpoint를 제공하지 않습니다. 같은 확인 화면 계약이 추가되면 등록 버튼을 연결합니다.
-          </ContractPendingNotice>
-        </div>
-      </div>
+      <CompanyRegistrationFlow
+        alternativeHref="/auth/company/register/document"
+        alternativeLabel="사업자등록증명으로 등록"
+        description={outcome === "PARTIAL"
+          ? "일부 공개 정보를 확인하지 못했습니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."
+          : "사업자번호를 기반으로 불러온 정보입니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."}
+        error={registrationError}
+        onRestart={() => void clearAndReset()}
+        onSubmit={(selection) => void registerCompany(selection)}
+        profile={connection.companyProfile}
+        restartLabel="다른 번호 입력"
+        submitting={registering}
+      />
     );
   }
 
@@ -286,6 +318,19 @@ export function BusinessNumberRegistrationClient({ accessToken }: { readonly acc
       </ButtonLink>
     </form>
   );
+}
+
+function registrationErrorMessage(caught: unknown): string {
+  if (!(caught instanceof CompanyOnboardingApiError)) {
+    return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
+  }
+  if (caught.status === 409) {
+    return "같은 사업자번호의 회사가 이미 있거나 가입 상태가 변경됐어요. 회사 찾기에서 확인해 주세요.";
+  }
+  if (caught.status === 422) {
+    return "회사 정보가 아직 등록 가능한 상태가 아니에요. 조회 결과를 다시 확인해 주세요.";
+  }
+  return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
 }
 
 function stepLabel(type: string): string {

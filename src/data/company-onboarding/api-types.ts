@@ -88,6 +88,60 @@ export type CompanyRegistrationProposalResponse = {
     readonly name: string;
   } | null;
   readonly primaryIndustrySelectionRequired: boolean;
+  readonly companyProfile: CompanyRegistrationProfileResponse;
+};
+
+export type CompanyProfileFactStatus = "YES" | "NO" | "UNKNOWN";
+
+export type CompanyCertificationType =
+  | "WOMEN_OWNED"
+  | "DISABLED_OWNED"
+  | "SOCIAL_ENTERPRISE";
+
+export type CompanyRegistrationProfileResponse = {
+  readonly businessNumber: string;
+  readonly businessNumberSource: string;
+  readonly companyName: string | null;
+  readonly representativeName: string | null;
+  readonly representativeNameSource: string | null;
+  readonly openingDate: string | null;
+  readonly openingDateSource: string | null;
+  readonly baseAddress: string | null;
+  readonly detailAddress: string | null;
+  readonly telephoneNumber: string | null;
+  readonly companyInformationSource: string | null;
+  readonly companyInformationCheckedAt: string | null;
+  readonly primaryIndustry: {
+    readonly code: string;
+    readonly name: string;
+  } | null;
+  readonly primaryIndustrySource: string | null;
+  readonly capability: {
+    readonly amountKrw: number | null;
+    readonly assessmentYear: number | null;
+    readonly representativeLicenseStatus: CompanyProfileFactStatus;
+    readonly source: string | null;
+    readonly sourceSnapshotDate: string | null;
+  };
+  readonly certifications: Readonly<Record<CompanyCertificationType, {
+    readonly status: CompanyProfileFactStatus;
+    readonly source: string | null;
+    readonly sourceSnapshotDate: string | null;
+  }>>;
+};
+
+export type PreferredBidNoticeAmountRange =
+  | "BELOW_100_MILLION"
+  | "FROM_100_MILLION_TO_500_MILLION"
+  | "FROM_500_MILLION_TO_1_BILLION"
+  | "FROM_1_BILLION_TO_5_BILLION"
+  | "AT_LEAST_5_BILLION"
+  | "ANY";
+
+export type CompanyRegistrationSelection = {
+  readonly preferredBidNoticeAmountRange: PreferredBidNoticeAmountRange;
+  readonly representative: boolean;
+  readonly positionName?: string;
 };
 
 export type CurrentCompanyRegistrationRequest = {
@@ -100,13 +154,37 @@ export type CurrentCompanyRegistrationRequest = {
   readonly detailAddress?: string;
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
-};
+} & CompanyRegistrationSelection;
 
-export type CompanyRegistrationResponse = {
+export type UnverifiedCompanyRegistrationRequest = {
+  readonly connectionId: string;
+} & CompanyRegistrationSelection;
+
+export type CompanyRegistrationResult = {
   readonly companyId: number;
   readonly membershipId: number;
   readonly role: string;
+  readonly verificationStatus: "UNVERIFIED" | "VERIFIED";
+};
+
+export type UnverifiedCompanyRegistrationResponse = CompanyRegistrationResult;
+
+export type VerifiedCompanyRegistrationResponse = CompanyRegistrationResult & {
   readonly documentStatus: string;
+  readonly registrationMode: "CREATED" | "CONVERTED";
+};
+
+export type IndustrySearchItemResponse = {
+  readonly code: string;
+  readonly name: string;
+  readonly classificationCode: string | null;
+  readonly classificationName: string | null;
+  readonly categoryCodes: readonly string[];
+};
+
+export type IndustrySearchResponse = {
+  readonly items: readonly IndustrySearchItemResponse[];
+  readonly totalCount: number;
 };
 
 export type AccountBusinessConnectionResponse = {
@@ -121,6 +199,7 @@ export type AccountBusinessConnectionResponse = {
     readonly name: string;
     readonly enrichedAt: string;
   } | null;
+  readonly companyProfile: CompanyRegistrationProfileResponse;
   readonly enrichmentRun: {
     readonly runId: string;
     readonly status: string;

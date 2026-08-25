@@ -18,8 +18,10 @@ export function CompanyInformationConfirmation({
   description,
   onConfirm,
   onReupload,
+  alternativeHref = "/auth/company/register/business-number",
+  alternativeLabel = "사업자번호로 조회",
   reuploadLabel = "재업로드",
-  showBusinessNumberAlternative = true,
+  showAlternative = true,
   confirmDisabled = false,
   confirmLabel = "다음",
   submitting = false,
@@ -28,8 +30,10 @@ export function CompanyInformationConfirmation({
   readonly description?: string;
   readonly onConfirm?: () => void;
   readonly onReupload?: () => void;
+  readonly alternativeHref?: string;
+  readonly alternativeLabel?: string;
   readonly reuploadLabel?: string;
-  readonly showBusinessNumberAlternative?: boolean;
+  readonly showAlternative?: boolean;
   readonly confirmDisabled?: boolean;
   readonly confirmLabel?: string;
   readonly submitting?: boolean;
@@ -56,7 +60,7 @@ export function CompanyInformationConfirmation({
 
       {description ? <p className="mt-4 type-body-8 text-grayscale-600">{description}</p> : null}
 
-      <div className={`mt-6 grid gap-3 ${showBusinessNumberAlternative ? "grid-cols-3" : "grid-cols-2"}`}>
+      <div className={`mt-6 grid gap-3 ${showAlternative ? "grid-cols-3" : "grid-cols-2"}`}>
         {onReupload ? (
           <Button onClick={onReupload} size="lg" variant="secondary">{reuploadLabel}</Button>
         ) : (
@@ -64,9 +68,9 @@ export function CompanyInformationConfirmation({
             재업로드
           </ButtonLink>
         )}
-        {showBusinessNumberAlternative ? (
-          <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
-            사업자번호로 조회
+        {showAlternative ? (
+          <ButtonLink href={alternativeHref} size="lg" variant="secondary">
+            {alternativeLabel}
           </ButtonLink>
         ) : null}
         <Button disabled={confirmDisabled || submitting} onClick={onConfirm} size="lg">

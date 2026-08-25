@@ -4,11 +4,14 @@ import type {
   AccountBusinessConnectionResponse,
   CompanyDocumentProcessingResponse,
   CompanyRegistrationProposalResponse,
-  CompanyRegistrationResponse,
   CreateCompanyDocumentRequest,
   CreateCompanyDocumentResponse,
   CreateCompanyDocumentVersionRequest,
   CurrentCompanyRegistrationRequest,
+  IndustrySearchResponse,
+  UnverifiedCompanyRegistrationResponse,
+  UnverifiedCompanyRegistrationRequest,
+  VerifiedCompanyRegistrationResponse,
 } from "./api-types";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
@@ -135,7 +138,7 @@ export function registerVerifiedCompany(
   accessToken: string,
   idempotencyKey: string,
   registration: CurrentCompanyRegistrationRequest,
-): Promise<CompanyRegistrationResponse> {
+): Promise<VerifiedCompanyRegistrationResponse> {
   return request(accessToken, "/api/v1/company-registrations", {
     method: "POST",
     headers: {
@@ -144,6 +147,29 @@ export function registerVerifiedCompany(
     },
     body: JSON.stringify(registration),
   });
+}
+
+export function registerUnverifiedCompany(
+  accessToken: string,
+  idempotencyKey: string,
+  registration: UnverifiedCompanyRegistrationRequest,
+): Promise<UnverifiedCompanyRegistrationResponse> {
+  return request(accessToken, "/api/v1/unverified-company-registrations", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify(registration),
+  });
+}
+
+export function searchIndustries(
+  accessToken: string,
+  keyword: string,
+): Promise<IndustrySearchResponse> {
+  const query = new URLSearchParams({ keyword });
+  return request(accessToken, `/api/v1/industries?${query.toString()}`);
 }
 
 export function createAccountBusinessConnection(
