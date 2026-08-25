@@ -112,7 +112,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - verified proposal 확인 뒤 최종 등록은 MAT-144의 `representative`·`positionName` 계약이 적용되기 전까지 비활성이다. 사용자 선택을 버리고 기존 API를 호출하지 않는다.
 - 번호-only 응답은 현재 회사명·대표자·주소·전화번호를 제공하지 않는다. 제공된 사업자번호와 주력업종만 표시하고, 미인증 회사 생성 endpoint가 생길 때까지 확정 버튼을 비활성화한다.
 - 기존 회사 검색·소속 신청, 팀원 초대·목록·변경, 승인·알림 API는 추측하지 않는다.
-- 팀원 목록 fixture만 `src/features/team-preview/preview-contract.ts`에 격리한다. 권한 정의와 직급은 `src/data/company-team`의 실제 HTTP client를 사용하고, 팀원 저장은 endpoint가 생길 때까지 명시적으로 비활성화한다.
+- 팀원 목록 fixture만 `src/features/team-preview/preview-contract.ts`에 격리한다. 권한 정의와 직급은 `src/data/company-team`의 실제 HTTP client를 사용하고, 팀원 초대와 저장은 endpoint가 생길 때까지 구현하지 않는다.
 - 문서 생성 POST를 보내기 전에 탭 범위 `sessionStorage`에 현재 account ID가 귀속된 `PENDING` intent를 기록한다. 최초 생성은 멱등 key와 업로드 metadata의 SHA-256 digest만, 교체 생성은 document UUID·교체 기준 version UUID·멱등 key·digest만 보존한다. 응답이 유실되면 같은 파일의 digest를 확인하고 같은 멱등 key·URL·body로 정확히 replay한 뒤, 응답을 받았을 때만 document/version UUID를 가진 `RESOLVED` session으로 승격한다. 로그인 계정이 바뀌면 다른 계정의 상태는 즉시 제거한다. 파일명 원문·추출값·presigned URL·access token은 저장하지 않는다. 공유 PC 영구 저장을 피하고 다른 탭의 별도 온보딩 흐름과 섞이지 않게 하려는 선택이다.
 - pending 복구 상태는 GET 실패나 파일 digest 불일치만으로 삭제하지 않는다. 현재 Backend에는 commit 여부와 document/version을 별도로 확정할 API가 없으므로 새 요청 시작을 지원하지 않으며, 같은 파일로 같은 멱등 요청을 다시 확인하거나 나중에 재시도할 수 있다.
 - account 귀속 pending 상태가 있으면 등록 방식 선택과 사업자번호 등록 route는 children을 mount하지 않고 문서 복구 route로 이동한다. 따라서 사업자번호 API도 시작되지 않는다. 문서 복구 화면의 뒤로가기도 pending 동안 숨긴다. resolved 또는 상태 없음일 때만 기존 탐색을 허용한다.
@@ -120,6 +120,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 ### 권한·직급 UX 규칙
 
+- Figma의 `12_mypage` Section은 수정하지 않는다. 기존 마이페이지의 헤더·좌측 메뉴·여백·표·팝업 표현을 참고 구현에 재사용하고, Figma에 없는 팀원 관리 화면만 같은 디자인 언어로 추가한다.
 - permission category, leaf 이름·설명과 preset은 Backend 권한 정의 응답 순서 그대로 표시한다.
 - VIEWER/AGENT/ADMIN은 선택 시작용 preset이며 실제 표시 등급은 현재 leaf 집합으로 다시 계산한다.
 - VIEWER 최소 권한은 해제하지 못하고 추가 leaf를 체크할 수 있다. AGENT 최소 집합을 모두 포함하면 대리인, 전체 leaf를 포함하면 관리자로 표시한다.

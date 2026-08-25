@@ -200,7 +200,7 @@ test("member editor renders Backend category, leaf, description and preset witho
     assert.match(document.body.textContent, /Backend 직원 관리/);
     assert.match(document.body.textContent, /Backend 전용 직원 초대/);
     assert.match(document.body.textContent, /Backend가 제공한 초대 설명/);
-    assert.equal(button("팀원 변경 API 준비 후 저장 가능").disabled, true);
+    assert.equal(button("저장").disabled, true);
     assert.deepEqual(
       calls.map(({ url }) => new URL(url).pathname).sort(),
       ["/api/v1/companies/77/positions", "/api/v1/company-permission-definitions"].sort(),

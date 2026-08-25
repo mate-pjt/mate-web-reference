@@ -1,15 +1,16 @@
 import Link from "next/link";
+import Image from "next/image";
 
 export function CompanyOptionCard({
   description,
   href,
-  icon,
+  iconSrc,
   recommended = false,
   title,
 }: {
   readonly description: string;
   readonly href: string;
-  readonly icon: string;
+  readonly iconSrc: string;
   readonly recommended?: boolean;
   readonly title: string;
 }) {
@@ -25,7 +26,9 @@ export function CompanyOptionCard({
       {recommended ? (
         <span className="absolute top-5 rounded-md bg-white px-2 py-1 type-caption-2 text-primary">Mate 추천</span>
       ) : null}
-      <span aria-hidden className="text-5xl">{icon}</span>
+      <span className={`flex size-16 items-center justify-center rounded-2xl ${recommended ? "bg-white/10" : "bg-white"}`}>
+        <Image aria-hidden alt="" height={40} src={iconSrc} width={40} />
+      </span>
       <strong className="mt-5 type-heading-9">{title}</strong>
       <span className={`mt-3 type-body-8 ${recommended ? "text-grayscale-300" : "text-grayscale-600"}`}>
         {description}

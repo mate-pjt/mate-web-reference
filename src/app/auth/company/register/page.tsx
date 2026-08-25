@@ -20,14 +20,14 @@ export default function RegisterCompanyPage() {
           <CompanyOptionCard
             description="사업자등록증명을 확인해 인증된 회사로 등록해요."
             href="/auth/company/register/document"
-            icon="📄"
+            iconSrc="/icon/24dp/documents.svg"
             recommended
             title="사업자등록증명으로 등록"
           />
           <CompanyOptionCard
             description="회사 정보를 먼저 불러오고 미인증 회사로 등록해요."
             href="/auth/company/register/business-number"
-            icon="🔢"
+            iconSrc="/icon/24dp/number.svg"
             title="사업자번호로 조회"
           />
         </div>

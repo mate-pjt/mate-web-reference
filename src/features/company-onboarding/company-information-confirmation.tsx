@@ -1,3 +1,5 @@
+import Image from "next/image";
+
 import { Button, ButtonLink } from "@/components/ui/button";
 
 export type CompanyInformationView = {
@@ -35,7 +37,8 @@ export function CompanyInformationConfirmation({
   return (
     <div>
       <div className="rounded-2xl bg-grayscale-50 p-6">
-        <div className="inline-flex rounded-lg bg-grayscale-800 px-4 py-2 type-body-2 text-white">
+        <div className="inline-flex items-center gap-2 rounded-lg bg-grayscale-800 px-4 py-2 type-body-2 text-white">
+          <Image aria-hidden alt="" className="brightness-0 invert" height={20} src="/icon/24dp/company.svg" width={20} />
           {company.companyName ?? "회사명 미제공"}
         </div>
         <dl className="mt-5 grid grid-cols-2 gap-x-10 gap-y-5">

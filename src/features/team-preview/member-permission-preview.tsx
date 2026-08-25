@@ -230,10 +230,7 @@ export function MemberPermissionPreview({
           </section>
         ))}
       </div>
-      <p className="mt-6 rounded-xl bg-grayscale-50 p-4 type-body-8 text-grayscale-600">
-        현재 Backend에는 팀원 직급·권한 변경 API가 없어 선택 결과를 저장하지 않습니다.
-      </p>
-      <Button className="mt-3 w-full" disabled size="lg">팀원 변경 API 준비 후 저장 가능</Button>
+      <Button className="mt-6 w-full" disabled size="lg">저장</Button>
     </div>
   );
 }

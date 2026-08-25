@@ -41,6 +41,7 @@
   --secondary-active: var(--primary-300);
   --accent: var(--primary-700);
   --success: #17803d;
+  --success-surface: #eaf8ed;
   --warning: #b85c00;
   --danger: #c73636;
   --danger-emphasis: #ee2f3f;
@@ -113,6 +114,7 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-accent: var(--accent);
   --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-danger-emphasis: var(--danger-emphasis);
