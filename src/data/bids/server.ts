@@ -2,6 +2,7 @@ import "server-only";
 
 import { mockBidReader } from "./mock-reader";
 import { publicBidHttpReader } from "./http-reader";
+import { loadPublicBidDetail } from "./detail-reader";
 import type { BidListQuery, BidReader, PublicBidListQuery } from "./contracts";
 
 const bidReader: BidReader = mockBidReader;
@@ -15,8 +16,8 @@ export function getLegacyBidList(query: BidListQuery) {
   return bidReader.getBidList(query);
 }
 
-export function getBidDetail(bidId: string) {
-  return bidReader.getBidDetail(bidId);
+export function getBidDetail(bidId: number, bidClsfcNo?: string) {
+  return loadPublicBidDetail(bidId, bidClsfcNo);
 }
 
 export function getBidFilterOptions() {
