@@ -32,7 +32,7 @@ export function BidDetailInfoGrid({
   readonly columns?: 2 | 3;
 }) {
   return (
-    <dl className={`grid gap-x-8 gap-y-5 ${columns === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3"}`}>
+    <dl className={`grid gap-x-8 gap-y-5 ${columns === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 md:grid-cols-3"}`}>
       {items.map((item, index) => (
         <div className="min-w-0" key={`${item.label}-${index}`}>
           <dt className="text-grayscale-500 type-body-8">{item.label}</dt>

@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
-import { ClipIcon } from "@/components/icons";
+import { CalendarIcon, ClipIcon, CompanyIcon, DownArrowIcon } from "@/components/icons";
 import type {
   BidAttachmentListApiResponse,
-  BidBaseAmountSectionApiResponse,
   BidConstructionCapabilityApiResponse,
   BidPurchaseItemSectionApiResponse,
   BidResultSectionApiResponse,
@@ -15,7 +14,6 @@ import type {
 import {
   bidAttachmentContentUrl,
   loadBidAttachments,
-  loadBidBaseAmounts,
   loadBidConstructionCapabilityLimits,
   loadBidPurchaseItems,
   loadBidResults,
@@ -24,7 +22,6 @@ import {
 
 import { BidDetailCard, BidDetailInfoGrid, BidDetailState } from "./bid-detail-layout";
 import {
-  appendCollectionState,
   bidTypeLabels,
   formatAmount,
   formatDate,
@@ -36,7 +33,6 @@ import {
 
 type Props = {
   readonly bidNoticeId: number;
-  readonly bidType: "CONSTRUCTION" | "SERVICE" | "GOODS";
   readonly noticeStatus: "NORMAL" | "MODIFIED" | "CANCELLED" | "REBID";
   readonly selectedBidClsfcNo?: string;
   readonly returnTo: string;
@@ -47,20 +43,6 @@ export function BidDetailSections(props: Props) {
   const attachments = useBidSection<BidAttachmentListApiResponse>(
     `${props.bidNoticeId}:attachments`,
     (signal) => loadBidAttachments(props.bidNoticeId, signal),
-  );
-  const baseAmounts = useBidSection<BidBaseAmountSectionApiResponse>(
-    `${props.bidNoticeId}:${classificationKey}:base-amounts`,
-    (signal) => loadBidBaseAmounts(props.bidNoticeId, props.selectedBidClsfcNo, signal),
-  );
-  const purchaseItems = useBidSection<BidPurchaseItemSectionApiResponse>(
-    `${props.bidNoticeId}:${classificationKey}:purchase-items:${props.bidType}`,
-    (signal) => loadBidPurchaseItems(props.bidNoticeId, props.selectedBidClsfcNo, signal),
-    props.bidType !== "CONSTRUCTION",
-  );
-  const capabilityLimits = useBidSection<BidConstructionCapabilityApiResponse>(
-    `${props.bidNoticeId}:construction-capability:${props.bidType}`,
-    (signal) => loadBidConstructionCapabilityLimits(props.bidNoticeId, signal),
-    props.bidType === "CONSTRUCTION",
   );
   const results = useBidSection<BidResultSectionApiResponse>(
     `${props.bidNoticeId}:${classificationKey}:results`,
@@ -74,19 +56,42 @@ export function BidDetailSections(props: Props) {
 
   return (
     <>
-      {props.bidType !== "CONSTRUCTION" ? (
-        <PurchaseItemCard resource={purchaseItems} />
-      ) : null}
-      {props.bidType === "CONSTRUCTION" ? (
-        <ConstructionCapabilityCard resource={capabilityLimits} />
-      ) : null}
-      <BaseAmountCard resource={baseAmounts} />
       <AttachmentCard bidNoticeId={props.bidNoticeId} resource={attachments} />
       <ResultCard resource={results} />
       {props.noticeStatus !== "CANCELLED" ? (
         <RelatedCard resource={related} returnTo={props.returnTo} />
       ) : null}
     </>
+  );
+}
+
+export function BidDetailItemSection({
+  bidNoticeId,
+  bidType,
+  contractMethodLabel,
+  selectedBidClsfcNo,
+}: {
+  readonly bidNoticeId: number;
+  readonly bidType: "CONSTRUCTION" | "SERVICE" | "GOODS";
+  readonly contractMethodLabel: string;
+  readonly selectedBidClsfcNo?: string;
+}) {
+  const classificationKey = selectedBidClsfcNo ?? "NOTICE";
+  const purchaseItems = useBidSection<BidPurchaseItemSectionApiResponse>(
+    `${bidNoticeId}:${classificationKey}:purchase-items:${bidType}`,
+    (signal) => loadBidPurchaseItems(bidNoticeId, selectedBidClsfcNo, signal),
+    bidType !== "CONSTRUCTION",
+  );
+  const capabilityLimits = useBidSection<BidConstructionCapabilityApiResponse>(
+    `${bidNoticeId}:construction-capability:${bidType}`,
+    (signal) => loadBidConstructionCapabilityLimits(bidNoticeId, signal),
+    bidType === "CONSTRUCTION",
+  );
+
+  return bidType === "CONSTRUCTION" ? (
+    <ConstructionCapabilityCard resource={capabilityLimits} />
+  ) : (
+    <PurchaseItemCard contractMethodLabel={contractMethodLabel} resource={purchaseItems} />
   );
 }
 
@@ -143,7 +148,13 @@ function useBidSection<T>(
   };
 }
 
-function PurchaseItemCard({ resource }: { readonly resource: Resource<BidPurchaseItemSectionApiResponse> }) {
+function PurchaseItemCard({
+  contractMethodLabel,
+  resource,
+}: {
+  readonly contractMethodLabel: string;
+  readonly resource: Resource<BidPurchaseItemSectionApiResponse>;
+}) {
   return (
     <BidDetailCard title="물품정보">
       <SectionBoundary resource={resource}>
@@ -153,31 +164,50 @@ function PurchaseItemCard({ resource }: { readonly resource: Resource<BidPurchas
           }
           return (
             <>
+              <div className="rounded-[12px] bg-grayscale-50 px-4 py-5 text-center">
+                <p className="text-grayscale-600 type-body-7">품목 합계(수량×단가)</p>
+                <strong className="mt-1 block text-[20px] font-bold leading-7 text-primary-500">
+                  {presentAmountByAvailability(data.summary.totalAmount, data.summary.totalAmountAvailability)}
+                </strong>
+              </div>
               <BidDetailInfoGrid
+                columns={2}
                 items={[
+                  { label: "계약방법", value: contractMethodLabel },
                   { label: "품목 수", value: `${formatNumber(data.summary.itemCount)}개` },
-                  { label: "총 수량", value: formatNumber(data.summary.totalQuantity) },
-                  { label: "총 금액", value: presentAmountByAvailability(data.summary.totalAmount, data.summary.totalAmountAvailability) },
+                  { label: "수량 합계", value: formatNumber(data.summary.totalQuantity) },
+                  {
+                    label: "단가(최소~최대)",
+                    value: data.summary.minUnitPrice === null || data.summary.maxUnitPrice === null
+                      ? availabilityLabel(data.summary.unitPriceRangeAvailability)
+                      : `${formatAmount(data.summary.minUnitPrice)} ~ ${formatAmount(data.summary.maxUnitPrice)}`,
+                  },
                 ]}
               />
-              <div className="mt-5 overflow-x-auto rounded-[12px] border border-grayscale-200">
-                <table className="w-full min-w-[720px] text-left">
-                  <thead className="bg-grayscale-50 text-grayscale-500 type-body-8">
-                    <tr><th className="px-4 py-3">품목</th><th className="px-4 py-3">규격</th><th className="px-4 py-3">수량</th><th className="px-4 py-3">단가</th><th className="px-4 py-3">납품 장소</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-grayscale-200 text-grayscale-700 type-body-7">
-                    {data.items.map((item) => (
-                      <tr key={`${item.bidClsfcNo}:${item.productSequenceNo}`}>
-                        <td className="px-4 py-3">{item.detailedItemName ?? item.itemClassificationName ?? "미제공"}</td>
-                        <td className="px-4 py-3">{item.specification ?? "미제공"}</td>
-                        <td className="px-4 py-3">{formatNumber(item.quantity)} {item.unit ?? ""}</td>
-                        <td className="px-4 py-3">{presentAmountByAvailability(item.unitPrice, item.unitPriceAvailability)}</td>
-                        <td className="px-4 py-3">{item.deliveryPlace ?? "미제공"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <details className="group mt-5">
+                <summary className="mx-auto flex w-fit cursor-pointer list-none items-center gap-2 text-grayscale-500 type-body-7">
+                  전체 품목 리스트 보기
+                  <DownArrowIcon aria-hidden className="size-4 transition group-open:rotate-180" />
+                </summary>
+                <div className="mt-4 overflow-x-auto rounded-[12px] border border-grayscale-200">
+                  <table className="w-full min-w-[680px] text-left">
+                    <thead className="bg-grayscale-50 text-grayscale-500 type-body-8">
+                      <tr><th className="px-4 py-3">품목</th><th className="px-4 py-3">규격</th><th className="px-4 py-3">수량</th><th className="px-4 py-3">단가</th><th className="px-4 py-3">납품 장소</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-grayscale-200 text-grayscale-700 type-body-7">
+                      {data.items.map((item) => (
+                        <tr key={`${item.bidClsfcNo}:${item.productSequenceNo}`}>
+                          <td className="px-4 py-3">{item.detailedItemName ?? item.itemClassificationName ?? "미제공"}</td>
+                          <td className="px-4 py-3">{item.specification ?? "미제공"}</td>
+                          <td className="px-4 py-3">{formatNumber(item.quantity)} {item.unit ?? ""}</td>
+                          <td className="px-4 py-3">{presentAmountByAvailability(item.unitPrice, item.unitPriceAvailability)}</td>
+                          <td className="px-4 py-3">{item.deliveryPlace ?? "미제공"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
             </>
           );
         }}
@@ -201,35 +231,6 @@ function ConstructionCapabilityCard({ resource }: { readonly resource: Resource<
                   <p className="mt-1 text-grayscale-500 type-body-8">업종코드 {limit.matchedIndustry?.code ?? limit.rawIndustryCode}</p>
                 </div>
                 <strong className="text-primary-500 type-body-2">{formatAmount(limit.requiredAmountKrw)} 이상</strong>
-              </div>
-            ))}
-          </div>
-        )}
-      </SectionBoundary>
-    </BidDetailCard>
-  );
-}
-
-function BaseAmountCard({ resource }: { readonly resource: Resource<BidBaseAmountSectionApiResponse> }) {
-  return (
-    <BidDetailCard title="기초금액 상세">
-      <SectionBoundary resource={resource}>
-        {(data) => data.items.length === 0 ? (
-          <BidDetailState label={emptySectionLabel(data.sectionCollectionState, data.publicationStatus === "UNCHECKED" ? "기초금액이 아직 공개되지 않았어요." : "공개된 기초금액이 없어요.")} />
-        ) : (
-          <div className="space-y-4">
-            {data.items.map((item, index) => (
-              <div className="rounded-[12px] bg-grayscale-50 p-4" key={item.bidClsfcNo ?? `notice-${index}`}>
-                <BidDetailInfoGrid
-                  items={[
-                    { label: "입찰분류", value: item.bidClsfcNo ? `${item.bidClsfcNo}분류` : "공고 전체" },
-                    { label: "기초금액", value: item.baseAmount === null ? availabilityLabel(item.availability) : appendCollectionState(formatAmount(item.baseAmount), data.sectionCollectionState) },
-                    { label: "평가 기준금액", value: formatAmount(item.evaluationBaseAmount) },
-                    { label: "순공사비", value: formatAmount(item.pureConstructionCost) },
-                    { label: "예비가격 범위", value: item.reservePriceRangeBeginRate === null || item.reservePriceRangeEndRate === null ? "미제공" : `${item.reservePriceRangeBeginRate}% ~ ${item.reservePriceRangeEndRate}%` },
-                    { label: "공개 시각", value: formatDateTime(item.baseAmountOpenedAt) },
-                  ]}
-                />
               </div>
             ))}
           </div>
@@ -313,8 +314,14 @@ function RelatedCard({ resource, returnTo }: { readonly resource: Resource<Relat
                 <Link className="rounded-[12px] bg-grayscale-50 p-4 transition hover:bg-primary-100" href={`/bids/${item.bidNoticeId}?${params.toString()}`} key={`${item.bidNoticeId}:${item.bidClsfcNo ?? "NOTICE"}`}>
                   <span className="rounded-[6px] bg-white px-2 py-1 text-grayscale-600 type-body-8">{bidTypeLabels[item.bidType]}</span>
                   <h3 className="mt-3 line-clamp-2 text-grayscale-800 type-body-2">{title}</h3>
-                  <p className="mt-3 text-grayscale-500 type-body-8">{item.participationRegionDisplayName ?? "발주 지역 미제공"}</p>
-                  <p className="mt-1 text-grayscale-500 type-body-8">{formatDate(item.noticePublishedAt)}</p>
+                  <p className="mt-3 flex items-center gap-1.5 text-grayscale-500 type-body-8">
+                    <CompanyIcon aria-hidden className="size-4 shrink-0" />
+                    {item.participationRegionDisplayName ?? "참가 지역 미제공"}
+                  </p>
+                  <p className="mt-1 flex items-center gap-1.5 text-grayscale-500 type-body-8">
+                    <CalendarIcon aria-hidden className="size-4 shrink-0" />
+                    {formatDate(item.noticePublishedAt)}
+                  </p>
                   <p className="mt-3 text-grayscale-700 type-body-7">사업금액 {presentAmountByAvailability(item.projectAmount, item.projectAmountAvailability)}</p>
                 </Link>
               );
