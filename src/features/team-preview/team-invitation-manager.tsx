@@ -142,21 +142,28 @@ export function TeamInvitationManager({
 
   async function submitModal() {
     if (!dependencies || !modal || action) return;
-    const command = modal.mode === "create"
-      ? buildCreateCompanyInvitationRequest(draft, dependencies.definitions)
-      : buildUpdateCompanyInvitationRequest(draft, dependencies.definitions, modal.invitation.version);
-    if (!command) {
+    const submission = modal.mode === "create"
+      ? {
+          mode: "create" as const,
+          command: buildCreateCompanyInvitationRequest(draft, dependencies.definitions),
+        }
+      : {
+          mode: "edit" as const,
+          invitationId: modal.invitation.invitationId,
+          command: buildUpdateCompanyInvitationRequest(draft, dependencies.definitions, modal.invitation.version),
+        };
+    if (!submission.command) {
       setActionError("이름, 이메일, 직급, 권한과 메시지 길이를 다시 확인해 주세요.");
       return;
     }
     setAction("save");
     setActionError(null);
     try {
-      if (modal.mode === "create") {
-        await createCompanyInvitation(accessToken, companyId, command);
+      if (submission.mode === "create") {
+        await createCompanyInvitation(accessToken, companyId, submission.command);
         setNotice("초대를 만들고 이메일 전달을 요청했습니다.");
       } else {
-        await updateCompanyInvitation(accessToken, companyId, modal.invitation.invitationId, command);
+        await updateCompanyInvitation(accessToken, companyId, submission.invitationId, submission.command);
         setNotice("초대 내용을 변경했습니다. 기존 만료 시각은 유지됩니다.");
       }
       setModal(null);

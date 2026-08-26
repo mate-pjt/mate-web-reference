@@ -89,6 +89,18 @@ export type CompanyRegistrationProposalResponse = {
   } | null;
   readonly primaryIndustrySelectionRequired: boolean;
   readonly companyProfile: CompanyRegistrationProfileResponse;
+  readonly conflict: CompanyRegistrationConflictResponse | null;
+};
+
+export type CompanyRegistrationConflictChoice =
+  | "REUSE_EXISTING"
+  | "CREATE_NEW_VERIFIED";
+
+export type CompanyRegistrationConflictResponse = {
+  readonly existingCompanyId: number;
+  readonly existingCompanyName: string;
+  readonly decisionRequired: boolean;
+  readonly allowedChoices: readonly CompanyRegistrationConflictChoice[];
 };
 
 export type CompanyProfileFactStatus = "YES" | "NO" | "UNKNOWN";
@@ -154,6 +166,7 @@ export type CurrentCompanyRegistrationRequest = {
   readonly detailAddress?: string;
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
+  readonly conflictChoice?: CompanyRegistrationConflictChoice;
 } & CompanyRegistrationSelection;
 
 export type UnverifiedCompanyRegistrationRequest = {
@@ -172,6 +185,20 @@ export type UnverifiedCompanyRegistrationResponse = CompanyRegistrationResult;
 export type VerifiedCompanyRegistrationResponse = CompanyRegistrationResult & {
   readonly documentStatus: string;
   readonly registrationMode: "CREATED" | "CONVERTED";
+  readonly positionId: number;
+  readonly positionName: string;
+  readonly representative: boolean;
+  readonly conflict: RegisteredCompanyConflictResponse | null;
+};
+
+export type RegisteredCompanyConflictResponse = {
+  readonly caseId: number;
+  readonly type: "CROSS_COMPANY" | "IN_PLACE_MEMBER_REVIEW";
+  readonly status: "REVIEW_PENDING" | "REJECTED" | "APPEAL_SUBMITTED" | "FINALIZED" | "CLEANUP_PENDING" | "CLEANUP_COMPLETED";
+  readonly verifiedCompanyId: number;
+  readonly sourceCompanyId: number;
+  readonly revision: number;
+  readonly decisionDueAt: string | null;
 };
 
 export type IndustrySearchItemResponse = {

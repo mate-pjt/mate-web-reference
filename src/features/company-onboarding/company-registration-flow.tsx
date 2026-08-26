@@ -3,16 +3,23 @@
 import { useState } from "react";
 
 import type {
+  CompanyRegistrationConflictChoice,
+  CompanyRegistrationConflictResponse,
   CompanyRegistrationProfileResponse,
   CompanyRegistrationSelection,
   IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
+import { CompanyRegistrationConflictChoiceStep } from "./company-registration-conflict-choice";
 import { CompanyInformationConfirmation } from "./company-information-confirmation";
 import { CompanyPrimaryIndustrySelection } from "./company-primary-industry-selection";
 import { CompanyPublicProfileConfirmation } from "./company-public-profile-confirmation";
 import { CompanyRegistrationOptions } from "./company-registration-options";
 
-type RegistrationStep = "BASIC" | "PUBLIC_PROFILE" | "PRIMARY_INDUSTRY" | "OPTIONS";
+type RegistrationStep = "BASIC" | "PUBLIC_PROFILE" | "PRIMARY_INDUSTRY" | "CONFLICT" | "OPTIONS";
+
+export type CompanyRegistrationSubmission = CompanyRegistrationSelection & {
+  readonly conflictChoice?: CompanyRegistrationConflictChoice;
+};
 
 type PrimaryIndustrySelection = {
   readonly accessToken: string;
@@ -21,6 +28,7 @@ type PrimaryIndustrySelection = {
 };
 
 export function CompanyRegistrationFlow({
+  conflict,
   description,
   error,
   alternativeHref,
@@ -32,25 +40,37 @@ export function CompanyRegistrationFlow({
   restartLabel,
   submitting,
 }: {
+  readonly conflict?: CompanyRegistrationConflictResponse | null;
   readonly description: string;
   readonly error?: string | null;
   readonly alternativeHref: string;
   readonly alternativeLabel: string;
   readonly onRestart: () => void;
-  readonly onSubmit: (selection: CompanyRegistrationSelection) => void;
+  readonly onSubmit: (selection: CompanyRegistrationSubmission) => void;
   readonly primaryIndustrySelection?: PrimaryIndustrySelection;
   readonly profile: CompanyRegistrationProfileResponse;
   readonly restartLabel: string;
   readonly submitting: boolean;
 }) {
   const [step, setStep] = useState<RegistrationStep>("BASIC");
+  const [conflictChoice, setConflictChoice] = useState<CompanyRegistrationConflictChoice | null>(null);
   const registrationAvailable = Boolean(profile.companyName?.trim());
+  const conflictRequired = conflict?.decisionRequired === true;
+
+  function nextStepAfterProfile(): RegistrationStep {
+    if (primaryIndustrySelection) return "PRIMARY_INDUSTRY";
+    return conflictRequired ? "CONFLICT" : "OPTIONS";
+  }
+
+  function nextStepAfterIndustry(): RegistrationStep {
+    return conflictRequired ? "CONFLICT" : "OPTIONS";
+  }
 
   if (step === "PUBLIC_PROFILE") {
     return (
       <CompanyPublicProfileConfirmation
         onBack={() => setStep("BASIC")}
-        onConfirm={() => setStep(primaryIndustrySelection ? "PRIMARY_INDUSTRY" : "OPTIONS")}
+        onConfirm={() => setStep(nextStepAfterProfile())}
         profile={profile}
       />
     );
@@ -63,9 +83,22 @@ export function CompanyRegistrationFlow({
         onBack={() => setStep("PUBLIC_PROFILE")}
         onConfirm={(industry) => {
           primaryIndustrySelection.onSelect(industry);
-          setStep("OPTIONS");
+          setStep(nextStepAfterIndustry());
         }}
         selected={primaryIndustrySelection.selected}
+      />
+    );
+  }
+
+  if (step === "CONFLICT" && conflict) {
+    return (
+      <CompanyRegistrationConflictChoiceStep
+        conflict={conflict}
+        onBack={() => setStep(primaryIndustrySelection ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
+        onConfirm={(choice) => {
+          setConflictChoice(choice);
+          setStep("OPTIONS");
+        }}
       />
     );
   }
@@ -74,8 +107,11 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyRegistrationOptions
         error={error}
-        onBack={() => setStep(primaryIndustrySelection ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
-        onSubmit={onSubmit}
+        onBack={() => setStep(conflictRequired ? "CONFLICT" : primaryIndustrySelection ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
+        onSubmit={(selection) => onSubmit({
+          ...selection,
+          ...(conflictChoice ? { conflictChoice } : {}),
+        })}
         submitting={submitting}
       />
     );
