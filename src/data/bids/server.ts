@@ -1,7 +1,8 @@
 import "server-only";
 
 import { mockBidReader } from "./mock-reader";
-import type { BidListQuery, BidReader } from "./contracts";
+import { publicBidHttpReader } from "./http-reader";
+import type { BidListQuery, BidReader, PublicBidListQuery } from "./contracts";
 
 const bidReader: BidReader = mockBidReader;
 
@@ -9,7 +10,8 @@ export function getHomeBids() {
   return bidReader.getHomeBids();
 }
 
-export function getBidList(query: BidListQuery) {
+/** Step 2·3에서 새 목록 UI가 교체되기 전까지 기존 화면을 유지하는 조회다. */
+export function getLegacyBidList(query: BidListQuery) {
   return bidReader.getBidList(query);
 }
 
@@ -19,4 +21,17 @@ export function getBidDetail(bidId: string) {
 
 export function getBidFilterOptions() {
   return bidReader.getFilterOptions();
+}
+
+/** 새 분류 행 목록 계약의 실제 Backend 조회 진입점이다. */
+export function getBidList(query: PublicBidListQuery) {
+  return publicBidHttpReader.getBidList(query);
+}
+
+export function getBidRegions() {
+  return publicBidHttpReader.getRegions();
+}
+
+export function getBidIndustries(keyword?: string) {
+  return publicBidHttpReader.getIndustries(keyword);
 }

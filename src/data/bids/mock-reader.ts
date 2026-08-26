@@ -1,4 +1,4 @@
-import { mockBids, mockHomeBids } from "@/mocks/bids";
+import { mockBids, mockHomeBids } from "../../mocks/bids.ts";
 import type { Bid } from "@/types/bid";
 
 import type { BidListQuery, BidReader } from "./contracts";

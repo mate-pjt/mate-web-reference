@@ -2,24 +2,25 @@ import Link from "next/link";
 
 import { ResetIcon } from "@/components/icons";
 import { Pagination } from "@/components/ui/pagination";
-import type { Bid } from "@/types/bid";
+import type { PublicBidListView } from "@/data/bids/contracts";
+import type { PublicBidListRow } from "@/types/bid";
 
-import type { BidView } from "./bid-list-model";
+import { presentPublicBidListRow } from "./bid-list-presentation";
 
 type BidListTableProps = {
-  readonly bids: readonly Bid[];
+  readonly bids: readonly PublicBidListRow[];
+  readonly listHref: string;
   readonly onPageChange: (page: number) => void;
   readonly onReset: () => void;
   readonly page: number;
   readonly totalPages: number;
   readonly totalResults: number;
-  readonly view: BidView;
+  readonly view: PublicBidListView;
 };
-
-const numberFormatter = new Intl.NumberFormat("ko-KR");
 
 export function BidListTable({
   bids,
+  listHref,
   onPageChange,
   onReset,
   page,
@@ -27,7 +28,8 @@ export function BidListTable({
   totalResults,
   view,
 }: BidListTableProps) {
-  const showsResult = view === "result";
+  const showsResult = view === "RESULT";
+  const rows = bids.map((bid) => presentPublicBidListRow(bid, listHref));
 
   return (
     <>
@@ -80,8 +82,8 @@ export function BidListTable({
               <HeaderCell align="right">{showsResult ? "개찰일" : "입찰마감"}</HeaderCell>
               {showsResult ? (
                 <>
-                  <HeaderCell align="right">낙찰업체</HeaderCell>
-                  <HeaderCell align="right">낙찰률</HeaderCell>
+                  <HeaderCell align="right">1순위 업체</HeaderCell>
+                  <HeaderCell align="right">투찰률</HeaderCell>
                   <HeaderCell align="right">낙찰금액(원)</HeaderCell>
                 </>
               ) : (
@@ -93,41 +95,41 @@ export function BidListTable({
             </tr>
           </thead>
           <tbody className="text-grayscale-700 type-body-6">
-            {bids.map((bid, index) => (
+            {rows.map((row, index) => (
               <tr
                 className={`h-20 [&>td:first-child]:rounded-l-[8px] [&>td:last-child]:rounded-r-[8px] ${index % 2 === 0 ? "[&>td]:bg-grayscale-50" : "[&>td]:bg-white"}`}
-                key={bid.id}
+                key={row.rowKey}
               >
                 <Cell align="center">
-                  <Link className="whitespace-nowrap text-grayscale-500 underline underline-offset-2 hover:text-primary-400" href={`/bids/${bid.id}`}>
-                    {bid.noticeNumber}
+                  <Link className="whitespace-nowrap text-grayscale-500 underline underline-offset-2 hover:text-primary-400" href={row.detailHref}>
+                    {row.noticeNumber}
                   </Link>
                 </Cell>
                 <Cell>
-                  <Link className="line-clamp-2 text-grayscale-800 hover:text-primary-400" href={`/bids/${bid.id}`}>
-                    {bid.title}
+                  <Link className="line-clamp-2 text-grayscale-800 hover:text-primary-400" href={row.detailHref}>
+                    {row.title}
                   </Link>
                 </Cell>
-                <Cell align="right"><span className="break-keep">{bid.region}</span></Cell>
-                <Cell align="right">{bid.organization}</Cell>
-                <Cell align="right"><span className="block truncate">{bid.industry}</span></Cell>
+                <Cell align="right"><span className="break-keep">{row.region}</span></Cell>
+                <Cell align="right">{row.agency}</Cell>
+                <Cell align="right"><span className="block truncate">{row.industry}</span></Cell>
                 <Cell align="center">
                   <span className="inline-flex rounded-[6px] bg-primary-100 px-2 py-1 text-primary-400">
-                    {bid.contractMethod}
+                    {row.contractMethod}
                   </span>
                 </Cell>
-                <Cell align="right">{bid.publishedAt}</Cell>
-                <Cell align="right"><span className="whitespace-nowrap">{showsResult ? bid.openedAt : bid.closesAt}</span></Cell>
+                <Cell align="right">{row.publishedAt}</Cell>
+                <Cell align="right"><span className="whitespace-nowrap">{showsResult ? row.resultOpenAt : row.bidCloseAt}</span></Cell>
                 {showsResult ? (
                   <>
-                    <Cell align="right">{bid.winningCompany}</Cell>
-                    <Cell align="right">{bid.bidRate.toFixed(3)}%</Cell>
-                    <Cell align="right" emphasized>{formatWon(bid.estimatedPrice * bid.bidRate / 100)}</Cell>
+                    <Cell align="right">{row.winnerName}</Cell>
+                    <Cell align="right">{row.successfulBidRate}</Cell>
+                    <Cell align="right" emphasized>{row.successfulBidAmount}</Cell>
                   </>
                 ) : (
                   <>
-                    <Cell align="right">{formatWon(bid.baseAmount)}</Cell>
-                    <Cell align="right" emphasized>{formatWon(bid.estimatedPrice)}</Cell>
+                    <Cell align="right">{row.baseAmount}</Cell>
+                    <Cell align="right" emphasized>{row.estimatedPrice}</Cell>
                   </>
                 )}
               </tr>
@@ -176,8 +178,4 @@ function Cell({
       {children}
     </td>
   );
-}
-
-function formatWon(value: number) {
-  return numberFormatter.format(Math.round(value));
 }

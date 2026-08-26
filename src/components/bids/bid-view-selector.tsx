@@ -3,18 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 
 import { DownArrowIcon } from "@/components/icons";
+import type { PublicBidListView } from "@/data/bids/contracts";
 
-import { bidViewOptions, type BidView } from "./bid-list-model";
+import { publicBidViewOptions } from "./bid-list-presentation";
 
 type BidViewSelectorProps = {
-  readonly value: BidView;
-  readonly onValueChange: (view: BidView) => void;
+  readonly value: PublicBidListView;
+  readonly onValueChange: (view: PublicBidListView) => void;
 };
 
 export function BidViewSelector({ onValueChange, value }: BidViewSelectorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const selected = bidViewOptions.find((option) => option.value === value) ?? bidViewOptions[0];
+  const selected = publicBidViewOptions.find((option) => option.value === value) ?? publicBidViewOptions[0];
 
   useEffect(() => {
     if (!open) return;
@@ -45,7 +46,7 @@ export function BidViewSelector({ onValueChange, value }: BidViewSelectorProps) 
       </button>
       {open && (
         <div className="absolute left-0 top-[calc(100%+12px)] z-30 min-w-[320px] overflow-hidden rounded-[12px] border border-grayscale-200 bg-white py-2 shadow-[var(--shadow-floating)]">
-          {bidViewOptions.map((option) => (
+          {publicBidViewOptions.map((option) => (
             <button
               aria-current={option.value === value ? "true" : undefined}
               className={`flex w-full px-4 py-3 text-left type-body-3 ${option.value === value ? "bg-primary-100 text-primary-400" : "text-grayscale-700 hover:bg-grayscale-50"}`}

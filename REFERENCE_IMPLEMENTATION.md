@@ -135,3 +135,34 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - `pnpm test`: 탭 새로고침용 문서 식별자 저장 범위, 번호-only current restore → clear 순서, OCR 상태·terminal/partial 보강 결과, 사업자번호 정규화, permission threshold 기반 역할 계산을 검증한다.
 - `pnpm test`: 권한·직급 client의 실제 path/method/body/version query와 직급 생성 → 이름 변경(version 2) → 삭제(expectedVersion 2), Backend 권한 category·leaf·description 렌더링, 대표자 system 직급 잠금을 검증한다.
 - `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm build`: 새 route와 client/server component 경계를 검증한다.
+
+## 사용자 공고 목록 (MAT-151/MAT-152)
+
+### 화면 route와 실제 Backend API
+
+- `/bids`는 `ALL`, `CLOSING_SOON`, `RESULT` 세 목록을 제공한다. 목록 종류, 검색어, page, size, sort와 사용자가 URL에서 직접 바꾼 필터는 query string에 남아 새로고침·뒤로가기·상세 복귀 때 복원된다.
+- 공개 목록은 `GET /api/v1/bid-notices`를 호출한다. `ALL`과 `CLOSING_SOON`은 `bidCloseAt,asc`, `RESULT`는 `openAt,desc`만 보내 Backend 정렬 계약과 일치시킨다.
+- 지역 선택지는 `GET /api/v1/regions`, 업종 검색은 `GET /api/v1/industries?keyword=...`를 사용한다. 화면은 이름을 query 값으로 추측하지 않고 Backend code를 그대로 보낸다.
+- 로그인한 사용자의 필터는 `GET/PUT /api/v1/bid-notice-filters/current`, `POST /api/v1/bid-notice-filters/current/reset`, `POST /api/v1/bid-notice-filters/current/import-company`로 조회·저장·초기화·회사 정보 가져오기를 수행한다. 이 네 API만 access token을 사용하며 공개 목록 실패와 분리한다.
+
+### 필터와 요청 흐름
+
+1. 화면은 URL에서 명시된 필드와 단순 화면 상태를 먼저 읽는다. 개인 필터 조회가 끝나기 전에는 이를 회사 기본값이나 빈 값으로 임의 확정하지 않는다.
+2. 인증 사용자라면 Backend snapshot을 조회한다. 저장값이 있으면 `SAVED`, 저장값은 없지만 회사가 있으면 `COMPANY_DEFAULT`, 둘 다 없으면 `EMPTY_DEFAULT`로 구분된 값을 받는다.
+3. 실제 목록 요청값은 URL에 명시된 필드가 snapshot의 같은 필드만 덮어쓰는 방식으로 만든다. 그래서 회사 정보는 바뀌지 않고, 사용자가 목록에서 바꾼 개인 조건만 우선한다.
+4. `초기화`는 명시적인 빈 개인 필터를 저장하고 검색어도 함께 비운다. `회사 정보로 필터 만들기`는 현재 회사의 지역·업종·금액을 새 개인 snapshot으로 복사한다. 실패하면 화면과 URL을 성공 상태로 바꾸지 않는다.
+5. 변경 요청에는 최신 version을 보내며 `409`가 오면 사용자가 편집 중인 draft를 보존한 채 최신 snapshot을 다시 읽는다. 요청 중 탭·검색·page가 바뀌어도 완료 시점의 최신 URL 상태를 보존한다.
+
+### 표시 행과 상태 처리
+
+- Backend가 이미 공고를 표시 행으로 펼쳐 반환하므로 Web은 분류를 다시 만들지 않는다. 분류가 0개면 `NOTICE` 한 행, 1개면 분류 접미사 없는 한 행, 2개 이상이면 Backend의 행마다 `[1분류]`, `[2분류]`, `[10분류]` 같은 제목과 `bidClsfcNo` 상세 링크를 사용한다.
+- 금액 조건과 page의 `totalElements`는 공고 수가 아니라 Backend 표시 행 기준이다. Web은 기초금액·낙찰금액·낙찰률을 계산하지 않고 각 행의 nullable 원본 값을 그대로 표시한다.
+- 이전에 정상 확정된 지역·업종 값이 있으면 그 값을 유지한다. 현재 보강 작업이 진행 중이면 `갱신 중`, 실패·부분 실패면 `확인 필요`를 함께 표시해 기존 값과 현재 수집 상태 중 하나를 숨기지 않는다.
+- 개인 필터 조회가 실패해도 공개 목록은 계속 볼 수 있고 별도 재시도 버튼을 제공한다. 늦게 끝난 과거 목록·필터 응답은 revision과 abort 경계로 최신 화면을 덮지 못한다.
+
+### 검증과 의도적인 범위
+
+- mapper와 query 검증은 잘못된 enum, view와 맞지 않는 sort, 0/1/2+ 분류 identity, nullable 결과를 실제 Backend 계약대로 거절하거나 변환하는지 확인한다.
+- controller 검증은 URL 우선순위, 명시적 빈 값, 저장/import/reset의 version 충돌, session 갱신과 요청 경합, 상세 `returnTo` 복원을 확인한다.
+- 화면 검증은 세 목록 표, Figma 금액 구간과 직접 입력, loading·empty·부분 수집·오류·재시도를 확인한다.
+- 추천 점수 표시, 모바일 전용 레이아웃, Admin과 제품 `mate-frontend` 변경은 이 참고 구현에 포함하지 않는다.
