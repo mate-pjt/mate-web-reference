@@ -6,9 +6,13 @@ import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 export function CompanyOnboardingAccess({
   children,
 }: {
-  readonly children: (session: { readonly accessToken: string; readonly accountId: number }) => React.ReactNode;
+  readonly children: (session: {
+    readonly accessToken: string;
+    readonly accountId: number;
+    readonly refreshAuthentication: () => Promise<unknown>;
+  }) => React.ReactNode;
 }) {
-  const { authentication, status } = useAuthSession();
+  const { authentication, refreshAuthentication, status } = useAuthSession();
 
   if (status === "loading") {
     return <CenteredState label="로그인 상태를 확인하고 있어요." loading />;
@@ -23,6 +27,7 @@ export function CompanyOnboardingAccess({
   return children({
     accessToken: authentication.accessToken,
     accountId: authentication.account.id,
+    refreshAuthentication,
   });
 }
 

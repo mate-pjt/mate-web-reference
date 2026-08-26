@@ -29,14 +29,24 @@ import { CompanyRegistrationFlow } from "./company-registration-flow";
 export function BusinessNumberRegistrationAccess() {
   return (
     <CompanyOnboardingAccess>
-      {({ accessToken, accountId }) => (
-        <BusinessNumberRegistrationClient accessToken={accessToken} key={accountId} />
+      {({ accessToken, accountId, refreshAuthentication }) => (
+        <BusinessNumberRegistrationClient
+          accessToken={accessToken}
+          refreshAuthentication={refreshAuthentication}
+          key={accountId}
+        />
       )}
     </CompanyOnboardingAccess>
   );
 }
 
-export function BusinessNumberRegistrationClient({ accessToken }: { readonly accessToken: string }) {
+export function BusinessNumberRegistrationClient({
+  accessToken,
+  refreshAuthentication,
+}: {
+  readonly accessToken: string;
+  readonly refreshAuthentication: () => Promise<unknown>;
+}) {
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [businessNumber, setBusinessNumber] = useState("");
   const [connection, setConnection] = useState<AccountBusinessConnectionResponse | null>(null);
@@ -192,11 +202,17 @@ export function BusinessNumberRegistrationClient({ accessToken }: { readonly acc
     setRegistering(true);
     setRegistrationError(null);
     try {
-      setRegistrationResult(await registerUnverifiedCompany(
+      const result = await registerUnverifiedCompany(
         accessToken,
         idempotencyKey,
         request,
-      ));
+      );
+      setRegistrationResult(result);
+      try {
+        await refreshAuthentication();
+      } catch {
+        window.location.assign("/bids");
+      }
     } catch (caught) {
       setRegistrationError(registrationErrorMessage(caught));
     } finally {
