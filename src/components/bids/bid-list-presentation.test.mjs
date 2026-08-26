@@ -131,11 +131,11 @@ test("empty region and industry facts are shown only when Backend confirmed NO_R
     },
     licenseLimitStatus: "FETCH_FAILED",
   }), "/bids");
-  assert.equal(processing.region, "확인 중");
-  assert.equal(processing.industry, "확인 필요");
+  assert.equal(processing.region, "-");
+  assert.equal(processing.industry, "-");
 });
 
-test("confirmed values remain visible together with the current collection state", () => {
+test("confirmed values remain visible without exposing the current collection state", () => {
   const processing = presentPublicBidListRow(row({
     participationRegionStatus: "NO_ROWS",
     participationRegionCollectionState: {
@@ -158,8 +158,8 @@ test("confirmed values remain visible together with the current collection state
     },
   }), "/bids");
 
-  assert.equal(processing.region, "지역 제한 없음 · 갱신 중");
-  assert.equal(processing.industry, "소프트웨어사업자 · 확인 필요");
+  assert.equal(processing.region, "지역 제한 없음");
+  assert.equal(processing.industry, "소프트웨어사업자");
 });
 
 test("RESULT shows the Backend result state when a winner is not available", () => {
