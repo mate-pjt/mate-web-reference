@@ -1,7 +1,6 @@
 import type { PublicBidListView } from "@/data/bids/contracts";
 import type {
   BidNoticeEnrichmentStatus,
-  BidNoticeSectionCollectionState,
   BidResultStatus,
   PublicBidListRow,
 } from "@/types/bid";
@@ -125,22 +124,15 @@ function buildBidDetailHref(row: PublicBidListRow, listHref: string): string {
 
 function presentRegion(row: PublicBidListRow): string {
   if (row.participationRegionDisplayName) {
-    return appendCollectionState(
-      row.participationRegionDisplayName,
-      row.participationRegionCollectionState,
-    );
+    return row.participationRegionDisplayName;
   }
   if (row.participationRegions.length > 0) {
     const first = row.participationRegions[0].name;
     const extra = Math.max(0, row.participationRegionCount - 1);
-    return appendCollectionState(
-      extra > 0 ? `${first} 외 ${extra}개` : first,
-      row.participationRegionCollectionState,
-    );
+    return extra > 0 ? `${first} 외 ${extra}개` : first;
   }
   return presentEnrichmentState(
     row.participationRegionStatus,
-    row.participationRegionCollectionState,
     "지역 제한 없음",
   );
 }
@@ -148,48 +140,22 @@ function presentRegion(row: PublicBidListRow): string {
 function presentIndustry(row: PublicBidListRow): string {
   if (row.representativeIndustry) {
     const extra = Math.max(0, row.industryCount - 1);
-    return appendCollectionState(
-      extra > 0
-        ? `${row.representativeIndustry.name} 외 ${extra}개`
-        : row.representativeIndustry.name,
-      row.licenseLimitCollectionState,
-    );
+    return extra > 0
+      ? `${row.representativeIndustry.name} 외 ${extra}개`
+      : row.representativeIndustry.name;
   }
   return presentEnrichmentState(
     row.licenseLimitStatus,
-    row.licenseLimitCollectionState,
     "업종 제한 없음",
   );
 }
 
 function presentEnrichmentState(
   status: BidNoticeEnrichmentStatus | null,
-  collection: BidNoticeSectionCollectionState | null,
   emptyLabel: string,
 ): string {
-  if (status === "NO_ROWS") return appendCollectionState(emptyLabel, collection);
-  if (status === "FETCH_FAILED") return "확인 필요";
-  if (collection?.status === "PENDING" || collection?.status === "PROCESSING") {
-    return "확인 중";
-  }
-  if (collection?.status === "FAILED" || collection?.status === "PARTIALLY_FAILED") {
-    return "확인 필요";
-  }
-  if (status === "HAS_ROWS") return "확인 필요";
+  if (status === "NO_ROWS") return emptyLabel;
   return "-";
-}
-
-function appendCollectionState(
-  confirmedValue: string,
-  collection: BidNoticeSectionCollectionState | null,
-): string {
-  if (collection?.status === "PENDING" || collection?.status === "PROCESSING") {
-    return `${confirmedValue} · 갱신 중`;
-  }
-  if (collection?.status === "FAILED" || collection?.status === "PARTIALLY_FAILED") {
-    return `${confirmedValue} · 확인 필요`;
-  }
-  return confirmedValue;
 }
 
 function presentResultStatus(status?: BidResultStatus): string {
@@ -202,18 +168,15 @@ function presentResultStatus(status?: BidResultStatus): string {
 
 function presentBaseAmount(row: PublicBidListRow): string {
   if (row.row.baseAmount !== null) {
-    return appendCollectionState(
-      formatAmount(row.row.baseAmount),
-      row.baseAmountCollectionState,
-    );
+    return formatAmount(row.row.baseAmount);
   }
   const status = row.baseAmountCollectionState?.status;
   if (status === "PENDING" || status === "PROCESSING" || status === "NOT_REQUESTED") {
-    return "확인 중";
+    return "-";
   }
-  if (status === "FAILED" || status === "PARTIALLY_FAILED") return "확인 필요";
+  if (status === "FAILED" || status === "PARTIALLY_FAILED") return "-";
   if (row.baseAmountPublicationStatus === "UNCHECKED") return "미공개";
-  if (row.baseAmountPublicationStatus === "RECHECK_EXHAUSTED") return "확인 필요";
+  if (row.baseAmountPublicationStatus === "RECHECK_EXHAUSTED") return "미공개";
   return "미공개";
 }
 

@@ -360,16 +360,13 @@ function emptySectionLabel(
   state: { readonly status: string; readonly freshness: string },
   emptyLabel: string,
 ): string {
-  if (state.status === "PENDING" || state.status === "PROCESSING" || state.status === "NOT_REQUESTED") return "정보를 확인 중이에요.";
-  if (state.status === "FAILED" || state.status === "PARTIALLY_FAILED") return "정보 확인이 필요해요.";
+  if (state.status === "PENDING" || state.status === "PROCESSING" || state.status === "NOT_REQUESTED") return "-";
+  if (state.status === "FAILED" || state.status === "PARTIALLY_FAILED") return "-";
   return emptyLabel;
 }
 
 function availabilityLabel(availability: string): string {
   if (availability === "SOURCE_NOT_PROVIDED") return "미공개";
   if (availability === "NOT_APPLICABLE") return "해당 없음";
-  if (availability === "INCOMPLETE_INPUT" || availability === "INVALID_SOURCE") {
-    return "확인 필요";
-  }
-  return "확인 중";
+  return "-";
 }

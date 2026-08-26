@@ -1,4 +1,3 @@
-import type { BidNoticeSectionCollectionStateApiResponse } from "@/data/bids/api-types";
 import type {
   BidDetailValueAvailability,
   PublicBidDetailApiResponse,
@@ -45,10 +44,7 @@ export function presentAmountByAvailability(
   if (value !== null) return formatAmount(value);
   if (availability === "SOURCE_NOT_PROVIDED") return "미공개";
   if (availability === "NOT_APPLICABLE") return "해당 없음";
-  if (availability === "INCOMPLETE_INPUT" || availability === "INVALID_SOURCE") {
-    return "확인 필요";
-  }
-  return "확인 중";
+  return "-";
 }
 
 export function formatNumber(value: number | null): string {
@@ -67,40 +63,17 @@ export function formatDateTime(value: string | null): string {
   return formatDateParts(value, true);
 }
 
-export function presentCollectionState(
-  state: BidNoticeSectionCollectionStateApiResponse | null | undefined,
-): string {
-  if (!state || state.status === "NOT_REQUESTED" || state.status === "PENDING" || state.status === "PROCESSING") {
-    return "확인 중";
-  }
-  if (state.status === "FAILED" || state.status === "PARTIALLY_FAILED") return "확인 필요";
-  return state.freshness === "STALE" ? "갱신 중" : "확인 완료";
-}
-
-export function appendCollectionState(
-  value: string,
-  state: BidNoticeSectionCollectionStateApiResponse | null | undefined,
-): string {
-  if (!state) return value;
-  if (state.status === "PENDING" || state.status === "PROCESSING") return `${value} · 갱신 중`;
-  if (state.status === "FAILED" || state.status === "PARTIALLY_FAILED") return `${value} · 확인 필요`;
-  return value;
-}
-
 export function presentBaseAmount(detail: PublicBidDetailApiResponse): string {
   if (detail.amount.basePrice !== null) {
-    return appendCollectionState(
-      formatAmount(detail.amount.basePrice),
-      detail.amount.baseAmountCollectionState,
-    );
+    return formatAmount(detail.amount.basePrice);
   }
   const state = detail.amount.baseAmountCollectionState;
-  if (state.status === "FAILED" || state.status === "PARTIALLY_FAILED") return "확인 필요";
+  if (state.status === "FAILED" || state.status === "PARTIALLY_FAILED") return "-";
   if (state.status === "PENDING" || state.status === "PROCESSING" || state.status === "NOT_REQUESTED") {
-    return "확인 중";
+    return "-";
   }
   if (detail.amount.baseAmountPublicationStatus === "UNCHECKED") return "미공개";
-  return detail.amount.baseAmountPublicationStatus === "RECHECK_EXHAUSTED" ? "확인 필요" : "미공개";
+  return "미공개";
 }
 
 export function presentBooleanMetadata(
@@ -110,19 +83,16 @@ export function presentBooleanMetadata(
 ): string {
   if (metadata.value === true) return trueLabel;
   if (metadata.value === false) return falseLabel;
-  return metadata.availability === "NOT_PROVIDED" ? "미제공" : "확인 중";
+  return metadata.availability === "NOT_PROVIDED" ? "미제공" : "-";
 }
 
 export function presentRegion(detail: PublicBidDetailApiResponse): string {
   const eligibility = detail.eligibility;
   if (eligibility.participationRegionDisplayName) {
-    return appendCollectionState(
-      eligibility.participationRegionDisplayName,
-      eligibility.participationRegionCollectionState,
-    );
+    return eligibility.participationRegionDisplayName;
   }
   if (eligibility.participationRegionStatus === "NO_ROWS") return "지역 제한 없음";
-  return presentCollectionState(eligibility.participationRegionCollectionState);
+  return "-";
 }
 
 export function presentIndustries(detail: PublicBidDetailApiResponse): readonly string[] {
@@ -132,7 +102,7 @@ export function presentIndustries(detail: PublicBidDetailApiResponse): readonly 
     );
   }
   if (detail.eligibility.licenseLimitStatus === "NO_ROWS") return ["업종 제한 없음"];
-  return [presentCollectionState(detail.eligibility.licenseLimitCollectionState)];
+  return ["-"];
 }
 
 export function deadlineCopy(value: string | null): { readonly label: string; readonly value: string } {
