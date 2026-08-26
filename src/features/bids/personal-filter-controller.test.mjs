@@ -1,0 +1,555 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { BidApiError } from "../../data/bids/api-client.ts";
+import {
+  emptyExplicitPersonalBidNoticeFilter,
+  emptyPersonalBidNoticeFilter,
+  buildPublicBidListQuery,
+  defaultPublicBidListSort,
+} from "./personal-filter-state.ts";
+import {
+  canShowCompanyFilterImport,
+  PersonalBidFilterController,
+} from "./personal-filter-controller.ts";
+
+function url(overrides = {}) {
+  const view = overrides.view ?? "ALL";
+  return {
+    view,
+    sort: overrides.sort ?? defaultPublicBidListSort(view),
+    page: 1,
+    size: 10,
+    explicitFilter: emptyExplicitPersonalBidNoticeFilter(),
+    ...overrides,
+  };
+}
+
+function snapshot(filter, overrides = {}) {
+  return {
+    source: "SAVED",
+    version: 1,
+    canImportCompany: true,
+    filter,
+    ...overrides,
+  };
+}
+
+function result(label = "initial") {
+  return {
+    items: [],
+    page: 1,
+    size: 10,
+    totalCount: label.length,
+    totalPages: 0,
+    hasNext: false,
+  };
+}
+
+function authentication(token = "refreshed-token", accountId = 7) {
+  return {
+    accessToken: token,
+    tokenType: "Bearer",
+    expiresInSeconds: 600,
+    account: { id: accountId, email: "owner@example.com" },
+    companyContext: null,
+    companyOnboarding: { status: "NOT_STARTED", availableActions: [] },
+  };
+}
+
+function dependencies(overrides = {}) {
+  const empty = snapshot(emptyPersonalBidNoticeFilter());
+  return {
+    getFilter: async () => empty,
+    saveFilter: async (_token, _version, filter) => snapshot(filter, { version: 2 }),
+    resetFilter: async () => snapshot(emptyPersonalBidNoticeFilter(), { version: 2 }),
+    importCompanyFilter: async () => empty,
+    refreshSession: async () => authentication(),
+    acceptAuthentication: () => undefined,
+    loadBidList: async () => result("loaded"),
+    ...overrides,
+  };
+}
+
+function controller(deps, initialUrl = url()) {
+  const initialQuery = buildPublicBidListQuery(initialUrl, null);
+  return new PersonalBidFilterController(
+    initialUrl,
+    initialQuery,
+    result(),
+    deps,
+  );
+}
+
+test("unauthenticated public entry never calls the personal endpoint", async () => {
+  let personalCalls = 0;
+  let listCalls = 0;
+  const subject = controller(dependencies({
+    getFilter: async () => { personalCalls += 1; throw new Error("unexpected"); },
+    loadBidList: async () => { listCalls += 1; return result("loaded"); },
+  }));
+
+  await subject.setSession({ status: "unauthenticated" });
+
+  assert.equal(personalCalls, 0);
+  assert.equal(listCalls, 0);
+  assert.equal(subject.getState().personalStatus, "idle");
+  assert.equal(canShowCompanyFilterImport(subject.getState()), false);
+  subject.dispose();
+});
+
+test("authenticated hydration fetches personal state once and refetches list only when query changes", async () => {
+  let personalCalls = 0;
+  const listQueries = [];
+  const company = snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["GOODS"],
+  }, { source: "COMPANY_DEFAULT", version: null });
+  const subject = controller(dependencies({
+    getFilter: async () => { personalCalls += 1; return company; },
+    loadBidList: async (query) => { listQueries.push(query); return result("company"); },
+  }));
+
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+
+  assert.equal(personalCalls, 1);
+  assert.equal(listQueries.length, 1);
+  assert.deepEqual(listQueries[0].bidTypes, ["GOODS"]);
+  assert.equal(subject.getState().listStatus, "ready");
+  assert.equal(canShowCompanyFilterImport(subject.getState()), true);
+  subject.dispose();
+
+  let unchangedListCalls = 0;
+  const sameSubject = controller(dependencies({
+    loadBidList: async () => { unchangedListCalls += 1; return result("unexpected"); },
+  }));
+  await sameSubject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+  assert.equal(unchangedListCalls, 0);
+  sameSubject.dispose();
+});
+
+test("a 401 reuses one refresh and retries with the refreshed provider token", async () => {
+  const tokens = [];
+  const accepted = [];
+  let refreshCalls = 0;
+  const subject = controller(dependencies({
+    getFilter: async (token) => {
+      tokens.push(token);
+      if (tokens.length === 1) {
+        throw new BidApiError("HTTP", "expired", { status: 401 });
+      }
+      return snapshot(emptyPersonalBidNoticeFilter());
+    },
+    refreshSession: async () => { refreshCalls += 1; return authentication(); },
+    acceptAuthentication: (value) => accepted.push(value),
+  }));
+
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "expired-token" });
+
+  assert.deepEqual(tokens, ["expired-token", "refreshed-token"]);
+  assert.equal(refreshCalls, 1);
+  assert.equal(accepted.length, 1);
+  assert.equal(subject.getState().personalStatus, "ready");
+  subject.dispose();
+});
+
+test("save does not commit or refetch before the Backend success response", async () => {
+  let resolveSave;
+  const savePromise = new Promise((resolve) => { resolveSave = resolve; });
+  let listCalls = 0;
+  const initial = snapshot(emptyPersonalBidNoticeFilter());
+  const draft = { ...emptyPersonalBidNoticeFilter(), regionCodes: ["11"] };
+  const initialUrl = url({
+    page: 4,
+    explicitFilter: {
+      fields: ["bidTypes"],
+      filter: {
+        ...emptyPersonalBidNoticeFilter(),
+        bidTypes: ["GOODS"],
+      },
+    },
+  });
+  const subject = controller(dependencies({
+    getFilter: async () => initial,
+    saveFilter: async () => savePromise,
+    loadBidList: async () => { listCalls += 1; return result("saved"); },
+  }), initialUrl);
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+
+  const pending = subject.save(draft);
+  assert.equal(subject.getState().pendingOperation, "save");
+  assert.deepEqual(subject.getState().committed, initial);
+  assert.equal(subject.getState().urlState.page, 4);
+  assert.deepEqual(subject.getState().urlState.explicitFilter.fields, ["bidTypes"]);
+  assert.equal(listCalls, 0);
+
+  resolveSave(snapshot(draft, { version: 2 }));
+  assert.equal(await pending, true);
+  assert.equal(subject.getState().pendingOperation, null);
+  assert.deepEqual(subject.getState().committed.filter.regionCodes, ["11"]);
+  assert.equal(subject.getState().urlState.page, 1);
+  assert.deepEqual(subject.getState().urlState.explicitFilter.fields, []);
+  assert.equal(listCalls, 1);
+  subject.dispose();
+});
+
+test("bootstrap GET must finish before save, reset, or import requests can start", async () => {
+  let resolveGet;
+  const pendingGet = new Promise((resolve) => { resolveGet = resolve; });
+  const mutationCalls = [];
+  const subject = controller(dependencies({
+    getFilter: async () => pendingGet,
+    saveFilter: async () => { mutationCalls.push("save"); throw new Error("unexpected"); },
+    resetFilter: async () => { mutationCalls.push("reset"); throw new Error("unexpected"); },
+    importCompanyFilter: async () => { mutationCalls.push("import"); throw new Error("unexpected"); },
+  }));
+  const bootstrap = subject.setSession({
+    status: "authenticated",
+    accountId: 7,
+    accessToken: "token",
+  });
+
+  assert.equal(subject.getState().personalStatus, "loading");
+  await assert.rejects(
+    subject.save(emptyPersonalBidNoticeFilter()),
+    /must be ready/,
+  );
+  await assert.rejects(subject.reset(), /must be ready/);
+  await assert.rejects(subject.importCompany(), /must be ready/);
+  assert.deepEqual(mutationCalls, []);
+
+  resolveGet(snapshot(emptyPersonalBidNoticeFilter()));
+  await bootstrap;
+  assert.equal(subject.getState().personalStatus, "ready");
+  subject.dispose();
+});
+
+test("409 preserves the failed draft, reloads latest committed state, and refetches its list without retrying save", async () => {
+  const original = snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    regionCodes: ["30"],
+  }, { version: 2 });
+  const latest = snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    regionCodes: ["11"],
+  }, { version: 3 });
+  const draft = {
+    ...emptyPersonalBidNoticeFilter(),
+    regionCodes: ["26"],
+  };
+  let getCalls = 0;
+  let saveCalls = 0;
+  const listQueries = [];
+  const subject = controller(dependencies({
+    getFilter: async () => {
+      getCalls += 1;
+      return getCalls === 1 ? original : latest;
+    },
+    saveFilter: async () => {
+      saveCalls += 1;
+      throw new BidApiError("HTTP", "conflict", { status: 409 });
+    },
+    loadBidList: async (query) => {
+      listQueries.push(query);
+      return result(`list-${listQueries.length}`);
+    },
+  }));
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+  listQueries.length = 0;
+
+  assert.equal(await subject.save(draft), false);
+
+  assert.equal(saveCalls, 1);
+  assert.equal(getCalls, 2);
+  assert.deepEqual(subject.getState().committed, latest);
+  assert.deepEqual(subject.getState().conflict, {
+    operation: "save",
+    draft,
+    latest,
+  });
+  assert.equal(listQueries.length, 1);
+  assert.deepEqual(listQueries[0].regionCodes, ["11"]);
+  subject.dispose();
+});
+
+test("reset success clears explicit filter URL state and returns to page one", async () => {
+  const initialUrl = url({
+    page: 3,
+    explicitFilter: {
+      fields: ["regionCodes"],
+      filter: {
+        ...emptyPersonalBidNoticeFilter(),
+        regionCodes: ["30"],
+      },
+    },
+  });
+  const listQueries = [];
+  const subject = controller(dependencies({
+    resetFilter: async () => snapshot(emptyPersonalBidNoticeFilter(), { version: 2 }),
+    loadBidList: async (query) => {
+      listQueries.push(query);
+      return result("reset");
+    },
+  }), initialUrl);
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+  listQueries.length = 0;
+
+  await subject.reset();
+
+  assert.equal(subject.getState().urlState.page, 1);
+  assert.deepEqual(subject.getState().urlState.explicitFilter.fields, []);
+  assert.equal(listQueries.length, 1);
+  assert.deepEqual(listQueries[0].regionCodes, []);
+  assert.equal(listQueries[0].page, 1);
+  subject.dispose();
+});
+
+test("import 404 keeps the current result and only hides import after authoritative GET", async () => {
+  const before = snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    industryCodes: ["0037"],
+  }, { canImportCompany: true });
+  const after = { ...before, canImportCompany: false };
+  let getCalls = 0;
+  let listCalls = 0;
+  const subject = controller(dependencies({
+    getFilter: async () => {
+      getCalls += 1;
+      return getCalls === 1 ? before : after;
+    },
+    importCompanyFilter: async () => {
+      throw new BidApiError("HTTP", "company missing", { status: 404 });
+    },
+    loadBidList: async () => { listCalls += 1; return result("loaded"); },
+  }));
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+  const resultBefore = subject.getState().listResult;
+  listCalls = 0;
+
+  assert.equal(await subject.importCompany(), false);
+
+  assert.equal(getCalls, 2);
+  assert.equal(subject.getState().committed.canImportCompany, false);
+  assert.equal(canShowCompanyFilterImport(subject.getState()), false);
+  assert.equal(subject.getState().personalError.status, 404);
+  assert.deepEqual(subject.getState().listResult, resultBefore);
+  assert.equal(listCalls, 0);
+  subject.dispose();
+});
+
+test("late list responses cannot overwrite the newest URL request", async () => {
+  const pending = [];
+  const subject = controller(dependencies({
+    loadBidList: (query, signal) => new Promise((resolve) => {
+      pending.push({ query, signal, resolve });
+    }),
+  }));
+  await subject.setSession({ status: "unauthenticated" });
+
+  const firstUrl = url({ keyword: "first" });
+  const secondUrl = url({ keyword: "second" });
+  const first = subject.setUrlState(firstUrl);
+  const second = subject.setUrlState(secondUrl);
+  assert.equal(pending[0].signal.aborted, true);
+
+  pending[1].resolve(result("second"));
+  await second;
+  pending[0].resolve(result("first"));
+  await first;
+
+  assert.equal(subject.getState().effectiveQuery.keyword, "second");
+  assert.equal(subject.getState().listResult.totalCount, "second".length);
+  subject.dispose();
+});
+
+test("loading a new tab keeps the previous result view until that response succeeds", async () => {
+  let resolveResult;
+  const subject = controller(dependencies({
+    loadBidList: () => new Promise((resolve) => { resolveResult = resolve; }),
+  }));
+  await subject.setSession({ status: "unauthenticated" });
+
+  const pending = subject.setUrlState(url({ view: "RESULT" }));
+  assert.equal(subject.getState().listStatus, "loading");
+  assert.equal(subject.getState().listView, "ALL");
+
+  resolveResult(result("result"));
+  await pending;
+  assert.equal(subject.getState().listStatus, "ready");
+  assert.equal(subject.getState().listView, "RESULT");
+  subject.dispose();
+});
+
+test("logout aborts an in-flight mutation so its late success cannot restore personal state", async () => {
+  let resolveSave;
+  const pendingSave = new Promise((resolve) => { resolveSave = resolve; });
+  const initial = snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["GOODS"],
+  });
+  const subject = controller(dependencies({
+    getFilter: async () => initial,
+    saveFilter: async () => pendingSave,
+  }));
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+
+  const mutation = subject.save({
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["SERVICE"],
+  });
+  await subject.setSession({ status: "unauthenticated" });
+  resolveSave(snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["SERVICE"],
+  }, { version: 2 }));
+  await mutation;
+
+  assert.equal(subject.getState().sessionStatus, "unauthenticated");
+  assert.equal(subject.getState().committed, null);
+  assert.equal(subject.getState().pendingOperation, null);
+  subject.dispose();
+});
+
+test("same effective query still advances the committed list URL identity", async () => {
+  let listCalls = 0;
+  const subject = controller(dependencies({
+    loadBidList: async () => { listCalls += 1; return result("unexpected"); },
+  }));
+  await subject.setSession({ status: "unauthenticated" });
+  const equivalentUrl = url({
+    explicitFilter: {
+      fields: ["regionCodes"],
+      filter: emptyPersonalBidNoticeFilter(),
+    },
+  });
+
+  await subject.setUrlState(equivalentUrl);
+
+  assert.equal(listCalls, 0);
+  assert.deepEqual(subject.getState().listUrlState, equivalentUrl);
+  subject.dispose();
+});
+
+test("personal hydration failure can retry without hiding the public result", async () => {
+  let getCalls = 0;
+  const before = result("public");
+  const subject = new PersonalBidFilterController(
+    url(),
+    buildPublicBidListQuery(url(), null),
+    before,
+    dependencies({
+      getFilter: async () => {
+        getCalls += 1;
+        if (getCalls === 1) throw new Error("temporary");
+        return snapshot({
+          ...emptyPersonalBidNoticeFilter(),
+          bidTypes: ["GOODS"],
+        });
+      },
+    }),
+  );
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+  assert.equal(subject.getState().personalStatus, "error");
+  assert.deepEqual(subject.getState().listResult, before);
+
+  await subject.retryPersonalFilter();
+
+  assert.equal(getCalls, 2);
+  assert.equal(subject.getState().personalStatus, "ready");
+  assert.deepEqual(subject.getState().effectiveQuery.bidTypes, ["GOODS"]);
+  subject.dispose();
+});
+
+test("same account and token provider echo is a no-op during a refreshed mutation", async () => {
+  let getCalls = 0;
+  let saveCalls = 0;
+  let subject;
+  const deps = dependencies({
+    getFilter: async () => {
+      getCalls += 1;
+      return snapshot(emptyPersonalBidNoticeFilter());
+    },
+    saveFilter: async (token, _version, filter) => {
+      saveCalls += 1;
+      if (token === "expired-token") {
+        throw new BidApiError("HTTP", "expired", { status: 401 });
+      }
+      return snapshot(filter, { version: 2 });
+    },
+    refreshSession: async () => authentication("refreshed-token"),
+    acceptAuthentication: (value) => {
+      void subject.setSession({
+        status: "authenticated",
+        accountId: value.account.id,
+        accessToken: value.accessToken,
+      });
+    },
+  });
+  subject = controller(deps);
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "expired-token" });
+  const draft = { ...emptyPersonalBidNoticeFilter(), bidTypes: ["SERVICE"] };
+
+  assert.equal(await subject.save(draft), true);
+  await Promise.resolve();
+
+  assert.equal(saveCalls, 2);
+  assert.equal(getCalls, 1);
+  assert.deepEqual(subject.getState().committed.filter.bidTypes, ["SERVICE"]);
+  assert.equal(subject.getState().personalStatus, "ready");
+  subject.dispose();
+});
+
+test("mutation success uses the latest URL-only state instead of its start snapshot", async () => {
+  let resolveSave;
+  const pendingSave = new Promise((resolve) => { resolveSave = resolve; });
+  const subject = controller(dependencies({
+    saveFilter: async () => pendingSave,
+  }), url({ keyword: "before", page: 3, size: 10 }));
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+
+  const mutation = subject.save({
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["GOODS"],
+  });
+  await subject.setUrlState(url({
+    view: "RESULT",
+    keyword: "latest",
+    page: 5,
+    size: 30,
+  }));
+  resolveSave(snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["GOODS"],
+  }, { version: 2 }));
+
+  assert.equal(await mutation, true);
+  assert.deepEqual(subject.getState().urlState, url({
+    view: "RESULT",
+    keyword: "latest",
+    page: 1,
+    size: 30,
+  }));
+  subject.dispose();
+});
+
+test("search-condition reset clears keyword only after Backend success", async () => {
+  let resetFails = true;
+  const initialUrl = url({ keyword: "소방", page: 4 });
+  const subject = controller(dependencies({
+    resetFilter: async () => {
+      if (resetFails) throw new Error("failed");
+      return snapshot(emptyPersonalBidNoticeFilter(), { version: 2 });
+    },
+  }), initialUrl);
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+
+  assert.equal(await subject.reset(true), false);
+  assert.equal(subject.getState().urlState.keyword, "소방");
+  assert.equal(subject.getState().urlState.page, 4);
+
+  resetFails = false;
+  assert.equal(await subject.reset(true), true);
+  assert.equal(subject.getState().urlState.keyword, undefined);
+  assert.equal(subject.getState().urlState.page, 1);
+  subject.dispose();
+});

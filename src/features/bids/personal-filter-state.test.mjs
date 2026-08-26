@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  buildPublicBidListQuery,
+  defaultPublicBidListSort,
+  emptyExplicitPersonalBidNoticeFilter,
+  emptyPersonalBidNoticeFilter,
+  mergePersonalFilter,
+  readPublicBidListUrlState,
+  serializePublicBidListUrlState,
+} from "./personal-filter-state.ts";
+
+function url(overrides = {}) {
+  const view = overrides.view ?? "ALL";
+  return {
+    view,
+    sort: overrides.sort ?? defaultPublicBidListSort(view),
+    page: 1,
+    size: 10,
+    explicitFilter: emptyExplicitPersonalBidNoticeFilter(),
+    ...overrides,
+  };
+}
+
+function snapshot(filter, overrides = {}) {
+  return {
+    source: "SAVED",
+    version: 4,
+    canImportCompany: true,
+    filter,
+    ...overrides,
+  };
+}
+
+test("URL explicit fields override only their matching personal values", () => {
+  const personal = {
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["GOODS"],
+    regionCodes: ["30"],
+    industryCodes: ["0037"],
+    dateType: "BID_CLOSE",
+    dateFrom: "2026-08-01",
+    jointContract: "AVAILABLE",
+  };
+  const explicit = {
+    fields: ["bidTypes", "regionCodes", "dateFrom"],
+    filter: {
+      ...emptyPersonalBidNoticeFilter(),
+      bidTypes: ["SERVICE"],
+      regionCodes: [],
+      dateFrom: "2026-08-10",
+    },
+  };
+
+  assert.deepEqual(mergePersonalFilter(explicit, snapshot(personal)), {
+    ...personal,
+    bidTypes: ["SERVICE"],
+    regionCodes: [],
+    dateFrom: "2026-08-10",
+  });
+});
+
+test("SAVED empty is authoritative and never falls back to company defaults", () => {
+  const savedEmpty = snapshot(emptyPersonalBidNoticeFilter(), {
+    source: "SAVED",
+    version: 8,
+    canImportCompany: true,
+  });
+
+  assert.deepEqual(
+    mergePersonalFilter(emptyExplicitPersonalBidNoticeFilter(), savedEmpty),
+    emptyPersonalBidNoticeFilter(),
+  );
+  assert.equal(savedEmpty.source, "SAVED");
+  assert.equal(savedEmpty.version, 8);
+});
+
+test("tab, keyword, page, and size stay URL-only while filter builds Backend query", () => {
+  const query = buildPublicBidListQuery(
+    url({ view: "CLOSING_SOON", keyword: "학교", page: 3, size: 20 }),
+    snapshot({
+      ...emptyPersonalBidNoticeFilter(),
+      bidTypes: ["CONSTRUCTION"],
+      regionCodes: ["11"],
+    }),
+  );
+
+  assert.equal(query.view, "CLOSING_SOON");
+  assert.equal(query.keyword, "학교");
+  assert.equal(query.page, 3);
+  assert.equal(query.size, 20);
+  assert.deepEqual(query.bidTypes, ["CONSTRUCTION"]);
+  assert.deepEqual(query.regionCodes, ["11"]);
+  assert.equal("allowedIndustryCodes" in query, false);
+});
+
+test("Backend defaults are never automatically serialized into the URL", () => {
+  const companyDefault = snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    bidTypes: ["GOODS"],
+    regionCodes: ["30"],
+    industryCodes: ["0037"],
+  }, { source: "COMPANY_DEFAULT", version: null });
+  const initialUrl = url({ keyword: "환경", page: 2 });
+
+  const effective = buildPublicBidListQuery(initialUrl, companyDefault);
+  const serialized = serializePublicBidListUrlState(initialUrl);
+
+  assert.deepEqual(effective.bidTypes, ["GOODS"]);
+  assert.equal(serialized.get("keyword"), "환경");
+  assert.equal(serialized.get("page"), "2");
+  assert.equal(serialized.has("bidTypes"), false);
+  assert.equal(serialized.has("regionCodes"), false);
+  assert.equal(serialized.has("industryCodes"), false);
+});
+
+test("RESULT keeps the saved date range but omits its non-result dateType", () => {
+  const effective = buildPublicBidListQuery(
+    url({ view: "RESULT" }),
+    snapshot({
+      ...emptyPersonalBidNoticeFilter(),
+      dateType: "BID_CLOSE",
+      dateFrom: "2026-08-01",
+      dateTo: "2026-08-31",
+    }),
+  );
+
+  assert.equal(effective.dateType, undefined);
+  assert.equal(effective.dateFrom, "2026-08-01");
+  assert.equal(effective.dateTo, "2026-08-31");
+  assert.equal(readPublicBidListUrlState(new URLSearchParams("view=RESULT")).view, "RESULT");
+});
+
+test("CLOSING_SOON always uses the Backend seven-day window and ignores saved dates", () => {
+  const effective = buildPublicBidListQuery(
+    url({ view: "CLOSING_SOON" }),
+    snapshot({
+      ...emptyPersonalBidNoticeFilter(),
+      dateType: "BID_CLOSE",
+      dateFrom: "2026-01-01",
+      dateTo: "2026-12-31",
+    }),
+  );
+  assert.equal(effective.dateType, undefined);
+  assert.equal(effective.dateFrom, undefined);
+  assert.equal(effective.dateTo, undefined);
+});
+
+test("an explicitly empty URL collection remains distinguishable from an absent field", () => {
+  const explicitEmpty = url({
+    explicitFilter: {
+      fields: ["regionCodes"],
+      filter: emptyPersonalBidNoticeFilter(),
+    },
+  });
+
+  const params = serializePublicBidListUrlState(explicitEmpty);
+  assert.equal(params.has("regionCodes"), true);
+  assert.equal(params.get("regionCodes"), "");
+});
+
+test("URL parser records only actually present filter keys and keeps URL-only values separate", () => {
+  const params = new URLSearchParams();
+  params.set("view", "CLOSING_SOON");
+  params.set("keyword", "  소방  ");
+  params.set("page", "2");
+  params.set("size", "20");
+  params.append("bidTypes", "GOODS");
+  params.append("regionCodes", "");
+  params.set("regionOnly", "false");
+
+  const parsed = readPublicBidListUrlState(params);
+  assert.equal(parsed.view, "CLOSING_SOON");
+  assert.equal(parsed.keyword, "소방");
+  assert.equal(parsed.page, 2);
+  assert.equal(parsed.size, 20);
+  assert.deepEqual(parsed.explicitFilter.fields, [
+    "bidTypes",
+    "regionCodes",
+    "regionOnly",
+  ]);
+  assert.deepEqual(parsed.explicitFilter.filter.bidTypes, ["GOODS"]);
+  assert.deepEqual(parsed.explicitFilter.filter.regionCodes, []);
+  assert.equal(parsed.explicitFilter.filter.regionOnly, false);
+  assert.equal(parsed.explicitFilter.fields.includes("industryCodes"), false);
+});
+
+test("URL parser rejects unsupported runtime values", () => {
+  assert.throws(
+    () => readPublicBidListUrlState(new URLSearchParams("view=RECOMMENDED")),
+    /view/,
+  );
+  assert.throws(
+    () => readPublicBidListUrlState(new URLSearchParams("bidTypes=UNKNOWN")),
+    /bidTypes/,
+  );
+  assert.throws(
+    () => readPublicBidListUrlState(new URLSearchParams("regionOnly=yes")),
+    /regionOnly/,
+  );
+});
+
+test("sort is URL-only, restores allowed values, and rejects a view mismatch", () => {
+  const parsed = readPublicBidListUrlState(
+    new URLSearchParams("sort=bidCloseAt%2Casc"),
+  );
+  assert.equal(parsed.sort, "bidCloseAt,asc");
+  assert.equal(buildPublicBidListQuery(parsed, null).sort, "bidCloseAt,asc");
+  assert.equal(
+    serializePublicBidListUrlState(parsed).get("sort"),
+    "bidCloseAt,asc",
+  );
+  assert.equal(
+    readPublicBidListUrlState(new URLSearchParams("view=RESULT")).sort,
+    "openAt,desc",
+  );
+  assert.throws(
+    () => readPublicBidListUrlState(
+      new URLSearchParams("view=RESULT&sort=bidCloseAt%2Casc"),
+    ),
+    /sort/,
+  );
+  assert.throws(
+    () => readPublicBidListUrlState(
+      new URLSearchParams("sort=estimatedPrice%2Cdesc"),
+    ),
+    /sort/,
+  );
+});

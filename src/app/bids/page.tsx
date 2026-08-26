@@ -2,15 +2,19 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { BidListClient } from "@/components/bids/bid-list-client";
-import { readBidListState } from "@/components/bids/bid-list-model";
-import { getBidFilterOptions, getBidList } from "@/data/bids/server";
+import { BidListServerError } from "@/components/bids/bid-list-server-error";
+import { getBidList, getBidRegions } from "@/data/bids/server";
+import {
+  buildPublicBidListQuery,
+  readPublicBidListUrlState,
+} from "@/features/bids/personal-filter-state";
 import { createPublicPageMetadata } from "@/lib/metadata";
 
 type BidListPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = createPublicPageMetadata({
   title: "입찰공고 리스트",
@@ -28,17 +32,28 @@ export default function BidListPage({ searchParams }: BidListPageProps) {
 }
 
 async function BidListContent({ searchParams }: BidListPageProps) {
-  const state = readBidListState(toUrlSearchParams(await searchParams));
-  const [result, filterOptions] = await Promise.all([
-    getBidList(state),
-    getBidFilterOptions(),
+  const initialUrlState = readPublicBidListUrlState(
+    toUrlSearchParams(await searchParams),
+  );
+  // SSR은 인증 쿠키를 읽지 않고 URL에 명시된 공개 조건만으로 첫 목록을 그린다.
+  const initialQuery = buildPublicBidListQuery(initialUrlState, null);
+  const [list, regionResult] = await Promise.all([
+    getBidList(initialQuery).catch(() => null),
+    getBidRegions().then(
+      (regions) => ({ regions, failed: false }),
+      () => ({ regions: [], failed: true }),
+    ),
   ]);
+
+  if (!list) return <BidListServerError />;
 
   return (
     <BidListClient
-      filterOptions={filterOptions}
-      result={result}
-      state={state}
+      initialQuery={initialQuery}
+      initialResult={list}
+      initialUrlState={initialUrlState}
+      regionError={regionResult.failed}
+      regions={regionResult.regions}
     />
   );
 }
@@ -47,14 +62,11 @@ function toUrlSearchParams(
   values: Record<string, string | string[] | undefined>,
 ) {
   const searchParams = new URLSearchParams();
-
   Object.entries(values).forEach(([key, value]) => {
-    const firstValue = Array.isArray(value) ? value[0] : value;
-
-    if (firstValue !== undefined) {
-      searchParams.set(key, firstValue);
-    }
+    const entries = Array.isArray(value) ? value : [value];
+    entries.forEach((entry) => {
+      if (entry !== undefined) searchParams.append(key, entry);
+    });
   });
-
   return searchParams;
 }
