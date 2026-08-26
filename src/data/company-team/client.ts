@@ -1,7 +1,10 @@
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
   CompanyPermissionDefinitionResponse,
+  CompanyMembershipMutationResponse,
   CompanyPositionResponse,
+  CompanyTeamMemberResponse,
+  CompanyTeamMemberPageResponse,
   DeletedCompanyPositionResponse,
 } from "./api-types";
 
@@ -60,6 +63,50 @@ export function getCompanyPositions(
   return request(accessToken, positionsPath(companyId));
 }
 
+export function getCompanyMembers(
+  accessToken: string,
+  companyId: number,
+  page: number,
+  size: number,
+): Promise<CompanyTeamMemberPageResponse> {
+  const query = new URLSearchParams({ page: String(page), size: String(size) });
+  return request(accessToken, `/api/v1/companies/${companyId}/members?${query.toString()}`);
+}
+
+export function getCompanyMember(
+  accessToken: string,
+  companyId: number,
+  membershipId: number,
+): Promise<CompanyTeamMemberResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/members/${membershipId}`);
+}
+
+export function changeCompanyMembershipPermissions(
+  accessToken: string,
+  membershipId: number,
+  expectedVersion: number,
+  permissionCodes: readonly string[],
+): Promise<CompanyMembershipMutationResponse> {
+  return request(
+    accessToken,
+    `/api/v1/company-memberships/${membershipId}/permissions`,
+    jsonRequest("PATCH", { expectedVersion, permissionCodes }),
+  );
+}
+
+export function changeCompanyMembershipPosition(
+  accessToken: string,
+  membershipId: number,
+  expectedVersion: number,
+  positionId: number,
+): Promise<CompanyMembershipMutationResponse> {
+  return request(
+    accessToken,
+    `/api/v1/company-memberships/${membershipId}/position`,
+    jsonRequest("PATCH", { expectedVersion, positionId }),
+  );
+}
+
 export function createCompanyPosition(
   accessToken: string,
   companyId: number,
@@ -98,4 +145,12 @@ export function deleteCompanyPosition(
     `${positionsPath(companyId)}/${positionId}?${query.toString()}`,
     { method: "DELETE" },
   );
+}
+
+function jsonRequest(method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
 }

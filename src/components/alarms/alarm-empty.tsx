@@ -26,7 +26,7 @@ export function AlarmEmpty({ focusRef }: AlarmEmptyProps) {
             사장님! 아직 소식이 오지 않았어요!
           </h1>
           <p className="type-body-3 text-grayscale-600">
-            메이트의 소식, 입찰 알림이 오면
+            회사 소속 신청이나 팀원 초대 소식이 오면
             <br />
             사장님에게 소식을 바로 알려드릴게요!
           </p>

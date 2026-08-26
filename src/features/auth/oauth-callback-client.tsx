@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import { AuthApiError, completeGoogleOAuthSession } from "@/data/auth/client";
-import { sanitizeLocalNextPath } from "@/lib/auth-redirect";
+import { resolvePostAuthPath } from "@/lib/auth-redirect";
 import { getAuthErrorMessage } from "./auth-error-message";
 import { useAuthSession } from "./session/auth-session-provider";
 
@@ -13,11 +13,6 @@ type OAuthCallbackClientProps = {
   readonly returnTo: string;
   readonly errorCode?: string;
 };
-
-function postAuthPath(returnTo: string): string {
-  const safePath = sanitizeLocalNextPath(returnTo);
-  return safePath.startsWith("/auth") ? "/bids" : safePath;
-}
 
 let completionPromise: ReturnType<typeof completeGoogleOAuthSession> | null = null;
 
@@ -42,7 +37,7 @@ export function OAuthCallbackClient({
       .then((authentication) => {
         if (!active) return;
         acceptAuthentication(authentication);
-        router.replace(postAuthPath(returnTo));
+        router.replace(resolvePostAuthPath(returnTo));
       })
       .catch((error: unknown) => {
         if (!active) return;

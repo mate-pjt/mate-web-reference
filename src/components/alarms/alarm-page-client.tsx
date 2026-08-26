@@ -1,168 +1,151 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { InfoIcon, UpArrowIcon } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { showToast } from "@/components/ui/toast";
-import { mockAlarms } from "@/mocks/alarms";
-import type { AlarmNotification } from "@/types/alarm";
+import { Button, ButtonLink } from "@/components/ui/button";
+import type {
+  AccountNotificationPageResponse,
+  AccountNotificationResponse,
+} from "@/data/notifications/api-types";
+import {
+  AccountNotificationApiError,
+  getMyNotifications,
+  markMyNotificationRead,
+} from "@/data/notifications/client";
+import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
 import { AlarmEmpty } from "./alarm-empty";
 import { AlarmListItem } from "./alarm-list-item";
 
-type PendingFocusTarget = "edit" | "empty-state" | "select-all";
+const PAGE_SIZE = 20;
 
 export function AlarmPageClient() {
-  const [alarms, setAlarms] = useState<AlarmNotification[]>(() =>
-    mockAlarms.map((alarm) => ({ ...alarm })),
-  );
-  const [editing, setEditing] = useState(false);
-  const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
-  const editButtonRef = useRef<HTMLButtonElement>(null);
-  const emptyStateRef = useRef<HTMLElement>(null);
-  const pendingFocusTargetRef = useRef<PendingFocusTarget | null>(null);
-  const selectAllButtonRef = useRef<HTMLButtonElement>(null);
+  const { authentication, status } = useAuthSession();
+  const [notifications, setNotifications] = useState<readonly AccountNotificationResponse[]>([]);
+  const [pageResult, setPageResult] = useState<AccountNotificationPageResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [readPendingId, setReadPendingId] = useState<number | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+
+  const load = useCallback(async (page: number, append: boolean) => {
+    if (!authentication) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const next = await getMyNotifications(authentication.accessToken, page, PAGE_SIZE);
+      setPageResult(next);
+      setNotifications((current) => append ? mergeNotifications(current, next.content) : next.content);
+    } catch (cause) {
+      setLoadError(notificationErrorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [authentication]);
 
   useEffect(() => {
-    const pendingTarget = pendingFocusTargetRef.current;
+    if (status !== "authenticated" || !authentication) return;
+    setNotifications([]);
+    setPageResult(null);
+    void load(0, false);
+  }, [authentication, load, status]);
 
-    if (!pendingTarget) {
-      return;
+  async function markRead(notificationId: number) {
+    if (!authentication || readPendingId !== null) return;
+    setReadPendingId(notificationId);
+    setReadError(null);
+    try {
+      const updated = await markMyNotificationRead(authentication.accessToken, notificationId);
+      setNotifications((current) => current.map((item) => item.notificationId === updated.notificationId ? updated : item));
+      setPageResult((current) => current ? { ...current, unreadCount: Math.max(0, current.unreadCount - 1) } : current);
+    } catch (cause) {
+      setReadError(notificationErrorMessage(cause));
+    } finally {
+      setReadPendingId(null);
     }
+  }
 
-    const targetElement =
-      pendingTarget === "select-all"
-        ? selectAllButtonRef.current
-        : pendingTarget === "edit"
-          ? editButtonRef.current
-          : emptyStateRef.current;
-
-    if (targetElement) {
-      targetElement.focus();
-      pendingFocusTargetRef.current = null;
-    }
-  }, [alarms.length, editing]);
-
-  function markAsRead(alarmId: string) {
-    setAlarms((currentAlarms) =>
-      currentAlarms.map((alarm) => (alarm.id === alarmId ? { ...alarm, unread: false } : alarm)),
+  if (status === "loading") return <CenteredState label="받은 소식을 확인하고 있어요." loading />;
+  if (status !== "authenticated" || !authentication) {
+    return (
+      <CenteredState label="받은 소식을 확인하려면 Google 로그인이 필요해요.">
+        <ButtonLink href="/auth?returnTo=/alarms" size="lg">Google 로그인</ButtonLink>
+      </CenteredState>
     );
   }
-
-  function updateSelection(alarmId: string, selected: boolean) {
-    setSelectedAlarmIds((currentIds) =>
-      selected ? [...currentIds, alarmId] : currentIds.filter((id) => id !== alarmId),
-    );
+  if (!pageResult && loading) return <CenteredState label="받은 소식을 불러오고 있어요." loading />;
+  if (!pageResult && loadError) {
+    return <CenteredState label={loadError}><Button onClick={() => void load(0, false)} size="lg">다시 불러오기</Button></CenteredState>;
   }
-
-  function enterEditMode() {
-    pendingFocusTargetRef.current = "select-all";
-    setSelectedAlarmIds([]);
-    setEditing(true);
-  }
-
-  function finishEditing() {
-    pendingFocusTargetRef.current = "edit";
-    setSelectedAlarmIds([]);
-    setEditing(false);
-  }
-
-  function selectAll() {
-    setSelectedAlarmIds(alarms.map((alarm) => alarm.id));
-  }
-
-  function deleteSelectedAlarms() {
-    if (selectedAlarmIds.length === 0) {
-      return;
-    }
-
-    pendingFocusTargetRef.current =
-      selectedAlarmIds.length === alarms.length ? "empty-state" : "edit";
-    setAlarms((currentAlarms) => currentAlarms.filter((alarm) => !selectedAlarmIds.includes(alarm.id)));
-    setSelectedAlarmIds([]);
-    setEditing(false);
-    showToast("선택한 소식을 삭제했어요!");
-  }
+  if (!pageResult) return <CenteredState label="받은 소식을 불러오고 있어요." loading />;
+  if (pageResult && notifications.length === 0) return <AlarmEmpty />;
 
   return (
-    <>
-      {alarms.length === 0 ? (
-        <AlarmEmpty focusRef={emptyStateRef} />
-      ) : (
-        <section
-          aria-labelledby="alarm-page-title"
-          className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-4 pb-24 pt-[30px] sm:px-6 xl:px-0"
-          id="alarms-page-top"
-        >
-          <header className="flex flex-col items-start p-2">
-            <div className="flex flex-col gap-2.5">
-              <h1 className="type-heading-1 text-grayscale-900" id="alarm-page-title">
-                메이트가 사장님의 소식을 가져왔어요!
-              </h1>
-              <p className="type-heading-10 text-grayscale-600">
-                메이트의 소식, 입찰 소식, 사장님의 모든 소식을 한 곳에서
-              </p>
-            </div>
-          </header>
+    <section aria-labelledby="alarm-page-title" className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-4 pb-24 pt-[30px] sm:px-6 xl:px-0" id="alarms-page-top">
+      <header className="flex flex-col items-start p-2">
+        <div className="flex flex-col gap-2.5">
+          <h1 className="type-heading-1 text-grayscale-900" id="alarm-page-title">메이트가 사장님의 소식을 가져왔어요!</h1>
+          <p className="type-heading-10 text-grayscale-600">회사 소속 신청과 팀원 초대 소식을 한 곳에서 확인해요.</p>
+        </div>
+      </header>
 
-          <div className="flex flex-col gap-6">
-            {editing ? (
-              <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-3">
-                <Button onClick={selectAll} ref={selectAllButtonRef} variant="outline">
-                  전체선택
-                </Button>
-                <div className="flex items-center gap-2">
-                  <Button
-                    disabled={selectedAlarmIds.length === 0}
-                    onClick={deleteSelectedAlarms}
-                    variant="danger"
-                  >
-                    삭제
-                  </Button>
-                  <Button onClick={finishEditing}>완료</Button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-3">
-                <p className="type-body-7 flex items-center gap-2 text-grayscale-600">
-                  <InfoIcon className="size-5 shrink-0" aria-hidden />
-                  받은 소식은 7일이 지나면 자동으로 사라져요.
-                </p>
-                <Button onClick={enterEditMode} ref={editButtonRef} variant="tertiary">
-                  편집
-                </Button>
-              </div>
-            )}
+      <div className="flex flex-col gap-6">
+        <p className="type-body-7 flex items-center gap-2 text-grayscale-600">
+          <InfoIcon className="size-5 shrink-0" aria-hidden />
+          읽지 않은 회사 소식이 {pageResult?.unreadCount ?? 0}개 있습니다.
+        </p>
 
-            <ul aria-label="받은 소식" className="flex flex-col">
-              {alarms.map((alarm, index) => (
-                <li key={alarm.id}>
-                  <AlarmListItem
-                    alarm={alarm}
-                    editing={editing}
-                    index={index}
-                    onRead={markAsRead}
-                    onSelectedChange={updateSelection}
-                    selected={selectedAlarmIds.includes(alarm.id)}
-                  />
-                </li>
-              ))}
-            </ul>
+        {readError ? <p aria-live="polite" className="rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">{readError}</p> : null}
+        <ul aria-label="받은 소식" className="flex flex-col">
+          {notifications.map((notification, index) => (
+            <li key={notification.notificationId}>
+              <AlarmListItem
+                index={index}
+                notification={notification}
+                onRead={(notificationId) => void markRead(notificationId)}
+                pending={readPendingId === notification.notificationId}
+              />
+            </li>
+          ))}
+        </ul>
+
+        {loadError ? <p aria-live="polite" className="text-center type-body-8 text-[#c63f3f]">{loadError}</p> : null}
+        {pageResult && pageResult.page + 1 < pageResult.totalPages ? (
+          <div className="flex justify-center">
+            <Button disabled={loading} onClick={() => void load(pageResult.page + 1, true)} variant="outline">
+              {loading ? "불러오는 중" : "소식 더 보기"}
+            </Button>
           </div>
+        ) : null}
+      </div>
 
-          {alarms.length >= 4 && (
-            <a
-              aria-label="알림 페이지 맨 위로 이동"
-              className="fixed bottom-[50px] right-[50px] hidden size-16 items-center justify-center rounded-full bg-grayscale-800 text-white sm:inline-flex"
-              href="#alarms-page-top"
-            >
-              <UpArrowIcon className="size-8" aria-hidden />
-            </a>
-          )}
-        </section>
-      )}
+      {notifications.length >= 4 ? (
+        <a aria-label="알림 페이지 맨 위로 이동" className="fixed bottom-[50px] right-[50px] hidden size-16 items-center justify-center rounded-full bg-grayscale-800 text-white sm:inline-flex" href="#alarms-page-top">
+          <UpArrowIcon className="size-8" aria-hidden />
+        </a>
+      ) : null}
+    </section>
+  );
+}
 
-    </>
+function mergeNotifications(current: readonly AccountNotificationResponse[], next: readonly AccountNotificationResponse[]): readonly AccountNotificationResponse[] {
+  const byId = new Map(current.map((item) => [item.notificationId, item]));
+  next.forEach((item) => byId.set(item.notificationId, item));
+  return [...byId.values()];
+}
+
+function notificationErrorMessage(error: unknown): string {
+  if (!(error instanceof AccountNotificationApiError)) return "받은 소식을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  return error.message;
+}
+
+function CenteredState({ children, label, loading = false }: { readonly children?: React.ReactNode; readonly label: string; readonly loading?: boolean }) {
+  return (
+    <section className="mx-auto mt-16 w-full max-w-[560px] rounded-2xl bg-grayscale-50 px-8 py-12 text-center">
+      {loading ? <span aria-hidden className="mx-auto mb-5 block size-9 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400" /> : null}
+      <p className="type-body-6 text-grayscale-700">{label}</p>
+      {children ? <div className="mt-6">{children}</div> : null}
+    </section>
   );
 }

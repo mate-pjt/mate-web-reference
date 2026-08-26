@@ -206,6 +206,15 @@ test("member editor renders Backend category, leaf, description and preset witho
       ["/api/v1/companies/77/positions", "/api/v1/company-permission-definitions"].sort(),
     );
 
+    await click(button("뷰어"));
+    assert.match(document.body.textContent, /현재 뷰어/);
+
+    await click(document.querySelector("button[aria-label='Backend 전용 직원 초대']"));
+    assert.match(document.body.textContent, /현재 대리인/);
+
+    await click(document.querySelector("button[aria-label='Backend 관리']"));
+    assert.match(document.body.textContent, /현재 관리자/);
+
     await click(document.querySelector("button[aria-label='직급']"));
     assert.doesNotMatch(document.body.textContent, /대표자/);
     assert.match(document.body.textContent, /대리/);
