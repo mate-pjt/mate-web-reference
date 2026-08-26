@@ -46,16 +46,24 @@ import {
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-type Phase = "select" | "uploading" | "processing" | "confirmation" | "error" | "complete";
+type Phase =
+  | "select"
+  | "uploading"
+  | "processing"
+  | "confirmation"
+  | "already-verified"
+  | "error"
+  | "complete";
 type Recovery = "upload" | "status" | null;
 
 export function CompanyDocumentRegistrationAccess() {
   return (
     <CompanyOnboardingAccess>
-      {({ accessToken, accountId }) => (
+      {({ accessToken, accountId, refreshAuthentication }) => (
         <CompanyDocumentRegistrationClient
           accessToken={accessToken}
           accountId={accountId}
+          refreshAuthentication={refreshAuthentication}
           key={accountId}
         />
       )}
@@ -66,9 +74,11 @@ export function CompanyDocumentRegistrationAccess() {
 export function CompanyDocumentRegistrationClient({
   accessToken,
   accountId,
+  refreshAuthentication,
 }: {
   readonly accessToken: string;
   readonly accountId: number;
+  readonly refreshAuthentication: () => Promise<unknown>;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
@@ -103,10 +113,23 @@ export function CompanyDocumentRegistrationClient({
     setNotice(null);
 
     if (next.status === "COMPANY_CONFIRMATION_REQUIRED" && next.proposalId) {
-      const nextProposal = await getCompanyRegistrationProposal(accessToken, next.proposalId);
-      setProposal(nextProposal);
-      setSelectedPrimaryIndustry(null);
-      setPhase("confirmation");
+      try {
+        const nextProposal = await getCompanyRegistrationProposal(accessToken, next.proposalId);
+        setProposal(nextProposal);
+        setSelectedPrimaryIndustry(null);
+        setPhase("confirmation");
+      } catch (caught) {
+        if (
+          caught instanceof CompanyOnboardingApiError &&
+          caught.code === "COMPANY_ALREADY_VERIFIED"
+        ) {
+          clearCompanyDocumentBrowserState(window.sessionStorage);
+          setBrowserState(null);
+          setPhase("already-verified");
+          return;
+        }
+        throw caught;
+      }
       return;
     }
     if (next.status === "VERIFIED") {
@@ -337,8 +360,23 @@ export function CompanyDocumentRegistrationClient({
       setRegistrationResult(result);
       clearCompanyDocumentBrowserState(window.sessionStorage);
       setBrowserState(null);
+      try {
+        await refreshAuthentication();
+      } catch {
+        window.location.assign("/bids");
+        return;
+      }
       setPhase("complete");
     } catch (caught) {
+      if (
+        caught instanceof CompanyOnboardingApiError &&
+        caught.code === "COMPANY_ALREADY_VERIFIED"
+      ) {
+        clearCompanyDocumentBrowserState(window.sessionStorage);
+        setBrowserState(null);
+        setPhase("already-verified");
+        return;
+      }
       setRegistrationError(registrationErrorMessage(caught));
     } finally {
       setRegistering(false);
@@ -375,6 +413,19 @@ export function CompanyDocumentRegistrationClient({
       setRecovery("status");
       setPhase("error");
     }
+  }
+
+  if (phase === "already-verified") {
+    return (
+      <StatePanel
+        title="이미 Mate에 인증된 회사예요"
+        description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
+      >
+        <ButtonLink href="/auth/company/find" size="lg">
+          기존 회사에 소속 신청하기
+        </ButtonLink>
+      </StatePanel>
+    );
   }
 
   if (phase === "confirmation" && proposal) {
