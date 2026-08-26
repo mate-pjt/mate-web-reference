@@ -6,7 +6,6 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import type {
   CompanyDocumentProcessingResponse,
   CompanyRegistrationProposalResponse,
-  CompanyRegistrationSelection,
   IndustrySearchItemResponse,
   VerifiedCompanyRegistrationResponse,
 } from "@/data/company-onboarding/api-types";
@@ -39,7 +38,10 @@ import {
   requiresCompanyDocumentReupload,
 } from "@/data/company-onboarding/status";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
-import { CompanyRegistrationFlow } from "./company-registration-flow";
+import {
+  CompanyRegistrationFlow,
+  type CompanyRegistrationSubmission,
+} from "./company-registration-flow";
 
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -297,7 +299,7 @@ export function CompanyDocumentRegistrationClient({
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
-  async function registerCompany(selection: CompanyRegistrationSelection) {
+  async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
     const companyName = proposal.companyName ?? proposal.companyProfile.companyName;
     const primaryIndustryCode = selectedPrimaryIndustry?.code
@@ -380,6 +382,7 @@ export function CompanyDocumentRegistrationClient({
       <CompanyRegistrationFlow
         alternativeHref="/auth/company/register/business-number"
         alternativeLabel="사업자번호로 조회"
+        conflict={proposal.conflict}
         description="사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
         error={registrationError}
         onRestart={prepareReupload}
@@ -404,6 +407,30 @@ export function CompanyDocumentRegistrationClient({
   }
 
   if (phase === "complete") {
+    if (registrationResult?.conflict) {
+      const mergeCase = registrationResult.conflict;
+      const crossCompany = mergeCase.type === "CROSS_COMPANY";
+      return (
+        <StatePanel
+          title={crossCompany ? "새 인증 회사 등록이 완료됐어요" : "기존 회사 인증이 완료됐어요"}
+          description={crossCompany
+            ? "기존 회사의 구성원과 설정을 합칠지 확인해야 합니다."
+            : "기존 구성원의 직급과 권한을 확인해야 합니다."}
+        >
+          <ButtonLink
+            href={`/my/company-merge/${mergeCase.caseId}?companyId=${mergeCase.verifiedCompanyId}`}
+            size="lg"
+          >
+            {crossCompany ? "합치기 검토 확인하기" : "구성원 검토 확인하기"}
+          </ButtonLink>
+          {mergeCase.decisionDueAt ? (
+            <p className="mt-3 type-caption-3 text-grayscale-500">
+              요청 가능 기한 {formatDateTime(mergeCase.decisionDueAt)}
+            </p>
+          ) : null}
+        </StatePanel>
+      );
+    }
     return (
       <StatePanel
         title={registrationResult?.registrationMode === "CONVERTED"
@@ -520,6 +547,12 @@ export function CompanyDocumentRegistrationClient({
       </Button>
     </div>
   );
+}
+
+function formatDateTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 function registrationErrorMessage(caught: unknown): string {

@@ -1,0 +1,98 @@
+import type {
+  CompanyPermissionPreset,
+  CompanyPositionType,
+} from "@/data/company-team/api-types";
+
+export type CompanyMergeCaseType = "CROSS_COMPANY" | "IN_PLACE_MEMBER_REVIEW";
+export type CompanyMergeCaseStatus =
+  | "REVIEW_PENDING"
+  | "REJECTED"
+  | "APPEAL_SUBMITTED"
+  | "FINALIZED"
+  | "CLEANUP_PENDING"
+  | "CLEANUP_COMPLETED";
+export type CompanyMergeMemberDecision = "PENDING" | "APPROVED" | "REJECTED";
+export type CompanyMergeManualSettingsDecision = "PENDING" | "TRANSFER" | "SKIP" | "NOT_APPLICABLE";
+export type CompanyMergeRepresentativeApprovalState = "NOT_REQUIRED" | "REQUIRED" | "APPROVED";
+
+export type CompanyMergeCaseResponse = {
+  readonly caseId: number;
+  readonly type: CompanyMergeCaseType;
+  readonly status: CompanyMergeCaseStatus;
+  readonly verifiedCompanyId: number;
+  readonly verifiedCompanyName: string;
+  readonly sourceCompanyId: number;
+  readonly sourceCompanyName: string;
+  readonly revision: number;
+  readonly reviewRequested: boolean;
+  readonly requestMessage: string | null;
+  readonly manualSettingsDecision: CompanyMergeManualSettingsDecision;
+  readonly decisionDueAt: string | null;
+  readonly rejectedAt: string | null;
+  readonly appealDueAt: string | null;
+  readonly appealSubmittedAt: string | null;
+  readonly finalizedAt: string | null;
+  readonly finalizedMemberCount: number | null;
+  readonly cleanupStartedAt: string | null;
+  readonly cleanupCompletedAt: string | null;
+  readonly actions: CompanyMergeActionAvailabilityResponse;
+  readonly members: readonly CompanyMergeMemberDecisionResponse[];
+  readonly manualSettings: CompanyMergeManualSettingsResponse | null;
+};
+
+export type CompanyMergeActionAvailabilityResponse = {
+  readonly canRequest: boolean | null;
+  readonly canReview: boolean | null;
+  readonly canEditPosition: boolean | null;
+  readonly canManagePermissions: boolean | null;
+  readonly canAssignRepresentative: boolean | null;
+  readonly canDecideManualSettings: boolean | null;
+  readonly canApproveRepresentatives: boolean | null;
+  readonly canReject: boolean | null;
+  readonly canFinalize: boolean | null;
+  readonly canAppeal: boolean | null;
+  readonly canSubmitInquiry: boolean | null;
+  readonly representativeApprovalState: CompanyMergeRepresentativeApprovalState | null;
+};
+
+export type CompanyMergeMemberDecisionResponse = {
+  readonly sourceMembershipId: number;
+  readonly sourceAccountId: number;
+  readonly displayName: string;
+  readonly sourcePositionId: number;
+  readonly sourcePositionType: CompanyPositionType;
+  readonly sourcePositionName: string;
+  readonly sourcePermissions: readonly string[];
+  readonly decision: CompanyMergeMemberDecision;
+  readonly targetRepresentative: boolean | null;
+  readonly targetPositionId: number | null;
+  readonly targetPositionName: string | null;
+  readonly permissionPreset: CompanyPermissionPreset | null;
+  readonly extraPermissions: readonly string[];
+};
+
+export type CompanyMergeManualSettingsResponse = {
+  readonly userConfirmedIndustryCount: number;
+  readonly manualCapabilityCount: number;
+  readonly manualCertificationCount: number;
+  readonly hasBidNoticePreference: boolean;
+};
+
+export type CompanyMergeMemberDraftRequest = {
+  readonly representative: boolean;
+  readonly targetPositionId: number | null;
+  readonly targetPositionName: string | null;
+  readonly permissionPreset: CompanyPermissionPreset;
+  readonly extraPermissionCodes: readonly string[];
+};
+
+export type DecideCompanyMergeMemberRequest = {
+  readonly expectedRevision: number;
+  readonly decision: "APPROVE" | "REJECT";
+  readonly draft: CompanyMergeMemberDraftRequest | null;
+};
+
+export type DecideCompanyMergeMembersRequest = DecideCompanyMergeMemberRequest & {
+  readonly sourcePositionId: number | null;
+  readonly sourceMembershipIds: readonly number[];
+};
