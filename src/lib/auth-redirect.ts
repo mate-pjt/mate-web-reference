@@ -1,4 +1,5 @@
 const DEFAULT_AUTH_NEXT_PATH = "/bids";
+export const COMPANY_INVITATION_HANDOFF_PATH = "/auth/company/invitations";
 const LOCAL_URL_ORIGIN = "https://mate.local";
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
@@ -23,4 +24,10 @@ export function sanitizeLocalNextPath(value?: string): string {
   } catch {
     return DEFAULT_AUTH_NEXT_PATH;
   }
+}
+
+export function resolvePostAuthPath(returnTo?: string): string {
+  const safePath = sanitizeLocalNextPath(returnTo);
+  if (safePath === COMPANY_INVITATION_HANDOFF_PATH) return safePath;
+  return safePath.startsWith("/auth") ? DEFAULT_AUTH_NEXT_PATH : safePath;
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { sanitizeLocalNextPath } from "./auth-redirect.ts";
+import { resolvePostAuthPath, sanitizeLocalNextPath } from "./auth-redirect.ts";
 
 test("keeps an internal path with query and hash", () => {
   assert.equal(
@@ -19,4 +19,11 @@ test("falls back for missing or external redirect targets", () => {
 test("falls back for backslash and control character targets", () => {
   assert.equal(sanitizeLocalNextPath("/\\evil.example"), "/bids");
   assert.equal(sanitizeLocalNextPath("/bids\u0000?view=recommended"), "/bids");
+});
+
+test("post-auth navigation permits only the fixed invitation handoff among auth routes", () => {
+  assert.equal(resolvePostAuthPath("/auth/company/invitations"), "/auth/company/invitations");
+  assert.equal(resolvePostAuthPath("/auth/company/invitations?token=secret"), "/bids");
+  assert.equal(resolvePostAuthPath("/auth/signup"), "/bids");
+  assert.equal(resolvePostAuthPath("/bids?page=2"), "/bids?page=2");
 });

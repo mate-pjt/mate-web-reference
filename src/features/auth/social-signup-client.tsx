@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CheckboxSquare } from "@/components/ui/checkbox";
@@ -15,6 +16,10 @@ import {
   completeSocialSignup,
   getCurrentSocialSignup,
 } from "@/data/auth/client";
+import {
+  COMPANY_INVITATION_HANDOFF_PATH,
+  resolvePostAuthPath,
+} from "@/lib/auth-redirect";
 import { getAuthErrorMessage } from "./auth-error-message";
 import { useAuthSession } from "./session/auth-session-provider";
 
@@ -59,6 +64,7 @@ export function SocialSignupClient({
   returnTo,
   errorCode,
 }: SocialSignupClientProps) {
+  const router = useRouter();
   const { acceptAuthentication } = useAuthSession();
   const [context, setContext] = useState<SocialSignupContextResponse | null>(null);
   const [loadingError, setLoadingError] = useState<string | null>(
@@ -155,6 +161,10 @@ export function SocialSignupClient({
           .map(({ code, version }) => ({ code, version })),
       });
       acceptAuthentication(authentication);
+      if (resolvePostAuthPath(returnTo) === COMPANY_INVITATION_HANDOFF_PATH) {
+        router.replace(COMPANY_INVITATION_HANDOFF_PATH);
+        return;
+      }
       setCompleted(true);
     } catch (error: unknown) {
       setSubmitError(

@@ -29,6 +29,7 @@ type AuthSessionContextValue = {
   readonly acceptAuthentication: (
     authentication: AuthenticationResponse,
   ) => void;
+  readonly refreshAuthentication: () => Promise<AuthenticationResponse>;
   readonly logout: () => Promise<void>;
 };
 
@@ -131,14 +132,26 @@ function AuthSessionStateProvider({
     setStatus("unauthenticated");
   }, []);
 
+  const refreshAuthentication = useCallback(async () => {
+    const authentication = await refreshBrowserSession();
+    bootstrapPromise = Promise.resolve({
+      kind: "authenticated",
+      authentication,
+    });
+    setAuthentication(authentication);
+    setStatus("authenticated");
+    return authentication;
+  }, []);
+
   const value = useMemo<AuthSessionContextValue>(
     () => ({
       status,
       authentication,
       acceptAuthentication,
+      refreshAuthentication,
       logout,
     }),
-    [acceptAuthentication, authentication, logout, status],
+    [acceptAuthentication, authentication, logout, refreshAuthentication, status],
   );
 
   return (
