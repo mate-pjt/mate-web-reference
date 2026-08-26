@@ -105,6 +105,7 @@ export type PublicBidListRow = {
   readonly estimatedPrice: number | null;
   readonly legacyBasePrice: number | null;
   readonly baseAmountPublicationStatus: "UNCHECKED" | "PUBLISHED" | "RECHECK_EXHAUSTED";
+  readonly baseAmountCollectionState: BidNoticeSectionCollectionState | null;
   readonly aValueAcquisitionStatus:
     | "WAITING_BASE_AMOUNT"
     | "APPLICABILITY_UNKNOWN"

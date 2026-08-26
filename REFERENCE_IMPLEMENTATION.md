@@ -166,3 +166,40 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - controller 검증은 URL 우선순위, 명시적 빈 값, 저장/import/reset의 version 충돌, session 갱신과 요청 경합, 상세 `returnTo` 복원을 확인한다.
 - 화면 검증은 세 목록 표, Figma 금액 구간과 직접 입력, loading·empty·부분 수집·오류·재시도를 확인한다.
 - 추천 점수 표시, 모바일 전용 레이아웃, Admin과 제품 `mate-frontend` 변경은 이 참고 구현에 포함하지 않는다.
+
+## 사용자 공고 상세 (MAT-155)
+
+### 화면 route와 분류 진입
+
+- `/bids/{bidNoticeId}`는 공개 상세 API를 사용한다. 목록에서 전달한 `returnTo`는 `/bids` 내부 경로만 허용하며 검색·정렬 query를 보존한다.
+- 공사와 분류가 없는 물품·용역은 공고 단위 상세를 바로 표시한다. 실제 분류가 하나면 해당 `bidClsfcNo`로 자동 이동하되 제목에 분류 접미사를 붙이지 않는다.
+- 실제 분류가 둘 이상인데 `bidClsfcNo`가 없으면 상세값을 임의로 합치지 않고 분류 선택 화면을 먼저 표시한다. 선택 후에는 제목에 `[N분류]`를 붙이고 해당 분류의 기초금액·물품·개찰 결과를 조회한다.
+
+### 실제 Backend API
+
+- `GET /api/v1/bid-notices/{id}?bidClsfcNo=...`: 기본정보, 금액, 입찰 절차, 발주기관, 구조화된 참여 조건과 분류 catalog를 조회한다.
+- `GET /api/v1/bid-notices/{id}/purchase-items?bidClsfcNo=...`: 물품·용역의 선택 분류 품목을 조회한다.
+- `GET /api/v1/bid-notices/{id}/construction-capability-limits`: 공사 공고의 시공능력평가금액 제한을 조회한다.
+- `GET /api/v1/bid-notices/{id}/base-amounts?bidClsfcNo=...`: 선택 분류 또는 공고 단위 기초금액 상세를 조회한다.
+- `GET /api/v1/bid-notices/{id}/bid-results?bidClsfcNo=...`: 선택 분류의 개찰·낙찰 결과를 조회한다.
+- `GET /api/v1/bid-notices/{id}/attachments`: 첨부 목록과 미리보기 종류를 조회한다. `PDF`, `IMAGE`, `HWPX`, `SPREADSHEET`는 `/attachments/{attachmentId}/content?disposition=inline`, 모든 파일은 `disposition=attachment`를 사용한다.
+- `GET /api/v1/bid-notices/{id}/related-notices?bidClsfcNo=...&page=0&size=3`: 취소되지 않은 공고의 같은 업종·품목 최근공고를 조회하며 내부 유사도 점수는 표시하지 않는다.
+
+### 표시 상태와 책임 경계
+
+- Server Page는 숫자 ID·안전한 `returnTo`를 확인하고 공개 상세를 먼저 조회한 뒤 0/1/2+ 분류 진입만 결정한다.
+- 상세 본문은 Backend DTO를 표시 규칙으로 변환한다. 긴 자연어 자격사항은 표시하지 않고 참가 지역, 업종·대체 허용 업종, 시공능력 제한, PQ·현장설명·내역입찰·실적경쟁·제조제한·상호시장 진출처럼 구조화된 조건만 표시한다.
+- 품목·기초금액·결과·첨부·관련공고는 서로 독립적으로 조회한다. 한 section이 실패해도 나머지 상세는 유지하고 해당 section만 다시 시도한다.
+- 이전 정상값이 있으면 값을 유지하면서 `갱신 중` 또는 `확인 필요`를 함께 표시한다. 값이 없을 때는 미수집·처리 중을 `확인 중`, 원문 미제공을 `미공개`, 실패·불완전 입력을 `확인 필요`로 구분한다.
+
+### 실제 E2E 확인
+
+- 실제 나라장터 수집 데이터의 0분류 공고는 공고 단위 상세 한 건으로 표시됐다.
+- 실제 1분류 공고는 `bidClsfcNo=1`로 자동 진입했고 제목에 `[1분류]`가 붙지 않았다.
+- 실제 4분류 공고 `R26BK01650307`은 선택 전 1·2·3·4분류를 표시했다. 2분류 선택 시 URL과 제목에 분류 identity가 유지되고 여자학생복 품목이, 1분류에서는 남자학생복 품목이 조회됐다.
+- 실제 목록에서 상세로 이동한 뒤 `returnTo`로 검색어와 정렬이 복원됐다.
+- 실제 HWPX·XLSX·PDF 첨부의 inline endpoint가 각각 올바른 Content-Type과 `200`을 반환했으며 브라우저 console warning/error는 없었다.
+
+### 의도적으로 제외한 범위
+
+- 공고문 자연어 자격사항 분석, 추천 점수 노출, 입찰 참여 mutation, 제품 `mate-frontend` 변경은 포함하지 않는다.

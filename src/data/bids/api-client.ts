@@ -32,7 +32,7 @@ export async function fetchBidApiData(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(apiUrl(path), {
+    response = await fetch(buildBidApiUrl(path), {
       ...init,
       cache: "no-store",
       headers: {
@@ -79,7 +79,7 @@ export async function fetchBidApiData(
   return body.data;
 }
 
-function apiUrl(path: string): string {
+export function buildBidApiUrl(path: string): string {
   const baseUrl = process.env.NEXT_PUBLIC_MATE_API_BASE_URL ?? DEFAULT_API_BASE_URL;
   return `${baseUrl.replace(/\/$/, "")}${path}`;
 }

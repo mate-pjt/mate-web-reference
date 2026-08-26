@@ -1,107 +1,105 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+
+import { BidDetailClassificationSelector } from "@/components/bids/bid-detail-classification-selector";
+import { BidDetailView } from "@/components/bids/bid-detail-view";
+import { BidApiError } from "@/data/bids/api-client";
 import { getBidDetail } from "@/data/bids/server";
 import { createPublicPageMetadata } from "@/lib/metadata";
-import type { BidStatus } from "@/types/bid";
 
 type BidDetailPageProps = {
-  params: Promise<{
-    bidId: string;
+  readonly params: Promise<{ readonly bidId: string }>;
+  readonly searchParams: Promise<{
+    readonly bidClsfcNo?: string | string[];
+    readonly returnTo?: string | string[];
   }>;
 };
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
-export async function generateMetadata({
-  params,
-}: BidDetailPageProps): Promise<Metadata> {
-  const { bidId } = await params;
-  const bid = await getBidDetail(bidId);
+export const metadata: Metadata = createPublicPageMetadata({
+  title: "입찰공고 상세",
+  description: "입찰공고의 금액, 일정, 참여 조건과 첨부파일을 확인합니다.",
+  path: "/bids",
+});
 
-  if (!bid) {
-    return createPublicPageMetadata({
-      title: "입찰공고를 찾을 수 없습니다",
-      description: "요청한 입찰공고 상세 정보를 찾을 수 없습니다.",
-      path: `/bids/${bidId}`,
-    });
+export default async function BidDetailPage({ params, searchParams }: BidDetailPageProps) {
+  const [{ bidId: rawBidId }, query] = await Promise.all([params, searchParams]);
+  const bidNoticeId = Number(rawBidId);
+  if (!Number.isSafeInteger(bidNoticeId) || bidNoticeId < 1) notFound();
+
+  const requestedBidClsfcNo = singleValue(query.bidClsfcNo)?.trim() || undefined;
+  const returnTo = safeReturnTo(singleValue(query.returnTo));
+  const retryQuery = new URLSearchParams({ returnTo });
+  if (requestedBidClsfcNo) retryQuery.set("bidClsfcNo", requestedBidClsfcNo);
+  const retryHref = `/bids/${bidNoticeId}?${retryQuery.toString()}`;
+
+  let detail;
+  try {
+    detail = await getBidDetail(bidNoticeId, requestedBidClsfcNo);
+  } catch (error) {
+    if (error instanceof BidApiError && error.status === 404) notFound();
+    return <BidDetailLoadFailure retryHref={retryHref} returnTo={returnTo} />;
   }
 
-  return createPublicPageMetadata({
-    title: bid.title,
-    description: `${bid.organization}의 ${bid.category} 입찰공고입니다. ${bid.summary}`,
-    path: `/bids/${bid.id}`,
-  });
+  const classification = detail.classificationContext;
+
+  // 분류가 하나뿐인 물품·용역 공고는 사용자가 고르지 않아도 실제 분류 행으로 이동한다.
+  if (!requestedBidClsfcNo && classification.knownClassificationCount === 1) {
+    const onlyClassification = classification.classifications[0]?.bidClsfcNo;
+    if (onlyClassification) {
+      const nextQuery = new URLSearchParams({ bidClsfcNo: onlyClassification, returnTo });
+      redirect(`/bids/${bidNoticeId}?${nextQuery.toString()}`);
+    }
+  }
+
+  // 두 개 이상이면 분류마다 금액과 품목이 달라서 상세 조회 전에 선택을 받는다.
+  if (!requestedBidClsfcNo && classification.knownClassificationCount >= 2) {
+    return (
+      <BidDetailClassificationSelector
+        bidNoticeId={bidNoticeId}
+        detail={detail}
+        returnTo={returnTo}
+      />
+    );
+  }
+
+  return <BidDetailView detail={detail} returnTo={returnTo} />;
 }
 
-const statusLabel: Record<BidStatus, string> = {
-  open: "접수중",
-  "closing-soon": "마감임박",
-  closed: "마감",
-};
+function singleValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
-const currencyFormatter = new Intl.NumberFormat("ko-KR");
+function safeReturnTo(value: string | undefined): string {
+  if (!value || !value.startsWith("/bids") || value.startsWith("//")) return "/bids";
+  return value;
+}
 
-export default async function BidDetailPage({ params }: BidDetailPageProps) {
-  const { bidId } = await params;
-  const bid = await getBidDetail(bidId);
-
-  if (!bid) {
-    notFound();
-  }
-
+function BidDetailLoadFailure({
+  retryHref,
+  returnTo,
+}: {
+  readonly retryHref: string;
+  readonly returnTo: string;
+}) {
   return (
-    <article className="mx-auto w-full max-w-4xl px-6 py-10">
-      <Link className="text-sm font-semibold text-primary" href="/bids">
-        입찰공고 목록으로
-      </Link>
-
-      <header className="mt-6 border-b border-border pb-8">
-        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-          <span className="rounded-md bg-surface-muted px-2 py-1 font-semibold">
-            {statusLabel[bid.status]}
-          </span>
-          <span className="text-muted">{bid.category}</span>
-          <span className="text-muted">{bid.region}</span>
-        </div>
-        <h1 className="text-3xl font-semibold leading-tight">{bid.title}</h1>
-        <p className="mt-4 text-base leading-7 text-muted">{bid.summary}</p>
-      </header>
-
-      <dl className="mt-8 grid gap-4 rounded-lg border border-border bg-surface p-5 sm:grid-cols-2">
-        <div>
-          <dt className="text-sm text-muted">발주기관</dt>
-          <dd className="mt-1 font-semibold">{bid.organization}</dd>
-        </div>
-        <div>
-          <dt className="text-sm text-muted">사업예산</dt>
-          <dd className="mt-1 font-semibold">
-            {currencyFormatter.format(bid.budget)}원
-          </dd>
-        </div>
-        <div>
-          <dt className="text-sm text-muted">공고일</dt>
-          <dd className="mt-1 font-semibold">{bid.publishedAt}</dd>
-        </div>
-        <div>
-          <dt className="text-sm text-muted">마감일</dt>
-          <dd className="mt-1 font-semibold">{bid.closesAt}</dd>
-        </div>
-      </dl>
-
-      <section className="mt-8">
-        <h2 className="text-xl font-semibold">태그</h2>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {bid.tags.map((tag) => (
-            <span
-              className="rounded-md border border-border bg-surface px-3 py-1 text-sm"
-              key={tag}
-            >
-              {tag}
-            </span>
-          ))}
+    <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 py-16">
+      <section className="mx-auto max-w-[620px] rounded-[16px] border border-grayscale-200 bg-white p-8 text-center">
+        <h1 className="text-grayscale-900 type-heading-6">공고 정보를 불러오지 못했어요</h1>
+        <p className="mt-3 text-grayscale-600 type-body-7">
+          잠시 후 페이지를 새로고침하거나 목록에서 다시 선택해 주세요.
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <Link className="rounded-[8px] bg-grayscale-100 px-4 py-2 text-grayscale-700 type-body-2" href={returnTo}>
+            목록으로
+          </Link>
+          <Link className="rounded-[8px] bg-primary px-4 py-2 text-white type-body-2" href={retryHref}>
+            다시 시도
+          </Link>
         </div>
       </section>
-    </article>
+    </div>
   );
 }

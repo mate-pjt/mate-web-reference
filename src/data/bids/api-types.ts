@@ -52,6 +52,7 @@ export type BidNoticeSummaryApiResponse = {
     | "UNCHECKED"
     | "PUBLISHED"
     | "RECHECK_EXHAUSTED";
+  readonly baseAmountCollectionState: BidNoticeSectionCollectionStateApiResponse | null;
   readonly aValueAcquisitionStatus:
     | "WAITING_BASE_AMOUNT"
     | "APPLICABILITY_UNKNOWN"

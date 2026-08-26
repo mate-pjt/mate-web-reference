@@ -76,7 +76,7 @@ export function presentPublicBidListRow(
       : "-",
     publishedAt: formatDate(row.noticePublishedAt),
     bidCloseAt: formatDateTime(row.bidCloseAt),
-    baseAmount: formatAmount(row.row.baseAmount),
+    baseAmount: presentBaseAmount(row),
     estimatedPrice: formatAmount(row.estimatedPrice),
     resultOpenAt: formatDateTime(resultOpenAt),
     winnerName: result?.winnerName ?? presentResultStatus(result?.status),
@@ -198,6 +198,23 @@ function presentResultStatus(status?: BidResultStatus): string {
   if (status === "UNSUCCESSFUL") return "유찰";
   if (status === "REBID") return "재입찰";
   return "-";
+}
+
+function presentBaseAmount(row: PublicBidListRow): string {
+  if (row.row.baseAmount !== null) {
+    return appendCollectionState(
+      formatAmount(row.row.baseAmount),
+      row.baseAmountCollectionState,
+    );
+  }
+  const status = row.baseAmountCollectionState?.status;
+  if (status === "PENDING" || status === "PROCESSING" || status === "NOT_REQUESTED") {
+    return "확인 중";
+  }
+  if (status === "FAILED" || status === "PARTIALLY_FAILED") return "확인 필요";
+  if (row.baseAmountPublicationStatus === "UNCHECKED") return "미공개";
+  if (row.baseAmountPublicationStatus === "RECHECK_EXHAUSTED") return "확인 필요";
+  return "미공개";
 }
 
 function formatAmount(value: number | null): string {

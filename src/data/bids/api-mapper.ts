@@ -226,6 +226,10 @@ function mapBidNoticeRow(
       "baseAmountPublicationStatus",
       basePublicationStatuses,
     ),
+    baseAmountCollectionState: mapCollectionState(
+      item.baseAmountCollectionState,
+      `items[${index}].baseAmountCollectionState`,
+    ),
     aValueAcquisitionStatus: readEnum(item, "aValueAcquisitionStatus", aValueStatuses),
     lowerBoundRate: readNullableNumber(item, "lowerBoundRate"),
     lowerBoundRateStatus: readEnum(item, "lowerBoundRateStatus", lowerBoundStatuses),
