@@ -92,7 +92,7 @@ test("CLOSING_SOON rejects a caller-supplied date filter", () => {
       dateType: "BID_CLOSE",
       dateFrom: "2026-08-01",
     })),
-    /seven-day window/,
+    /three-day window/,
   );
 });
 

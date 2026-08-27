@@ -95,7 +95,7 @@ export function publicBidViewCopy(view: PublicBidListView): {
   if (view === "CLOSING_SOON") {
     return {
       title: "곧 마감되는 입찰공고",
-      description: "앞으로 7일 안에 마감되는 공고를 빠르게 확인해 보세요.",
+      description: "앞으로 3일 안에 마감되는 공고를 빠르게 확인해 보세요.",
       searchPlaceholder: "공고명, 공고번호, 발주기관으로 찾기",
     };
   }
