@@ -129,7 +129,7 @@ test("bid types toggle as a multi selection and a failed save keeps its draft op
   }
 });
 
-test("closing-soon hides the period control for its fixed seven-day window", () => {
+test("closing-soon hides the period control for its fixed three-day window", () => {
   resetDom();
   const root = createRoot(document.getElementById("root"));
   try {

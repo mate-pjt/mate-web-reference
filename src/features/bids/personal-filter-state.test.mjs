@@ -132,7 +132,7 @@ test("RESULT keeps the saved date range but omits its non-result dateType", () =
   assert.equal(readPublicBidListUrlState(new URLSearchParams("view=RESULT")).view, "RESULT");
 });
 
-test("CLOSING_SOON always uses the Backend seven-day window and ignores saved dates", () => {
+test("CLOSING_SOON always uses the Backend three-day window and ignores saved dates", () => {
   const effective = buildPublicBidListQuery(
     url({ view: "CLOSING_SOON" }),
     snapshot({

@@ -75,7 +75,7 @@ function validateQuery(query: PublicBidListQuery) {
     query.view === "CLOSING_SOON" &&
     (query.dateType || query.dateFrom || query.dateTo)
   ) {
-    throw new TypeError("CLOSING_SOON uses its fixed seven-day window");
+    throw new TypeError("CLOSING_SOON uses its fixed three-day window");
   }
   if (query.view !== "RESULT" && (query.dateFrom || query.dateTo) && !query.dateType) {
     throw new TypeError("dateType is required when a date range is set");
