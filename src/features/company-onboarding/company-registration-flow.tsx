@@ -9,6 +9,10 @@ import type {
   CompanyRegistrationSelection,
   IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
+import {
+  CompanyManualProfileEntry,
+  type CompanyManualProfile,
+} from "./company-manual-profile-entry";
 import { CompanyRegistrationConflictChoiceStep } from "./company-registration-conflict-choice";
 import { CompanyInformationConfirmation } from "./company-information-confirmation";
 import { CompanyPrimaryIndustrySelection } from "./company-primary-industry-selection";
@@ -19,6 +23,7 @@ type RegistrationStep = "BASIC" | "PUBLIC_PROFILE" | "PRIMARY_INDUSTRY" | "CONFL
 
 export type CompanyRegistrationSubmission = CompanyRegistrationSelection & {
   readonly conflictChoice?: CompanyRegistrationConflictChoice;
+  readonly manualProfile?: CompanyManualProfile;
 };
 
 type PrimaryIndustrySelection = {
@@ -28,6 +33,7 @@ type PrimaryIndustrySelection = {
 };
 
 export function CompanyRegistrationFlow({
+  allowManualProfile = false,
   conflict,
   description,
   error,
@@ -40,6 +46,7 @@ export function CompanyRegistrationFlow({
   restartLabel,
   submitting,
 }: {
+  readonly allowManualProfile?: boolean;
   readonly conflict?: CompanyRegistrationConflictResponse | null;
   readonly description: string;
   readonly error?: string | null;
@@ -54,7 +61,9 @@ export function CompanyRegistrationFlow({
 }) {
   const [step, setStep] = useState<RegistrationStep>("BASIC");
   const [conflictChoice, setConflictChoice] = useState<CompanyRegistrationConflictChoice | null>(null);
+  const [manualProfile, setManualProfile] = useState<CompanyManualProfile | null>(null);
   const registrationAvailable = Boolean(profile.companyName?.trim());
+  const manualProfileRequired = allowManualProfile && !registrationAvailable;
   const conflictRequired = conflict?.decisionRequired === true;
 
   function nextStepAfterProfile(): RegistrationStep {
@@ -111,8 +120,23 @@ export function CompanyRegistrationFlow({
         onSubmit={(selection) => onSubmit({
           ...selection,
           ...(conflictChoice ? { conflictChoice } : {}),
+          ...(manualProfile ? { manualProfile } : {}),
         })}
         submitting={submitting}
+      />
+    );
+  }
+
+  if (manualProfileRequired) {
+    return (
+      <CompanyManualProfileEntry
+        initialValue={manualProfile}
+        onConfirm={(value) => {
+          setManualProfile(value);
+          setStep("PUBLIC_PROFILE");
+        }}
+        onRestart={onRestart}
+        profile={profile}
       />
     );
   }
