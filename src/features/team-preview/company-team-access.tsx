@@ -15,8 +15,10 @@ const CompanyTeamContext = createContext<CompanyTeamSession | null>(null);
 
 export function CompanyTeamAccess({
   children,
+  returnTo = "/my/team",
 }: {
   readonly children: React.ReactNode;
+  readonly returnTo?: string;
 }) {
   const { authentication, status } = useAuthSession();
 
@@ -26,7 +28,7 @@ export function CompanyTeamAccess({
   if (status !== "authenticated" || !authentication) {
     return (
       <CenteredState label="회사 관리 화면을 보려면 Google 로그인이 필요해요.">
-        <ButtonLink href="/auth?returnTo=/my/team" size="lg">Google 로그인</ButtonLink>
+        <ButtonLink href={`/auth?returnTo=${encodeURIComponent(returnTo)}`} size="lg">Google 로그인</ButtonLink>
       </CenteredState>
     );
   }
