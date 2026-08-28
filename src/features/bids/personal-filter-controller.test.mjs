@@ -128,6 +128,39 @@ test("authenticated hydration fetches personal state once and refetches list onl
   sameSubject.dispose();
 });
 
+test("effect cleanup 중 중단된 hydration은 같은 인증 session으로 다시 시작한다", async () => {
+  let personalCalls = 0;
+  const company = snapshot({
+    ...emptyPersonalBidNoticeFilter(),
+    regionCodes: ["30230"],
+  }, { source: "COMPANY_DEFAULT", version: null });
+  const subject = controller(dependencies({
+    getFilter: async (_token, signal) => {
+      personalCalls += 1;
+      if (personalCalls > 1) return company;
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    },
+  }));
+  const session = { status: "authenticated", accountId: 7, accessToken: "token" };
+
+  const interrupted = subject.setSession(session);
+  await Promise.resolve();
+  subject.dispose();
+  await subject.setSession(session);
+  await interrupted;
+
+  assert.equal(personalCalls, 2);
+  assert.equal(subject.getState().personalStatus, "ready");
+  assert.deepEqual(subject.getState().committed.filter.regionCodes, ["30230"]);
+  subject.dispose();
+});
+
 test("a 401 reuses one refresh and retries with the refreshed provider token", async () => {
   const tokens = [];
   const accepted = [];

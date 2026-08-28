@@ -267,7 +267,13 @@ export class PersonalBidFilterController {
     this.personalAbort?.abort();
     this.listAbort?.abort();
     this.mutationAbort?.abort();
-    this.listeners.clear();
+    this.personalAbort = null;
+    this.listAbort = null;
+    this.mutationAbort = null;
+
+    // 개발 모드에서 effect가 정리된 뒤 같은 controller가 다시 연결될 수 있으므로
+    // 다음 session 전달을 새 연결로 인식하게 한다. listener 해제는 subscribe의 반환 함수가 맡는다.
+    this.session = { status: "loading" };
   }
 
   private async mutate(
