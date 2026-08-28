@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
 import { TeamMembershipRequestReviewConnected } from "@/features/team-preview/team-membership-request-review";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
 import { TeamSectionTabs } from "@/features/team-preview/team-section-tabs";
@@ -19,11 +18,9 @@ export default async function TeamMembershipRequestReviewPage({
   if (!Number.isSafeInteger(requestId) || requestId <= 0) notFound();
 
   return (
-    <TeamPreviewLayout current="requests">
+    <TeamPreviewLayout current="requests" returnTo={`/my/team/requests/${requestId}`}>
       <TeamSectionTabs current="requests" />
-      <CompanyTeamAccess>
-        <TeamMembershipRequestReviewConnected requestId={requestId} />
-      </CompanyTeamAccess>
+      <TeamMembershipRequestReviewConnected requestId={requestId} />
     </TeamPreviewLayout>
   );
 }

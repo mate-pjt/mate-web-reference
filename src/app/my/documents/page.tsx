@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import { CompanyDocumentBox } from "@/features/company-documents/company-document-box";
-import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
 import { noIndexRobots } from "@/lib/metadata";
 
@@ -14,9 +13,7 @@ export const metadata: Metadata = {
 export default function CompanyDocumentsPage() {
   return (
     <TeamPreviewLayout current="documents">
-      <CompanyTeamAccess returnTo="/my/documents">
-        <CompanyDocumentBox />
-      </CompanyTeamAccess>
+      <CompanyDocumentBox />
     </TeamPreviewLayout>
   );
 }

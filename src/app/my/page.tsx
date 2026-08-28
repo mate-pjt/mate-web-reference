@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CompanyBasicProfile } from "@/features/company-profile/company-basic-profile";
-import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
+import { CompanyProfileOverviewCards } from "@/features/company-profile/company-profile-overview-cards";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
 import { noIndexRobots } from "@/lib/metadata";
 
@@ -13,9 +13,10 @@ export const metadata: Metadata = {
 export default function MyPage() {
   return (
     <TeamPreviewLayout current="company">
-      <CompanyTeamAccess>
+      <div className="space-y-8">
         <CompanyBasicProfile />
-      </CompanyTeamAccess>
+        <CompanyProfileOverviewCards />
+      </div>
     </TeamPreviewLayout>
   );
 }

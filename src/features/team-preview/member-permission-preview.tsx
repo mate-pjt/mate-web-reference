@@ -47,8 +47,6 @@ function MemberPermissionEditor({ accessToken, companyId, memberId }: { readonly
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
     try {
       const [member, definitions, positions] = await Promise.all([
         getCompanyMember(accessToken, companyId, memberId),
@@ -58,6 +56,7 @@ function MemberPermissionEditor({ accessToken, companyId, memberId }: { readonly
       setData({ member, definitions, positions });
       setPermissions(new Set(member.permissions));
       setPositionId(String(member.positionId));
+      setLoadError(null);
     } catch (cause) {
       setLoadError(memberErrorMessage(cause));
     } finally {
@@ -66,8 +65,14 @@ function MemberPermissionEditor({ accessToken, companyId, memberId }: { readonly
   }, [accessToken, companyId, memberId]);
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(load);
   }, [load]);
+
+  function retryLoad() {
+    setLoading(true);
+    setLoadError(null);
+    void load();
+  }
 
   const role = useMemo(
     () => data ? resolvePermissionPreset(permissions, data.definitions.presets) : "VIEWER",
@@ -136,7 +141,7 @@ function MemberPermissionEditor({ accessToken, companyId, memberId }: { readonly
 
   if (loading) return <StatePanel label="팀원 정보와 편집 권한을 불러오고 있어요." loading />;
   if (loadError || !data) {
-    return <StatePanel label={loadError ?? "팀원 정보를 불러오지 못했습니다."}><Button onClick={() => void load()} size="sm">다시 불러오기</Button></StatePanel>;
+    return <StatePanel label={loadError ?? "팀원 정보를 불러오지 못했습니다."}><Button onClick={retryLoad} size="sm">다시 불러오기</Button></StatePanel>;
   }
 
   const { definitions, member, positions } = data;

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 
 import { TabMenu } from "@/components/ui/tab-menu";
+import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 
 export type TeamSection = "members" | "requests" | "positions";
 
@@ -13,18 +14,20 @@ const routes: Readonly<Record<TeamSection, string>> = {
 };
 
 const items = [
-  { value: "members", label: "팀원" },
-  { value: "requests", label: "소속 신청" },
-  { value: "positions", label: "직급 관리" },
+  { value: "members", label: "팀원", permission: "COMPANY_MEMBER_LIST_VIEW" },
+  { value: "requests", label: "소속 신청", permission: "COMPANY_MEMBERSHIP_REQUEST_REVIEW" },
+  { value: "positions", label: "직급 관리", permission: "COMPANY_POSITION_MANAGE" },
 ];
 
 export function TeamSectionTabs({ current }: { readonly current: TeamSection }) {
   const router = useRouter();
+  const { hasPermission } = useCompanyTeamSession();
+  const visibleItems = items.filter((item) => hasPermission(item.permission));
   return (
     <TabMenu
       ariaLabel="팀 관리 메뉴"
       className="mb-8 w-[360px]"
-      items={items}
+      items={visibleItems}
       onValueChange={(value) => router.push(routes[value as TeamSection])}
       value={current}
     />

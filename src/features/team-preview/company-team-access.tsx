@@ -1,14 +1,17 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 import { ButtonLink } from "@/components/ui/button";
+import { getCurrentCompanyPermissions } from "@/data/company-team/client";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
 export type CompanyTeamSession = {
   readonly accountId: number;
   readonly accessToken: string;
   readonly companyId: number;
+  readonly permissionCodes: readonly string[];
+  readonly hasPermission: (permissionCode: string) => boolean;
 };
 
 const CompanyTeamContext = createContext<CompanyTeamSession | null>(null);
@@ -21,6 +24,44 @@ export function CompanyTeamAccess({
   readonly returnTo?: string;
 }) {
   const { authentication, status } = useAuthSession();
+  const accessToken = authentication?.accessToken ?? null;
+  const companyId = authentication?.companyContext?.companyId ?? null;
+  const [permissionCodes, setPermissionCodes] = useState<readonly string[]>([]);
+  const [permissionStatus, setPermissionStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [permissionCompanyId, setPermissionCompanyId] = useState<number | null>(null);
+
+  const loadPermissions = useCallback(async () => {
+    if (!accessToken || companyId === null) return;
+    try {
+      const result = await getCurrentCompanyPermissions(accessToken, companyId);
+      setPermissionCodes(result.permissionCodes);
+      setPermissionStatus("ready");
+      setPermissionCompanyId(companyId);
+    } catch {
+      setPermissionCodes([]);
+      setPermissionStatus("error");
+      setPermissionCompanyId(companyId);
+    }
+  }, [accessToken, companyId]);
+
+  useEffect(() => {
+    if (!accessToken || companyId === null) return;
+    let active = true;
+    void getCurrentCompanyPermissions(accessToken, companyId)
+      .then((result) => {
+        if (!active) return;
+        setPermissionCodes(result.permissionCodes);
+        setPermissionStatus("ready");
+        setPermissionCompanyId(companyId);
+      })
+      .catch(() => {
+        if (!active) return;
+        setPermissionCodes([]);
+        setPermissionStatus("error");
+        setPermissionCompanyId(companyId);
+      });
+    return () => { active = false; };
+  }, [accessToken, companyId]);
 
   if (status === "loading") {
     return <CenteredState label="로그인과 회사 소속을 확인하고 있어요." loading />;
@@ -39,12 +80,34 @@ export function CompanyTeamAccess({
       </CenteredState>
     );
   }
+  if (permissionCompanyId !== companyId || permissionStatus === "idle" || permissionStatus === "loading") {
+    return <CenteredState label="회사 권한을 확인하고 있어요." loading />;
+  }
+  if (permissionStatus === "error") {
+    return (
+      <CenteredState label="회사 권한을 확인하지 못했어요.">
+        <button
+          className="rounded-lg bg-primary-400 px-5 py-3 type-body-7 text-white"
+          onClick={() => {
+            setPermissionStatus("loading");
+            setPermissionCompanyId(null);
+            void loadPermissions();
+          }}
+          type="button"
+        >
+          다시 시도
+        </button>
+      </CenteredState>
+    );
+  }
   return (
     <CompanyTeamContext.Provider
       value={{
         accountId: authentication.account.id,
         accessToken: authentication.accessToken,
         companyId: authentication.companyContext.companyId,
+        permissionCodes,
+        hasPermission: (permissionCode) => permissionCodes.includes(permissionCode),
       }}
     >
       {children}
