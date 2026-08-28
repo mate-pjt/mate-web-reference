@@ -41,11 +41,11 @@ function TeamMembers({ accessToken, companyId }: { readonly accessToken: string;
 
   useEffect(() => {
     let active = true;
-    setError(null);
     void getCompanyMembers(accessToken, companyId, page, PAGE_SIZE)
       .then((next) => {
         if (!active) return;
         setResult(next);
+        setError(null);
         setLoadedPage(page);
       })
       .catch((cause) => {

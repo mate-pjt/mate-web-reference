@@ -44,11 +44,10 @@ function CurrentCompanyMergeCase({
 
   useEffect(() => {
     let active = true;
-    setEmpty(false);
-    setError(null);
     void getCurrentCompanyMergeCase(accessToken, companyId)
       .then((mergeCase) => {
         if (!active) return;
+        setError(null);
         if (!mergeCase) {
           setEmpty(true);
           setLoadedAttempt(attempt);
@@ -58,6 +57,7 @@ function CurrentCompanyMergeCase({
       })
       .catch((cause) => {
         if (!active) return;
+        setEmpty(false);
         setError(currentCaseErrorMessage(cause));
         setLoadedAttempt(attempt);
       });

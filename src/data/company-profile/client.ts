@@ -1,7 +1,12 @@
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
   CompanyBasicProfileResponse,
+  CompanyBidNoticePreferenceResponse,
   CompanyContactInformationResponse,
+  CompanyConstructionCapabilityAssessmentsResponse,
+  CompanyProfileEnrichmentRunResponse,
+  CompanyProfileProposalPageResponse,
+  CompanyPublicCertificationsResponse,
 } from "./api-types";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
@@ -56,4 +61,51 @@ export function updateCompanyContactInformation(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ telephoneNumber }),
   });
+}
+
+export function getCompanyConstructionCapabilities(
+  accessToken: string,
+  companyId: number,
+): Promise<CompanyConstructionCapabilityAssessmentsResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/construction-capability-assessments`);
+}
+
+export function getCompanyPublicCertifications(
+  accessToken: string,
+  companyId: number,
+): Promise<CompanyPublicCertificationsResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/public-certifications`);
+}
+
+export function getCompanyBidNoticePreference(
+  accessToken: string,
+  companyId: number,
+): Promise<CompanyBidNoticePreferenceResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/bid-notice-preferences`);
+}
+
+export function createCompanyProfileEnrichmentRun(
+  accessToken: string,
+  companyId: number,
+  idempotencyKey: string,
+): Promise<CompanyProfileEnrichmentRunResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-enrichment-runs`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+}
+
+export function getCompanyProfileEnrichmentRun(
+  accessToken: string,
+  companyId: number,
+  runId: string,
+): Promise<CompanyProfileEnrichmentRunResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-enrichment-runs/${runId}`);
+}
+
+export function getCompanyProfileChangeProposals(
+  accessToken: string,
+  companyId: number,
+): Promise<CompanyProfileProposalPageResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-change-proposals?page=0&size=2`);
 }

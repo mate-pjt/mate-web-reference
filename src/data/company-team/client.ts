@@ -3,6 +3,7 @@ import type {
   CompanyPermissionDefinitionResponse,
   CompanyMembershipMutationResponse,
   CompanyPositionResponse,
+  CurrentCompanyPermissionResponse,
   CompanyTeamMemberResponse,
   CompanyTeamMemberPageResponse,
   DeletedCompanyPositionResponse,
@@ -50,6 +51,13 @@ export function getCompanyPermissionDefinitions(
   accessToken: string,
 ): Promise<CompanyPermissionDefinitionResponse> {
   return request(accessToken, "/api/v1/company-permission-definitions");
+}
+
+export function getCurrentCompanyPermissions(
+  accessToken: string,
+  companyId: number,
+): Promise<CurrentCompanyPermissionResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/memberships/me`);
 }
 
 function positionsPath(companyId: number): string {

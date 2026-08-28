@@ -10,20 +10,20 @@ import {
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 
 export function CompanyBasicProfile() {
-  const { accessToken, companyId } = useCompanyTeamSession();
+  const { accessToken, companyId, hasPermission } = useCompanyTeamSession();
+  const canEdit = hasPermission("COMPANY_INFORMATION_EDIT");
   const [profile, setProfile] = useState<CompanyBasicProfileResponse | null>(null);
   const [telephoneNumber, setTelephoneNumber] = useState("");
   const [status, setStatus] = useState<"loading" | "ready" | "saving" | "error">("loading");
   const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
-    setStatus("loading");
-    setMessage("");
     try {
       const next = await getCompanyBasicProfile(accessToken, companyId);
       setProfile(next);
       setTelephoneNumber(next.telephoneNumber ?? "");
       setStatus("ready");
+      setMessage("");
     } catch {
       setStatus("error");
       setMessage("회사 정보를 불러오지 못했어요.");
@@ -31,8 +31,18 @@ export function CompanyBasicProfile() {
   }, [accessToken, companyId]);
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(() => {
+      setStatus("loading");
+      setMessage("");
+      return load();
+    });
   }, [load]);
+
+  function reload() {
+    setStatus("loading");
+    setMessage("");
+    void load();
+  }
 
   async function save(nextTelephoneNumber: string | null) {
     setStatus("saving");
@@ -53,7 +63,7 @@ export function CompanyBasicProfile() {
     return <StateMessage label="회사 정보를 불러오고 있어요." loading />;
   }
   if (!profile) {
-    return <StateMessage label={message || "회사 정보가 없어요."} />;
+    return <StateMessage label={message || "회사 정보가 없어요."} onRetry={status === "error" ? reload : undefined} />;
   }
 
   const address = profile.address
@@ -81,7 +91,7 @@ export function CompanyBasicProfile() {
 
         <div className="mt-8 border-t border-grayscale-100 pt-8">
           <label className="type-body-7 text-grayscale-700" htmlFor="company-telephone">운영 전화번호</label>
-          <div className="mt-3 flex gap-3">
+          {canEdit ? <div className="mt-3 flex gap-3">
             <input
               className="h-12 min-w-0 flex-1 rounded-lg border border-grayscale-200 px-4 type-body-7 outline-none focus:border-primary-400"
               id="company-telephone"
@@ -102,7 +112,7 @@ export function CompanyBasicProfile() {
               onClick={() => void save(null)}
               type="button"
             >비우기</button>
-          </div>
+          </div> : <p className="mt-3 type-body-6 text-grayscale-800">{profile.telephoneNumber ?? "미제공"}</p>}
           {message ? <p className={`mt-3 type-body-8 ${status === "error" ? "text-red-500" : "text-primary-500"}`}>{message}</p> : null}
         </div>
       </section>
@@ -114,6 +124,6 @@ function Information({ label, value }: { readonly label: string; readonly value:
   return <div><p className="type-caption-1 text-grayscale-400">{label}</p><p className="mt-2 type-body-6 text-grayscale-800">{value}</p></div>;
 }
 
-function StateMessage({ label, loading = false }: { readonly label: string; readonly loading?: boolean }) {
-  return <div className="rounded-xl bg-grayscale-50 px-6 py-12 text-center">{loading ? <span aria-hidden className="mx-auto mb-4 block size-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400" /> : null}<p className="type-body-8 text-grayscale-600">{label}</p></div>;
+function StateMessage({ label, loading = false, onRetry }: { readonly label: string; readonly loading?: boolean; readonly onRetry?: () => void }) {
+  return <div className="rounded-xl bg-grayscale-50 px-6 py-12 text-center">{loading ? <span aria-hidden className="mx-auto mb-4 block size-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400" /> : null}<p className="type-body-8 text-grayscale-600">{label}</p>{onRetry ? <button className="mt-5 rounded-lg bg-primary-400 px-5 py-2 type-body-7 text-white" onClick={onRetry} type="button">다시 불러오기</button> : null}</div>;
 }

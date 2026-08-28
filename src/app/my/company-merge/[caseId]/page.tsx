@@ -18,7 +18,7 @@ export default async function CompanyMergeCasePage({ params, searchParams }: Com
   const companyId = Number(query.companyId);
 
   return (
-    <TeamPreviewLayout current="merge">
+    <TeamPreviewLayout current="merge" returnTo={`/my/company-merge/${caseId}?companyId=${companyId}`}>
       {Number.isSafeInteger(caseId) && caseId > 0 && Number.isSafeInteger(companyId) && companyId > 0 ? (
         <CompanyMergeCaseAccess caseId={caseId} companyId={companyId} />
       ) : (

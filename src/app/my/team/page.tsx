@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
 import { TeamInvitationManagerConnected } from "@/features/team-preview/team-invitation-manager";
 import { TeamMembersConnected } from "@/features/team-preview/team-members-preview";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
@@ -12,10 +11,8 @@ export default function TeamPage() {
   return (
     <TeamPreviewLayout current="members">
       <TeamSectionTabs current="members" />
-      <CompanyTeamAccess>
-        <TeamMembersConnected />
-        <TeamInvitationManagerConnected />
-      </CompanyTeamAccess>
+      <TeamMembersConnected />
+      <TeamInvitationManagerConnected />
     </TeamPreviewLayout>
   );
 }

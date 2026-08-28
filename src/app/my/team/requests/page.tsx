@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 
-import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
 import { TeamMembershipRequestListConnected } from "@/features/team-preview/team-membership-request-list";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
 import { TeamSectionTabs } from "@/features/team-preview/team-section-tabs";
@@ -12,9 +11,7 @@ export default function TeamMembershipRequestsPage() {
   return (
     <TeamPreviewLayout current="requests">
       <TeamSectionTabs current="requests" />
-      <CompanyTeamAccess>
-        <TeamMembershipRequestListConnected />
-      </CompanyTeamAccess>
+      <TeamMembershipRequestListConnected />
     </TeamPreviewLayout>
   );
 }

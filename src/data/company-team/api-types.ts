@@ -1,5 +1,11 @@
 export type CompanyPermissionPreset = "VIEWER" | "AGENT" | "ADMIN";
 
+export type CurrentCompanyPermissionResponse = {
+  readonly membershipId: number;
+  readonly companyId: number;
+  readonly permissionCodes: readonly string[];
+};
+
 export type CompanyPermissionDefinitionResponse = {
   readonly catalogVersion: string;
   readonly categories: readonly {

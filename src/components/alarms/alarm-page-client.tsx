@@ -46,9 +46,11 @@ export function AlarmPageClient() {
 
   useEffect(() => {
     if (status !== "authenticated" || !authentication) return;
-    setNotifications([]);
-    setPageResult(null);
-    void load(0, false);
+    void Promise.resolve().then(() => {
+      setNotifications([]);
+      setPageResult(null);
+      return load(0, false);
+    });
   }, [authentication, load, status]);
 
   async function markRead(notificationId: number) {
