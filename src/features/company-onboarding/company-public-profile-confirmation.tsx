@@ -12,13 +12,17 @@ const certificationLabels: Readonly<Record<CompanyCertificationType, string>> = 
 };
 
 export function CompanyPublicProfileConfirmation({
+  description = "공개기관에서 확인되지 않은 값은 등록 후 회사 정보에서 보완할 수 있어요.",
   onBack,
   onConfirm,
   profile,
+  showCompanyInformation = false,
 }: {
+  readonly description?: string;
   readonly onBack: () => void;
   readonly onConfirm: () => void;
   readonly profile: CompanyRegistrationProfileResponse;
+  readonly showCompanyInformation?: boolean;
 }) {
   return (
     <div>
@@ -26,10 +30,27 @@ export function CompanyPublicProfileConfirmation({
         불러온 회사 정보와 실적이 맞는지 확인해 주세요
       </h2>
       <p className="mt-3 type-body-8 text-grayscale-600">
-        공개기관에서 확인되지 않은 값은 등록 후 회사 정보에서 보완할 수 있어요.
+        {description}
       </p>
 
-      <div className="mt-6 rounded-2xl bg-grayscale-50 p-6">
+      {showCompanyInformation ? (
+        <dl className="mt-6 grid grid-cols-2 gap-3 rounded-2xl bg-grayscale-50 p-6">
+          <ProfileInformation
+            label="나라장터 주력 업종"
+            source={profile.primaryIndustrySource}
+            value={profile.primaryIndustry?.name}
+          />
+          <ProfileInformation
+            label="공개 전화번호"
+            source={profile.companyInformationSource === "NARA_COMPANY"
+              ? profile.companyInformationSource
+              : null}
+            value={profile.telephoneNumber}
+          />
+        </dl>
+      ) : null}
+
+      <div className={`${showCompanyInformation ? "mt-3" : "mt-6"} rounded-2xl bg-grayscale-50 p-6`}>
         <div className="flex items-end justify-between gap-6">
           <div>
             <p className="type-body-7 text-grayscale-600">
@@ -81,6 +102,24 @@ export function CompanyPublicProfileConfirmation({
   );
 }
 
+function ProfileInformation({
+  label,
+  source,
+  value,
+}: {
+  readonly label: string;
+  readonly source: string | null;
+  readonly value?: string | null;
+}) {
+  return (
+    <div className="rounded-xl bg-white p-4">
+      <dt className="type-body-8 text-grayscale-600">{label}</dt>
+      <dd className="mt-2 type-body-2 text-grayscale-900">{value?.trim() || "확인되지 않음"}</dd>
+      {source ? <p className="mt-1 type-caption-3 text-grayscale-500">{sourceLabel(source)}</p> : null}
+    </div>
+  );
+}
+
 function ProfileFact({
   label,
   source,
@@ -115,6 +154,7 @@ function sourceLabel(source: string | null | undefined): string | null {
   if (!source) return null;
   const labels: Readonly<Record<string, string>> = {
     G2B_REPORT: "조달청 공개자료",
+    NARA_COMPANY: "나라장터 공개자료",
     NARA_REGISTERED_INDUSTRIES: "나라장터 공개자료",
     PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 공개자료",
     BUSINESS_REGISTRATION_CERTIFICATE: "사업자등록증명",

@@ -197,8 +197,6 @@ test("verified registration keeps the proposal contract and adds registration ch
       documentId: "document-1",
       versionId: "version-1",
       revision: 3,
-      companyName: "메이트",
-      baseAddress: "서울시",
       primaryIndustryCode: "42",
       preferredBidNoticeAmountRange: "BELOW_100_MILLION",
       representative: true,
@@ -212,10 +210,9 @@ test("verified registration keeps the proposal contract and adds registration ch
     documentId: "document-1",
     versionId: "version-1",
     revision: 3,
-    companyName: "메이트",
-    baseAddress: "서울시",
     primaryIndustryCode: "42",
     preferredBidNoticeAmountRange: "BELOW_100_MILLION",
     representative: true,
   });
+  assert.doesNotMatch(calls[0].init.body, /companyName|baseAddress|detailAddress/);
 });

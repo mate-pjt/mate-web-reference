@@ -34,7 +34,9 @@ import {
 } from "@/data/company-onboarding/document-upload-execution";
 import { resolveCompanyDocumentUploadPlan } from "@/data/company-onboarding/document-upload-plan";
 import {
+  getPublicInformationComparisonNotice,
   isCompanyDocumentPollingStatus,
+  resolveCompanyDocumentFailureRecovery,
   requiresCompanyDocumentReupload,
 } from "@/data/company-onboarding/status";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
@@ -324,15 +326,17 @@ export function CompanyDocumentRegistrationClient({
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
-    const { manualProfile, ...registrationSelection } = selection;
-    const companyName = manualProfile?.companyName
-      ?? proposal.companyName
-      ?? proposal.companyProfile.companyName;
+    const {
+      conflictChoice,
+      positionName,
+      preferredBidNoticeAmountRange,
+      representative,
+    } = selection;
     const primaryIndustryCode = selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
-    if (!companyName || !primaryIndustryCode) {
-      setRegistrationError("회사명과 주력 업종을 확인해야 인증 회사를 등록할 수 있어요.");
+    if (!primaryIndustryCode) {
+      setRegistrationError("주력 업종을 확인해야 인증 회사를 등록할 수 있어요.");
       return;
     }
 
@@ -344,18 +348,12 @@ export function CompanyDocumentRegistrationClient({
         documentId: proposal.documentId,
         versionId: proposal.versionId,
         revision: proposal.revision,
-        companyName,
-        baseAddress: manualProfile
-          ? manualProfile.baseAddress
-          : proposal.baseAddress ?? proposal.companyProfile.baseAddress ?? undefined,
-        detailAddress: manualProfile
-          ? manualProfile.detailAddress
-          : proposal.detailAddress ?? proposal.companyProfile.detailAddress ?? undefined,
-        telephoneNumber: manualProfile
-          ? manualProfile.telephoneNumber
-          : proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
+        telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
-        ...registrationSelection,
+        preferredBidNoticeAmountRange,
+        representative,
+        ...(positionName ? { positionName } : {}),
+        ...(conflictChoice ? { conflictChoice } : {}),
       };
       const payload = JSON.stringify(request);
       const previousAttempt = registrationAttemptRef.current;
@@ -438,11 +436,12 @@ export function CompanyDocumentRegistrationClient({
   if (phase === "confirmation" && proposal) {
     return (
       <CompanyRegistrationFlow
-        allowManualProfile
         alternativeHref="/auth/company/register/business-number"
         alternativeLabel="사업자번호로 조회"
+        basicInformationSourceLabel="사업자등록증명에서 확인한 기본정보"
         conflict={proposal.conflict}
-        description="사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
+        description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
+        differenceNotice={getPublicInformationComparisonNotice(proposal.publicInformationComparison)}
         error={registrationError}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
@@ -453,13 +452,15 @@ export function CompanyDocumentRegistrationClient({
         } : undefined}
         profile={{
           ...proposal.companyProfile,
-          companyName: proposal.companyName ?? proposal.companyProfile.companyName,
-          baseAddress: proposal.baseAddress ?? proposal.companyProfile.baseAddress,
-          detailAddress: proposal.detailAddress ?? proposal.companyProfile.detailAddress,
+          companyName: proposal.companyName,
+          baseAddress: proposal.baseAddress,
+          detailAddress: null,
           telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber,
           primaryIndustry: proposal.primaryIndustry ?? proposal.companyProfile.primaryIndustry,
         }}
+        publicProfileDescription="나라장터·G2B 등 공개정보로 보강한 업종, 시공능력과 인증 정보입니다. 확인되지 않은 값은 등록 후 보완할 수 있어요."
         restartLabel="재업로드"
+        separatePublicInformation
         submitting={registering}
       />
     );
@@ -511,8 +512,10 @@ export function CompanyDocumentRegistrationClient({
         {processing?.extractedFields ? (
           <div className="mt-6 rounded-xl bg-grayscale-50 p-4 text-left type-body-8 text-grayscale-700">
             <p>사업자등록번호 {processing.extractedFields.businessNumber}</p>
+            <p className="mt-1">회사명 {processing.extractedFields.companyName}</p>
             <p className="mt-1">대표자 {processing.extractedFields.representativeName}</p>
             <p className="mt-1">개업일 {processing.extractedFields.openingDate}</p>
+            <p className="mt-1">사업장 주소 {processing.extractedFields.businessAddress}</p>
             {processing.extractedFields.issueDate ? <p className="mt-1">발급일 {processing.extractedFields.issueDate}</p> : null}
           </div>
         ) : null}
@@ -521,28 +524,45 @@ export function CompanyDocumentRegistrationClient({
   }
 
   if (phase === "error") {
-    const reuploadRequired = processing ? requiresCompanyDocumentReupload(processing.status) : true;
+    const failureRecovery = processing
+      ? resolveCompanyDocumentFailureRecovery(processing)
+      : null;
+    const sameFileRetryAvailable = failureRecovery === "SAME_FILE_RETRY" && recovery === null;
+    const reuploadRequired = failureRecovery === "REUPLOAD" || processing === null;
     return (
       <StatePanel
-        title={reuploadRequired ? "문서에서 정보를 확인하지 못했어요" : "외부 확인을 완료하지 못했어요"}
+        title={recovery
+          ? "처리 상태를 다시 확인해 주세요"
+          : sameFileRetryAvailable
+            ? "확인 시스템에 일시적인 문제가 있어요"
+            : reuploadRequired
+              ? "문서에서 정보를 확인하지 못했어요"
+              : "외부 확인을 완료하지 못했어요"}
         description={error ?? failureMessage(processing)}
       >
-        <div className="mt-6 flex justify-center gap-3">
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
           {pendingRecoveryUi ? (
             <>
               <Button onClick={preparePendingReplay} size="lg">{pendingRecoveryUi.primaryLabel}</Button>
               <ButtonLink href="/bids" size="lg" variant="secondary">{pendingRecoveryUi.secondaryLabel}</ButtonLink>
             </>
           ) : (
-            <>
-              {recovery && browserState && "documentId" in browserState ? <Button onClick={() => void retryStatus()} size="lg">상태 다시 확인</Button> : null}
-              {recovery === "upload" && file ? <Button onClick={() => void startUpload()} size="lg">업로드 이어서 하기</Button> : null}
-              {processing?.canRetry && recovery !== "status" ? <Button onClick={() => void retryCurrent()} size="lg">다시 확인</Button> : null}
-              <Button onClick={prepareReupload} size="lg" variant="secondary">재업로드</Button>
-              <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
-                사업자번호로 조회
-              </ButtonLink>
-            </>
+            recovery === "status" ? (
+              <Button onClick={() => void retryStatus()} size="lg">상태 다시 확인</Button>
+            ) : recovery === "upload" ? (
+              file
+                ? <Button onClick={() => void startUpload()} size="lg">업로드 이어서 하기</Button>
+                : <Button onClick={prepareReupload} size="lg" variant="secondary">파일 다시 선택</Button>
+            ) : sameFileRetryAvailable ? (
+              <Button onClick={() => void retryCurrent()} size="lg">같은 파일로 다시 확인</Button>
+            ) : (
+              <>
+                <Button onClick={prepareReupload} size="lg" variant="secondary">재업로드</Button>
+                <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
+                  사업자번호로 미인증 등록
+                </ButtonLink>
+              </>
+            )
           )}
         </div>
         {!pendingRecoveryUi ? (
@@ -663,11 +683,11 @@ function statusLabel(status?: string): string {
 
 function failureMessage(processing: CompanyDocumentProcessingResponse | null): string {
   if (!processing) return "파일을 확인한 뒤 다시 시도해 주세요.";
+  if (processing.canRetry) {
+    return "업로드한 파일은 그대로 두고 잠시 후 다시 확인할 수 있어요.";
+  }
   if (processing.status === "VERIFICATION_REJECTED") {
     return "문서에서 읽은 사업자 정보가 국세청 등록정보와 일치하지 않아요.";
   }
-  if (processing.status === "VERIFICATION_FAILED") {
-    return "국세청 또는 회사 정보 제공 기관에 일시적인 문제가 있어요.";
-  }
-  return "사업자등록증명 종류, 발급일, 글자 선명도를 확인해 주세요.";
+  return "사업자등록증명 종류, 발급일, 회사명, 사업장 주소와 글자 선명도를 확인해 주세요.";
 }

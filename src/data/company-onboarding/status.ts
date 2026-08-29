@@ -1,5 +1,7 @@
 import type {
   AccountBusinessConnectionResponse,
+  CompanyDocumentProcessingResponse,
+  CompanyRegistrationProposalResponse,
   CompanyDocumentStatus,
 } from "./api-types";
 
@@ -24,6 +26,41 @@ export function isCompanyDocumentPollingStatus(status: CompanyDocumentStatus): b
 
 export function requiresCompanyDocumentReupload(status: CompanyDocumentStatus): boolean {
   return REUPLOAD_STATUSES.has(status);
+}
+
+export type CompanyDocumentFailureRecovery = "SAME_FILE_RETRY" | "REUPLOAD";
+
+/**
+ * Backend가 같은 version 재시도를 허용한 실패는 파일 내용 문제가 아니라 일시적인 처리 실패다.
+ * 화면은 status 이름을 다시 해석하지 않고 canRetry를 기준으로 사용자 행동을 구분한다.
+ */
+export function resolveCompanyDocumentFailureRecovery(
+  processing: Pick<CompanyDocumentProcessingResponse, "canRetry">,
+): CompanyDocumentFailureRecovery {
+  return processing.canRetry ? "SAME_FILE_RETRY" : "REUPLOAD";
+}
+
+export function getPublicInformationComparisonNotice(
+  comparison: CompanyRegistrationProposalResponse["publicInformationComparison"],
+): string | null {
+  if (!comparison) {
+    return "나라장터 회사 기본정보를 확인하지 못했지만, 사업자등록증명 정보로 가입을 계속할 수 있어요.";
+  }
+
+  const differences = [
+    comparison.companyNameDiffers ? "회사명" : null,
+    comparison.businessAddressDiffers ? "사업장 주소" : null,
+  ].filter(Boolean);
+  if (differences.length > 0) {
+    return `나라장터의 ${differences.join("과 ")}가 사업자등록증명과 달라요. 등록에는 사업자등록증명 값을 사용합니다.`;
+  }
+  if (
+    comparison.companyNameDiffers === null
+    || comparison.businessAddressDiffers === null
+  ) {
+    return "나라장터의 일부 기본정보를 비교할 수 없지만, 사업자등록증명 정보로 가입을 계속할 수 있어요.";
+  }
+  return null;
 }
 
 export function normalizeBusinessNumber(value: string): string {
