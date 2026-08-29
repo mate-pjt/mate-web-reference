@@ -324,7 +324,10 @@ export function CompanyDocumentRegistrationClient({
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
-    const companyName = proposal.companyName ?? proposal.companyProfile.companyName;
+    const { manualProfile, ...registrationSelection } = selection;
+    const companyName = manualProfile?.companyName
+      ?? proposal.companyName
+      ?? proposal.companyProfile.companyName;
     const primaryIndustryCode = selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
@@ -342,13 +345,17 @@ export function CompanyDocumentRegistrationClient({
         versionId: proposal.versionId,
         revision: proposal.revision,
         companyName,
-        baseAddress: proposal.baseAddress ?? proposal.companyProfile.baseAddress ?? undefined,
-        detailAddress: proposal.detailAddress ?? proposal.companyProfile.detailAddress ?? undefined,
-        telephoneNumber: proposal.telephoneNumber
-          ?? proposal.companyProfile.telephoneNumber
-          ?? undefined,
+        baseAddress: manualProfile
+          ? manualProfile.baseAddress
+          : proposal.baseAddress ?? proposal.companyProfile.baseAddress ?? undefined,
+        detailAddress: manualProfile
+          ? manualProfile.detailAddress
+          : proposal.detailAddress ?? proposal.companyProfile.detailAddress ?? undefined,
+        telephoneNumber: manualProfile
+          ? manualProfile.telephoneNumber
+          : proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
-        ...selection,
+        ...registrationSelection,
       };
       const payload = JSON.stringify(request);
       const previousAttempt = registrationAttemptRef.current;
@@ -431,6 +438,7 @@ export function CompanyDocumentRegistrationClient({
   if (phase === "confirmation" && proposal) {
     return (
       <CompanyRegistrationFlow
+        allowManualProfile
         alternativeHref="/auth/company/register/business-number"
         alternativeLabel="사업자번호로 조회"
         conflict={proposal.conflict}
