@@ -44,14 +44,13 @@ export type CreateCompanyDocumentVersionRequest = Omit<
   readonly replacesVersionId: string;
 };
 
-/**
- * 현재 Backend가 제공하는 세 필드와 MAT-141이 추가할 문서 판별 결과의 경계다.
- * optional 필드는 응답에 실제로 도입되기 전까지 화면의 필수 판단에 사용하지 않는다.
- */
+/** OCR 성공한 동일 문서 revision에서 확인한 법적 기본정보다. */
 export type BusinessRegistrationExtractedFields = {
   readonly businessNumber: string;
+  readonly companyName: string;
   readonly representativeName: string;
   readonly openingDate: string;
+  readonly businessAddress: string;
   readonly issueDate?: string;
   readonly documentKind?: "BUSINESS_REGISTRATION_CERTIFICATE";
 };
@@ -79,8 +78,8 @@ export type CompanyRegistrationProposalResponse = {
   readonly businessNumber: string;
   readonly representativeName: string;
   readonly openingDate: string;
-  readonly companyName: string | null;
-  readonly baseAddress: string | null;
+  readonly companyName: string;
+  readonly baseAddress: string;
   readonly detailAddress: string | null;
   readonly telephoneNumber: string | null;
   readonly primaryIndustry: {
@@ -88,6 +87,11 @@ export type CompanyRegistrationProposalResponse = {
     readonly name: string;
   } | null;
   readonly primaryIndustrySelectionRequired: boolean;
+  readonly publicInformationComparison: {
+    readonly source: "NARA_COMPANY";
+    readonly companyNameDiffers: boolean | null;
+    readonly businessAddressDiffers: boolean | null;
+  } | null;
   readonly companyProfile: CompanyRegistrationProfileResponse;
   readonly conflict: CompanyRegistrationConflictResponse | null;
 };
@@ -161,9 +165,6 @@ export type CurrentCompanyRegistrationRequest = {
   readonly documentId: string;
   readonly versionId: string;
   readonly revision: number;
-  readonly companyName: string;
-  readonly baseAddress?: string;
-  readonly detailAddress?: string;
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
   readonly conflictChoice?: CompanyRegistrationConflictChoice;

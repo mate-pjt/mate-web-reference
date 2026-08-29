@@ -34,7 +34,9 @@ type PrimaryIndustrySelection = {
 
 export function CompanyRegistrationFlow({
   allowManualProfile = false,
+  basicInformationSourceLabel,
   conflict,
+  differenceNotice,
   description,
   error,
   alternativeHref,
@@ -43,11 +45,15 @@ export function CompanyRegistrationFlow({
   onSubmit,
   primaryIndustrySelection,
   profile,
+  publicProfileDescription,
   restartLabel,
+  separatePublicInformation = false,
   submitting,
 }: {
   readonly allowManualProfile?: boolean;
+  readonly basicInformationSourceLabel?: string;
   readonly conflict?: CompanyRegistrationConflictResponse | null;
+  readonly differenceNotice?: string | null;
   readonly description: string;
   readonly error?: string | null;
   readonly alternativeHref: string;
@@ -56,7 +62,9 @@ export function CompanyRegistrationFlow({
   readonly onSubmit: (selection: CompanyRegistrationSubmission) => void;
   readonly primaryIndustrySelection?: PrimaryIndustrySelection;
   readonly profile: CompanyRegistrationProfileResponse;
+  readonly publicProfileDescription?: string;
   readonly restartLabel: string;
+  readonly separatePublicInformation?: boolean;
   readonly submitting: boolean;
 }) {
   const [step, setStep] = useState<RegistrationStep>("BASIC");
@@ -78,9 +86,11 @@ export function CompanyRegistrationFlow({
   if (step === "PUBLIC_PROFILE") {
     return (
       <CompanyPublicProfileConfirmation
+        description={publicProfileDescription}
         onBack={() => setStep("BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}
         profile={profile}
+        showCompanyInformation={separatePublicInformation}
       />
     );
   }
@@ -151,6 +161,7 @@ export function CompanyRegistrationFlow({
       <CompanyInformationConfirmation
         alternativeHref={alternativeHref}
         alternativeLabel={alternativeLabel}
+        basicInformationSourceLabel={basicInformationSourceLabel}
         company={{
           companyName: profile.companyName,
           businessNumber: profile.businessNumber,
@@ -165,9 +176,11 @@ export function CompanyRegistrationFlow({
         description={registrationAvailable
           ? description
           : "공개 정보에서 회사명을 확인해야 미인증 회사로 등록할 수 있어요. 다시 조회하거나 사업자등록증명을 이용해 주세요."}
+        differenceNotice={differenceNotice}
         onConfirm={() => setStep("PUBLIC_PROFILE")}
         onReupload={onRestart}
         reuploadLabel={restartLabel}
+        showEnrichmentFields={!separatePublicInformation}
       />
     </div>
   );

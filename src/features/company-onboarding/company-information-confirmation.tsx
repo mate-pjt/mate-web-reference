@@ -14,25 +14,31 @@ export type CompanyInformationView = {
 };
 
 export function CompanyInformationConfirmation({
+  basicInformationSourceLabel,
   company,
+  differenceNotice,
   description,
   onConfirm,
   onReupload,
   alternativeHref = "/auth/company/register/business-number",
   alternativeLabel = "사업자번호로 조회",
   reuploadLabel = "재업로드",
+  showEnrichmentFields = true,
   showAlternative = true,
   confirmDisabled = false,
   confirmLabel = "다음",
   submitting = false,
 }: {
+  readonly basicInformationSourceLabel?: string;
   readonly company: CompanyInformationView;
+  readonly differenceNotice?: string | null;
   readonly description?: string;
   readonly onConfirm?: () => void;
   readonly onReupload?: () => void;
   readonly alternativeHref?: string;
   readonly alternativeLabel?: string;
   readonly reuploadLabel?: string;
+  readonly showEnrichmentFields?: boolean;
   readonly showAlternative?: boolean;
   readonly confirmDisabled?: boolean;
   readonly confirmLabel?: string;
@@ -41,6 +47,9 @@ export function CompanyInformationConfirmation({
   return (
     <div>
       <div className="rounded-2xl bg-grayscale-50 p-6">
+        {basicInformationSourceLabel ? (
+          <p className="mb-4 type-caption-1 text-primary-500">{basicInformationSourceLabel}</p>
+        ) : null}
         <div className="inline-flex items-center gap-2 rounded-lg bg-grayscale-800 px-4 py-2 type-body-2 text-white">
           <Image aria-hidden alt="" className="brightness-0 invert" height={20} src="/icon/24dp/company.svg" width={20} />
           {company.companyName ?? "회사명 미제공"}
@@ -48,9 +57,9 @@ export function CompanyInformationConfirmation({
         <dl className="mt-5 grid grid-cols-2 gap-x-10 gap-y-5">
           <Information label="대표자명" value={company.representativeName} />
           <Information label="사업자등록번호" value={formatBusinessNumber(company.businessNumber)} />
-          <Information label="주력업종" value={company.primaryIndustryName} />
+          {showEnrichmentFields ? <Information label="주력업종" value={company.primaryIndustryName} /> : null}
           <Information label="주소" value={company.address} />
-          <Information label="전화번호" value={company.telephoneNumber} />
+          {showEnrichmentFields ? <Information label="전화번호" value={company.telephoneNumber} /> : null}
           <Information label="개업일" value={company.openingDate} />
           {company.issueDate !== undefined ? (
             <Information label="증명 발급일" value={company.issueDate} />
@@ -59,6 +68,11 @@ export function CompanyInformationConfirmation({
       </div>
 
       {description ? <p className="mt-4 type-body-8 text-grayscale-600">{description}</p> : null}
+      {differenceNotice ? (
+        <p className="mt-4 rounded-xl bg-primary-100 px-5 py-4 type-body-8 text-primary-800" role="status">
+          {differenceNotice}
+        </p>
+      ) : null}
 
       <div className={`mt-6 grid gap-3 ${showAlternative ? "grid-cols-3" : "grid-cols-2"}`}>
         {onReupload ? (

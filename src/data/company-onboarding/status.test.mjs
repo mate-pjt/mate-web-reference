@@ -4,10 +4,12 @@ import test from "node:test";
 import {
   getBusinessConnectionCreationErrorMessage,
   getBusinessNumberValidationError,
+  getPublicInformationComparisonNotice,
   isCompanyDocumentPollingStatus,
   isValidBusinessNumber,
   normalizeBusinessNumber,
   resolveBusinessEnrichmentOutcome,
+  resolveCompanyDocumentFailureRecovery,
   requiresCompanyDocumentReupload,
 } from "./status.ts";
 
@@ -16,6 +18,36 @@ test("document status separates polling and user decision states", () => {
   assert.equal(isCompanyDocumentPollingStatus("COMPANY_CONFIRMATION_REQUIRED"), false);
   assert.equal(requiresCompanyDocumentReupload("REUPLOAD_REQUIRED"), true);
   assert.equal(requiresCompanyDocumentReupload("VERIFICATION_FAILED"), false);
+});
+
+test("document failure recovery follows Backend same-version retry permission", () => {
+  assert.equal(resolveCompanyDocumentFailureRecovery({ canRetry: true }), "SAME_FILE_RETRY");
+  assert.equal(resolveCompanyDocumentFailureRecovery({ canRetry: false }), "REUPLOAD");
+});
+
+test("public information comparison never treats missing or partial comparison as agreement", () => {
+  assert.match(getPublicInformationComparisonNotice(null), /확인하지 못했지만/);
+  assert.match(getPublicInformationComparisonNotice({
+    source: "NARA_COMPANY",
+    companyNameDiffers: null,
+    businessAddressDiffers: false,
+  }), /일부 기본정보를 비교할 수 없지만/);
+  assert.equal(getPublicInformationComparisonNotice({
+    source: "NARA_COMPANY",
+    companyNameDiffers: false,
+    businessAddressDiffers: false,
+  }), null);
+});
+
+test("public information comparison names differences and keeps certificate values", () => {
+  const notice = getPublicInformationComparisonNotice({
+    source: "NARA_COMPANY",
+    companyNameDiffers: true,
+    businessAddressDiffers: true,
+  });
+
+  assert.match(notice, /회사명과 사업장 주소/);
+  assert.match(notice, /사업자등록증명 값을 사용/);
 });
 
 function connection(runStatus, stepStatuses, primaryIndustry = null) {
