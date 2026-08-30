@@ -18,6 +18,11 @@ let PositionManagement;
 let MemberPermissionPreview;
 
 const virtualModules = {
+  "./company-team-access": `
+    export function useCompanyTeamSession() {
+      return { accountId: 42, accessToken: "mate-token", companyId: 77 };
+    }
+  `,
   "@/components/ui/input": `
     import React from "react";
     export function TextInput({ disabled, maxLength, onValueChange, placeholder, value }) {
@@ -83,7 +88,7 @@ before(async () => {
   ({ PositionManagementPreview: PositionManagement } = await vite.ssrLoadModule(
     "/src/features/team-preview/position-management-preview.tsx",
   ));
-  ({ MemberPermissionPreview } = await vite.ssrLoadModule(
+  ({ MemberPermissionPreviewConnected: MemberPermissionPreview } = await vite.ssrLoadModule(
     "/src/features/team-preview/member-permission-preview.tsx",
   ));
 });
@@ -180,6 +185,9 @@ test("member editor renders Backend category, leaf, description and preset witho
         ],
       });
     }
+    if (pathname === "/api/v1/companies/77/members/2") {
+      return success(member());
+    }
     return success([
       position(1, "대표자", "REPRESENTATIVE", true, 1),
       position(8, "대리", "CUSTOM", false, 1),
@@ -189,10 +197,7 @@ test("member editor renders Backend category, leaf, description and preset witho
   try {
     act(() => flushSync(() => root.render(
       React.createElement(MemberPermissionPreview, {
-        accessToken: "mate-token",
-        accountId: 42,
-        companyId: 77,
-        memberId: "2",
+        memberId: 2,
       }),
     )));
     await flushEffects();
@@ -200,10 +205,14 @@ test("member editor renders Backend category, leaf, description and preset witho
     assert.match(document.body.textContent, /Backend 직원 관리/);
     assert.match(document.body.textContent, /Backend 전용 직원 초대/);
     assert.match(document.body.textContent, /Backend가 제공한 초대 설명/);
-    assert.equal(button("저장").disabled, true);
+    assert.equal(button("권한 저장").disabled, true);
     assert.deepEqual(
       calls.map(({ url }) => new URL(url).pathname).sort(),
-      ["/api/v1/companies/77/positions", "/api/v1/company-permission-definitions"].sort(),
+      [
+        "/api/v1/companies/77/members/2",
+        "/api/v1/companies/77/positions",
+        "/api/v1/company-permission-definitions",
+      ].sort(),
     );
 
     await click(button("뷰어"));
@@ -273,6 +282,31 @@ test("stale rename shows the stable error and reloads the latest position versio
 
 function position(id, name, type, system, version) {
   return { id, name, type, system, version, createdAt: NOW, updatedAt: NOW };
+}
+
+function member() {
+  return {
+    membershipId: 2,
+    accountId: 41,
+    displayName: "테스트 팀원",
+    contactEmail: "member@example.com",
+    profileImageUrl: null,
+    positionId: 8,
+    positionName: "대리",
+    positionType: "CUSTOM",
+    role: "VIEWER",
+    permissions: ["VIEW"],
+    joinedAt: NOW,
+    lastLoginAt: null,
+    version: 1,
+    capabilities: {
+      canChangePermissions: true,
+      canChangePosition: true,
+      canRemove: true,
+      canSelfDemote: false,
+      canLeave: false,
+    },
+  };
 }
 
 function success(data, status = 200) {
