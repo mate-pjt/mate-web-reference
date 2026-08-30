@@ -52,7 +52,8 @@ export function NotificationEmailSettings() {
 
   useEffect(() => {
     if (authStatus !== "authenticated" || !authentication) return;
-    void load();
+    // 인증 상태 반영이 끝난 다음 알림 설정을 불러와 effect 안에서 연속 렌더링을 만들지 않는다.
+    void Promise.resolve().then(load);
   }, [authStatus, authentication, load]);
 
   function openEmailVerification() {
