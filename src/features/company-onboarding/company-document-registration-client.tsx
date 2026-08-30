@@ -28,6 +28,7 @@ import {
   type CompanyDocumentBrowserState,
 } from "@/data/company-onboarding/document-session";
 import { resolvePendingDocumentRecoveryUi } from "@/data/company-onboarding/document-recovery-ui";
+import { companyRegistrationFlowKey } from "@/data/company-onboarding/company-business-number-correction-state";
 import {
   CompanyDocumentMetadataMismatchError,
   openCompanyDocumentUploadSession,
@@ -44,6 +45,7 @@ import {
   CompanyRegistrationFlow,
   type CompanyRegistrationSubmission,
 } from "./company-registration-flow";
+import { getCompanyRegistrationErrorMessage } from "./company-registration-error-message";
 
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -128,6 +130,15 @@ export function CompanyDocumentRegistrationClient({
           clearCompanyDocumentBrowserState(window.sessionStorage);
           setBrowserState(null);
           setPhase("already-verified");
+          return;
+        }
+        if (
+          caught instanceof CompanyOnboardingApiError &&
+          caught.code === "CM005"
+        ) {
+          setError(getCompanyRegistrationErrorMessage(caught));
+          setRecovery("status");
+          setPhase("error");
           return;
         }
         throw caught;
@@ -327,6 +338,7 @@ export function CompanyDocumentRegistrationClient({
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
     const {
+      businessNumberCorrectionChoice,
       conflictChoice,
       positionName,
       preferredBidNoticeAmountRange,
@@ -353,6 +365,7 @@ export function CompanyDocumentRegistrationClient({
         preferredBidNoticeAmountRange,
         representative,
         ...(positionName ? { positionName } : {}),
+        ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
         ...(conflictChoice ? { conflictChoice } : {}),
       };
       const payload = JSON.stringify(request);
@@ -382,7 +395,7 @@ export function CompanyDocumentRegistrationClient({
         setPhase("already-verified");
         return;
       }
-      setRegistrationError(registrationErrorMessage(caught));
+      setRegistrationError(getCompanyRegistrationErrorMessage(caught));
     } finally {
       setRegistering(false);
     }
@@ -439,10 +452,12 @@ export function CompanyDocumentRegistrationClient({
         alternativeHref="/auth/company/register/business-number"
         alternativeLabel="사업자번호로 조회"
         basicInformationSourceLabel="사업자등록증명에서 확인한 기본정보"
+        businessNumberCorrection={proposal.businessNumberCorrection}
         conflict={proposal.conflict}
         description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
         differenceNotice={getPublicInformationComparisonNotice(proposal.publicInformationComparison)}
         error={registrationError}
+        key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
         primaryIndustrySelection={proposal.primaryIndustrySelectionRequired ? {
@@ -632,22 +647,6 @@ function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
-
-function registrationErrorMessage(caught: unknown): string {
-  if (!(caught instanceof CompanyOnboardingApiError)) {
-    return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
-  }
-  if (caught.status === 403) {
-    return "이 회사를 인증할 권한이 없어요.";
-  }
-  if (caught.status === 409) {
-    return "회사 상태나 인증 정보가 변경됐어요. 최신 상태를 다시 확인해 주세요.";
-  }
-  if (caught.status === 422) {
-    return "사업자등록증명 확인 정보가 오래됐거나 등록 조건을 충족하지 못했어요.";
-  }
-  return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
 }
 
 function StatePanel({

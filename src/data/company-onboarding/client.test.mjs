@@ -216,3 +216,33 @@ test("verified registration keeps the proposal contract and adds registration ch
   });
   assert.doesNotMatch(calls[0].init.body, /companyName|baseAddress|detailAddress/);
 });
+
+test("business-number correction is sent independently from same-number conflict choice", async () => {
+  const calls = [];
+  await withFetchMock(async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return apiSuccess({
+      companyId: 7,
+      membershipId: 8,
+      role: "ADMIN",
+      documentStatus: "VERIFIED",
+      verificationStatus: "VERIFIED",
+      registrationMode: "CONVERTED",
+    }, 201);
+  }, async () => {
+    await registerVerifiedCompany("mate-token", "correction-idem", {
+      proposalId: "proposal-1",
+      documentId: "document-1",
+      versionId: "version-1",
+      revision: 3,
+      primaryIndustryCode: "42",
+      preferredBidNoticeAmountRange: "BELOW_100_MILLION",
+      representative: true,
+      businessNumberCorrectionChoice: "CORRECT_CURRENT_UNVERIFIED",
+    });
+  });
+
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.businessNumberCorrectionChoice, "CORRECT_CURRENT_UNVERIFIED");
+  assert.equal("conflictChoice" in body, false);
+});

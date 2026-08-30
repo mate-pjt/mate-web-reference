@@ -1,3 +1,8 @@
+export type CompanyPrimaryIndustry = {
+  readonly code: string;
+  readonly name: string;
+};
+
 export type CompanyBasicProfileResponse = {
   readonly companyId: number;
   readonly companyName: string;
@@ -11,10 +16,8 @@ export type CompanyBasicProfileResponse = {
   } | null;
   readonly telephoneNumber: string | null;
   readonly establishedYear: number | null;
-  readonly primaryIndustry: {
-    readonly code: string;
-    readonly name: string;
-  } | null;
+  readonly primaryIndustry: CompanyPrimaryIndustry | null;
+  readonly primaryIndustries?: readonly CompanyPrimaryIndustry[];
   readonly updatedAt: string;
 };
 
