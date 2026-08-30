@@ -713,6 +713,96 @@ export type WithdrawalEmailPopupStep =
     | "codeError"
     | "codeVerified";
 
+export type EmailVerificationPopupProps = React.HTMLAttributes<HTMLDivElement> & {
+    busy?: boolean;
+    code: string;
+    email: string;
+    error?: string;
+    onAction: () => void;
+    onClose: () => void;
+    onCodeChange: (code: string) => void;
+    onEmailChange: (email: string) => void;
+    onResend?: () => void;
+    primaryDisabled?: boolean;
+    remainingTime?: string;
+    resendDisabled?: boolean;
+    step: "email" | "code";
+};
+
+/** 이메일 주소 입력과 4자리 인증번호 확인에 공통으로 쓰는 실제 입력 팝업이다. */
+export function EmailVerificationPopup({
+    busy = false,
+    className,
+    code,
+    email,
+    error,
+    onAction,
+    onClose,
+    onCodeChange,
+    onEmailChange,
+    onResend,
+    primaryDisabled = false,
+    remainingTime = "03:00",
+    resendDisabled = false,
+    step,
+    ...props
+}: EmailVerificationPopupProps) {
+    const codeStep = step === "code";
+
+    return (
+        <PopupShell
+            className={className}
+            footer={
+                <PopupActions
+                    actions={[{
+                        label: busy ? "처리 중" : codeStep ? "인증하기" : "인증번호 보내기",
+                        disabled: busy || primaryDisabled,
+                        onClick: onAction,
+                    }]}
+                />
+            }
+            width={codeStep ? "sm" : "md"}
+            {...props}
+        >
+            <div className="flex w-full flex-col gap-2.5">
+                <PopupHeader onClose={busy ? undefined : onClose} />
+                <div className="flex w-full flex-col gap-6">
+                    <PopupTitle>
+                        {codeStep
+                            ? "메일로 보낸 인증번호\n4자리를 입력해 주세요!"
+                            : "알림 받을 사장님의\n이메일을 적어주세요!"}
+                    </PopupTitle>
+                    {codeStep ? (
+                        <VerificationCodePanel
+                            code={code}
+                            error={error}
+                            onCodeChange={onCodeChange}
+                            onResend={onResend}
+                            remainingTime={remainingTime}
+                            resendDisabled={resendDisabled || busy}
+                        />
+                    ) : (
+                        <label className="flex w-full flex-col gap-2 text-grayscale-700 type-body-3">
+                            이메일
+                            <input
+                                autoComplete="email"
+                                autoFocus
+                                className="h-12 w-full rounded-[8px] border border-grayscale-200 bg-white px-3 text-grayscale-700 outline-none type-body-3 focus:border-primary-400"
+                                disabled={busy}
+                                onChange={(event) => onEmailChange(event.target.value)}
+                                placeholder="알림 받을 이메일 주소 입력해 주세요."
+                                type="email"
+                                value={email}
+                            />
+                            {error ? <span className="pl-2 text-[#e65555] type-body-8">{error}</span> : null}
+                        </label>
+                    )}
+                </div>
+            </div>
+        </PopupShell>
+    );
+}
+
 export type WithdrawalEmailPopupProps = React.HTMLAttributes<HTMLDivElement> & {
     code?: string;
     email?: string;
@@ -791,13 +881,17 @@ export function WithdrawalEmailPopup({
 function VerificationCodePanel({
     code,
     error,
+    onCodeChange,
     remainingTime,
     onResend,
+    resendDisabled = false,
 }: {
     code: string;
-    error?: boolean;
+    error?: boolean | string;
+    onCodeChange?: (code: string) => void;
     remainingTime: string;
     onResend?: () => void;
+    resendDisabled?: boolean;
 }) {
     const normalizedCode = code.replace(/\D/g, "").slice(0, 4);
     const digits = Array.from({ length: 4 }, (_, index) => normalizedCode[index] || "");
@@ -808,7 +902,19 @@ function VerificationCodePanel({
                 입력하신 메일 주소로 인증번호를 보내드렸어요!
             </p>
             <div className="flex w-full flex-col gap-2">
-                <div className="flex w-full gap-2">
+                <div className="relative flex w-full gap-2">
+                    {onCodeChange ? (
+                        <input
+                            aria-label="이메일 인증번호 4자리"
+                            autoFocus
+                            className="absolute inset-0 z-10 cursor-text opacity-0"
+                            inputMode="numeric"
+                            maxLength={4}
+                            onChange={(event) => onCodeChange(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                            pattern="[0-9]*"
+                            value={normalizedCode}
+                        />
+                    ) : null}
                     {digits.map((digit, index) => (
                         <div
                             className="flex h-24 flex-1 items-center justify-center rounded-[16px] border border-grayscale-200 bg-white text-center text-grayscale-700 type-heading-3"
@@ -820,14 +926,14 @@ function VerificationCodePanel({
                 </div>
                 <div className="flex w-full items-start justify-between pl-2">
                     <p className={mergeClasses("text-[#e65555] type-body-8", error ? "" : "opacity-0")}>
-                        인증번호를 다시 확인해 주세요!
+                        {typeof error === "string" ? error : "인증번호를 다시 확인해 주세요!"}
                     </p>
                     <span className="text-primary-400 type-body-6">{remainingTime}</span>
                 </div>
             </div>
             <div className="flex w-full justify-center pt-4 text-center text-grayscale-600 type-body-7">
                 인증번호가 안 오나요?&nbsp;
-                <button className="underline" onClick={onResend} type="button">
+                <button className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" disabled={resendDisabled} onClick={onResend} type="button">
                     재전송
                 </button>
             </div>
