@@ -94,6 +94,7 @@ export type CompanyRegistrationProposalResponse = {
   } | null;
   readonly companyProfile: CompanyRegistrationProfileResponse;
   readonly conflict: CompanyRegistrationConflictResponse | null;
+  readonly businessNumberCorrection: CompanyRegistrationBusinessNumberCorrectionResponse | null;
 };
 
 export type CompanyRegistrationConflictChoice =
@@ -105,6 +106,18 @@ export type CompanyRegistrationConflictResponse = {
   readonly existingCompanyName: string;
   readonly decisionRequired: boolean;
   readonly allowedChoices: readonly CompanyRegistrationConflictChoice[];
+};
+
+export type CompanyRegistrationBusinessNumberCorrectionChoice =
+  | "CORRECT_CURRENT_UNVERIFIED";
+
+export type CompanyRegistrationBusinessNumberCorrectionResponse = {
+  readonly currentCompanyId: number;
+  readonly currentCompanyName: string;
+  readonly currentBusinessNumber: string;
+  readonly certificateBusinessNumber: string;
+  readonly decisionRequired: boolean;
+  readonly allowedChoices: readonly CompanyRegistrationBusinessNumberCorrectionChoice[];
 };
 
 export type CompanyProfileFactStatus = "YES" | "NO" | "UNKNOWN";
@@ -168,6 +181,7 @@ export type CurrentCompanyRegistrationRequest = {
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
   readonly conflictChoice?: CompanyRegistrationConflictChoice;
+  readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
 } & CompanyRegistrationSelection;
 
 export type UnverifiedCompanyRegistrationRequest = {

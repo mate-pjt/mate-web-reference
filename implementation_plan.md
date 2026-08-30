@@ -1,47 +1,106 @@
-# MAT-150 회사 검색·소속 신청·초대·승인 테스트 프론트
+# MAT-169 미인증 회사 첫 증명서 인증 Web
 
 status: approved
 readiness: ready
 repository: mate-web-reference
-linear_issue: MAT-153
-backend_issue: MAT-150
-baseline: origin/main@b405908
+linear_issue: MAT-169
+backend_issue: MAT-171
+baseline: origin/main
 
-## 목적
+## Requirement summary
 
-Backend MAT-150 계약을 실제 브라우저에서 검증할 수 있도록 기존 회사 찾기와 팀원 화면을 동작하는 테스트 화면으로 연결한다. Figma에 없는 화면은 현재 프로젝트의 onboarding shell, team layout, typography, color와 form 패턴을 재사용한다.
+미인증 회사 사용자가 첫 사업자등록증명을 올린 뒤 증명서 사업자번호가 현재 회사 번호와 다르면, 현재 회사명·현재 번호·증명서 번호를 비교해 보여준다. 사용자가 현재 미인증 회사 번호를 바로잡겠다고 명시적으로 선택한 경우에만 기존 인증 등록 화면을 계속 진행한다.
 
-## 범위
+## Success criteria
 
-- `/auth/company/find`: 회사명·사업자번호 검색, 결과 pagination, 인증 상태, 소속 신청 form과 대기·취소 상태
-- `/my/team`: 활성 팀원과 대기 초대 목록, `팀원 / 소속 신청 / 직급 관리` 구분
-- 신청 검토: 요청 메시지와 요청값을 보고 그대로 승인, 수정 후 승인, 거절
-- 팀원 초대: 이름·이메일·대표자 여부·직급·preset·추가 permission·메시지, 수정·취소·재발송
-- 초대 수락: 최신 내용 확인, 만료·폐기·stale·Google 이메일 불일치 표시
-- 기존 permission category/leaf checklist와 position API 재사용
+- 같은 번호면 기존 증명서 인증 흐름이 그대로 동작한다.
+- 다른 번호면 Backend의 `businessNumberCorrection` 비교 정보가 별도 확인 단계에 표시된다.
+- `CORRECT_CURRENT_UNVERIFIED`를 선택해야 다음 단계로 이동하고 등록 요청에도 같은 선택이 포함된다.
+- 취소하거나 선택하지 않으면 등록 POST를 호출하지 않는다.
+- 같은 번호 회사 충돌용 `conflictChoice`와 다른 번호 정정용 선택을 한 단계나 한 필드에 섞지 않는다.
+- 권한 및 409 오류를 Backend 오류 코드에 맞는 한국어 안내로 표시한다.
 
-## UI 규칙
+## In scope
 
-- 대표자를 선택하면 직급·권한 입력을 숨기고 `대표자 + 관리자` 자동 적용을 설명한다.
-- 일반 신청의 새 직급은 기존 직급 선택과 직접 입력 중 하나만 활성화한다.
-- 승인 화면의 role 기본값은 VIEWER이고 permission checklist는 preset 최소 권한 위에 추가 권한을 보여준다.
-- 대표자 신청을 비관리자가 승인하면 Backend 메시지 `대표자 승인 권한이 없습니다.`를 이해 가능한 오류로 표시한다.
-- 초대 목록은 활성 팀원 목록과 함께 상태를 구분해 보여주며, 소속 신청은 별도 tab에서 처리한다.
-- 기존 회사가 없을 때 MAT-147 회사 등록으로 이동한다.
-- mock 결과로 성공을 꾸미지 않고 Backend 상태를 화면의 단일 원천으로 사용한다.
+- 회사 등록 proposal·request API 타입 갱신
+- 사업자번호 비교 확인 단계와 선택 상태
+- 기존 등록 흐름에 비교 확인 단계를 앞단으로 연결
+- 등록 요청 전송과 오류 안내
+- 관련 순수 로직·HTTP 계약·React 연동 테스트
 
-## Coding steps
+## Out of scope
 
-1. `mat150-web-step1-search-application`: 회사 검색·신청·취소와 대기 상태
-2. `mat150-web-step2-review`: 신청 목록·승인 편집·거절
-3. `mat150-web-step3-invitations-team`: 초대 lifecycle과 실제 팀원 목록
-4. `mat150-web-step4-e2e`: Backend·PostgreSQL·Mailpit을 사용한 브라우저 E2E
+- 인증 회사의 증명서 재업로드·변경 제안
+- 문서 삭제에 따른 인증 상태 변경
+- 나라장터 최신 정보 수집 동작 변경
+- 같은 사업자번호 회사 충돌 정책 변경
+- 원본 `mate-frontend` 또는 Figma 수정
 
-각 step은 기존 feature/data/component 경계를 유지하며 API client, 화면 상태, view component를 한 파일에 몰지 않는다. 최종 브라우저 E2E에서 Backend와 실제 연동되는 전체 흐름을 확인한다.
+## Files and patterns checked
 
-## 제외 범위
+- Backend `mate-backend-mat171/implementation_plan.md`와 현재 company registration DTO diff
+- `src/data/company-onboarding/api-types.ts`, `client.ts`, `client.test.mjs`
+- `src/features/company-onboarding/company-document-registration-client.tsx`
+- `src/features/company-onboarding/company-registration-flow.tsx`
+- `src/features/company-onboarding/company-registration-conflict-choice.tsx`
+- 기존 `src/data/company-onboarding/*-state.ts` 순수 상태 로직과 Node test 패턴
 
-- mate-frontend 수정
-- Figma 파일 수정
-- 회사 합치기·이의제기·운영자 분쟁
-- 완성된 알림 페이지와 알림 설정
+## Assumptions
+
+- Backend proposal의 `businessNumberCorrection`은 번호 확인이 필요할 때만 존재한다.
+- 현재 허용 선택은 `CORRECT_CURRENT_UNVERIFIED` 하나이며, 응답의 `allowedChoices`를 그대로 신뢰하지 않고 프론트 타입과 함께 검증한다.
+- 사업자번호 표시는 기존 API 문자열을 변경하지 않고 그대로 사용한다.
+- Backend 구현 중인 네 가지 409 오류 코드는 같은 화면에서 각각 원인을 설명하고 다시 확인하도록 안내한다.
+
+## Design
+
+### Files to modify
+
+- `src/data/company-onboarding/api-types.ts`: Backend DTO와 선택 타입
+- `src/data/company-onboarding/company-business-number-correction-state.ts`: 선택 필요·허용 여부 순수 판정
+- `src/data/company-onboarding/client.test.mjs`: 등록 요청 직렬화 계약
+- `src/features/company-onboarding/company-business-number-correction-step.tsx`: 비교·명시 선택 UI
+- `src/features/company-onboarding/company-registration-flow.tsx`: 기존 단계 앞에 번호 확인 단계 연결
+- `src/features/company-onboarding/company-document-registration-client.tsx`: proposal 전달, POST 선택 전달, 코드별 오류 안내
+- 관련 `.test.mjs`: 순수 상태와 React 흐름 회귀
+
+### Responsibility split
+
+- API 타입은 Backend JSON 모양만 소유한다.
+- 순수 상태 로직은 확인 필요 여부와 허용 선택만 판정한다.
+- 번호 확인 컴포넌트는 비교 표시와 사용자 선택만 담당한다.
+- 등록 흐름은 단계 순서와 최종 submission 조합만 담당한다.
+- 문서 등록 client는 API 호출·멱등 키·서버 오류 안내만 담당한다.
+
+### Coding steps
+
+1. `mat169-correction-contract`: API 타입, 독립 선택 상태, HTTP 요청 계약
+2. `mat169-correction-confirmation-ui`: 번호 비교·명시 선택 컴포넌트와 등록 단계 연결
+3. `mat169-correction-submit-errors`: 실제 POST 선택 전달, 코드별 오류, React 통합 회귀
+
+### Risks
+
+- `conflictChoice`와 정정 선택을 함께 보내 Backend의 상호 배타 오류를 유발할 수 있다.
+- proposal이 갱신됐는데 이전 선택이 남으면 다른 회사 번호에 잘못 적용될 수 있다.
+- 일반 409 문구로 합치면 사용자가 선택 누락·권한·대상 점유를 구분하지 못한다.
+
+## Verification method
+
+각 coding step에서 관련 Node test를 직접 실행하고 `pnpm lint`, 필요 시 `pnpm build`, `git diff --check`로 검증한다. 전체 구현 뒤 `pnpm test`, `pnpm lint`, `pnpm build`와 실제 Backend 연동 E2E를 수행한다.
+
+## Documentation check
+
+새로운 공용 Frontend 아키텍처나 장기 정책을 만들지 않으므로 현재는 `docs/ai-context` 갱신이 필요하지 않다. 최종 inspect에서 실제 변경 결과를 다시 판단한다.
+
+## Workflow step audit
+
+- `mat169-correction-contract`: 구현 완료. Backend 응답·요청 필드를 기존 회사 충돌 계약과 분리했고, 허용 선택 판정은 순수 상태 로직으로 격리했다.
+- 관련 Node test 10개 통과, 기존 설치 의존성의 ESLint 직접 실행 통과, `git diff --check` 통과.
+- `mat169-correction-confirmation-ui`: 구현 완료. 비교·명시 선택 UI와 기존 등록 흐름의 첫 단계만 연결했다.
+- 제안 ID·revision·문서 version·두 비교 번호가 바뀌면 React key가 달라져 이전 선택과 진행 단계를 모두 초기화한다.
+- 관련 순수·React test 6개, ESLint, TypeScript `noEmit`, `git diff --check` 통과.
+- 실제 POST 선택 전달과 409 오류 문구는 다음 coding step 전까지 수정하지 않았다.
+- `mat169-correction-submit-errors`: 구현 완료. flow에서 확인한 정정 선택만 등록 POST에 전달하고, Backend의 네 가지 정정 409 코드와 `CM005` 권한 오류를 서로 다른 행동 안내로 표시한다.
+- proposal 조회에서 `CM005`가 발생해도 일반 처리 오류로 숨기지 않고 관리자에게 문서관리 권한을 요청하도록 안내한다.
+- MAT-169 관련 HTTP·순수·React test 15개 통과. 전체 test는 161개 중 160개 통과했고, 실패한 기존 팀원 편집 test 1개는 변경 없는 `origin/main`에서도 같은 오류로 재현됐다.
+- ESLint, TypeScript `noEmit`, `git diff --check` 통과.

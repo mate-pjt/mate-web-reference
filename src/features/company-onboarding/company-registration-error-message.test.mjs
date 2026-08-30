@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import test, { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { createServer } from "vite";
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+let vite;
+let CompanyOnboardingApiError;
+let getCompanyRegistrationErrorMessage;
+
+before(async () => {
+  vite = await createServer({
+    root: PROJECT_ROOT,
+    appType: "custom",
+    logLevel: "silent",
+    resolve: { alias: { "@": path.join(PROJECT_ROOT, "src") } },
+    server: { middlewareMode: true },
+  });
+  ({ CompanyOnboardingApiError } = await vite.ssrLoadModule(
+    "/src/data/company-onboarding/client.ts",
+  ));
+  ({ getCompanyRegistrationErrorMessage } = await vite.ssrLoadModule(
+    "/src/features/company-onboarding/company-registration-error-message.ts",
+  ));
+});
+
+after(async () => {
+  await vite?.close();
+});
+
+const expectedMessages = new Map([
+  [
+    "COMPANY_REGISTRATION_CHOICES_MUTUALLY_EXCLUSIVE",
+    /한 가지 방식만 다시 선택/,
+  ],
+  [
+    "COMPANY_REGISTRATION_BUSINESS_NUMBER_CORRECTION_CHOICE_REQUIRED",
+    /바로잡을지 먼저 확인/,
+  ],
+  [
+    "COMPANY_REGISTRATION_BUSINESS_NUMBER_CORRECTION_CHOICE_NOT_ALLOWED",
+    /이전 단계에서 회사 정보를 다시 확인/,
+  ],
+  [
+    "COMPANY_REGISTRATION_BUSINESS_NUMBER_CORRECTION_CONFLICT",
+    /최신 상태를 다시 확인/,
+  ],
+  [
+    "CM005",
+    /회사 관리자에게 권한을 요청/,
+  ],
+]);
+
+test("each Backend correction and permission code gives a distinct next action", () => {
+  const messages = [];
+  for (const [code, expected] of expectedMessages) {
+    const status = code === "CM005" ? 403 : 409;
+    const message = getCompanyRegistrationErrorMessage(
+      new CompanyOnboardingApiError(status, code),
+    );
+    assert.match(message, expected);
+    messages.push(message);
+  }
+  assert.equal(new Set(messages).size, expectedMessages.size);
+});
+
+test("existing generic HTTP fallbacks remain available", () => {
+  assert.match(
+    getCompanyRegistrationErrorMessage(new CompanyOnboardingApiError(403, "OTHER_FORBIDDEN")),
+    /인증할 권한/,
+  );
+  assert.match(
+    getCompanyRegistrationErrorMessage(new CompanyOnboardingApiError(409, "OTHER_CONFLICT")),
+    /최신 상태/,
+  );
+  assert.match(
+    getCompanyRegistrationErrorMessage(new CompanyOnboardingApiError(422, "OTHER_INVALID")),
+    /오래됐거나/,
+  );
+});
+
+test("already verified registration errors move both document handlers to the join state", async () => {
+  const source = await readFile(
+    new URL("./company-document-registration-client.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.equal(source.match(/caught\.code === "COMPANY_ALREADY_VERIFIED"/g)?.length, 2);
+  assert.equal(source.match(/setPhase\("already-verified"\)/g)?.length, 2);
+});

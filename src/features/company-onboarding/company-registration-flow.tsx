@@ -3,12 +3,15 @@
 import { useState } from "react";
 
 import type {
+  CompanyRegistrationBusinessNumberCorrectionChoice,
+  CompanyRegistrationBusinessNumberCorrectionResponse,
   CompanyRegistrationConflictChoice,
   CompanyRegistrationConflictResponse,
   CompanyRegistrationProfileResponse,
   CompanyRegistrationSelection,
   IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
+import { CompanyBusinessNumberCorrectionStep } from "./company-business-number-correction-step";
 import {
   CompanyManualProfileEntry,
   type CompanyManualProfile,
@@ -19,9 +22,16 @@ import { CompanyPrimaryIndustrySelection } from "./company-primary-industry-sele
 import { CompanyPublicProfileConfirmation } from "./company-public-profile-confirmation";
 import { CompanyRegistrationOptions } from "./company-registration-options";
 
-type RegistrationStep = "BASIC" | "PUBLIC_PROFILE" | "PRIMARY_INDUSTRY" | "CONFLICT" | "OPTIONS";
+type RegistrationStep =
+  | "BUSINESS_NUMBER_CORRECTION"
+  | "BASIC"
+  | "PUBLIC_PROFILE"
+  | "PRIMARY_INDUSTRY"
+  | "CONFLICT"
+  | "OPTIONS";
 
 export type CompanyRegistrationSubmission = CompanyRegistrationSelection & {
+  readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
   readonly conflictChoice?: CompanyRegistrationConflictChoice;
   readonly manualProfile?: CompanyManualProfile;
 };
@@ -35,6 +45,7 @@ type PrimaryIndustrySelection = {
 export function CompanyRegistrationFlow({
   allowManualProfile = false,
   basicInformationSourceLabel,
+  businessNumberCorrection,
   conflict,
   differenceNotice,
   description,
@@ -52,6 +63,7 @@ export function CompanyRegistrationFlow({
 }: {
   readonly allowManualProfile?: boolean;
   readonly basicInformationSourceLabel?: string;
+  readonly businessNumberCorrection?: CompanyRegistrationBusinessNumberCorrectionResponse | null;
   readonly conflict?: CompanyRegistrationConflictResponse | null;
   readonly differenceNotice?: string | null;
   readonly description: string;
@@ -67,12 +79,18 @@ export function CompanyRegistrationFlow({
   readonly separatePublicInformation?: boolean;
   readonly submitting: boolean;
 }) {
-  const [step, setStep] = useState<RegistrationStep>("BASIC");
+  const [step, setStep] = useState<RegistrationStep>(
+    businessNumberCorrection?.decisionRequired ? "BUSINESS_NUMBER_CORRECTION" : "BASIC",
+  );
+  const [businessNumberCorrectionChoice, setBusinessNumberCorrectionChoice] =
+    useState<CompanyRegistrationBusinessNumberCorrectionChoice | null>(null);
   const [conflictChoice, setConflictChoice] = useState<CompanyRegistrationConflictChoice | null>(null);
   const [manualProfile, setManualProfile] = useState<CompanyManualProfile | null>(null);
   const registrationAvailable = Boolean(profile.companyName?.trim());
   const manualProfileRequired = allowManualProfile && !registrationAvailable;
-  const conflictRequired = conflict?.decisionRequired === true;
+  // 번호 정정과 같은 번호 회사 충돌은 서로 다른 흐름이므로 한 등록에서 함께 묻지 않는다.
+  const conflictRequired = businessNumberCorrection?.decisionRequired !== true
+    && conflict?.decisionRequired === true;
 
   function nextStepAfterProfile(): RegistrationStep {
     if (primaryIndustrySelection) return "PRIMARY_INDUSTRY";
@@ -81,6 +99,19 @@ export function CompanyRegistrationFlow({
 
   function nextStepAfterIndustry(): RegistrationStep {
     return conflictRequired ? "CONFLICT" : "OPTIONS";
+  }
+
+  if (step === "BUSINESS_NUMBER_CORRECTION" && businessNumberCorrection) {
+    return (
+      <CompanyBusinessNumberCorrectionStep
+        correction={businessNumberCorrection}
+        onCancel={onRestart}
+        onConfirm={(choice) => {
+          setBusinessNumberCorrectionChoice(choice);
+          setStep("BASIC");
+        }}
+      />
+    );
   }
 
   if (step === "PUBLIC_PROFILE") {
@@ -129,6 +160,7 @@ export function CompanyRegistrationFlow({
         onBack={() => setStep(conflictRequired ? "CONFLICT" : primaryIndustrySelection ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
         onSubmit={(selection) => onSubmit({
           ...selection,
+          ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
           ...(conflictChoice ? { conflictChoice } : {}),
           ...(manualProfile ? { manualProfile } : {}),
         })}

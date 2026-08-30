@@ -7,6 +7,7 @@ import {
   getCompanyBasicProfile,
   updateCompanyContactInformation,
 } from "@/data/company-profile/client";
+import { companyPrimaryIndustries } from "@/data/company-profile/primary-industries";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 
 export function CompanyBasicProfile() {
@@ -69,6 +70,7 @@ export function CompanyBasicProfile() {
   const address = profile.address
     ? [profile.address.zipCode, profile.address.baseAddress, profile.address.detailAddress].filter(Boolean).join(" ")
     : "미제공";
+  const primaryIndustries = companyPrimaryIndustries(profile);
 
   return (
     <div className="w-full">
@@ -86,7 +88,7 @@ export function CompanyBasicProfile() {
           <Information label="인증 상태" value={profile.verificationStatus} />
           <Information label="주소" value={address} />
           <Information label="설립연도" value={profile.establishedYear ? `${profile.establishedYear}년` : "미제공"} />
-          <Information label="주 업종" value={profile.primaryIndustry ? `${profile.primaryIndustry.name} (${profile.primaryIndustry.code})` : "미제공"} />
+          <PrimaryIndustries industries={primaryIndustries} />
         </div>
 
         <div className="mt-8 border-t border-grayscale-100 pt-8">
@@ -122,6 +124,10 @@ export function CompanyBasicProfile() {
 
 function Information({ label, value }: { readonly label: string; readonly value: string }) {
   return <div><p className="type-caption-1 text-grayscale-400">{label}</p><p className="mt-2 type-body-6 text-grayscale-800">{value}</p></div>;
+}
+
+function PrimaryIndustries({ industries }: { readonly industries: readonly { readonly code: string; readonly name: string }[] }) {
+  return <div><p className="type-caption-1 text-grayscale-400">주력업종</p>{industries.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{industries.map((industry) => <span className="rounded-lg bg-grayscale-50 px-3 py-1.5 type-body-8 text-grayscale-800" key={industry.code}>{industry.name} ({industry.code})</span>)}</div> : <p className="mt-2 type-body-6 text-grayscale-800">미제공</p>}</div>;
 }
 
 function StateMessage({ label, loading = false, onRetry }: { readonly label: string; readonly loading?: boolean; readonly onRetry?: () => void }) {
