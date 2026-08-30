@@ -70,19 +70,99 @@ export type CompanyProfileEnrichmentRunResponse = {
   readonly updatedAt: string;
 };
 
+export type CompanyProfileProposalStatus = "PENDING" | "PARTIALLY_DECIDED" | "DECIDED" | "SUPERSEDED";
+
+export type CompanyProfileProposalItemStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "SUPERSEDED";
+
+export type CompanyProfileProposalBasicField =
+  | "COMPANY_NAME"
+  | "REPRESENTATIVE_NAME"
+  | "OPENING_DATE"
+  | "BASE_ADDRESS";
+
+export type CompanyProfileProposalSourceResponse = {
+  readonly type: "G2B_REPORT" | "NARA_REGISTERED_INDUSTRIES" | "BUSINESS_REGISTRATION_CERTIFICATE";
+  readonly snapshotId: string | null;
+  readonly snapshotDate: string | null;
+  readonly runId: string | null;
+  readonly documentId: string | null;
+  readonly documentVersionId: string | null;
+  readonly versionNumber: number | null;
+  readonly issueDate: string | null;
+};
+
+export type CompanyProfileProposalTargetResponse = {
+  readonly basicField?: CompanyProfileProposalBasicField;
+  readonly industryId?: number;
+  readonly industryCode?: string;
+  readonly industryName?: string;
+  readonly assessmentSubjectName?: string;
+  readonly type?: "WOMEN_OWNED" | "DISABLED_OWNED" | "SOCIAL_ENTERPRISE";
+};
+
+export type CompanyProfileProposalValueResponse = {
+  readonly basicInformation?: {
+    readonly value: string;
+  };
+  readonly amountKrw?: number | string;
+  readonly representativeLicense?: boolean | null;
+  readonly assessmentYear?: number | null;
+  readonly status?: "YES" | "NO" | "UNKNOWN" | "SELECTED" | "NONE" | "UNDETERMINED";
+  readonly present?: boolean;
+  readonly industryId?: number | null;
+  readonly industryName?: string | null;
+};
+
+export type CompanyProfileProposalItemResponse = {
+  readonly itemId: string;
+  readonly version: number;
+  readonly fieldType: "CAPABILITY_AMOUNT" | "PUBLIC_CERTIFICATION" | "INDUSTRY" | "BASIC_INFORMATION";
+  readonly industryItemType: "MEMBERSHIP" | "REPRESENTATIVE_STATE" | null;
+  readonly action: "ADD" | "UPDATE" | "REMOVE";
+  readonly status: CompanyProfileProposalItemStatus;
+  readonly target: CompanyProfileProposalTargetResponse;
+  readonly beforeValue: CompanyProfileProposalValueResponse | null;
+  readonly afterValue: CompanyProfileProposalValueResponse | null;
+  readonly currentTargetVersion: number;
+  readonly currentValue: CompanyProfileProposalValueResponse | null;
+  readonly decidedAt: string | null;
+};
+
+export type CompanyProfileProposalResponse = {
+  readonly proposalId: string;
+  readonly status: CompanyProfileProposalStatus;
+  readonly version: number;
+  readonly source: CompanyProfileProposalSourceResponse;
+  readonly detectedAt: string;
+  readonly items: readonly CompanyProfileProposalItemResponse[];
+};
+
 export type CompanyProfileProposalPageResponse = {
-  readonly items: readonly {
-    readonly proposalId: string;
-    readonly status: "PENDING" | "PARTIALLY_DECIDED" | "DECIDED" | "SUPERSEDED";
-    readonly detectedAt: string;
-    readonly items: readonly {
-      readonly itemId: string;
-      readonly fieldType: "CAPABILITY_AMOUNT" | "PUBLIC_CERTIFICATION" | "INDUSTRY";
-      readonly status: "PENDING" | "ACCEPTED" | "REJECTED" | "SUPERSEDED";
-    }[];
-  }[];
+  readonly items: readonly CompanyProfileProposalResponse[];
   readonly page: number;
   readonly size: number;
   readonly totalElements: number;
   readonly totalPages: number;
+};
+
+export type CompanyProfileProposalDecision = "ACCEPT" | "REJECT";
+
+export type CompanyProfileProposalDecisionRequest = {
+  readonly items: readonly {
+    readonly itemId: string;
+    readonly decision: CompanyProfileProposalDecision;
+    readonly expectedVersion: number;
+  }[];
+};
+
+export type CompanyProfileProposalConflictReason =
+  | "ITEM_VERSION_CONFLICT"
+  | "ITEM_ALREADY_DECIDED"
+  | "ITEM_SUPERSEDED"
+  | "TARGET_STALE"
+  | "INDUSTRY_FINAL_STATE_CONFLICT";
+
+export type CompanyProfileProposalDecisionResponse = {
+  readonly conflictReason: CompanyProfileProposalConflictReason | null;
+  readonly proposal: CompanyProfileProposalResponse;
 };

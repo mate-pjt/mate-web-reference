@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import type {
   CompanyProfileEnrichmentRunResponse,
+  CompanyProfileProposalPageResponse,
+  CompanyProfileProposalResponse,
   CompanyPublicCertificationsResponse,
   PreferredBidNoticeAmountRange,
 } from "@/data/company-profile/api-types";
@@ -16,6 +19,8 @@ import {
   getCompanyPublicCertifications,
 } from "@/data/company-profile/client";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
+
+import { CompanyProfileCertificateProposalModal } from "./company-profile-certificate-proposal-modal";
 
 const FULL_PERMISSION_SET = [
   "COMPANY_INFORMATION_VIEW",
@@ -187,29 +192,68 @@ function ProfileRefreshCard() {
 
 function ProfileProposalCard() {
   const { accessToken, companyId } = useCompanyTeamSession();
+  const [reviewingProposal, setReviewingProposal] = useState<CompanyProfileProposalResponse | null>(null);
   const query = useCardQuery(
     useCallback(() => getCompanyProfileChangeProposals(accessToken, companyId), [accessToken, companyId]),
   );
 
+  function applyLatestProposal(latest: CompanyProfileProposalResponse) {
+    setReviewingProposal(latest);
+    query.update((current) => updateProposalPage(current, latest));
+  }
+
   return (
-    <InformationCard title="회사 정보 변경 제안">
-      <CardQueryState query={query}>
-        {(data) => data.totalElements === 0 ? (
-          <Empty label="검토할 변경 제안이 없어요." />
-        ) : (
-          <div>
-            <p className="type-body-6 text-grayscale-800">검토 대기 {data.totalElements}건</p>
-            <div className="mt-3 space-y-2">
-              {data.items.map((proposal) => (
-                <p className="type-body-8 text-grayscale-500" key={proposal.proposalId}>
-                  {proposal.items.filter((item) => item.status === "PENDING").length}개 항목 · {formatDate(proposal.detectedAt)} 발견
-                </p>
-              ))}
+    <>
+      <InformationCard title="회사 정보 변경 제안">
+        <CardQueryState query={query}>
+          {(data) => data.totalElements === 0 ? (
+            <Empty label="검토할 변경 제안이 없어요." />
+          ) : (
+            <div>
+              <p className="type-body-6 text-grayscale-800">검토 대기 {data.totalElements}건</p>
+              <div className="mt-4 space-y-3">
+                {data.items.map((proposal) => {
+                  const pendingCount = proposal.items.filter((item) => item.status === "PENDING").length;
+                  const certificate = proposal.source.type === "BUSINESS_REGISTRATION_CERTIFICATE";
+                  return (
+                    <div className="rounded-xl bg-grayscale-50 p-4" key={proposal.proposalId}>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="type-body-7 text-grayscale-700">
+                            {certificate ? "사업자등록증명" : proposalSourceLabel(proposal)}
+                          </p>
+                          <p className="mt-1 type-caption-1 text-grayscale-500">
+                            {pendingCount}개 항목 · {formatDate(proposal.detectedAt)} 발견
+                          </p>
+                          {certificate ? (
+                            <p className="mt-1 type-caption-1 text-grayscale-400">{certificateSummary(proposal)}</p>
+                          ) : null}
+                        </div>
+                        {certificate ? (
+                          <Button disabled={pendingCount === 0} onClick={() => setReviewingProposal(proposal)} size="xs" variant="secondary">
+                            변경 내용 검토
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
-      </CardQueryState>
-    </InformationCard>
+          )}
+        </CardQueryState>
+      </InformationCard>
+      {reviewingProposal ? (
+        <CompanyProfileCertificateProposalModal
+          accessToken={accessToken}
+          companyId={companyId}
+          key={reviewingProposal.proposalId}
+          onClose={() => setReviewingProposal(null)}
+          onProposalChange={applyLatestProposal}
+          proposal={reviewingProposal}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -217,6 +261,7 @@ type CardQuery<T> = {
   readonly data: T | null;
   readonly status: "loading" | "ready" | "error";
   readonly retry: () => void;
+  readonly update: (updater: (current: T) => T) => void;
 };
 
 function useCardQuery<T>(load: () => Promise<T>): CardQuery<T> {
@@ -246,6 +291,7 @@ function useCardQuery<T>(load: () => Promise<T>): CardQuery<T> {
       setStatus("loading");
       setAttempt((current) => current + 1);
     },
+    update: (updater) => setData((current) => current ? updater(current) : current),
   };
 }
 
@@ -319,5 +365,34 @@ function formatKrw(value: number | string): string {
 }
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" }).format(new Date(value));
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" }).format(date);
+}
+
+function proposalSourceLabel(proposal: CompanyProfileProposalResponse): string {
+  if (proposal.source.type === "G2B_REPORT") return "나라장터 공개 정보";
+  if (proposal.source.type === "NARA_REGISTERED_INDUSTRIES") return "나라장터 등록 업종";
+  return "사업자등록증명";
+}
+
+function certificateSummary(proposal: CompanyProfileProposalResponse): string {
+  const version = proposal.source.versionNumber ? `${proposal.source.versionNumber}차 문서` : "문서 version 미제공";
+  const issueDate = proposal.source.issueDate ? ` · ${proposal.source.issueDate} 발급` : "";
+  return `${version}${issueDate}`;
+}
+
+function updateProposalPage(
+  page: CompanyProfileProposalPageResponse,
+  latest: CompanyProfileProposalResponse,
+): CompanyProfileProposalPageResponse {
+  const terminal = latest.status === "DECIDED" || latest.status === "SUPERSEDED";
+  return {
+    ...page,
+    items: terminal
+      ? page.items.filter((proposal) => proposal.proposalId !== latest.proposalId)
+      : page.items.map((proposal) => proposal.proposalId === latest.proposalId ? latest : proposal),
+    totalElements: terminal ? Math.max(0, page.totalElements - 1) : page.totalElements,
+  };
 }

@@ -4,6 +4,8 @@ import type {
   CompanyBidNoticePreferenceResponse,
   CompanyContactInformationResponse,
   CompanyConstructionCapabilityAssessmentsResponse,
+  CompanyProfileProposalDecisionRequest,
+  CompanyProfileProposalDecisionResponse,
   CompanyProfileEnrichmentRunResponse,
   CompanyProfileProposalPageResponse,
   CompanyPublicCertificationsResponse,
@@ -12,12 +14,20 @@ import type {
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
 
 export class CompanyProfileApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly data?: unknown;
+
   constructor(
-    readonly status: number,
-    readonly code?: string,
+    status: number,
+    code?: string,
+    data?: unknown,
   ) {
     super(code ?? `COMPANY_PROFILE_HTTP_${status}`);
     this.name = "CompanyProfileApiError";
+    this.status = status;
+    this.code = code;
+    this.data = data;
   }
 }
 
@@ -39,7 +49,7 @@ async function request<T>(accessToken: string, path: string, init?: RequestInit)
   });
   const body = (await response.json()) as CommonResponse<T>;
   if (!response.ok || !body.isSuccess || body.data === undefined) {
-    throw new CompanyProfileApiError(response.status, body.code);
+    throw new CompanyProfileApiError(response.status, body.code, response.status === 409 ? body.data : undefined);
   }
   return body.data;
 }
@@ -108,4 +118,17 @@ export function getCompanyProfileChangeProposals(
   companyId: number,
 ): Promise<CompanyProfileProposalPageResponse> {
   return request(accessToken, `/api/v1/companies/${companyId}/profile-change-proposals?page=0&size=2`);
+}
+
+export function decideCompanyProfileChangeProposal(
+  accessToken: string,
+  companyId: number,
+  proposalId: string,
+  decision: CompanyProfileProposalDecisionRequest,
+): Promise<CompanyProfileProposalDecisionResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-change-proposals/${proposalId}/decisions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(decision),
+  });
 }
