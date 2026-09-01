@@ -151,13 +151,13 @@ interface QnaReader {
 
 ### 알림
 
-알림은 아직 `AlarmPageClient`가 `src/mocks/alarms.ts`를 직접 사용하며 읽음·삭제 상태도 브라우저 메모리에만 유지한다. 이번 작업 범위가 아니다.
+알림은 로그인 뒤에만 필요한 브라우저 access token과 WebSocket 수명주기 때문에 `src/data/notifications`의 Client HTTP/STOMP 경계를 사용한다.
 
-향후 알림 API 작업에서는 다음 순서를 권장한다.
-
-1. 조회 Reader와 초기 서버 조회를 먼저 분리한다.
-2. 읽음·삭제 API 명세를 확인한다.
-3. Mutation command, 실패 복구, optimistic update 여부를 별도로 설계한다.
+- `AlarmPageClient`는 실제 목록·읽음 REST API를 호출하고, 알림 행과 정확한 미확인 수는 Backend DB 응답을 원본으로 사용한다.
+- `NotificationRealtimeProvider`는 계정당 STOMP 연결 하나와 헤더 미확인 수를 소유한다.
+- `NOTIFICATION_CHANGED` payload는 화면 데이터로 사용하지 않고 목록·미확인 수 REST 재조회 계기로만 사용한다.
+- 최초 진입·재연결·변경 신호가 겹치면 `resync-coordinator`가 동시 신호를 한 회차로 합치고, 조회 중 도착한 신호만 마지막 한 번 더 실행한다.
+- WebSocket 실패는 기존 REST 화면을 막지 않으며 로그아웃·계정 전환은 이전 socket과 재연결 timer를 폐기한다.
 
 ## 5. Mock 관리 규칙
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { useNotificationRealtime } from "@/features/notifications/notification-realtime-provider";
 import { ButtonLink } from "./ui/button";
 
 const navigationItems = [
@@ -15,6 +16,7 @@ const navigationItems = [
 export function SiteHeader() {
   const pathname = usePathname();
   const { status } = useAuthSession();
+  const { unreadCount } = useNotificationRealtime();
 
   if (pathname.startsWith("/auth")) {
     return null;
@@ -52,8 +54,17 @@ export function SiteHeader() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link href="/alarms" aria-label="알람 페이지로 이동">
+          <Link
+            href="/alarms"
+            aria-label={unreadCount && unreadCount > 0 ? `읽지 않은 알림 ${unreadCount}개, 알람 페이지로 이동` : "알람 페이지로 이동"}
+            className="relative"
+          >
             <Image src="/icon/24dp/alarm.svg" alt="알람" width={32} height={32} />
+            {unreadCount && unreadCount > 0 ? (
+              <span aria-hidden className="absolute -right-1.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-basic-white">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            ) : null}
           </Link>
           <div className="w-[1px] h-[12px] bg-border" />
           <ButtonLink

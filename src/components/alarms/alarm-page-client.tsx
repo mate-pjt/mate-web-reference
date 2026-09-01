@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { InfoIcon, UpArrowIcon } from "@/components/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   markMyNotificationRead,
 } from "@/data/notifications/client";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { useNotificationRealtime } from "@/features/notifications/notification-realtime-provider";
 
 import { AlarmEmpty } from "./alarm-empty";
 import { AlarmListItem } from "./alarm-list-item";
@@ -22,6 +23,12 @@ const PAGE_SIZE = 20;
 
 export function AlarmPageClient() {
   const { authentication, status } = useAuthSession();
+  const { requestResync, resyncRevision } = useNotificationRealtime();
+  const authenticationRef = useRef(authentication);
+  const latestLoadRef = useRef(0);
+  const latestReadRef = useRef(0);
+  const observedRevisionRef = useRef(resyncRevision);
+  const resyncRevisionRef = useRef(resyncRevision);
   const [notifications, setNotifications] = useState<readonly AccountNotificationResponse[]>([]);
   const [pageResult, setPageResult] = useState<AccountNotificationPageResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -29,42 +36,83 @@ export function AlarmPageClient() {
   const [readPendingId, setReadPendingId] = useState<number | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
 
-  const load = useCallback(async (page: number, append: boolean) => {
-    if (!authentication) return;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const next = await getMyNotifications(authentication.accessToken, page, PAGE_SIZE);
-      setPageResult(next);
-      setNotifications((current) => append ? mergeNotifications(current, next.content) : next.content);
-    } catch (cause) {
-      setLoadError(notificationErrorMessage(cause));
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    authenticationRef.current = authentication;
   }, [authentication]);
 
   useEffect(() => {
-    if (status !== "authenticated" || !authentication) return;
+    resyncRevisionRef.current = resyncRevision;
+  }, [resyncRevision]);
+
+  const load = useCallback(async (page: number, append: boolean) => {
+    const currentAuthentication = authenticationRef.current;
+    if (!currentAuthentication) return;
+    const requestId = ++latestLoadRef.current;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const next = await getMyNotifications(currentAuthentication.accessToken, page, PAGE_SIZE);
+      if (requestId !== latestLoadRef.current) return;
+      setPageResult(next);
+      setNotifications((current) => append ? mergeNotifications(current, next.content) : next.content);
+    } catch (cause) {
+      if (requestId !== latestLoadRef.current) return;
+      setLoadError(notificationErrorMessage(cause));
+    } finally {
+      if (requestId === latestLoadRef.current) setLoading(false);
+    }
+  }, []);
+
+  const accountId = authentication?.account.id ?? null;
+
+  useEffect(() => {
+    // 계정·로그인 상태가 바뀌는 즉시 이전 계정의 진행 중인 REST 응답을 무효화한다.
+    latestLoadRef.current += 1;
+    latestReadRef.current += 1;
+    if (status !== "authenticated" || accountId === null) {
+      void Promise.resolve().then(() => {
+        setReadPendingId(null);
+        setReadError(null);
+      });
+      return;
+    }
+    observedRevisionRef.current = resyncRevisionRef.current;
     void Promise.resolve().then(() => {
+      setReadPendingId(null);
+      setReadError(null);
       setNotifications([]);
       setPageResult(null);
       return load(0, false);
     });
-  }, [authentication, load, status]);
+  }, [accountId, load, status]);
+
+  useEffect(() => {
+    if (status !== "authenticated" || accountId === null) {
+      observedRevisionRef.current = resyncRevision;
+      return;
+    }
+    if (observedRevisionRef.current === resyncRevision) return;
+    observedRevisionRef.current = resyncRevision;
+    void load(0, false);
+  }, [accountId, load, resyncRevision, status]);
 
   async function markRead(notificationId: number) {
-    if (!authentication || readPendingId !== null) return;
+    const currentAuthentication = authenticationRef.current;
+    if (!currentAuthentication || readPendingId !== null) return;
+    const requestId = ++latestReadRef.current;
     setReadPendingId(notificationId);
     setReadError(null);
     try {
-      const updated = await markMyNotificationRead(authentication.accessToken, notificationId);
+      const updated = await markMyNotificationRead(currentAuthentication.accessToken, notificationId);
+      if (requestId !== latestReadRef.current) return;
       setNotifications((current) => current.map((item) => item.notificationId === updated.notificationId ? updated : item));
       setPageResult((current) => current ? { ...current, unreadCount: Math.max(0, current.unreadCount - 1) } : current);
+      requestResync();
     } catch (cause) {
+      if (requestId !== latestReadRef.current) return;
       setReadError(notificationErrorMessage(cause));
     } finally {
-      setReadPendingId(null);
+      if (requestId === latestReadRef.current) setReadPendingId(null);
     }
   }
 

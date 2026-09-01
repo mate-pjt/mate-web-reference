@@ -145,7 +145,9 @@ public/
 - `src/types`: 데이터 계층과 화면이 공유하는 프론트 내부 TypeScript 모델이다.
 - `src/features`: currently only `.gitkeep`; feature-level organization may be planned but is not yet established.
 - `src/components/home`: home-only interactive leaf components. `HomeAuthCta` keeps mock auth branching out of the server-rendered home page.
-- `src/components/alarms`: `/alarms` 전용 목록 항목, 빈 상태, client 상태 orchestration을 분리한다. 현재 알림의 읽음·선택·삭제 상태는 페이지 메모리에서만 유지되며 새로고침 시 mock 초기값으로 돌아간다. 삭제 완료 피드백은 공용 `showToast`에 위임한다.
+- `src/components/alarms`: `/alarms` 전용 목록 항목, 빈 상태, 실제 REST 목록·읽음 처리와 realtime revision 소비를 분리한다. 알림 원본은 Backend DB이며 늦게 끝난 이전 계정·이전 revision 응답은 현재 목록을 덮지 못한다.
+- `src/features/notifications`: 로그인 계정당 native WebSocket/STOMP 연결 하나, 정확한 미확인 수 REST 동기화, 로그아웃·계정 전환 정리를 담당한다. 연결 신호는 데이터가 아니라 REST 재조회 힌트다.
+- `src/data/notifications`: 알림 REST DTO·client, STOMP endpoint·고정 user queue 계약, 중복 신호를 합치는 resync coordinator를 제공한다.
 - `src/components/qna`: `/qna` 전용 네이티브 `details`/`summary` 아코디언을 제공한다. 각 질문은 독립적으로 여러 개를 펼칠 수 있고, 서버에서 받은 구조화된 답변의 강조·밑줄·목록을 렌더링한다.
 - `/alarms` 목록의 회색·흰색 표면은 현재 표시 순번에 따라 교차하고, 읽음 상태와는 독립적이다. 미확인 항목만 우측 파란 점을 표시하며 편집 중에는 읽음 점을 숨긴다.
 - `src/components/bids`: 입찰공고 목록 전용 client orchestration, URL state model, filter/search controls, table, empty state를 분리한다. `/bids`의 공고 보기·검색·필터·페이지·표시 개수는 query string을 단일 공유 상태로 사용하며, 조회된 페이지 결과와 필터 선택지를 props로 받는다.
