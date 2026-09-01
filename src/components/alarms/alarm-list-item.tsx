@@ -12,7 +12,12 @@ type AlarmListItemProps = {
   readonly onRead: (notificationId: number) => void;
 };
 
-const contentByType: Readonly<Record<AccountNotificationType, { readonly label: string; readonly lines: readonly string[] }>> = {
+type AlarmContent = {
+  readonly label: string;
+  readonly lines: readonly string[];
+};
+
+const contentByType: Readonly<Partial<Record<AccountNotificationType, AlarmContent>>> = {
   COMPANY_MEMBERSHIP_REQUEST_RECEIVED: {
     label: "회사 소속 신청",
     lines: ["새 회사 소속 신청이 도착했습니다.", "팀 관리의 소속 신청 탭에서 확인해 주세요."],
@@ -32,7 +37,7 @@ const contentByType: Readonly<Record<AccountNotificationType, { readonly label: 
 };
 
 export function AlarmListItem({ notification, index, onRead, pending }: AlarmListItemProps) {
-  const content = contentByType[notification.type];
+  const content = resolveAlarmContent(notification);
   const alternatingSurface = index % 2 === 0 ? "bg-grayscale-50" : "bg-basic-white";
   const unread = notification.readAt === null;
 
@@ -72,6 +77,27 @@ export function AlarmListItem({ notification, index, onRead, pending }: AlarmLis
       </div>
     </button>
   );
+}
+
+/**
+ * 백엔드 알림 한 건을 현재 알림 페이지가 표시할 제목과 본문으로 변환한다.
+ *
+ * @param notification 백엔드가 반환한 계정 알림
+ * @returns 알림 목록에 표시할 제목과 줄 단위 본문
+ *
+ * 전용 기획 문구가 있는 소속 알림은 기존 문구를 유지한다. 그 밖의 회사 알림은 발송 당시
+ * 스냅샷을 우선 사용하고, 이전 데이터처럼 스냅샷이 없으면 화면을 깨뜨리지 않는 공통 문구를 사용한다.
+ */
+export function resolveAlarmContent(notification: AccountNotificationResponse): AlarmContent {
+  const plannedContent = contentByType[notification.type];
+  if (plannedContent) return plannedContent;
+
+  return {
+    label: notification.title ?? "회사 소식",
+    lines: notification.body
+      ? [notification.body]
+      : ["회사와 관련된 새로운 소식이 있습니다.", "회사 관리 화면에서 확인해 주세요."],
+  };
 }
 
 function formatDate(value: string): string {

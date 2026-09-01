@@ -80,6 +80,29 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - `pnpm test`: callback과 signup route가 일반 refresh bootstrap 대상이 아님을 검증한다.
 - `pnpm test`: 내부 `returnTo`의 query/hash 보존과 외부 URL, protocol-relative URL, backslash, control character 거부를 검증한다.
 
+## 사용자 알림 실시간 재동기화 (MAT-180)
+
+### route와 Backend 계약
+
+- 전역 `NotificationRealtimeProvider`는 인증된 계정에만 `ws(s)://<backend>/ws/v1/notifications`로 native WebSocket/STOMP 연결을 연다.
+- access token은 URL·query·WebSocket handshake header가 아니라 STOMP `CONNECT`의 단일 `Authorization: Bearer ...` native header로 보낸다.
+- 연결 뒤 `/user/queue/notification-changes`만 구독하고 `{ "type": "NOTIFICATION_CHANGED" }`를 받으면 `GET /api/v1/me/notifications/unread-count`와 현재 알림 페이지의 목록 REST를 다시 조회한다.
+- `/alarms`는 `GET /api/v1/me/notifications?page=0&size=20&unreadOnly=false`, `PATCH /api/v1/me/notifications/{notificationId}/read`를 사용한다. 신호 payload를 알림 본문이나 미확인 수로 표시하지 않는다.
+
+### 수명주기와 복구
+
+- 최초 진입과 모든 STOMP 연결·재연결 직후 REST 원본을 다시 읽는다. 헤더의 종 아이콘은 정확한 unread-count 응답만 표시한다.
+- 재연결은 1초부터 지수 증가해 최대 30초로 제한한다. 재연결 전 refresh cookie로 access token을 갱신하고 일시 실패하면 마지막 token으로 시도한 뒤 다음 retry에서 다시 수렴한다.
+- 같은 tick의 중복 신호는 REST 한 회차로 합치고, 조회 중 도착한 신호는 trailing 한 회차만 추가한다.
+- WebSocket·unread-count 실패는 기존 `/alarms` REST 화면을 지우거나 차단하지 않는다.
+- 로그아웃·계정 전환 때 이전 STOMP socket, subscription, heartbeat와 reconnect timer를 폐기한다. 진행 중이던 이전 계정 목록 응답도 revision으로 무효화한다.
+
+### 검증
+
+- notification client·STOMP config·resync coordinator 단위 테스트가 endpoint, CONNECT header, 고정 destination, malformed signal 격리, bounded exponential retry와 coalescing을 확인한다.
+- React integration test가 로그인 Provider의 unread 동기화·token refresh·logout cleanup과 `/alarms`의 realtime revision 이후 REST 재조회를 확인한다.
+- 실제 Backend E2E는 로그인 session으로 STOMP 구독 후 DB 알림 생성·읽음 전이에 따라 헤더 count와 `/alarms` 목록이 REST 원본으로 갱신되는지 확인한다.
+
 ## 회사 온보딩·팀 권한 참고 화면
 
 ### 화면 route

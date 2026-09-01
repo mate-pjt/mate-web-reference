@@ -3,6 +3,7 @@ import type { CommonResponse } from "@/data/auth/api-types";
 import type {
   AccountNotificationPageResponse,
   AccountNotificationResponse,
+  AccountNotificationUnreadCountResponse,
 } from "./api-types";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
@@ -38,6 +39,13 @@ export function markMyNotificationRead(
   notificationId: number,
 ): Promise<AccountNotificationResponse> {
   return request(accessToken, `/api/v1/me/notifications/${notificationId}/read`, { method: "PATCH" });
+}
+
+/** WebSocket 신호를 화면 데이터로 사용하지 않고 DB 원본의 현재 미확인 수를 다시 조회한다. */
+export function getMyNotificationUnreadCount(
+  accessToken: string,
+): Promise<AccountNotificationUnreadCountResponse> {
+  return request(accessToken, "/api/v1/me/notifications/unread-count");
 }
 
 async function request<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
