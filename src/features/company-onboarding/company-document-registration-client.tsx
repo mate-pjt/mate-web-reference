@@ -489,14 +489,14 @@ export function CompanyDocumentRegistrationClient({
         <StatePanel
           title={crossCompany ? "새 인증 회사 등록이 완료됐어요" : "기존 회사 인증이 완료됐어요"}
           description={crossCompany
-            ? "기존 회사의 구성원과 설정을 합칠지 확인해야 합니다."
+            ? "별도 인증 회사가 등록됐습니다. 기존 회사에 합치기를 제안하거나 진행 상태를 확인해 주세요. 구성원·권한·정보는 검토와 최종화 없이 이전되지 않습니다."
             : "기존 구성원의 직급과 권한을 확인해야 합니다."}
         >
           <ButtonLink
             href={`/my/company-merge/${mergeCase.caseId}?companyId=${mergeCase.verifiedCompanyId}`}
             size="lg"
           >
-            {crossCompany ? "합치기 검토 확인하기" : "구성원 검토 확인하기"}
+            {crossCompany ? "합치기 제안·진행 상태 확인하기" : "구성원 검토 확인하기"}
           </ButtonLink>
           {mergeCase.decisionDueAt ? (
             <p className="mt-3 type-caption-3 text-grayscale-500">
