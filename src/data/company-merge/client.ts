@@ -200,3 +200,16 @@ function jsonRequest(body: unknown): RequestInit {
     body: JSON.stringify(body),
   };
 }
+
+export function proposeCompanyMerge(
+  accessToken: string, companyId: number, caseId: number, expectedRevision: number, message: string | null,
+): Promise<CompanyMergeCaseResponse> {
+  return request(accessToken, `${casePath(companyId, caseId)}/proposals`, jsonRequest({ expectedRevision, message }));
+}
+
+export function respondToCompanyMergeProposal(
+  accessToken: string, companyId: number, caseId: number, expectedRevision: number,
+  decision: "ACCEPT" | "DECLINE", reason: string | null,
+): Promise<CompanyMergeCaseResponse> {
+  return request(accessToken, `${casePath(companyId, caseId)}/proposal-responses`, jsonRequest({ expectedRevision, decision, reason }));
+}

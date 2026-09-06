@@ -38,13 +38,16 @@ export function CompanyRegistrationConflictChoiceStep({
     <div>
       <h2 className="type-heading-7 text-grayscale-900">같은 사업자번호의 회사가 이미 있어요</h2>
       <p className="mt-3 type-body-8 text-grayscale-600">
-        <strong className="text-grayscale-800">{conflict.existingCompanyName}</strong>을 이어서 사용할지,
-        새 인증 회사를 등록할지 선택해 주세요.
+        <strong className="text-grayscale-800">{conflict.existingCompanyName}</strong>과 관련된 회사 등록 방식을 선택해 주세요.
       </p>
 
       <div className="mt-7 space-y-3">
         {conflict.allowedChoices.map((choice) => {
-          const copy = optionCopy[choice];
+          const copy = choice === "REUSE_EXISTING" && conflict.reuseMode === "PROPOSE_MERGE"
+            ? { label: "기존 회사에 합치기 제안", description: (name: string) => `별도 인증 회사를 만들고 ${name}에 합치기를 제안합니다. 수락하거나 7일 동안 응답이 없으면 검토가 시작되며, 구성원·권한·정보는 자동으로 이전되지 않습니다.` }
+            : choice === "REUSE_EXISTING" && conflict.reuseMode === "VERIFY_CURRENT_COMPANY"
+              ? { label: "현재 회사 인증", description: (name: string) => `${name}의 회사 ID와 기존 구성원을 유지하며 인증합니다.` }
+              : optionCopy[choice];
           return (
             <button
               aria-pressed={selected === choice}

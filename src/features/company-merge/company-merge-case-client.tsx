@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type {
@@ -18,6 +18,8 @@ import {
   getCompanyMergeCase,
   rejectCompanyMergeCase,
   requestCompanyMerge,
+  proposeCompanyMerge,
+  respondToCompanyMergeProposal,
   submitCompanyMergeInquiry,
 } from "@/data/company-merge/client";
 import type {
@@ -31,7 +33,8 @@ import {
 
 import { CompanyMergeAccess } from "./company-merge-access";
 import { CompanyMergeReview } from "./company-merge-review";
-import { CompanyMergeSourceStatus } from "./company-merge-source-status";
+import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen, formatMergeDateTime } from "./company-merge-proposal";
+import { CaseHeading, CompanyMergeSourceStatus } from "./company-merge-source-status";
 
 type ReviewDependencies = {
   readonly definitions: CompanyPermissionDefinitionResponse;
@@ -65,7 +68,7 @@ export function CompanyMergeCaseAccess({
   );
 }
 
-function CompanyMergeCaseClient({
+export function CompanyMergeCaseClient({
   accessToken,
   accountId,
   caseId,
@@ -82,6 +85,7 @@ function CompanyMergeCaseClient({
   const [loadedScope, setLoadedScope] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [operation, setOperation] = useState<string | null>(null);
+  const mutationInFlight = useRef(false);
   const [operationError, setOperationError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -89,7 +93,7 @@ function CompanyMergeCaseClient({
     setLoadedScope("");
     try {
       const nextCase = await getCompanyMergeCase(accessToken, companyId, caseId);
-      const nextDependencies = nextCase.actions.canReview !== null
+      const nextDependencies = nextCase.actions.canReview !== null && isCompanyMergeReviewOpen(nextCase)
         ? await loadReviewDependencies(accessToken, nextCase.verifiedCompanyId)
         : null;
       setMergeCase(nextCase);
@@ -105,7 +109,7 @@ function CompanyMergeCaseClient({
     let active = true;
     void getCompanyMergeCase(accessToken, companyId, caseId)
       .then(async (nextCase) => {
-        const nextDependencies = nextCase.actions.canReview !== null
+        const nextDependencies = nextCase.actions.canReview !== null && isCompanyMergeReviewOpen(nextCase)
           ? await loadReviewDependencies(accessToken, nextCase.verifiedCompanyId)
           : null;
         if (!active) return;
@@ -127,23 +131,36 @@ function CompanyMergeCaseClient({
     operationName: string,
     command: (current: CompanyMergeCaseResponse) => Promise<CompanyMergeCaseResponse>,
   ): Promise<boolean> {
-    if (!mergeCase || operation) return false;
+    if (!mergeCase || mutationInFlight.current) return false;
+    mutationInFlight.current = true;
     setOperation(operationName);
     setOperationError(null);
     try {
-      setMergeCase(await command(mergeCase));
+      const nextCase = await command(mergeCase);
+      setMergeCase(nextCase);
+      if (operationName === "appeal" && nextCase.status !== "APPEAL_SUBMITTED") {
+        setOperationError(nextCase.status === "REJECTED"
+          ? "현재 거절에 대한 이의제기는 접수되지 않았습니다. 최신 거절과 기한을 확인한 뒤 새로 접수해 주세요."
+          : "현재 상태에서는 새 이의제기 접수를 확인할 수 없습니다. 최신 진행 상태를 확인해 주세요.");
+        return false;
+      }
       return true;
     } catch (cause) {
       setOperationError(operationErrorMessage(cause));
-      if (cause instanceof CompanyMergeApiError && cause.code === "COMPANY_MERGE_REVISION_CONFLICT") {
+      if (cause instanceof CompanyMergeApiError && (cause.status === 403 || cause.status === 409)) {
         try {
-          setMergeCase(await getCompanyMergeCase(accessToken, companyId, caseId));
-        } catch {
-          // 최신 조회까지 실패하면 기존 화면을 유지하고 사용자가 다시 불러올 수 있게 한다.
+          const nextCase = await getCompanyMergeCase(accessToken, companyId, caseId);
+          const nextDependencies = nextCase.actions.canReview !== null && isCompanyMergeReviewOpen(nextCase)
+            ? await loadReviewDependencies(accessToken, nextCase.verifiedCompanyId) : null;
+          setMergeCase(nextCase);
+          setDependencies(nextDependencies);
+        } catch (refreshError) {
+          setLoadError(loadErrorMessage(refreshError));
         }
       }
       return false;
     } finally {
+      mutationInFlight.current = false;
       setOperation(null);
     }
   }
@@ -160,6 +177,7 @@ function CompanyMergeCaseClient({
 
   return (
     <div>
+      <div className="mb-5 flex justify-end"><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>
       {operationError ? (
         <p aria-live="polite" className="mb-5 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">
           {operationError}
@@ -185,6 +203,9 @@ function CompanyMergeCaseClient({
             idempotencyKey,
             message,
           ))}
+          onRespond={(decision, reason) => void mutate("proposal-response", (current) => respondToCompanyMergeProposal(
+            accessToken, current.sourceCompanyId, current.caseId, current.revision, decision, reason,
+          ))}
           onRequest={(message) => void mutate("request", (current) => requestCompanyMerge(
             accessToken,
             current.sourceCompanyId,
@@ -194,65 +215,78 @@ function CompanyMergeCaseClient({
           ))}
           operation={operation}
         />
+      ) : !isCompanyMergeReviewOpen(mergeCase) ? (
+        <div>
+          <CaseHeading mergeCase={mergeCase} />
+          <CompanyMergeProposal mergeCase={mergeCase} source={false} operation={operation}
+            onPropose={(message) => void mutate("propose", (current) => proposeCompanyMerge(
+              accessToken, current.verifiedCompanyId, current.caseId, current.revision, message,
+            ))} />
+          <StatePanel label={targetSummary(mergeCase)} />
+        </div>
       ) : dependencies ? (
-        <CompanyMergeReview
-          definitions={dependencies.definitions}
-          key={mergeCase.revision}
-          mergeCase={mergeCase}
-          onApproveRepresentatives={() => void mutate(
-            "representative-approval",
-            (current) => approveCompanyMergeRepresentatives(
+        <div>
+          <ReviewOpeningNotice mergeCase={mergeCase} />
+          <CompanyMergeProposal mergeCase={mergeCase} source={false} operation={operation} />
+          <CompanyMergeReview
+            definitions={dependencies.definitions}
+            key={mergeCase.revision}
+            mergeCase={mergeCase}
+            onApproveRepresentatives={() => void mutate(
+              "representative-approval",
+              (current) => approveCompanyMergeRepresentatives(
+                accessToken,
+                current.verifiedCompanyId,
+                current.caseId,
+                current.revision,
+              ),
+            )}
+            onDecideManualSettings={(decision) => void mutate(
+              "manual-settings",
+              (current) => decideCompanyMergeManualSettings(
+                accessToken,
+                current.verifiedCompanyId,
+                current.caseId,
+                current.revision,
+                decision,
+              ),
+            )}
+            onDecideMember={(membershipId, decision, draft) => void mutate(
+              "member-decision",
+              (current) => decideCompanyMergeMember(
+                accessToken,
+                current.verifiedCompanyId,
+                current.caseId,
+                membershipId,
+                { expectedRevision: current.revision, decision, draft },
+              ),
+            )}
+            onDecideMembers={(selector, decision, draft) => void mutate(
+              "member-decision",
+              (current) => decideCompanyMergeMembers(
+                accessToken,
+                current.verifiedCompanyId,
+                current.caseId,
+                bulkCommand(current.revision, selector, decision, draft),
+              ),
+            )}
+            onFinalize={() => void mutate("finalize", (current) => finalizeCompanyMergeCase(
               accessToken,
               current.verifiedCompanyId,
               current.caseId,
               current.revision,
-            ),
-          )}
-          onDecideManualSettings={(decision) => void mutate(
-            "manual-settings",
-            (current) => decideCompanyMergeManualSettings(
+            ))}
+            onRejectCase={(reason) => void mutate("reject-case", (current) => rejectCompanyMergeCase(
               accessToken,
               current.verifiedCompanyId,
               current.caseId,
               current.revision,
-              decision,
-            ),
-          )}
-          onDecideMember={(membershipId, decision, draft) => void mutate(
-            "member-decision",
-            (current) => decideCompanyMergeMember(
-              accessToken,
-              current.verifiedCompanyId,
-              current.caseId,
-              membershipId,
-              { expectedRevision: current.revision, decision, draft },
-            ),
-          )}
-          onDecideMembers={(selector, decision, draft) => void mutate(
-            "member-decision",
-            (current) => decideCompanyMergeMembers(
-              accessToken,
-              current.verifiedCompanyId,
-              current.caseId,
-              bulkCommand(current.revision, selector, decision, draft),
-            ),
-          )}
-          onFinalize={() => void mutate("finalize", (current) => finalizeCompanyMergeCase(
-            accessToken,
-            current.verifiedCompanyId,
-            current.caseId,
-            current.revision,
-          ))}
-          onRejectCase={(reason) => void mutate("reject-case", (current) => rejectCompanyMergeCase(
-            accessToken,
-            current.verifiedCompanyId,
-            current.caseId,
-            current.revision,
-            reason,
-          ))}
-          operation={operation}
-          positions={dependencies.positions}
-        />
+              reason,
+            ))}
+            operation={operation}
+            positions={dependencies.positions}
+          />
+        </div>
       ) : (
         <StatePanel label="회사 합치기 검토에 필요한 직급과 권한 정보를 불러오지 못했습니다." />
       )}
@@ -295,7 +329,7 @@ function loadErrorMessage(error: unknown): string {
 
 function operationErrorMessage(error: unknown): string {
   if (!(error instanceof CompanyMergeApiError)) return "회사 합치기 작업을 처리하지 못했습니다.";
-  if (error.code === "COMPANY_MERGE_REVISION_CONFLICT") return "다른 사용자가 먼저 변경했습니다. 최신 내용을 다시 불러왔어요.";
+  if (error.code === "COMPANY_MERGE_REVISION_CONFLICT") return "다른 사용자가 먼저 변경했습니다. 최신 상태를 확인한 뒤 다시 시도해 주세요.";
   if (error.code === "COMPANY_MERGE_REPRESENTATIVE_APPROVAL_REQUIRED") return "새 공동대표 추가에 기존 대표자의 승인이 필요합니다.";
   if (error.status === 403) return "이 작업을 처리할 권한이 없습니다.";
   return error.message;
@@ -317,4 +351,14 @@ function StatePanel({
       {children ? <div className="mt-5">{children}</div> : null}
     </div>
   );
+}
+
+function targetSummary(mergeCase: CompanyMergeCaseResponse): string {
+  if (mergeCase.status === "REJECTED") return `${mergeCase.rejectionOrigin === "SOURCE_PROPOSAL_DECLINED" ? "기존 회사가 제안을 거절했습니다." : "회사 합치기가 거절됐습니다."} 이의제기 기한: ${mergeCase.appealDueAt ? formatMergeDateTime(mergeCase.appealDueAt) : "확인 필요"}. 거절 후 3일 내 이의제기하면 정리가 보류되며 운영자가 심사합니다. 이의제기가 없으면 정리가 진행됩니다.`;
+  if (mergeCase.status === "APPEAL_SUBMITTED") return "이의제기가 접수되어 운영자가 심사 중입니다. 기존 회사 정리가 보류됩니다.";
+  if (mergeCase.status === "CLEANUP_PENDING") return "기존 회사 정리가 진행 중입니다.";
+  if (mergeCase.status === "CLEANUP_COMPLETED") return "기존 회사 정리가 완료됐습니다.";
+  if (mergeCase.status === "FINALIZED") return "회사 합치기가 완료됐습니다.";
+  if (mergeCase.actions.canPropose === undefined && !mergeCase.proposal) return `${mergeCase.sourceCompanyName}에서 합치기 요청을 보내면 구성원 검토를 시작할 수 있습니다.`;
+  return "검토가 시작되기 전에는 구성원 상세와 수동 설정을 확인할 수 없습니다. 기존 회사의 요청·제안 수락 또는 제안 후 7일 무응답에 따라 검토가 시작됩니다.";
 }

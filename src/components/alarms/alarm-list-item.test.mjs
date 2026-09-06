@@ -7,6 +7,7 @@ import { createServer } from "vite";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 let resolveAlarmContent;
+let companyMergeNotificationPath;
 let vite;
 
 before(async () => {
@@ -16,7 +17,7 @@ before(async () => {
     logLevel: "silent",
     server: { middlewareMode: true },
   });
-  ({ resolveAlarmContent } = await vite.ssrLoadModule("/src/components/alarms/alarm-list-item.tsx"));
+  ({ resolveAlarmContent, companyMergeNotificationPath } = await vite.ssrLoadModule("/src/components/alarms/alarm-list-item.tsx"));
 });
 
 after(async () => {
@@ -66,4 +67,15 @@ test("company merge notifications use their snapshots and tolerate legacy rows w
       lines: ["회사와 관련된 새로운 소식이 있습니다.", "회사 관리 화면에서 확인해 주세요."],
     },
   );
+});
+
+test("new merge notifications preserve server deadline snapshots and scoped detail links", () => {
+  for (const type of ["COMPANY_MERGE_PROPOSAL_RECEIVED", "COMPANY_MERGE_REVIEW_OPENED", "COMPANY_MERGE_PROPOSAL_DECLINED"]) {
+    const notification = { ...baseNotification, type, title: "합치기 제안", body: "9월 8일 응답 기한 · 7일 무응답 시 검토만 시작", actionPath: "/my/company-merge/10?companyId=20" };
+    assert.equal(resolveAlarmContent(notification).lines[0], notification.body);
+    assert.equal(companyMergeNotificationPath(notification), notification.actionPath);
+    for (const actionPath of ["https://other.test/my/company-merge/10?companyId=20", "//other.test", "/my/company-merge/11?companyId=20", "/my/company-merge/10?companyId=20&redirect=bad", null]) {
+      assert.equal(companyMergeNotificationPath({ ...notification, actionPath }), null);
+    }
+  }
 });

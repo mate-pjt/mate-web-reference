@@ -5,16 +5,20 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CompanyMergeCaseResponse } from "@/data/company-merge/api-types";
 
+import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen } from "./company-merge-proposal";
+
 export function CompanyMergeSourceStatus({
   mergeCase,
   onAppeal,
   onInquiry,
   onRequest,
+  onRespond,
   operation,
 }: {
   readonly mergeCase: CompanyMergeCaseResponse;
   readonly onAppeal: (message: string, idempotencyKey: string) => Promise<boolean>;
   readonly onInquiry: (message: string, idempotencyKey: string) => Promise<boolean>;
+  readonly onRespond: (decision: "ACCEPT" | "DECLINE", reason: string | null) => void;
   readonly onRequest: (message: string | null) => void;
   readonly operation: string | null;
 }) {
@@ -24,6 +28,8 @@ export function CompanyMergeSourceStatus({
   return (
     <div>
       <CaseHeading mergeCase={mergeCase} />
+      <ReviewOpeningNotice mergeCase={mergeCase} />
+      <CompanyMergeProposal mergeCase={mergeCase} source operation={operation} onRespond={onRespond} />
 
       {mergeCase.status === "FINALIZED" ? (
         <StateCard title="회사 합치기가 완료됐어요" description="승인된 구성원과 회사 설정이 인증 회사로 이전됐습니다." />
@@ -50,21 +56,21 @@ export function CompanyMergeSourceStatus({
         />
       ) : mergeCase.status === "REJECTED" ? (
         <StateCard
-          title="회사 합치기 요청이 거절됐어요"
+          title={mergeCase.rejectionOrigin === "SOURCE_PROPOSAL_DECLINED" ? "회사 합치기 제안을 거절했어요" : "회사 합치기 요청이 거절됐어요"}
           description={mergeCase.appealDueAt
-            ? `${formatDateTime(mergeCase.appealDueAt)}까지 이의제기할 수 있습니다.`
+            ? `${formatDateTime(mergeCase.appealDueAt)}까지 이의제기할 수 있습니다. 거절 후 3일 내 접수하면 정리가 보류되고 운영자가 심사하며, 이의제기가 없으면 정리가 진행됩니다.`
             : "이의제기 가능 기한이 끝나면 기존 회사 정리가 시작됩니다."}
         />
-      ) : mergeCase.reviewRequested ? (
+      ) : isCompanyMergeReviewOpen(mergeCase) ? (
         <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="type-heading-7 text-grayscale-900">검토 요청 완료</h2>
+            <h2 className="type-heading-7 text-grayscale-900">{mergeCase.reviewOpening ? "회사 합치기 검토 중" : "검토 요청 완료"}</h2>
             <span className="rounded-full bg-primary-100 px-3 py-2 type-body-7 text-primary-700">검토 중</span>
           </div>
           <p className="mt-3 type-body-8 text-grayscale-600">
             {mergeCase.verifiedCompanyName}에서 구성원과 회사 설정을 확인하고 있어요.
           </p>
-          <Information label="보낸 메시지" value={mergeCase.requestMessage ?? "남긴 메시지가 없습니다."} />
+          {mergeCase.reviewRequested ? <Information label="보낸 요청 메시지" value={mergeCase.requestMessage ?? "남긴 메시지가 없습니다."} /> : null}
           {ownMember ? (
             <Information
               label="내 구성원 검토 상태"
@@ -72,7 +78,7 @@ export function CompanyMergeSourceStatus({
             />
           ) : null}
         </section>
-      ) : (
+      ) : mergeCase.proposal ? null : (
         <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
           <h2 className="type-heading-7 text-grayscale-900">회사 합치기를 요청해 주세요</h2>
           <p className="mt-2 type-body-8 text-grayscale-600">
@@ -113,6 +119,7 @@ export function CompanyMergeSourceStatus({
           allowed={mergeCase.actions.canAppeal}
           description="거절 결정에서 다시 확인해야 할 내용을 남겨 주세요. 접수되면 기존 회사 정리가 보류됩니다."
           disabledReason="이의제기 권한이 없거나 제출 기한이 지났습니다."
+          key={`${mergeCase.caseId}:appeal:${mergeCase.rejectedAt ?? mergeCase.revision}`}
           kind="appeal"
           onSubmit={onAppeal}
           operation={operation}
@@ -213,7 +220,7 @@ export function CaseHeading({ mergeCase }: { readonly mergeCase: CompanyMergeCas
           ? "기존 미인증 회사의 구성원과 직접 설정한 정보를 인증 회사로 합치는 절차입니다."
           : "회사는 그대로 유지하고 기존 구성원의 직급과 권한만 다시 확인합니다."}
       </p>
-      {mergeCase.decisionDueAt ? (
+      {mergeCase.decisionDueAt && !mergeCase.proposal && !isCompanyMergeReviewOpen(mergeCase) ? (
         <p className="mt-3 type-caption-3 text-grayscale-500">요청 기한 {formatDateTime(mergeCase.decisionDueAt)}</p>
       ) : null}
     </div>

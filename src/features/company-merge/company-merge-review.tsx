@@ -15,6 +15,7 @@ import type {
 } from "@/data/company-team/api-types";
 
 import { CompanyMergeMemberApprovalEditor } from "./company-merge-member-approval-editor";
+import { isCompanyMergeReviewOpen } from "./company-merge-proposal";
 import { CaseHeading } from "./company-merge-source-status";
 
 type MemberSelector =
@@ -65,7 +66,7 @@ export function CompanyMergeReview({
   const selectedMembers = mergeCase.members.filter((member) => selectedIds.has(member.sourceMembershipId));
   const positionGroups = useMemo(() => uniquePositions(mergeCase.members), [mergeCase.members]);
   const positionMembers = mergeCase.members.filter((member) => member.sourcePositionId === sourcePositionId);
-  const reviewOpen = mergeCase.status === "REVIEW_PENDING" && mergeCase.reviewRequested;
+  const reviewOpen = mergeCase.status === "REVIEW_PENDING" && isCompanyMergeReviewOpen(mergeCase);
   const disabled = operation !== null || mergeCase.actions.canReview !== true || !reviewOpen;
 
   function decideSelection(decision: "APPROVE" | "REJECT", draft: CompanyMergeMemberDraftRequest | null = null) {
@@ -88,9 +89,15 @@ export function CompanyMergeReview({
 
       {mergeCase.status === "FINALIZED" ? (
         <StatePanel label={`회사 합치기가 완료됐습니다. ${mergeCase.finalizedMemberCount ?? 0}명이 이전됐어요.`} />
+      ) : mergeCase.status === "APPEAL_SUBMITTED" ? (
+        <StatePanel label="이의제기가 접수되어 운영자가 심사 중입니다. 기존 회사 정리가 보류됩니다." />
+      ) : mergeCase.status === "CLEANUP_PENDING" ? (
+        <StatePanel label="기존 회사 정리가 진행 중입니다." />
+      ) : mergeCase.status === "CLEANUP_COMPLETED" ? (
+        <StatePanel label="기존 회사 정리가 완료됐습니다." />
       ) : mergeCase.status === "REJECTED" ? (
         <StatePanel label="회사 합치기 요청을 거절했습니다." />
-      ) : !mergeCase.reviewRequested ? (
+      ) : !isCompanyMergeReviewOpen(mergeCase) ? (
         <StatePanel label={`${mergeCase.sourceCompanyName}에서 합치기 요청을 보내면 구성원 검토를 시작할 수 있습니다.`} />
       ) : (
         <>

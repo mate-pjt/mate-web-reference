@@ -226,3 +226,14 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 ### 의도적으로 제외한 범위
 
 - 공고문 자연어 자격사항 분석, 추천 점수 노출, 입찰 참여 mutation, 제품 `mate-frontend` 변경은 포함하지 않는다.
+
+## MAT-215: 회사 합치기 제안과 응답
+
+- `/my/company-merge/{caseId}?companyId={recipientCompanyId}`는 인증된 계정으로 해당 회사의 case detail을 조회한다. 알림의 서버 `title`/`body` snapshot을 보존하며, merge type의 case ID와 `resourceId`가 일치하는 내부 `actionPath`를 상세 링크로 제공한다. 실제 조회·변경 권한은 Backend가 검증한다.
+- 인증 회사는 `POST /api/v1/companies/{companyId}/merge-cases/{caseId}/proposals`에 `{expectedRevision,message}`를 전송한다. source는 `/proposal-responses`에 `{expectedRevision,decision,reason}`을 전송한다. `decision`은 `ACCEPT`/`DECLINE`이며 거절 사유는 필수 500자, 제안 메시지는 선택 1000자이다.
+- `proposal.proposedAt`/`responseDueAt`, `proposalResponse`, `reviewOpening`, `rejectionOrigin`과 nullable action capability를 그대로 사용한다. `reviewOpening`이 있으면 source 신청·수락·7일 무응답·기존 동일 회사 ID 검토·운영 재검토를 구분한다. `reviewRequested`는 실제 source 요청 사실로 남는다. `reviewOpening` 필드가 누락된 구 Backend만 기존 `reviewRequested`를 검토 개시 fallback으로 사용한다.
+- target의 검토 개시 전에는 요약·제안만 표시하고 직급/권한 dependency API를 호출하지 않는다. 서버가 검토 개시를 반환한 뒤 구성원 검토 화면과 dependencies를 연다. 7일 무응답은 검토만 시작하며 구성원·권한·설정 자동 이전을 의미하지 않는다.
+- 거절 사유와 서버의 3일 이의제기 기한, 이의제기 접수 후 정리 보류, 정리 진행/완료 상태를 표시한다. 과거 DECLINE 기록은 이의제기 이후에도 남고 응답 버튼은 닫힌다.
+- 등록 충돌의 optional `reuseMode=PROPOSE_MERGE`는 별도 인증 회사 생성과 합치기 제안으로, `VERIFY_CURRENT_COMPANY`는 현재 회사 ID·구성원 유지로 안내한다. 해당 필드가 없는 구 Backend의 선택 문구는 보존한다. 외부 등록 결과는 자동 승계를 약속하지 않는다.
+- 브라우저 시계나 timer로 상태를 전환하지 않는다. `최신 상태 새로고침`과 mutation 결과가 서버 상태를 갱신한다. 동기 mutation lock으로 중복 제출을 막으며 403/409는 재조회한다. 재조회 실패 시 stale action을 숨기고 재시도를 제공한다.
+- 검증: client contract tests, jsdom+React 실제 merge components/client의 capability·응답·거절 사유·legacy fallback·timeout 새로고침·dependency 최초 조회·revision conflict·중복 제출·권한 회수·재시도 분기. 테스트에서는 HTTP fetch와 인증 access wrapper를 격리하며 production client에 mock 경로나 성공 우회는 없다. 실제 Backend의 권한·transaction·scheduler 실행, 로그인 및 알림→상세 실제 브라우저 동선은 Backend와 연결한 별도 E2E에서 확인해야 한다.
