@@ -24,6 +24,8 @@ export function CompanyPermissionSelector({
   extraPermissionCodes,
   onSelectionChange,
   preset,
+  exactPermissionCodes,
+  onExactPermissionChange,
   readOnlyMessage = "권한 관리 권한이 없어 뷰어 기본 권한만 승인할 수 있어요.",
 }: {
   readonly canManagePermissions: boolean;
@@ -36,9 +38,12 @@ export function CompanyPermissionSelector({
   ) => void;
   readonly preset: CompanyPermissionPreset;
   readonly readOnlyMessage?: string;
+  /** Member editing supports every backend-valid subset, unlike invitation preset minimums. */
+  readonly exactPermissionCodes?: ReadonlySet<string>;
+  readonly onExactPermissionChange?: (codes: ReadonlySet<string>) => void;
 }) {
-  const minimumCodes = new Set(permissionCodesForPreset(definitions.presets, preset));
-  const normalizedExtra = normalizeExtraPermissionCodes(
+  const minimumCodes = new Set(exactPermissionCodes ? [] : permissionCodesForPreset(definitions.presets, preset));
+  const normalizedExtra = exactPermissionCodes ?? normalizeExtraPermissionCodes(
     definitions,
     preset,
     extraPermissionCodes,
@@ -46,7 +51,8 @@ export function CompanyPermissionSelector({
 
   function changePreset(nextPreset: CompanyPermissionPreset) {
     if (disabled || (nextPreset !== "VIEWER" && !canManagePermissions)) return;
-    onSelectionChange(nextPreset, new Set());
+    if (onExactPermissionChange) onExactPermissionChange(new Set(permissionCodesForPreset(definitions.presets, nextPreset)));
+    else onSelectionChange(nextPreset, new Set());
   }
 
   function toggleExtra(code: string, checked: boolean) {
@@ -55,6 +61,7 @@ export function CompanyPermissionSelector({
     if (checked) next.add(code);
     else next.delete(code);
     const selectedCodes = new Set([...minimumCodes, ...next]);
+    if (onExactPermissionChange) { onExactPermissionChange(selectedCodes); return; }
     const resolvedPreset = resolvePermissionPreset(selectedCodes, definitions.presets);
     onSelectionChange(
       resolvedPreset,

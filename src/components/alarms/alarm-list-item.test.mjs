@@ -8,6 +8,7 @@ import { createServer } from "vite";
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 let resolveAlarmContent;
 let companyMergeNotificationPath;
+let membershipChangeNotificationPath;
 let vite;
 
 before(async () => {
@@ -17,7 +18,7 @@ before(async () => {
     logLevel: "silent",
     server: { middlewareMode: true },
   });
-  ({ resolveAlarmContent, companyMergeNotificationPath } = await vite.ssrLoadModule("/src/components/alarms/alarm-list-item.tsx"));
+  ({ resolveAlarmContent, companyMergeNotificationPath, membershipChangeNotificationPath } = await vite.ssrLoadModule("/src/components/alarms/alarm-list-item.tsx"));
 });
 
 after(async () => {
@@ -78,4 +79,10 @@ test("new merge notifications preserve server deadline snapshots and scoped deta
       assert.equal(companyMergeNotificationPath({ ...notification, actionPath }), null);
     }
   }
+});
+
+test("member consent notification links only the matching authenticated history path", () => {
+  const notification = { ...baseNotification, type: "COMPANY_MEMBERSHIP_CHANGE_REQUEST_RECEIVED", resourceId: 31, actionPath: "/my/team/change-requests/31" };
+  assert.equal(membershipChangeNotificationPath(notification), notification.actionPath);
+  for (const actionPath of ["https://other.test/my/team/change-requests/31", "//other.test", "/my/team/change-requests/32", "/my/team/change-requests/31?redirect=bad", null]) assert.equal(membershipChangeNotificationPath({ ...notification, actionPath }), null);
 });

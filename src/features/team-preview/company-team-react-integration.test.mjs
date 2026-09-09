@@ -18,9 +18,10 @@ let PositionManagement;
 let MemberPermissionPreview;
 
 const virtualModules = {
+  "next/link": `import React from "react"; export default function Link({children, ...props}) { return React.createElement("a", props, children); }`,
   "./company-team-access": `
     export function useCompanyTeamSession() {
-      return { accountId: 42, accessToken: "mate-token", companyId: 77 };
+      return { accountId: 42, accessToken: "mate-token", companyId: 77, refreshContext: async () => {} };
     }
   `,
   "@/components/ui/input": `
@@ -185,6 +186,7 @@ test("member editor renders Backend category, leaf, description and preset witho
         ],
       });
     }
+    if (pathname === "/api/v1/companies/77/membership-change-requests") return success({content: [], page: 0, size: 20, totalPages: 0, totalElements: 0});
     if (pathname === "/api/v1/companies/77/members/2") {
       return success(member());
     }
@@ -210,6 +212,7 @@ test("member editor renders Backend category, leaf, description and preset witho
       calls.map(({ url }) => new URL(url).pathname).sort(),
       [
         "/api/v1/companies/77/members/2",
+        "/api/v1/companies/77/membership-change-requests",
         "/api/v1/companies/77/positions",
         "/api/v1/company-permission-definitions",
       ].sort(),
@@ -219,10 +222,17 @@ test("member editor renders Backend category, leaf, description and preset witho
     assert.match(document.body.textContent, /현재 뷰어/);
 
     await click(document.querySelector("button[aria-label='Backend 전용 직원 초대']"));
-    assert.match(document.body.textContent, /현재 대리인/);
+    assert.match(document.body.textContent, /현재 뷰어/);
+    assert.doesNotMatch(document.body.textContent, /현재 대리인/);
+    assert.equal(button("대리인").getAttribute("aria-pressed"), "true");
+    assert.equal(button("뷰어").getAttribute("aria-pressed"), "false");
 
     await click(document.querySelector("button[aria-label='Backend 관리']"));
-    assert.match(document.body.textContent, /현재 관리자/);
+    assert.match(document.body.textContent, /현재 뷰어/);
+    assert.doesNotMatch(document.body.textContent, /현재 관리자/);
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+    assert.equal(button("대리인").getAttribute("aria-pressed"), "false");
+    assert.equal(calls.some(({ init }) => ["POST", "PATCH", "DELETE"].includes(init.method)), false);
 
     await click(document.querySelector("button[aria-label='직급']"));
     assert.doesNotMatch(document.body.textContent, /대표자/);

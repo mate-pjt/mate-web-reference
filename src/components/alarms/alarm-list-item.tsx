@@ -42,6 +42,7 @@ export function AlarmListItem({ notification, index, onRead, pending }: AlarmLis
   const alternatingSurface = index % 2 === 0 ? "bg-grayscale-50" : "bg-basic-white";
   const unread = notification.readAt === null;
   const mergePath = companyMergeNotificationPath(notification);
+  const changePath = membershipChangeNotificationPath(notification);
 
   return (
     <div>
@@ -79,6 +80,7 @@ export function AlarmListItem({ notification, index, onRead, pending }: AlarmLis
           </div>
         </div>
       </button>
+      {changePath ? <Link className="mt-2 inline-block px-4 py-2 type-body-7 text-primary-700" href={changePath} onClick={() => { if (unread && !pending) onRead(notification.notificationId); }}>구성원 변경 요청 확인</Link> : null}
       {mergePath ? <Link className="mt-2 inline-block px-4 py-2 type-body-7 text-primary-700" href={mergePath} onClick={() => { if (unread && !pending) onRead(notification.notificationId); }}>회사 합치기 상세 확인</Link> : null}
     </div>
   );
@@ -114,4 +116,10 @@ export function companyMergeNotificationPath(notification: AccountNotificationRe
   if (!notification.type.startsWith("COMPANY_MERGE_") || !notification.actionPath) return null;
   const match = /^\/my\/company-merge\/([1-9]\d*)\?companyId=([1-9]\d*)$/.exec(notification.actionPath);
   return match && Number(match[1]) === notification.resourceId ? notification.actionPath : null;
+}
+
+export function membershipChangeNotificationPath(notification: AccountNotificationResponse): string | null {
+  if (notification.type !== "COMPANY_MEMBERSHIP_CHANGE_REQUEST_RECEIVED" || !notification.actionPath) return null;
+  const match = /^\/my\/team\/change-requests\/([1-9]\d*)$/.exec(notification.actionPath);
+  return match && Number.isSafeInteger(Number(match[1])) && Number(match[1]) === notification.resourceId ? notification.actionPath : null;
 }

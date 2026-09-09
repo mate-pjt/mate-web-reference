@@ -1,5 +1,10 @@
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
+  MembershipChangeCommand,
+  MembershipChangeCreateResult,
+  MembershipChangePage,
+  MembershipChangeRequest,
+  MembershipChangeStatus,
   CompanyPermissionDefinitionResponse,
   CompanyMembershipMutationResponse,
   CompanyPositionResponse,
@@ -161,4 +166,49 @@ function jsonRequest(method: string, body: unknown): RequestInit {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   };
+}
+
+export function createMembershipChangeRequest(accessToken: string, membershipId: number, command: MembershipChangeCommand): Promise<MembershipChangeCreateResult> {
+  return request(accessToken, `/api/v1/company-memberships/${membershipId}/change-requests`, jsonRequest("POST", command));
+}
+
+export function getMembershipChangeRequests(accessToken: string, options: {
+  readonly companyId?: number;
+  readonly membershipId?: number;
+  readonly status?: MembershipChangeStatus;
+  readonly page?: number;
+  readonly size?: number;
+} = {}): Promise<MembershipChangePage> {
+  const query = new URLSearchParams({ page: String(options.page ?? 0), size: String(options.size ?? 20) });
+  if (options.status) query.set("status", options.status);
+  if (options.companyId !== undefined && options.membershipId !== undefined) query.set("membershipId", String(options.membershipId));
+  const path = options.companyId === undefined ? "/api/v1/me/membership-change-requests" : `/api/v1/companies/${options.companyId}/membership-change-requests`;
+  return request(accessToken, `${path}?${query}`);
+}
+
+export function getMembershipChangeRequest(accessToken: string, changeRequestId: number): Promise<MembershipChangeRequest> {
+  return request(accessToken, `/api/v1/company-membership-change-requests/${changeRequestId}`);
+}
+
+export function decideMembershipChangeRequest(accessToken: string, changeRequestId: number, command: {
+  readonly requestKey: string;
+  readonly expectedRequestVersion: number;
+  readonly decision: "ACCEPT" | "REJECT";
+}): Promise<MembershipChangeRequest> {
+  return request(accessToken, `/api/v1/company-membership-change-requests/${changeRequestId}/decisions`, jsonRequest("POST", command));
+}
+
+export function cancelMembershipChangeRequest(accessToken: string, changeRequestId: number, command: {
+  readonly requestKey: string;
+  readonly expectedRequestVersion: number;
+}): Promise<MembershipChangeRequest> {
+  return request(accessToken, `/api/v1/company-membership-change-requests/${changeRequestId}/cancellations`, jsonRequest("POST", command));
+}
+
+export function removeCompanyMembership(accessToken: string, membershipId: number, expectedVersion: number): Promise<CompanyMembershipMutationResponse> {
+  return request(accessToken, `/api/v1/company-memberships/${membershipId}?expectedVersion=${expectedVersion}`, { method: "DELETE" });
+}
+
+export function demoteMyCompanyMembership(accessToken: string, membershipId: number, expectedVersion: number, positionId: number | undefined, permissionCodes: readonly string[]): Promise<CompanyMembershipMutationResponse> {
+  return request(accessToken, `/api/v1/company-memberships/${membershipId}/self-demotion`, jsonRequest("POST", { expectedVersion, positionId, permissionCodes }));
 }
