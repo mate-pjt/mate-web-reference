@@ -95,7 +95,7 @@ function TeamMembers({ accessToken, companyId }: { readonly accessToken: string;
               </thead>
               <tbody className="type-body-8 text-grayscale-700">
                 {result.content.map((member) => {
-                  const editable = member.capabilities.canChangePermissions || member.capabilities.canChangePosition;
+                  const editable = member.capabilities.canChangePermissions || member.capabilities.canChangePosition || member.capabilities.canRequestPermissionChange || member.capabilities.canRequestPositionChange || member.capabilities.canRequestRemoval || member.capabilities.canRemove || member.capabilities.canSelfDemote || member.capabilities.canAppointSelfRepresentative;
                   return (
                     <tr key={member.membershipId}>
                       <td className="border-b border-grayscale-100 px-4 py-5 type-body-6 text-grayscale-800">{member.displayName ?? "이름 미제공"}</td>

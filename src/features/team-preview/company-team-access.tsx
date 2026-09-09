@@ -11,6 +11,7 @@ export type CompanyTeamSession = {
   readonly accessToken: string;
   readonly companyId: number;
   readonly permissionCodes: readonly string[];
+  readonly refreshContext: () => Promise<void>;
   readonly hasPermission: (permissionCode: string) => boolean;
 };
 
@@ -23,7 +24,7 @@ export function CompanyTeamAccess({
   readonly children: React.ReactNode;
   readonly returnTo?: string;
 }) {
-  const { authentication, status } = useAuthSession();
+  const { authentication, status, refreshAuthentication } = useAuthSession();
   const accessToken = authentication?.accessToken ?? null;
   const companyId = authentication?.companyContext?.companyId ?? null;
   const [permissionCodes, setPermissionCodes] = useState<readonly string[]>([]);
@@ -107,6 +108,13 @@ export function CompanyTeamAccess({
         accessToken: authentication.accessToken,
         companyId: authentication.companyContext.companyId,
         permissionCodes,
+        refreshContext: async () => {
+          const updated = await refreshAuthentication();
+          if (updated.companyContext?.companyId === companyId) {
+            const result = await getCurrentCompanyPermissions(updated.accessToken, companyId!);
+            setPermissionCodes(result.permissionCodes);
+          }
+        },
         hasPermission: (permissionCode) => permissionCodes.includes(permissionCode),
       }}
     >
