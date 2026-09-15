@@ -34,6 +34,9 @@ yarn-error.log*
 .env*
 !.env.example
 
+# 로컬 개발용 인증서와 개인키는 공유하지 않는다.
+.certificates/
+
 # vercel
 .vercel
 
