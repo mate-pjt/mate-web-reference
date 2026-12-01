@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import type { RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
+import { ManualPerformanceEntry } from "./company-manual-performance";
 
 import type {
   CompanyRegistrationBusinessNumberCorrectionChoice,
@@ -20,12 +22,15 @@ import { CompanyRegistrationConflictChoiceStep } from "./company-registration-co
 import { CompanyInformationConfirmation } from "./company-information-confirmation";
 import { CompanyPrimaryIndustrySelection } from "./company-primary-industry-selection";
 import { CompanyPublicProfileConfirmation } from "./company-public-profile-confirmation";
-import { CompanyRegistrationOptions } from "./company-registration-options";
+import { CompanyRegistrationOptions, type CompanyRegistrationOptionsDraft } from "./company-registration-options";
+import { CompanyRegistrationStep } from "./company-registration-step";
+import { Button } from "@/components/ui/button";
 
 type RegistrationStep =
   | "BUSINESS_NUMBER_CORRECTION"
   | "BASIC"
   | "PUBLIC_PROFILE"
+  | "MANUAL_PERFORMANCE"
   | "PRIMARY_INDUSTRY"
   | "CONFLICT"
   | "OPTIONS";
@@ -34,16 +39,20 @@ export type CompanyRegistrationSubmission = CompanyRegistrationSelection & {
   readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
   readonly conflictChoice?: CompanyRegistrationConflictChoice;
   readonly manualProfile?: CompanyManualProfile;
+  readonly manualPerformance?: RegistrationManualProfile;
 };
 
 type PrimaryIndustrySelection = {
   readonly accessToken: string;
   readonly onSelect: (industry: IndustrySearchItemResponse) => void;
   readonly selected: IndustrySearchItemResponse | null;
+  readonly required?: boolean;
 };
 
 export function CompanyRegistrationFlow({
   allowManualProfile = false,
+  initialResolvedIndustry,
+  browseHref = "/bids",
   basicInformationSourceLabel,
   businessNumberCorrection,
   conflict,
@@ -62,6 +71,8 @@ export function CompanyRegistrationFlow({
   submitting,
 }: {
   readonly allowManualProfile?: boolean;
+  readonly initialResolvedIndustry?: RegistrationManualProfile["resolvedIndustry"];
+  readonly browseHref?: string;
   readonly basicInformationSourceLabel?: string;
   readonly businessNumberCorrection?: CompanyRegistrationBusinessNumberCorrectionResponse | null;
   readonly conflict?: CompanyRegistrationConflictResponse | null;
@@ -86,14 +97,23 @@ export function CompanyRegistrationFlow({
     useState<CompanyRegistrationBusinessNumberCorrectionChoice | null>(null);
   const [conflictChoice, setConflictChoice] = useState<CompanyRegistrationConflictChoice | null>(null);
   const [manualProfile, setManualProfile] = useState<CompanyManualProfile | null>(null);
+  const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
+  const [optionsDraft, setOptionsDraft] = useState<CompanyRegistrationOptionsDraft>({ representative: null, positionName: "", preferredRange: null });
   const registrationAvailable = Boolean(profile.companyName?.trim());
   const manualProfileRequired = allowManualProfile && !registrationAvailable;
   // 번호 정정과 같은 번호 회사 충돌은 서로 다른 흐름이므로 한 등록에서 함께 묻지 않는다.
   const conflictRequired = businessNumberCorrection?.decisionRequired !== true
     && conflict?.decisionRequired === true;
 
-  function nextStepAfterProfile(): RegistrationStep {
-    if (primaryIndustrySelection) return "PRIMARY_INDUSTRY";
+  function needsIndustrySelection(draft = manualPerformance): boolean {
+    return Boolean(primaryIndustrySelection && (primaryIndustrySelection.required ||
+      (draft && draft.amountKrw !== "" && profile.capability.amountKrw === null && !draft.resolvedIndustry)));
+  }
+
+  function nextStepAfterProfile(draft = manualPerformance): RegistrationStep {
+    const selected = primaryIndustrySelection?.selected;
+    const needsId = Boolean(draft && draft.amountKrw !== "" && profile.capability.amountKrw === null && !draft.resolvedIndustry);
+    if (needsIndustrySelection(draft) && (!selected || (needsId && (!Number.isSafeInteger(selected.industryId) || selected.industryId <= 0)))) return "PRIMARY_INDUSTRY";
     return conflictRequired ? "CONFLICT" : "OPTIONS";
   }
 
@@ -114,13 +134,17 @@ export function CompanyRegistrationFlow({
     );
   }
 
+  if (step === "MANUAL_PERFORMANCE") return <ManualPerformanceEntry profile={profile} initial={manualPerformance} onBack={() => setStep("PUBLIC_PROFILE")} onConfirm={draft => { const initialValid = initialResolvedIndustry && Number.isSafeInteger(initialResolvedIndustry.industryId) && initialResolvedIndustry.industryId > 0 && (!draft.primaryIndustryCode || draft.primaryIndustryCode === initialResolvedIndustry.code); const resolved = draft.resolvedIndustry ?? (initialValid ? initialResolvedIndustry : null); const next = { ...draft, primaryIndustryCode: draft.primaryIndustryCode ?? resolved?.code ?? null, resolvedIndustry: resolved }; setManualPerformance(next); setStep(nextStepAfterProfile(next)); }} />;
+
   if (step === "PUBLIC_PROFILE") {
     return (
       <CompanyPublicProfileConfirmation
+        browseHref={browseHref}
         description={publicProfileDescription}
+        onEdit={() => setStep("MANUAL_PERFORMANCE")}
         onBack={() => setStep("BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}
-        profile={profile}
+        profile={manualPerformance ? { ...profile, capability: manualPerformance.amountKrw === "" ? profile.capability : { ...profile.capability, amountKrw: manualPerformance.amountKrw, assessmentYear: manualPerformance.assessmentYear, representativeLicenseStatus: manualPerformance.representativeLicense === null ? "UNKNOWN" : manualPerformance.representativeLicense ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null }, certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, type in manualPerformance.certifications ? { ...fact, status: manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] === null ? "UNKNOWN" : manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null } : fact])) as CompanyRegistrationProfileResponse["certifications"] } : profile}
         showCompanyInformation={separatePublicInformation}
       />
     );
@@ -130,12 +154,13 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyPrimaryIndustrySelection
         accessToken={primaryIndustrySelection.accessToken}
-        onBack={() => setStep("PUBLIC_PROFILE")}
+        onBack={() => setStep(manualPerformance ? "MANUAL_PERFORMANCE" : "PUBLIC_PROFILE")}
         onConfirm={(industry) => {
           primaryIndustrySelection.onSelect(industry);
           setStep(nextStepAfterIndustry());
         }}
         selected={primaryIndustrySelection.selected}
+        requireIndustryId={Boolean(manualPerformance && manualPerformance.amountKrw !== "" && profile.capability.amountKrw === null && !manualPerformance.resolvedIndustry)}
       />
     );
   }
@@ -144,7 +169,7 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyRegistrationConflictChoiceStep
         conflict={conflict}
-        onBack={() => setStep(primaryIndustrySelection ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
+        onBack={() => setStep(needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
         onConfirm={(choice) => {
           setConflictChoice(choice);
           setStep("OPTIONS");
@@ -156,13 +181,17 @@ export function CompanyRegistrationFlow({
   if (step === "OPTIONS") {
     return (
       <CompanyRegistrationOptions
+        draft={optionsDraft}
+        onDraftChange={setOptionsDraft}
+        browseHref={browseHref}
         error={error}
-        onBack={() => setStep(conflictRequired ? "CONFLICT" : primaryIndustrySelection ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
+        onBack={() => setStep(conflictRequired ? "CONFLICT" : needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
         onSubmit={(selection) => onSubmit({
           ...selection,
           ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
           ...(conflictChoice ? { conflictChoice } : {}),
           ...(manualProfile ? { manualProfile } : {}),
+          ...(manualPerformance ? { manualPerformance: profile.capability.amountKrw !== null ? manualPerformance : { ...manualPerformance, primaryIndustryCode: primaryIndustrySelection?.selected?.code ?? manualPerformance.primaryIndustryCode, resolvedIndustry: primaryIndustrySelection?.selected && Number.isSafeInteger(primaryIndustrySelection.selected.industryId) && primaryIndustrySelection.selected.industryId > 0 ? { industryId: primaryIndustrySelection.selected.industryId, code: primaryIndustrySelection.selected.code, name: primaryIndustrySelection.selected.name } : manualPerformance.resolvedIndustry } } : {}),
         })}
         submitting={submitting}
       />
@@ -184,13 +213,13 @@ export function CompanyRegistrationFlow({
   }
 
   return (
-    <div>
-      <h2 className="mb-5 type-heading-7 text-grayscale-900">
-        {registrationAvailable
-          ? `${profile.companyName} 회사가 맞는지 확인해 주세요`
-          : "회사명을 확인하지 못했어요"}
-      </h2>
+    <CompanyRegistrationStep onBack={onRestart} disabled={submitting} title={registrationAvailable
+      ? <>사장님!<br />{profile.companyName} 회사가 맞으신가요?</>
+      : "회사명을 확인하지 못했어요"} actions={registrationAvailable ? <Button className="h-16 w-full rounded-2xl" disabled={submitting} onClick={() => setStep("PUBLIC_PROFILE")} size="lg">다음</Button> : null}>
       <CompanyInformationConfirmation
+        registrationStep={registrationAvailable}
+        hideActions={registrationAvailable}
+        browseHref={browseHref}
         alternativeHref={alternativeHref}
         alternativeLabel={alternativeLabel}
         basicInformationSourceLabel={basicInformationSourceLabel}
@@ -214,6 +243,6 @@ export function CompanyRegistrationFlow({
         reuploadLabel={restartLabel}
         showEnrichmentFields={!separatePublicInformation}
       />
-    </div>
+    </CompanyRegistrationStep>
   );
 }

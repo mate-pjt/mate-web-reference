@@ -41,7 +41,7 @@ function setup(handler){
 }
 const tick=()=>new Promise(r=>setTimeout(r,0));
 async function render(root,component,props={}){await act(async()=>{root.render(React.createElement(component,props));await tick();await tick();});}
-function button(text){const found=[...document.querySelectorAll("button")].find(el=>el.textContent.trim()===text);assert.ok(found,`missing button ${text}: ${document.body.textContent}`);return found;}
+function button(text){const found=[...document.querySelectorAll("button")].find(el=>(el.textContent.trim()===text||el.getAttribute("aria-label")===text));assert.ok(found,`missing button ${text}: ${document.body.textContent}`);return found;}
 async function click(el){await act(async()=>{el.dispatchEvent(new window.MouseEvent("click",{bubbles:true}));await tick();await tick();});}
 async function position(id){await act(async()=>{const select=document.querySelector("select[aria-label='직급']");select.value=String(id);select.dispatchEvent(new window.Event("change",{bubbles:true}));await tick();});}
 
@@ -88,7 +88,7 @@ test("pending conflict requires explicit cancel and cancellation retry preserves
     if(p.endsWith('/cancellations')){cancels++;if(cancels===1)throw new TypeError('lost cancellation response');pending=false;return success({...managerRequest(),status:'CANCELED'});}
     if(p.endsWith('/membership-change-requests'))return success({content:pending?[managerRequest()]:[],page:0,size:20,totalElements:pending?1:0,totalPages:pending?1:0});
   });
-  try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button('직급 저장'));assert.match(document.body.textContent,/명시적으로 취소/);assert.equal(cancels,0);assert.equal(ctx.calls.filter(c=>c.pathname.endsWith('/2/change-requests')).length,1);await click(button('기존 요청 취소'));assert.equal(button('직급 저장').disabled,true);await click(button('기존 요청 취소 재시도'));const payloads=ctx.calls.filter(c=>c.pathname.endsWith('/cancellations')).map(c=>JSON.parse(c.init.body));assert.deepEqual(payloads[0],payloads[1]);assert.equal(payloads[0].expectedRequestVersion,6);assert.equal(ctx.calls.filter(c=>c.pathname.endsWith('/2/change-requests')).length,1);assert.match(document.body.textContent,/기존 요청을 취소했습니다/);}finally{await ctx.dispose();}
+  try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button('직급 저장'));assert.match(document.body.textContent,/명시적으로 취소/);assert.equal(cancels,0);assert.equal(ctx.calls.filter(c=>c.pathname.endsWith('/2/change-requests')).length,1);await click(button('기존 요청 취소'));assert.equal([...document.querySelectorAll('button')].some(b => b.textContent.trim() === '직급 저장' && !b.disabled), false);await click(button('기존 요청 취소 재시도'));const payloads=ctx.calls.filter(c=>c.pathname.endsWith('/cancellations')).map(c=>JSON.parse(c.init.body));assert.deepEqual(payloads[0],payloads[1]);assert.equal(payloads[0].expectedRequestVersion,6);assert.equal(ctx.calls.filter(c=>c.pathname.endsWith('/2/change-requests')).length,1);assert.match(document.body.textContent,/기존 요청을 취소했습니다/);}finally{await ctx.dispose();}
 });
 
 test("accepted removal refreshes new company permissions without reading old target under new company",async()=>{
@@ -106,7 +106,7 @@ test("history keeps original target and removed catalog leaf without current com
 
 test("editor backend capability denial overrides ADMIN role and leaf preset",async()=>{
   const ctx=setup(p=>p.endsWith('/members/2')?success({...member(),role:'ADMIN',capabilities:{canChangePosition:false,canChangePermissions:false,canRemove:false,canRequestPositionChange:false,canRequestPermissionChange:false,canRequestRemoval:false,canSelfDemote:false,canAppointSelfRepresentative:false}}):null);
-  try{await render(ctx.root,Editor,{memberId:2});assert.equal(document.querySelector('select').disabled,true);assert.equal(button('권한 저장').disabled,true);assert.equal(button('직급 저장').disabled,true);assert.equal([...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='내보내기 진행'),false);assert.equal(ctx.calls.some(c=>c.init.method&&c.init.method!=='GET'),false);}finally{await ctx.dispose();}
+  try{await render(ctx.root,Editor,{memberId:2});assert.equal(document.querySelector('select').disabled,true);assert.equal([...document.querySelectorAll('button')].some(button=>button.getAttribute('aria-label')==='권한 저장'),false);assert.ok([...document.querySelectorAll('button[role=checkbox]')].every(button=>button.disabled));assert.equal([...document.querySelectorAll('button')].some(b => b.textContent.trim() === '직급 저장' && !b.disabled), false);assert.equal([...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='내보내기 진행'),false);assert.equal(ctx.calls.some(c=>c.init.method&&c.init.method!=='GET'),false);}finally{await ctx.dispose();}
 });
 
 test("self combined representative appointment and permission loss never silently submits permission-only demotion",async()=>{
@@ -147,7 +147,7 @@ test("terminal APPLIED create replay refreshes actual member and reports applied
     if(p.endsWith('/members/2')&&applied)return success({...member(),positionId:1,positionName:'대표자',positionType:'REPRESENTATIVE',version:8});
   });
   globalThis.__independentTeam.refreshContext=async()=>{refreshes++;};
-  try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button('직급 저장'));await click(button('같은 요청 재시도'));assert.match(document.body.textContent,/현재 직급: 대표자/);assert.match(document.body.textContent,/소속 버전 8/);assert.doesNotMatch(document.body.textContent,/수락을 기다립니다/);assert.equal(refreshes,1);}finally{await ctx.dispose();}
+  try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button('직급 저장'));await click(button('같은 요청 재시도'));assert.equal(document.querySelector("select[aria-label='직급']").value,"1");assert.equal(document.querySelector("select[aria-label='직급'] option:checked").textContent,"대표자");assert.doesNotMatch(document.body.textContent,/Invalid Date/);assert.doesNotMatch(document.body.textContent,/수락을 기다립니다/);assert.equal(refreshes,1);await position(3);await click(button('직급 저장'));const latestCreate=ctx.calls.filter(c=>c.pathname.endsWith('/2/change-requests')).at(-1);assert.equal(JSON.parse(latestCreate.init.body).expectedMembershipVersion,8);}finally{await ctx.dispose();}
 });
 
 test("late failed refresh cannot hide immutable decision recovery after ambiguous mutation",async()=>{

@@ -20,7 +20,8 @@ export type CompanyMembershipApplicationAvailability =
   | "AVAILABLE"
   | "GOOGLE_VERIFIED_EMAIL_REQUIRED"
   | "ACTIVE_MEMBERSHIP_EXISTS"
-  | "PENDING_REQUEST_EXISTS";
+  | "PENDING_REQUEST_EXISTS"
+  | "PENDING_INVITATION_EXISTS";
 
 export type CompanyMembershipApplicationContextResponse = {
   readonly accountName: string | null;

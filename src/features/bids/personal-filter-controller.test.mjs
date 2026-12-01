@@ -98,6 +98,24 @@ test("unauthenticated public entry never calls the personal endpoint", async () 
   subject.dispose();
 });
 
+test("a common-fetch recovery failure must not trigger a second refresh", async () => {
+  let refreshes = 0;
+  const error = new BidApiError("HTTP", "expired", { status: 401, sessionRecoveryAttempted: true });
+  const subject = controller(dependencies({ getFilter: async () => { throw error; }, refreshSession: async () => { refreshes++; return authentication(); } }));
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "expired" });
+  assert.equal(refreshes, 0); assert.equal(subject.getState().personalStatus, "error");
+  subject.dispose();
+});
+
+test("invalid URL ranges become list error state without an uncaught rejection", async () => {
+  let calls = 0;
+  const subject = controller(dependencies({ loadBidList: async () => { calls++; return result(); } }));
+  const next = url({ explicitFilter: { fields: ["amountType", "amountMin", "amountMax"], filter: { ...emptyPersonalBidNoticeFilter(), amountType: "BASE_PRICE", amountMin: 200, amountMax: 100 } } });
+  await subject.setUrlState(next);
+  assert.equal(calls, 0); assert.equal(subject.getState().listStatus, "error");
+  subject.dispose();
+});
+
 test("authenticated hydration fetches personal state once and refetches list only when query changes", async () => {
   let personalCalls = 0;
   const listQueries = [];
@@ -159,6 +177,41 @@ test("effect cleanup 중 중단된 hydration은 같은 인증 session으로 다�
   assert.equal(subject.getState().personalStatus, "ready");
   assert.deepEqual(subject.getState().committed.filter.regionCodes, ["30230"]);
   subject.dispose();
+});
+
+test("effect cleanup restarts an interrupted list with the same URL without duplicating a live request", async () => {
+  let calls = 0;
+  let finishOld;
+  let oldSignal;
+  const subject = controller(dependencies({
+    loadBidList: async (_query, signal) => {
+      calls++;
+      if (calls === 1) {
+        oldSignal = signal;
+        return new Promise(resolve => { finishOld = resolve; });
+      }
+      return result("fresh-list");
+    },
+  }));
+  const next = url({ explicitFilter: { fields: ["bidTypes"], filter: { ...emptyPersonalBidNoticeFilter(), bidTypes: ["CONSTRUCTION"] } } });
+  const interrupted = subject.setUrlState(next);
+  try {
+    await subject.setUrlState(next);
+    assert.equal(calls, 1, "the original request is still live");
+    subject.dispose();
+    assert.equal(oldSignal.aborted, true);
+    await subject.setSession({ status: "unauthenticated" });
+    assert.equal(calls, 2, "an aborted same-query request must restart");
+    assert.equal(subject.getState().listStatus, "ready");
+    assert.deepEqual(subject.getState().effectiveQuery.bidTypes, ["CONSTRUCTION"]);
+    finishOld(result("stale"));
+    await interrupted;
+    assert.equal(subject.getState().listResult.totalCount, "fresh-list".length);
+  } finally {
+    finishOld?.(result("stale"));
+    await interrupted;
+    subject.dispose();
+  }
 });
 
 test("a 401 reuses one refresh and retries with the refreshed provider token", async () => {
@@ -413,6 +466,22 @@ test("loading a new tab keeps the previous result view until that response succe
   subject.dispose();
 });
 
+test("result award bounds reach the list request and are omitted after switching views", async () => {
+  const queries = [];
+  const subject = controller(dependencies({ loadBidList: async (query) => { queries.push(query); return result("loaded"); } }));
+  await subject.setSession({ status: "unauthenticated" });
+  const selected = url({ view: "RESULT", keyword: "1순위", successfulBidAmountMin: 0, successfulBidAmountMax: 100 });
+  await subject.setUrlState(selected);
+  assert.equal(queries.at(-1).keyword, "1순위");
+  assert.equal(queries.at(-1).successfulBidAmountMin, 0);
+  assert.equal(queries.at(-1).successfulBidAmountMax, 100);
+  await subject.setUrlState({ ...selected, view: "ALL", sort: defaultPublicBidListSort("ALL") });
+  assert.equal(queries.at(-1).view, "ALL");
+  assert.equal(queries.at(-1).successfulBidAmountMin, undefined);
+  assert.equal(queries.at(-1).successfulBidAmountMax, undefined);
+  subject.dispose();
+});
+
 test("logout aborts an in-flight mutation so its late success cannot restore personal state", async () => {
   let resolveSave;
   const pendingSave = new Promise((resolve) => { resolveSave = resolve; });
@@ -562,6 +631,29 @@ test("mutation success uses the latest URL-only state instead of its start snaps
     page: 1,
     size: 30,
   }));
+  subject.dispose();
+});
+
+test("RESULT temporary amount or keyword reset never mutates an unchanged personal filter", async () => {
+  let resets = 0;
+  const initialUrl = url({ view: "RESULT", successfulBidAmountMax: 100, keyword: "업체", page: 3 });
+  const subject = controller(dependencies({ resetFilter: async () => { resets++; throw new Error("unexpected reset"); } }), initialUrl);
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+  assert.equal(await subject.reset(true), true);
+  assert.equal(resets, 0);
+  assert.equal(subject.getState().urlState.successfulBidAmountMax, undefined);
+  assert.equal(subject.getState().urlState.keyword, undefined);
+  assert.equal(subject.getState().urlState.page, 1);
+  subject.dispose();
+});
+
+test("RESULT reset still clears a personal filter when common conditions are active", async () => {
+  let resets = 0;
+  const saved = snapshot({ ...emptyPersonalBidNoticeFilter(), regionCodes: ["30"] });
+  const subject = controller(dependencies({ getFilter: async () => saved, resetFilter: async () => { resets++; return snapshot(emptyPersonalBidNoticeFilter(), { version: 2 }); } }), url({ view: "RESULT", successfulBidAmountMax: 100 }));
+  await subject.setSession({ status: "authenticated", accountId: 7, accessToken: "token" });
+  assert.equal(await subject.reset(), true);
+  assert.equal(resets, 1);
   subject.dispose();
 });
 

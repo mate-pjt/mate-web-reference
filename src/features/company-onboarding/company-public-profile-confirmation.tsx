@@ -1,4 +1,7 @@
-import { Button, ButtonLink } from "@/components/ui/button";
+import Image from "@/components/ui/figma-image";
+import { Button } from "@/components/ui/button";
+import { moneyLabel } from "@/data/company-profile/money";
+import { CompanyRegistrationStep } from "./company-registration-step";
 import type {
   CompanyCertificationType,
   CompanyProfileFactStatus,
@@ -6,35 +9,36 @@ import type {
 } from "@/data/company-onboarding/api-types";
 
 const certificationLabels: Readonly<Record<CompanyCertificationType, string>> = {
-  WOMEN_OWNED: "여성기업 인증",
-  DISABLED_OWNED: "장애인기업 인증",
-  SOCIAL_ENTERPRISE: "사회적기업 인증",
+  WOMEN_OWNED: "여성기업 인증여부",
+  DISABLED_OWNED: "장애인기업 인증여부",
+  SOCIAL_ENTERPRISE: "사회적기업 인증여부",
 };
 
 export function CompanyPublicProfileConfirmation({
-  description = "공개기관에서 확인되지 않은 값은 등록 후 회사 정보에서 보완할 수 있어요.",
+  description = "확인되지 않은 실적과 인증 정보는 직접 수정하기에서 입력할 수 있어요.",
   onBack,
+  onEdit,
   onConfirm,
   profile,
   showCompanyInformation = false,
 }: {
+  readonly browseHref?: string;
   readonly description?: string;
+  readonly onEdit?: () => void;
   readonly onBack: () => void;
   readonly onConfirm: () => void;
-  readonly profile: CompanyRegistrationProfileResponse;
+  readonly profile: Omit<CompanyRegistrationProfileResponse, "capability"> & { capability: Omit<CompanyRegistrationProfileResponse["capability"], "amountKrw"> & { amountKrw: number | string | null } };
   readonly showCompanyInformation?: boolean;
 }) {
   return (
-    <div>
-      <h2 className="type-heading-7 text-grayscale-900">
-        불러온 회사 정보와 실적이 맞는지 확인해 주세요
-      </h2>
-      <p className="mt-3 type-body-8 text-grayscale-600">
-        {description}
-      </p>
-
+    <CompanyRegistrationStep onBack={onBack} title={<>불러온 회사 정보와 실적이<br />모두 맞나요?</>} actions={
+      <div className={`grid ${onEdit ? "w-[calc(100%+2px)] grid-cols-2 gap-[10px]" : "grid-cols-1"}`}>
+        {onEdit ? <Button className="h-16 rounded-2xl" onClick={onEdit} size="lg" variant="gray">직접 수정하기</Button> : null}
+        <Button className="h-16 rounded-2xl" onClick={onConfirm} size="lg">다음</Button>
+      </div>
+    }>
       {showCompanyInformation ? (
-        <dl className="mt-6 grid grid-cols-2 gap-3 rounded-2xl bg-grayscale-50 p-6">
+        <dl className="grid grid-cols-2 gap-3 rounded-2xl bg-grayscale-50 p-6">
           <ProfileInformation
             label="나라장터 주력 업종"
             source={profile.primaryIndustrySource}
@@ -50,55 +54,17 @@ export function CompanyPublicProfileConfirmation({
         </dl>
       ) : null}
 
-      <div className={`${showCompanyInformation ? "mt-3" : "mt-6"} rounded-2xl bg-grayscale-50 p-6`}>
-        <div className="flex items-end justify-between gap-6">
-          <div>
-            <p className="type-body-7 text-grayscale-600">
-              {profile.capability.assessmentYear
-                ? `${profile.capability.assessmentYear}년 시공능력평가액`
-                : "시공능력평가액"}
-            </p>
-            {profile.capability.source || profile.capability.sourceSnapshotDate ? (
-              <p className="mt-1 type-caption-3 text-grayscale-500">
-                {[
-                  sourceLabel(profile.capability.source),
-                  profile.capability.sourceSnapshotDate
-                    ? `${profile.capability.sourceSnapshotDate} 기준`
-                    : null,
-                ].filter(Boolean).join(" · ")}
-              </p>
-            ) : null}
-          </div>
-          <strong className="type-heading-7 text-grayscale-900">
-            {formatAmount(profile.capability.amountKrw)}
-          </strong>
+      <div className={`${showCompanyInformation ? "mt-3" : ""} grid grid-cols-2 gap-4`} title={description}>
+        <div className="col-span-2 min-h-[146px] rounded-2xl bg-grayscale-50 p-6" title={[sourceLabel(profile.capability.source), profile.capability.sourceSnapshotDate].filter(Boolean).join(" · ")}>
+          <p className="flex items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized src="/icon/24dp/crane.svg" alt="" width={24} height={24} />{profile.capability.assessmentYear ? `${String(profile.capability.assessmentYear).slice(-2)}년 시공능력평가액` : "시공능력평가액"}</p>
+          <p className="mt-5 text-right text-2xl font-bold leading-[34px] text-grayscale-900">{profile.capability.amountKrw === null ? "확인되지 않음" : moneyLabel(profile.capability.amountKrw)}</p>
+          <p className="text-right text-sm font-medium leading-5 text-grayscale-600">-</p>
         </div>
-
-        <dl className="mt-6 grid grid-cols-2 gap-3">
-          <ProfileFact
-            label="대표면허 여부"
-            status={profile.capability.representativeLicenseStatus}
-          />
-          {(Object.keys(certificationLabels) as CompanyCertificationType[]).map((type) => (
-            <ProfileFact
-              key={type}
-              label={certificationLabels[type]}
-              source={profile.certifications[type].source}
-              sourceSnapshotDate={profile.certifications[type].sourceSnapshotDate}
-              status={profile.certifications[type].status}
-            />
-          ))}
-        </dl>
+        <ProfileFact icon="/icon/figma/license.png" label="대표면허 여부" status={profile.capability.representativeLicenseStatus} />
+        {(Object.keys(certificationLabels) as CompanyCertificationType[]).map(type => <ProfileFact key={type} icon={`/icon/figma/${{ WOMEN_OWNED: "women", DISABLED_OWNED: "obstacle", SOCIAL_ENTERPRISE: "society" }[type]}.png`} label={certificationLabels[type]} source={profile.certifications[type].source} sourceSnapshotDate={profile.certifications[type].sourceSnapshotDate} status={profile.certifications[type].status} />)}
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-3">
-        <Button onClick={onBack} size="lg" variant="secondary">이전</Button>
-        <Button onClick={onConfirm} size="lg">다음</Button>
-      </div>
-      <ButtonLink className="mt-3 w-full" href="/bids" size="lg" variant="text_gray">
-        회사 등록 없이 입찰공고 둘러보기
-      </ButtonLink>
-    </div>
+    </CompanyRegistrationStep>
   );
 }
 
@@ -121,6 +87,7 @@ function ProfileInformation({
 }
 
 function ProfileFact({
+  icon,
   label,
   source,
   sourceSnapshotDate,
@@ -130,23 +97,19 @@ function ProfileFact({
   readonly source?: string | null;
   readonly sourceSnapshotDate?: string | null;
   readonly status: CompanyProfileFactStatus;
+  readonly icon: string;
 }) {
   return (
-    <div className="rounded-xl bg-white p-4">
-      <dt className="type-body-8 text-grayscale-600">{label}</dt>
-      <dd className="mt-2 type-body-2 text-grayscale-900">{factStatusLabel(status)}</dd>
-      {source || sourceSnapshotDate ? (
-        <p className="mt-1 type-caption-3 text-grayscale-500">
-          {[sourceLabel(source), sourceSnapshotDate].filter(Boolean).join(" · ")}
-        </p>
-      ) : null}
-    </div>
+    <dl className="min-h-[146px] rounded-2xl bg-grayscale-50 p-6" title={[sourceLabel(source), sourceSnapshotDate].filter(Boolean).join(" · ")}>
+      <dt className="flex items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized src={icon} width={24} height={24} alt="" />{label}</dt>
+      <dd className="mt-5 text-right text-2xl font-bold leading-[34px] text-grayscale-900">{factStatusLabel(status)}</dd>
+    </dl>
   );
 }
 
 function factStatusLabel(status: CompanyProfileFactStatus): string {
-  if (status === "YES") return "해당";
-  if (status === "NO") return "해당 없음";
+  if (status === "YES") return "Y";
+  if (status === "NO") return "N";
   return "확인되지 않음";
 }
 
@@ -161,9 +124,4 @@ function sourceLabel(source: string | null | undefined): string | null {
     USER_INPUT: "직접 입력",
   };
   return labels[source] ?? "공개자료";
-}
-
-function formatAmount(amountKrw: number | null): string {
-  if (amountKrw === null) return "확인되지 않음";
-  return `${new Intl.NumberFormat("ko-KR").format(amountKrw)}원`;
 }

@@ -1,10 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { NotificationPreferences } from "./notification-preferences";
+import Link from "@/components/ui/fixture-link";
+import { RightArrowIcon } from "@/components/icons";
+import { FigmaToast } from "@/components/ui/figma-page";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CheckboxSquare } from "@/components/ui/checkbox";
-import { BasicPopup, EmailVerificationPopup } from "@/components/ui/popup";
+import { EmailVerificationPopup } from "@/components/ui/popup";
 import { showToast } from "@/components/ui/toast";
 import type {
   NotificationEmailRecipientType,
@@ -21,14 +25,33 @@ import {
 } from "@/data/notification-email-settings/client";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
-type ModalStep = "email" | "code" | "success" | null;
+type ModalStep = "email" | "code" | null;
 
 export function NotificationEmailSettings() {
   const { authentication, status: authStatus } = useAuthSession();
+  if (authStatus === "loading") return <PageState label="로그인 정보를 확인하고 있어요." loading />;
+  if (authStatus !== "authenticated" || !authentication) {
+    return <PageState label="알림 수신 이메일을 설정하려면 Google 로그인이 필요해요."><ButtonLink href="/auth?returnTo=/my/settings/notifications" size="lg">Google 로그인</ButtonLink></PageState>;
+  }
+  return <AccountNotificationEmailSettings key={authentication.account.id} authentication={authentication} />;
+}
+
+function AccountNotificationEmailSettings({ authentication }: { authentication: NonNullable<ReturnType<typeof useAuthSession>["authentication"]> }) {
+  const active = useRef(false);
+  const latestAuthentication = useRef(authentication);
+  useEffect(() => { latestAuthentication.current = authentication; }, [authentication]);
+  const loadVersion = useRef(0);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const [setting, setSetting] = useState<NotificationEmailSettingResponse | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "saving" | "error">("loading");
   const [pageError, setPageError] = useState("");
   const [modalStep, setModalStep] = useState<ModalStep>(null);
+  const [feedbackToast, setFeedbackToast] = useState("");
+  useEffect(() => {
+    if (!feedbackToast) return;
+    const timer = setTimeout(() => setFeedbackToast(""), 5000);
+    return () => clearTimeout(timer);
+  }, [feedbackToast]);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [verification, setVerification] = useState<NotificationEmailVerificationResponse | null>(null);
@@ -36,25 +59,24 @@ export function NotificationEmailSettings() {
   const [modalError, setModalError] = useState("");
 
   const load = useCallback(async () => {
-    if (!authentication) return;
+    if (!active.current) return;
+    const version = ++loadVersion.current;
     setStatus("loading");
     setPageError("");
     try {
       // 현재 수신처와 보관 중인 대체 이메일을 한 번에 불러와 화면 선택 상태를 맞춘다.
-      const next = await getNotificationEmailSetting(authentication.accessToken);
+      const next = await getNotificationEmailSetting(latestAuthentication.current.accessToken);
+      if (!active.current || version !== loadVersion.current) return;
       setSetting(next);
       setStatus("ready");
     } catch (cause) {
+      if (!active.current || version !== loadVersion.current) return;
       setStatus("error");
       setPageError(notificationEmailErrorMessage(cause));
     }
-  }, [authentication]);
+  }, []);
 
-  useEffect(() => {
-    if (authStatus !== "authenticated" || !authentication) return;
-    // 인증 상태 반영이 끝난 다음 알림 설정을 불러와 effect 안에서 연속 렌더링을 만들지 않는다.
-    void Promise.resolve().then(load);
-  }, [authStatus, authentication, load]);
+  useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
   function openEmailVerification() {
     setEmail("");
@@ -79,15 +101,18 @@ export function NotificationEmailSettings() {
       return;
     }
 
+    loadVersion.current++;
     setStatus("saving");
     setPageError("");
     try {
       // 이미 인증된 두 주소 사이의 선택은 별도 인증 없이 설정 API로만 전환한다.
       const next = await changeNotificationEmailRecipient(authentication.accessToken, recipientType);
+      if (!active.current) return;
       setSetting(next);
       setStatus("ready");
       showToast("알림 수신 이메일을 변경했어요.");
     } catch (cause) {
+      if (!active.current) return;
       setStatus("ready");
       setPageError(notificationEmailErrorMessage(cause));
     }
@@ -100,13 +125,15 @@ export function NotificationEmailSettings() {
     try {
       // 입력한 주소로 인증번호를 발송하고 응답의 만료·재전송 시각으로 다음 화면을 시작한다.
       const next = await startNotificationEmailVerification(authentication.accessToken, email.trim());
+      if (!active.current) return;
       setVerification(next);
       setCode("");
       setModalStep("code");
     } catch (cause) {
+      if (!active.current) return;
       setModalError(notificationEmailErrorMessage(cause));
     } finally {
-      setModalBusy(false);
+      if (active.current) setModalBusy(false);
     }
   }
 
@@ -120,13 +147,15 @@ export function NotificationEmailSettings() {
         authentication.accessToken,
         verification.verificationId,
       );
+      if (!active.current) return;
       setVerification(next);
       setCode("");
-      showToast("인증번호를 다시 보냈어요.");
+      setFeedbackToast("인증번호 재전송 완료!");
     } catch (cause) {
+      if (!active.current) return;
       setModalError(notificationEmailErrorMessage(cause));
     } finally {
-      setModalBusy(false);
+      if (active.current) setModalBusy(false);
     }
   }
 
@@ -141,10 +170,14 @@ export function NotificationEmailSettings() {
         verification.verificationId,
         code,
       );
+      if (!active.current) return;
+      loadVersion.current++;
       setSetting(next);
       setStatus("ready");
-      setModalStep("success");
+      setModalStep(null);
+      setFeedbackToast("인증완료되었어요!");
     } catch (cause) {
+      if (!active.current) return;
       if (
         cause instanceof NotificationEmailApiError &&
         (cause.code === "NE005" || cause.code === "NE006")
@@ -156,18 +189,10 @@ export function NotificationEmailSettings() {
       }
       setModalError(notificationEmailErrorMessage(cause));
     } finally {
-      setModalBusy(false);
+      if (active.current) setModalBusy(false);
     }
   }
 
-  if (authStatus === "loading") return <PageState label="로그인 정보를 확인하고 있어요." loading />;
-  if (authStatus !== "authenticated" || !authentication) {
-    return (
-      <PageState label="알림 수신 이메일을 설정하려면 Google 로그인이 필요해요.">
-        <ButtonLink href="/auth?returnTo=/my/settings/notifications" size="lg">Google 로그인</ButtonLink>
-      </PageState>
-    );
-  }
   if (status === "loading" && !setting) return <PageState label="알림 설정을 불러오고 있어요." loading />;
   if (!setting) {
     return (
@@ -178,36 +203,37 @@ export function NotificationEmailSettings() {
   }
 
   return (
-    <section className="mx-auto w-full max-w-[1180px] px-6 pb-24 pt-10">
-      <p className="type-body-8 text-grayscale-500">마이페이지 <span className="mx-2">›</span> <strong className="text-grayscale-700">알림 설정</strong></p>
-      <div className="mt-6 rounded-2xl border border-grayscale-100 bg-white p-8 shadow-[0_8px_30px_rgba(31,41,55,0.04)]">
-        <h1 className="type-heading-6 text-grayscale-900">알림 설정</h1>
-        <h2 className="mt-8 type-heading-9 text-grayscale-800">알림 수신 이메일</h2>
+    <section className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px]">
+      <div className="mx-auto w-full max-w-[1180px]">
+      <p className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href="/my" className="w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="text-grayscale-800">알림 설정</strong></p>
+      <div className="w-[calc(100%+3px)] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
+        <h1 className="text-lg font-bold leading-[25px] text-grayscale-900">알림 설정</h1>
+        <h2 className="mt-6 text-base font-bold leading-[22px] text-grayscale-900">알림 수신 이메일</h2>
 
-        <div aria-label="알림 수신 이메일 선택" className="mt-5 rounded-2xl bg-grayscale-50 px-6 py-5" role="radiogroup">
+        <div aria-label="알림 수신 이메일 선택" className="mt-4 space-y-4 rounded-2xl bg-grayscale-50 p-6" role="radiogroup">
           <RecipientRow
-            checked={setting.recipientType === "SIGNUP_EMAIL"}
+            checked={modalStep === null && setting.recipientType === "SIGNUP_EMAIL"}
             disabled={status === "saving"}
             email={setting.signupEmail}
             label="가입한 이메일로 받기"
             onSelect={() => void selectRecipient("SIGNUP_EMAIL")}
           />
           <RecipientRow
-            actionLabel={setting.alternateEmail ? "이메일 변경" : undefined}
-            checked={setting.recipientType === "ALTERNATE_EMAIL"}
+            actionLabel={setting.alternateEmail ? "변경" : undefined}
+            checked={modalStep !== null || setting.recipientType === "ALTERNATE_EMAIL"}
             disabled={status === "saving"}
             email={setting.alternateEmail}
             label="다른 이메일로 받기"
-            onAction={openEmailVerification}
+            onAction={setting.alternateEmail ? openEmailVerification : undefined}
             onSelect={() => void selectRecipient("ALTERNATE_EMAIL")}
           />
         </div>
-        <p className="mt-4 type-body-8 text-grayscale-500">다른 이메일은 인증을 완료한 뒤 알림 수신 주소로 사용할 수 있어요.</p>
+        <NotificationPreferences />
         {pageError ? <p aria-live="polite" className="mt-4 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">{pageError}</p> : null}
+      </div>
       </div>
 
       {modalStep === "email" ? (
-        <ModalBackdrop>
           <EmailVerificationPopup
             busy={modalBusy}
             code={code}
@@ -220,7 +246,6 @@ export function NotificationEmailSettings() {
             primaryDisabled={!isEmail(email)}
             step="email"
           />
-        </ModalBackdrop>
       ) : null}
       {modalStep === "code" && verification ? (
         <VerificationCodeModal
@@ -235,16 +260,7 @@ export function NotificationEmailSettings() {
           resendAvailableAt={verification.resendAvailableAt}
         />
       ) : null}
-      {modalStep === "success" ? (
-        <ModalBackdrop>
-          <BasicPopup
-            description="인증된 이메일로 공고 소식을 보내드릴게요!"
-            onClose={closeModal}
-            primaryAction={{ label: "확인", onClick: closeModal }}
-            title="이메일 인증 완료!"
-          />
-        </ModalBackdrop>
-      ) : null}
+      {feedbackToast ? <FigmaToast>{feedbackToast}</FigmaToast> : null}
     </section>
   );
 }
@@ -267,21 +283,22 @@ function RecipientRow({
   readonly onSelect: () => void;
 }) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-6">
-      <div className="flex items-center gap-2">
+    <div className="flex min-h-[22px] flex-wrap items-center justify-between gap-2 sm:gap-6">
+      <label className="flex cursor-pointer items-center gap-2">
         <CheckboxSquare
+          className="size-5! p-0! [&>span]:scale-[0.833333] [&>span]:rounded-[4px]"
           ariaLabel={label}
           checked={checked}
           disabled={disabled}
           onCheckedChange={onSelect}
           role="radio"
         />
-        <span className="type-body-6 text-grayscale-700">{label}</span>
-      </div>
-      <div className="flex items-center gap-4">
-        {email ? <span className="type-body-6 text-grayscale-700">{email}</span> : null}
+        <span className="text-base font-semibold leading-[22px] text-grayscale-800">{label}</span>
+      </label>
+      <div className="flex items-center gap-2">
+        {email ? <span className={`text-base font-semibold leading-[22px] ${checked ? "text-grayscale-800" : "text-grayscale-500"}`}>{email}</span> : null}
         {onAction ? (
-          <button className="type-body-8 text-primary-500 underline" disabled={disabled} onClick={onAction} type="button">
+          <button className="h-8 w-[49px] rounded-lg border border-grayscale-200 bg-white text-sm font-medium leading-5 text-grayscale-600" disabled={disabled} onClick={onAction} type="button">
             {actionLabel ?? "인증하기"}
           </button>
         ) : null}
@@ -316,7 +333,6 @@ function VerificationCodeModal({
   const resendSeconds = secondsUntil(resendAvailableAt, now);
 
   return (
-    <ModalBackdrop>
       <EmailVerificationPopup
         busy={busy}
         code={code}
@@ -332,12 +348,7 @@ function VerificationCodeModal({
         resendDisabled={resendSeconds > 0}
         step="code"
       />
-    </ModalBackdrop>
   );
-}
-
-function ModalBackdrop({ children }: { readonly children: React.ReactNode }) {
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-6">{children}</div>;
 }
 
 function PageState({ children, label, loading = false }: { readonly children?: React.ReactNode; readonly label: string; readonly loading?: boolean }) {
@@ -365,11 +376,11 @@ function secondsUntil(value: string, now: number): number {
 
 function formatTimer(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
-  return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  return `${String(minutes).padStart(2, "0")} :${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function isEmail(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  return value.trim().length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 function notificationEmailErrorMessage(error: unknown): string {

@@ -365,3 +365,17 @@ deleteAlarms(alarmIds);
 - Writer 또는 Mutation 공통 규칙 확정
 
 실제 API 연결 완료 여부는 `plan.md`에도 기록한다. 명세가 확정되지 않은 정책은 확인된 사실처럼 문서화하지 않는다.
+
+
+## 2026-10-19 인증 복구 계약
+
+- 보호 API의 브라우저 fetch는 `src/data/auth/authenticated-fetch.ts`를 통과한다. 공개 API, presigned storage PUT/GET, 로그인 쿠키 발급 요청은 이 복구와 분리한다.
+- `AuthSessionProvider`가 메모리의 현재 계정·토큰과 갱신 함수를 공급한다. 계정 수명별 이전 토큰은 같은 계정의 최신 토큰으로만 교체한다. 로그아웃/계정 전환 이전 요청의 늦은 결과는 화면에 전달하지 않는다. 이미 해제된 provider의 accept/refresh/logout callback은 새 세션을 변경하지 않는다. 이미 서버에서 실행된 mutation을 취소한다는 의미는 아니다.
+- HTTP 401의 `ACCESS_TOKEN_INVALID`만 cookie refresh 후 최대 한 번 재전송한다. 동시 요청은 refresh Promise를 공유한다. `SESSION_INVALID`/`SESSION_REPLACED`는 로그인을 종료하고, 403이나 업무상의 401(초대 handoff 만료 등)은 재전송하지 않는다. 단, 403 `AUTHENTICATION_ACCOUNT_NOT_ACTIVE`는 일반 권한 오류와 구분하여 인증만 종료한다.
+- 기존 개인필터 복구는 `BidApiError.sessionRecoveryAttempted`를 확인하여 공통 경계 뒤에 두 번째 refresh를 시작하지 않는다.
+- refresh 쿠키 변경은 기존 Web Lock을 유지한다. 갱신 결과의 accountId가 다르거나 세션이 도중 바뀌면 그 인증으로 원래 요청을 재실행하지 않는다.
+- `expiresInSeconds`로 만료 30초 전 갱신을 예약하고 탭이 다시 보일 때 만료 여부를 확인한다. 네트워크 장애는 30초 뒤 갱신을 재시도하며, 인증 실패는 메모리 인증을 비운다.
+- 알림 REST 동기화 뒤 `resyncRevision`을 발행한다. 실시간 신호 외에 60초 및 탭 복귀 때도 조회하여 장시간 연결의 표시를 복원한다.
+- 회귀 검증과 잔여 Backend/콘텐츠/운영 작업은 `work/api-remediation-2026-10-19/` 기록을 따른다. 실제 운영 E2E와 격리된 HTTP 계약 테스트를 같은 완료 판정으로 취급하지 않는다.
+
+- Refresh의 `INVALID_REQUEST_ORIGIN` 403은 설정 오류로 남기며 유효한 인증을 지우지 않는다. 비활성 계정 403은 종료한다. 타이머·탭 복귀 갱신이 겹쳐 실패해도 재시도 타이머는 하나만 유지하며, 폐기된 effect는 재갱신하지 않는다.

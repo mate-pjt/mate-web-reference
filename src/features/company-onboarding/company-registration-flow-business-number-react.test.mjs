@@ -27,16 +27,16 @@ const virtualModules = {
   `,
   "./company-public-profile-confirmation": `
     import React from "react";
-    export function CompanyPublicProfileConfirmation({ onConfirm }) {
-      return React.createElement("button", { onClick: onConfirm }, "공개정보 계속");
+    export function CompanyPublicProfileConfirmation({ onConfirm, onEdit }) {
+      return React.createElement(React.Fragment, null, React.createElement("button", { onClick: onConfirm }, "공개정보 계속"), React.createElement("button", { onClick: onEdit }, "수기 입력"));
     }
   `,
   "./company-registration-options": `
     import React from "react";
-    export function CompanyRegistrationOptions({ onSubmit }) {
-      return React.createElement("button", {
+    export function CompanyRegistrationOptions({ onSubmit, onBack }) {
+      return React.createElement(React.Fragment, null, React.createElement("button", { onClick: onBack }, "등록 이전"), React.createElement("button", {
         onClick: () => onSubmit({ preferredBidNoticeAmountRange: "ANY", representative: true }),
-      }, "등록 선택 완료");
+      }, "등록 선택 완료"));
     }
   `,
   "./company-manual-profile-entry": `
@@ -49,7 +49,12 @@ const virtualModules = {
     }
   `,
   "./company-primary-industry-selection": `
-    export function CompanyPrimaryIndustrySelection() { return null; }
+    import React from "react";
+    export function CompanyPrimaryIndustrySelection({ onConfirm, requireIndustryId }) { return React.createElement(React.Fragment, null, React.createElement("button", { onClick: () => onConfirm({ industryId: 8, code: "4991", name: "지붕판금" }), "data-id-required": requireIndustryId }, "업종 선택 완료"), React.createElement("button", { onClick: () => onConfirm({ industryId: 9, code: "0037", name: "전기공사업" }) }, "다른 업종 선택")); }
+  `,
+  "./company-manual-performance": `
+    import React from "react";
+    export function ManualPerformanceEntry({ onConfirm, profile }) { return React.createElement(React.Fragment, null, React.createElement("button", { onClick: () => onConfirm({ amountKrw: "99999999999999999999", assessmentYear: null, representativeLicense: true, primaryIndustryCode: profile.primaryIndustry?.code ?? null, certifications: { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: null } }) }, "수기 입력 완료"), React.createElement("button", { onClick: () => onConfirm({ amountKrw: "", assessmentYear: null, representativeLicense: null, primaryIndustryCode: null, certifications: { WOMEN_OWNED: true } }) }, "인증만 입력 완료")); }
   `,
 };
 
@@ -130,6 +135,82 @@ test("number correction precedes registration and never mixes with same-number c
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+test("certification-only draft does not require a capability industry ID", async () => {
+  for (const required of [false, true]) {
+    document.getElementById("root").replaceChildren(); const submissions = []; const root = createRoot(document.getElementById("root"));
+    function Harness() {
+      const [selected, setSelected] = React.useState(null);
+      return React.createElement(RegistrationFlow, { ...flowProps(), businessNumberCorrection: null, conflict: null,
+        profile: { ...flowProps().profile, primaryIndustry: null, capability: { amountKrw: null } },
+        primaryIndustrySelection: { accessToken: "test", selected, onSelect: setSelected, required }, onSubmit: value => submissions.push(value) });
+    }
+    try {
+      await act(async () => root.render(React.createElement(Harness)));
+      await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("인증만 입력 완료"));
+      if (required) { assert.equal(button("업종 선택 완료").getAttribute("data-id-required"), "false"); await click(button("업종 선택 완료")); }
+      await click(button("등록 선택 완료"));
+      assert.equal(submissions[0].manualPerformance.amountKrw, ""); assert.equal(submissions[0].manualPerformance.certifications.WOMEN_OWNED, true);
+    } finally { await act(async () => root.unmount()); }
+  }
+});
+
+test("manual capability selects the real industry once and sends the same draft on number and document paths", async () => {
+  for (const required of [false, true]) {
+    document.getElementById("root").replaceChildren();
+    const submissions = [];
+    const root = createRoot(document.getElementById("root"));
+    function Harness() {
+      const [selected, setSelected] = React.useState(null);
+      return React.createElement(RegistrationFlow, { ...flowProps(), businessNumberCorrection: null, conflict: null,
+        profile: { ...flowProps().profile, primaryIndustry: null, capability: { amountKrw: null } },
+        primaryIndustrySelection: { accessToken: "test", selected, onSelect: setSelected, required },
+        onSubmit: value => submissions.push(value),
+      });
+    }
+    try {
+      await act(async () => root.render(React.createElement(Harness)));
+      await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+      assert.equal(button("업종 선택 완료").getAttribute("data-id-required"), "true");
+      await click(button("업종 선택 완료")); await click(button("등록 선택 완료"));
+      assert.deepEqual(submissions[0].manualPerformance, { amountKrw: "99999999999999999999", assessmentYear: null, representativeLicense: true, primaryIndustryCode: "4991", resolvedIndustry: { industryId: 8, code: "4991", name: "지붕판금" }, certifications: { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: null } });
+    } finally { await act(async () => root.unmount()); }
+  }
+});
+
+test("document primary-industry selection does not replace an existing reported assessment target", async () => {
+  document.getElementById("root").replaceChildren(); const submissions = []; const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [selected, setSelected] = React.useState(null);
+    return React.createElement(RegistrationFlow, { ...flowProps(), businessNumberCorrection: null, conflict: null,
+      profile: { ...flowProps().profile, primaryIndustry: { code: "42", name: "기존 업종" }, capability: { amountKrw: "100" } },
+      primaryIndustrySelection: { accessToken: "test", selected, onSelect: setSelected, required: true }, onSubmit: value => submissions.push(value) });
+  }
+  try {
+    await act(async () => root.render(React.createElement(Harness)));
+    await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+    await click(button("업종 선택 완료")); await click(button("등록 선택 완료"));
+    assert.equal(submissions[0].manualPerformance.primaryIndustryCode, "42");
+    assert.equal(submissions[0].manualPerformance.resolvedIndustry, null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("changing the selected industry after going back keeps the new code and ID together", async () => {
+  document.getElementById("root").replaceChildren(); const submissions = []; const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [selected, setSelected] = React.useState(null);
+    return React.createElement(RegistrationFlow, { ...flowProps(), businessNumberCorrection: null, conflict: null,
+      profile: { ...flowProps().profile, primaryIndustry: null, capability: { amountKrw: null } },
+      primaryIndustrySelection: { accessToken: "test", selected, onSelect: setSelected, required: true }, onSubmit: value => submissions.push(value) });
+  }
+  try {
+    await act(async () => root.render(React.createElement(Harness)));
+    await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+    await click(button("업종 선택 완료")); await click(button("등록 이전")); await click(button("다른 업종 선택")); await click(button("등록 선택 완료"));
+    assert.equal(submissions[0].manualPerformance.primaryIndustryCode, "0037");
+    assert.deepEqual(submissions[0].manualPerformance.resolvedIndustry, { industryId: 9, code: "0037", name: "전기공사업" });
+  } finally { await act(async () => root.unmount()); }
 });
 
 function flowProps() {

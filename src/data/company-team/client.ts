@@ -1,3 +1,4 @@
+import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
   MembershipChangeCommand,
@@ -34,7 +35,7 @@ function apiUrl(path: string): string {
 }
 
 async function request<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authenticatedFetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",
@@ -211,4 +212,8 @@ export function removeCompanyMembership(accessToken: string, membershipId: numbe
 
 export function demoteMyCompanyMembership(accessToken: string, membershipId: number, expectedVersion: number, positionId: number | undefined, permissionCodes: readonly string[]): Promise<CompanyMembershipMutationResponse> {
   return request(accessToken, `/api/v1/company-memberships/${membershipId}/self-demotion`, jsonRequest("POST", { expectedVersion, positionId, permissionCodes }));
+}
+
+export function leaveMyCompanyMembership(accessToken: string, membershipId: number, expectedVersion: number): Promise<CompanyMembershipMutationResponse> {
+  return request(accessToken, `/api/v1/company-memberships/${membershipId}/leave`, jsonRequest("POST", { expectedVersion }));
 }

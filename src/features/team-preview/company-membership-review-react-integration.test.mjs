@@ -18,6 +18,12 @@ let RequestList;
 let RequestReview;
 
 const virtualModules = {
+  "next/image": `
+    import React from "react";
+    export default function Image({ unoptimized, priority, fill, src, alt = "", ...props }) {
+      return React.createElement("img", { src: typeof src === "string" ? src : "", alt, ...props });
+    }
+  `,
   "@/components/ui/checkbox": `
     import React from "react";
     export function CheckboxSquare({ ariaLabel, checked, disabled, onCheckedChange }) {

@@ -17,6 +17,7 @@ import {
 import {
   buildPublicBidListQuery,
   clearExplicitPersonalBidNoticeFilters,
+  mergePersonalFilter,
   type PersonalFilterConflict,
   type PersonalFilterOperation,
   samePublicBidListQuery,
@@ -229,7 +230,20 @@ export class PersonalBidFilterController {
     );
   }
 
-  reset(clearKeyword = false): Promise<boolean> {
+  async reset(clearKeyword = false): Promise<boolean> {
+    const url = this.state.urlState;
+    const filter = mergePersonalFilter(url.explicitFilter, this.state.committed);
+    const hasCommonConditions = filter.bidTypes.some(type => type !== "CONSTRUCTION") ||
+      filter.regionCodes.length > 0 || filter.industryCodes.length > 0 ||
+      filter.contractMethods.length > 0 || filter.regionOnly || filter.jointContract !== "ALL" ||
+      filter.dateType !== null || filter.dateFrom !== null || filter.dateTo !== null ||
+      filter.amountType !== null || filter.amountMin !== null || filter.amountMax !== null;
+    const hasTemporaryCondition = url.successfulBidAmountMin !== undefined ||
+      url.successfulBidAmountMax !== undefined || (clearKeyword && Boolean(url.keyword));
+    if (url.view === "RESULT" && hasTemporaryCondition && !hasCommonConditions) {
+      await this.setUrlState({ ...url, page: 1, keyword: clearKeyword ? undefined : url.keyword, successfulBidAmountMin: undefined, successfulBidAmountMax: undefined });
+      return true;
+    }
     return this.mutate(
       "reset",
       null,
@@ -364,8 +378,20 @@ export class PersonalBidFilterController {
     snapshot: PersonalBidNoticeFilterSnapshot | null,
     force = false,
   ) {
-    const query = buildPublicBidListQuery(this.state.urlState, snapshot);
-    if (!force && samePublicBidListQuery(query, this.state.effectiveQuery)) {
+    let query: ReturnType<typeof buildPublicBidListQuery>;
+    let unchanged: boolean;
+    try {
+      query = buildPublicBidListQuery(this.state.urlState, snapshot);
+      unchanged = samePublicBidListQuery(query, this.state.effectiveQuery);
+    } catch (error) {
+      this.patch({ listStatus: "error", listError: error });
+      return;
+    }
+    // Effect cleanup cancels the request but preserves the displayed state.
+    // A reconnected controller must resume that same query instead of staying loading.
+    const interruptedLoading = this.state.listStatus === "loading" &&
+      (!this.listAbort || this.listAbort.signal.aborted);
+    if (!force && unchanged && !interruptedLoading) {
       this.patch({
         effectiveQuery: query,
         listUrlState: this.state.urlState,
@@ -405,7 +431,7 @@ export class PersonalBidFilterController {
     try {
       return await request(this.session.accessToken);
     } catch (error) {
-      if (!isStatus(error, 401) || signal.aborted) throw error;
+      if (!isStatus(error, 401) || signal.aborted || (error && typeof error === "object" && "sessionRecoveryAttempted" in error && error.sessionRecoveryAttempted === true)) throw error;
     }
 
     const refreshed = await this.dependencies.refreshSession();

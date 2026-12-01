@@ -12,11 +12,13 @@ export function CompanyPrimaryIndustrySelection({
   onBack,
   onConfirm,
   selected,
+  requireIndustryId = false,
 }: {
   readonly accessToken: string;
   readonly onBack: () => void;
   readonly onConfirm: (industry: IndustrySearchItemResponse) => void;
   readonly selected: IndustrySearchItemResponse | null;
+  readonly requireIndustryId?: boolean;
 }) {
   const [keyword, setKeyword] = useState("");
   const [items, setItems] = useState<readonly IndustrySearchItemResponse[]>([]);
@@ -98,8 +100,9 @@ export function CompanyPrimaryIndustrySelection({
 
       <div className="mt-6 grid grid-cols-2 gap-3">
         <Button onClick={onBack} size="lg" variant="secondary">이전</Button>
-        <Button disabled={!current} onClick={() => current && onConfirm(current)} size="lg">다음</Button>
+        <Button disabled={!current || (requireIndustryId && (!Number.isSafeInteger(current.industryId) || current.industryId <= 0))} onClick={() => current && onConfirm(current)} size="lg">다음</Button>
       </div>
+      {requireIndustryId && current && (!Number.isSafeInteger(current.industryId) || current.industryId <= 0) ? <p className="mt-3 type-body-8 text-danger" role="alert">선택한 업종의 식별정보를 확인하지 못했어요. 다시 검색해 주세요.</p> : null}
     </div>
   );
 }

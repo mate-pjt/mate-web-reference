@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import Image from "@/components/ui/figma-image";
+import Link from "@/components/ui/fixture-link";
+import { StrokeLeftArrowIcon } from "@/components/icons";
+import { formatCompanyDate } from "@/data/shared/company-date";
 import { beginGoogleAuthentication } from "@/data/auth/client";
 import type { CompanyInvitationPreviewResponse } from "@/data/company-invitations/api-types";
 import {
@@ -14,10 +18,12 @@ import {
 } from "@/data/company-invitations/client";
 import { takeInvitationTokenFromFragment } from "@/data/company-invitations/fragment-token";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { useRouter } from "@/lib/fixture-aware-router";
 
 type HandoffState = "checking" | "ready" | "no-fragment" | "failed";
 
 export function CompanyInvitationAcceptance() {
+  const router = useRouter();
   const { authentication, logout, refreshAuthentication, status } = useAuthSession();
   const fragmentStarted = useRef(false);
   const resumeStarted = useRef(false);
@@ -122,10 +128,15 @@ export function CompanyInvitationAcceptance() {
   }
 
   if (terminal) {
+    if (terminal === "accepted") return (
+      <InvitationResult icon="confetti" title={<>{invitation?.companyName} 팀에<br />합류했어요!</>} description="새로운 팀에 오신 걸 환영해요!">
+        <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" onClick={() => router.replace("/my/team")} size="lg">팀원 화면으로 이동하기</Button>
+      </InvitationResult>
+    );
     return (
-      <CenteredState label={terminal === "accepted" ? "회사 초대를 수락했습니다." : "회사 초대를 거절했습니다."}>
-        <Button onClick={() => window.location.assign(terminal === "accepted" ? "/my/team" : "/bids")} size="lg">
-          {terminal === "accepted" ? "팀원 화면으로" : "입찰공고 보러가기"}
+      <CenteredState label="회사 초대를 거절했습니다.">
+        <Button onClick={() => router.replace("/bids")} size="lg">
+          입찰공고 보러가기
         </Button>
       </CenteredState>
     );
@@ -135,6 +146,11 @@ export function CompanyInvitationAcceptance() {
     return <CenteredState label="초대 링크를 안전하게 확인하고 있어요." loading />;
   }
   if (handoffState === "failed") {
+    if (emailMismatch && status === "authenticated") return (
+      <InvitationResult icon="user-sad" title="초대받은 Google 계정이 아니에요!" description="초대받은 이메일 계정으로 다시 로그인해 주세요." error={error?.startsWith("로그아웃하지") ? error : null}>
+        <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" disabled={switchingAccount} onClick={() => void switchGoogleAccount()} size="lg">{switchingAccount ? "계정 전환 중" : "다른 Google 계정으로 로그인"}</Button>
+      </InvitationResult>
+    );
     return (
       <CenteredState label={error ?? "유효하지 않거나 이미 처리된 링크입니다."}>
         {emailMismatch && status === "authenticated" ? (
@@ -158,11 +174,11 @@ export function CompanyInvitationAcceptance() {
   if (!invitation) return <CenteredState label={error ?? "초대 내용을 다시 확인하고 있어요."} loading={!error} />;
   if (invitation.emailMatched === false) {
     return (
-      <CenteredState label="현재 Google 확인 이메일이 초대받은 이메일과 다릅니다. 초대받은 Google 계정으로 다시 로그인해 주세요.">
-        <Button disabled={switchingAccount} onClick={() => void switchGoogleAccount()} size="lg">
+      <InvitationResult icon="user-sad" title="초대받은 Google 계정이 아니에요!" description="초대받은 이메일 계정으로 다시 로그인해 주세요." error={error?.startsWith("로그아웃하지") ? error : null}>
+        <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" disabled={switchingAccount} onClick={() => void switchGoogleAccount()} size="lg">
           {switchingAccount ? "계정 전환 중" : "다른 Google 계정으로 로그인"}
         </Button>
-      </CenteredState>
+      </InvitationResult>
     );
   }
   if (!invitation.canAccept) {
@@ -170,23 +186,22 @@ export function CompanyInvitationAcceptance() {
   }
 
   return (
-    <section className="w-full max-w-[640px] rounded-2xl border border-grayscale-100 bg-white p-8 shadow-[var(--shadow-floating)]">
-      <h1 className="type-heading-5 text-grayscale-900">회사 초대 확인</h1>
-      <p className="mt-3 type-body-8 text-grayscale-600">초대 내용을 확인한 뒤 수락하거나 거절할 수 있어요.</p>
+    <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6 pr-[22px] shadow-[inset_0_0_0_1px_var(--color-grayscale-200)]">
+      <Link href="/auth/company" className="mb-6 flex h-[22px] w-fit items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600"><StrokeLeftArrowIcon className="size-4" />뒤로가기</Link>
+      <h1 className="text-xl font-bold leading-7 text-grayscale-900">{invitation.companyName}에서<br />보낸 초대가 도착했어요!</h1>
 
-      <dl className="mt-7 grid grid-cols-2 gap-x-8 gap-y-5 rounded-xl bg-grayscale-50 p-6">
-        <Information label="회사" value={invitation.companyName} />
+      <dl className="mt-6 grid grid-cols-2 gap-4 rounded-2xl bg-grayscale-50 p-4">
         <Information label="이름" value={invitation.inviteeDisplayName} />
         <Information label="직급" value={invitation.representative ? "대표자" : invitation.position?.name ?? "미지정"} />
         <Information label="역할" value={roleLabel(invitation.role)} />
-        <Information label="만료" value={formatDateTime(invitation.expiresAt)} />
-        <Information className="col-span-2" label="메시지" value={invitation.message ?? "남긴 메시지가 없습니다."} />
+        <Information label="만료" value={formatCompanyDate(invitation.expiresAt).replaceAll("-", ".")} />
+        {invitation.message ? <Information className="col-span-2" label="메시지" value={invitation.message} /> : null}
       </dl>
 
       {error ? <p aria-live="polite" className="mt-5 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">{error}</p> : null}
-      <div className="mt-7 grid grid-cols-2 gap-3">
-        <Button disabled={action !== null} onClick={() => void decide("decline")} size="lg" variant="secondary">{action === "decline" ? "거절 중" : "초대 거절"}</Button>
-        <Button disabled={action !== null} onClick={() => void decide("accept")} size="lg">{action === "accept" ? "수락 중" : "초대 수락"}</Button>
+      <div className="mt-[30px] grid grid-cols-2 gap-2">
+        <Button className="h-16 rounded-2xl bg-grayscale-50 text-lg font-bold leading-[25px] text-grayscale-600" disabled={action !== null} onClick={() => void decide("decline")} size="lg" variant="gray">{action === "decline" ? "거절 중" : "초대 거절하기"}</Button>
+        <Button className="h-16 rounded-2xl text-lg font-bold leading-[25px]" disabled={action !== null} onClick={() => void decide("accept")} size="lg">{action === "accept" ? "수락 중" : "초대 수락하기"}</Button>
       </div>
     </section>
   );
@@ -213,13 +228,18 @@ function roleLabel(role: "VIEWER" | "AGENT" | "ADMIN"): string {
   return { VIEWER: "뷰어", AGENT: "대리인", ADMIN: "관리자" }[role];
 }
 
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(date);
+function Information({ className = "", label, value }: { readonly className?: string; readonly label: string; readonly value: string }) {
+  return <div className={className}><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 whitespace-pre-wrap text-base font-semibold leading-[22px] text-grayscale-900">{value}</dd></div>;
 }
 
-function Information({ className = "", label, value }: { readonly className?: string; readonly label: string; readonly value: string }) {
-  return <div className={className}><dt className="type-body-8 text-grayscale-500">{label}</dt><dd className="mt-1 whitespace-pre-wrap type-body-6 text-grayscale-800">{value}</dd></div>;
+function InvitationResult({ children, description, error, icon, title }: { readonly children: React.ReactNode; readonly description: string; readonly error?: string | null; readonly icon: "confetti" | "user-sad"; readonly title: React.ReactNode }) {
+  return <section className="w-full max-w-[420px] rounded-3xl bg-white p-6 text-center">
+    <Image unoptimized src={`/icon/figma/${icon}.png`} width={80} height={80} alt="" className="mx-auto" />
+    <h1 className="mt-4 text-xl font-bold leading-7 text-grayscale-900">{title}</h1>
+    <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{description}</p>
+    {error ? <p className="mt-4 text-sm text-danger" role="alert">{error}</p> : null}
+    <div className="mt-[30px]">{children}</div>
+  </section>;
 }
 
 function CenteredState({ children, label, loading = false }: { readonly children?: React.ReactNode; readonly label: string; readonly loading?: boolean }) {

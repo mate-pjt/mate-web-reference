@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { TeamMembershipRequestListConnected } from "@/features/team-preview/team-membership-request-list";
+import { TeamJoinRequests } from "@/features/team-preview/team-join-requests";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
 import { TeamSectionTabs } from "@/features/team-preview/team-section-tabs";
 import { noIndexRobots } from "@/lib/metadata";
@@ -11,7 +11,7 @@ export default function TeamMembershipRequestsPage() {
   return (
     <TeamPreviewLayout current="requests">
       <TeamSectionTabs current="requests" />
-      <TeamMembershipRequestListConnected />
+      <TeamJoinRequests />
     </TeamPreviewLayout>
   );
 }

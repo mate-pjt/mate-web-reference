@@ -36,11 +36,7 @@ const METADATA = {
 };
 
 function apiSuccess(data, status = 200) {
-  return {
-    ok: true,
-    status,
-    json: async () => data === undefined ? { isSuccess: true } : { isSuccess: true, data },
-  };
+  return Response.json(data === undefined ? { isSuccess: true } : { isSuccess: true, data }, { status });
 }
 
 async function withFetchMock(implementation, run) {
@@ -160,6 +156,7 @@ test("industry search encodes the public query and preserves the authenticated r
     calls.push({ url: String(url), init });
     return apiSuccess({
       items: [{
+        industryId: 8,
         code: "42121",
         name: "건축공사업",
         classificationCode: "42",
@@ -171,6 +168,7 @@ test("industry search encodes the public query and preserves the authenticated r
   }, async () => {
     const result = await searchIndustries("mate-token", "건축 공사");
     assert.equal(result.items[0].code, "42121");
+    assert.equal(result.items[0].industryId, 8);
   });
 
   const url = new URL(calls[0].url);

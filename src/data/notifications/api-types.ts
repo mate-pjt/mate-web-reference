@@ -1,4 +1,9 @@
 export type AccountNotificationType =
+  | "ADMIN_DIRECT_NOTIFICATION"
+  | "BID_NOTICE_CORRECTED"
+  | "BID_NOTICE_REANNOUNCED"
+  | "BID_NOTICE_RESULT_COMPLETED"
+  | "BID_NOTICE_DEADLINE_REMINDER"
   | "COMPANY_MEMBERSHIP_CHANGE_REQUEST_RECEIVED"
   | "COMPANY_MEMBERSHIP_REQUEST_RECEIVED"
   | "COMPANY_MEMBERSHIP_REQUEST_APPROVED"
@@ -39,4 +44,14 @@ export type AccountNotificationUnreadCountResponse = {
 
 export type AccountNotificationChangedSignal = {
   readonly type: "NOTIFICATION_CHANGED";
+};
+
+/** SELECTED는 요청당 최대 1,000개. ALL은 아직 불러오지 않은 알림도 포함한다. */
+export type AccountNotificationDeletionRequest =
+  | { readonly scope: "SELECTED"; readonly notificationIds: readonly number[] }
+  | { readonly scope: "ALL" };
+
+export type AccountNotificationDeletionResponse = {
+  readonly deletedCount: number;
+  readonly unreadCount: number;
 };

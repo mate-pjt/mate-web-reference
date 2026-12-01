@@ -1,3 +1,4 @@
+import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 
 import type {
@@ -70,7 +71,7 @@ function jsonRequest(method: "PATCH" | "POST", body: object): RequestInit {
 }
 
 async function request<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authenticatedFetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",

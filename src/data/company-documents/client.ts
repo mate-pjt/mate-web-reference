@@ -1,3 +1,4 @@
+import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 
 import type {
@@ -27,7 +28,7 @@ function apiUrl(path: string): string {
 }
 
 async function request<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authenticatedFetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",
@@ -83,4 +84,11 @@ export function issueCompanyDocumentPreviewTicket(
       body: JSON.stringify({ purpose: "PREVIEW" }),
     },
   );
+}
+
+export function deleteCompanyDocument(accessToken: string, documentId: string): Promise<{ deletedAt: string; purgeAt: string }> {
+  return request(accessToken, `/api/v1/company-documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
+}
+export function issueCompanyDocumentDownloadTicket(accessToken: string, documentId: string, versionId: string): Promise<CompanyDocumentAccessTicketResponse> {
+  return request(accessToken, `/api/v1/company-documents/${encodeURIComponent(documentId)}/versions/${encodeURIComponent(versionId)}/access-tickets`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ purpose: "DOWNLOAD" }) });
 }

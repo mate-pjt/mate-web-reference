@@ -1,6 +1,9 @@
+import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 
 import type {
+  AccountNotificationDeletionRequest,
+  AccountNotificationDeletionResponse,
   AccountNotificationPageResponse,
   AccountNotificationResponse,
   AccountNotificationUnreadCountResponse,
@@ -41,6 +44,18 @@ export function markMyNotificationRead(
   return request(accessToken, `/api/v1/me/notifications/${notificationId}/read`, { method: "PATCH" });
 }
 
+/** 삭제 상태와 개수는 서버 응답으로 확인하며 같은 요청을 재시도해도 복원되지 않는다. */
+export function deleteMyNotifications(
+  accessToken: string,
+  deletion: AccountNotificationDeletionRequest,
+): Promise<AccountNotificationDeletionResponse> {
+  return request(accessToken, "/api/v1/me/notification-deletions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(deletion),
+  });
+}
+
 /** WebSocket 신호를 화면 데이터로 사용하지 않고 DB 원본의 현재 미확인 수를 다시 조회한다. */
 export function getMyNotificationUnreadCount(
   accessToken: string,
@@ -49,7 +64,7 @@ export function getMyNotificationUnreadCount(
 }
 
 async function request<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authenticatedFetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",

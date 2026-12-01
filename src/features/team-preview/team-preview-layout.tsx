@@ -1,80 +1,27 @@
 "use client";
+import { useState } from "react";
+import { MyPageShell, type MySection } from "@/components/my-page-shell";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { ActionButton } from "@/components/ui/reference-controls";
+import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { useRouter } from "@/lib/fixture-aware-router";
+import { CompanyTeamAccess, useCompanyTeamSession } from "./company-team-access";
 
-import Link from "next/link";
-
-import { CompanyTeamAccess, useCompanyTeamSession } from "@/features/team-preview/company-team-access";
-
-const items = [
-  { href: "/my", label: "회사 정보", permission: "COMPANY_INFORMATION_VIEW", section: "company" },
-  { href: "/my/documents", label: "회사 서류함", permission: "COMPANY_VERIFICATION_DOCUMENT_MANAGE", section: "documents" },
-  { href: "/my/team", label: "함께하는 팀원", permission: "COMPANY_MEMBER_LIST_VIEW", section: "team" },
-  {
-    href: "/my/company-merge",
-    label: "회사 합치기",
-    anyPermission: ["COMPANY_MERGE_REQUEST", "COMPANY_MERGE_REVIEW", "COMPANY_APPEAL_SUBMIT"],
-    section: "merge",
-  },
-] as const;
-
-export function TeamPreviewLayout({
-  children,
-  current,
-  returnTo,
-}: {
-  readonly children: React.ReactNode;
-  readonly current: "company" | "documents" | "members" | "requests" | "positions" | "merge";
-  readonly returnTo?: string;
-}) {
-  const authenticationReturnTo = returnTo ?? (current === "company" ? "/my" : current === "documents" ? "/my/documents" : current === "merge" ? "/my/company-merge" : "/my/team");
-  return (
-    <CompanyTeamAccess returnTo={authenticationReturnTo}>
-      <TeamPreviewContent current={current}>{children}</TeamPreviewContent>
-    </CompanyTeamAccess>
-  );
+type Section = "company" | "documents" | "members" | "requests" | "positions" | "merge";
+export function TeamPreviewLayout({ children, current, returnTo }: { children: React.ReactNode; current: Section; returnTo?: string }) {
+  const path = returnTo ?? (current === "company" ? "/my" : current === "documents" ? "/my/documents" : current === "merge" ? "/my/company-merge" : "/my/team");
+  return <CompanyTeamAccess returnTo={path}><Content current={current}>{children}</Content></CompanyTeamAccess>;
 }
-
-function TeamPreviewContent({
-  children,
-  current,
-}: {
-  readonly children: React.ReactNode;
-  readonly current: "company" | "documents" | "members" | "requests" | "positions" | "merge";
-}) {
+function Content({ children, current }: { children: React.ReactNode; current: Section }) {
+  const router = useRouter();
   const { hasPermission } = useCompanyTeamSession();
-  const visibleItems = items.filter((item) =>
-    "permission" in item
-      ? hasPermission(item.permission)
-      : item.anyPermission.some(hasPermission),
-  );
-
-  return (
-    <div className="mx-auto grid w-full max-w-[1180px] grid-cols-[220px_minmax(0,1fr)] gap-16 px-6 py-12">
-      <aside>
-        <p className="px-4 type-caption-1 text-grayscale-500">나의 메이트</p>
-        <nav aria-label="나의 메이트 메뉴" className="mt-4 space-y-1">
-          {visibleItems.map((item) => {
-            const activeSection =
-              current === "company" || current === "documents"
-                ? current
-                : current === "merge"
-                  ? "merge"
-                  : "team";
-            const selected = "section" in item && item.section === activeSection;
-            const className = [
-              "block rounded-lg py-3 type-body-6",
-              "px-4",
-              selected ? "bg-grayscale-100 text-grayscale-800" : "text-grayscale-500",
-              !selected ? "hover:bg-grayscale-50 hover:text-grayscale-700" : "",
-            ].filter(Boolean).join(" ");
-            return (
-              <Link aria-current={selected ? "page" : undefined} className={className} href={item.href} key={item.label}>
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-      </aside>
-      <main className="min-w-0" data-team-section={current}>{children}</main>
-    </div>
-  );
+  const { logout } = useAuthSession();
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState("");
+  const visible: MySection[] = ["alerts", "settings"];
+  if (hasPermission("COMPANY_INFORMATION_VIEW")) visible.push("company");
+  if (hasPermission("COMPANY_MEMBER_LIST_VIEW")) visible.push("team");
+  if (["COMPANY_MERGE_REQUEST", "COMPANY_MERGE_REVIEW", "COMPANY_APPEAL_SUBMIT"].some(hasPermission)) visible.push("merge");
+  const section = ["members", "requests", "positions"].includes(current) ? "team" : current as MySection;
+  return <MyPageShell current={section} visible={visible} onLogout={() => setConfirm(true)}><div data-team-section={current}>{children}</div>{confirm ? <ReferenceDialog title="로그아웃 할까요?" onClose={() => setConfirm(false)} footer={<><ActionButton tone="secondary" onClick={() => setConfirm(false)}>취소</ActionButton><ActionButton onClick={() => { void logout().then(() => { router.replace("/"); }).catch(() => setError("로그아웃하지 못했어요. 다시 시도해 주세요.")); }}>로그아웃</ActionButton></>}>로그아웃 후에도 언제든 다시 돌아올 수 있어요.{error ? <p role="alert">{error}</p> : null}</ReferenceDialog> : null}</MyPageShell>;
 }

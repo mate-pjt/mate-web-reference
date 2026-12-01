@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  beginGoogleAuthentication,
+  getCurrentSocialSignup,
   completeGoogleOAuthSession,
   completeSocialSignup,
   logoutBrowserSession,
   refreshBrowserSession,
 } from "./client.ts";
 import { BROWSER_SESSION_MUTATION_LOCK_NAME } from "./browser-session-mutation-lock.ts";
+import { installLiveFixtureTransport } from "../reference-preview/live-transport.ts";
 
 const AUTHENTICATION_RESPONSE = {
   accessToken: "test-access-token",
@@ -21,6 +24,8 @@ const AUTHENTICATION_RESPONSE = {
   },
 };
 
+const FLOW_ID = "00000000-0000-4000-8000-000000000123";
+
 const SIGNUP_REQUEST = {
   name: "테스트",
   agreementAcceptances: [
@@ -28,6 +33,31 @@ const SIGNUP_REQUEST = {
     { code: "PRIVACY_POLICY", version: "1" },
   ],
 };
+
+test("queued mock signup is cancelled locally after navigation instead of calling the real cookie API", async () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { location: { pathname: "/preview/live/auth/signup" } };
+  let queued;
+  let networkCalls = 0;
+  let mockCalls = 0;
+  const dispose = installLiveFixtureTransport(async () => { mockCalls++; return Response.json({ isSuccess: true, data: AUTHENTICATION_RESPONSE }); });
+  const lockManager = { request: (_name, _options, callback) => new Promise((resolve, reject) => { queued = () => callback().then(resolve, reject); }) };
+  try {
+    await withBrowserMocks(lockManager, async () => { networkCalls++; return successResponse("signup"); }, async () => {
+      const pending = completeSocialSignup(FLOW_ID, SIGNUP_REQUEST);
+      const rejected = assert.rejects(pending, error => error.code === "FIXTURE_CONTEXT_CLOSED");
+      globalThis.window.location.pathname = "/bids";
+      await queued();
+      await rejected;
+      assert.equal(networkCalls, 0);
+      assert.equal(mockCalls, 0);
+    });
+  } finally {
+    dispose();
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
 
 class ExclusiveLockManager {
   #queue = Promise.resolve();
@@ -98,8 +128,8 @@ test("all four browser session cookie writers acquire the shared lock", async ()
     async () => {
       await refreshBrowserSession();
       await logoutBrowserSession();
-      await completeSocialSignup(SIGNUP_REQUEST);
-      await completeGoogleOAuthSession();
+      await completeSocialSignup(FLOW_ID, SIGNUP_REQUEST);
+      await completeGoogleOAuthSession(FLOW_ID);
     },
   );
 
@@ -145,9 +175,9 @@ test("signup completion and OAuth session completion start fetch serially", asyn
       return successResponse(url);
     },
     async () => {
-      const signup = completeSocialSignup(SIGNUP_REQUEST);
+      const signup = completeSocialSignup(FLOW_ID, SIGNUP_REQUEST);
       await Promise.resolve();
-      const completion = completeGoogleOAuthSession();
+      const completion = completeGoogleOAuthSession(FLOW_ID);
       await Promise.resolve();
 
       assert.deepEqual(events, ["/api/v1/auth/social-signups:start"]);
@@ -163,4 +193,47 @@ test("signup completion and OAuth session completion start fetch serially", asyn
     "/api/v1/auth/oauth/google/session-completions:start",
     "/api/v1/auth/oauth/google/session-completions:end",
   ]);
+});
+
+
+test("Google login uses the actual frontend Origin and preserves the return path", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let destination;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "https://local.mate-bid.com:3000", assign: (url) => { destination = new URL(url); } },
+  } });
+  try {
+    beginGoogleAuthentication("/bids?page=2");
+    assert.equal(destination.pathname, "/api/v1/auth/oauth/google/authorizations");
+    assert.equal(destination.searchParams.get("returnOrigin"), "https://local.mate-bid.com:3000");
+    assert.equal(destination.searchParams.get("returnTo"), "/bids?page=2");
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+    else delete globalThis.window;
+  }
+});
+
+test("completion and both signup requests carry the selected flow and include browser cookies", async () => {
+  const calls = [];
+  await withBrowserMocks(new ExclusiveLockManager(), async (url, init) => {
+    calls.push({ url: new URL(url), init });
+    return successResponse(url);
+  }, async () => {
+    await completeGoogleOAuthSession(FLOW_ID);
+    await getCurrentSocialSignup(FLOW_ID);
+    await completeSocialSignup(FLOW_ID, SIGNUP_REQUEST);
+  });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls.map(({ url }) => url.pathname), [
+    "/api/v1/auth/oauth/google/session-completions",
+    "/api/v1/auth/social-signups/current",
+    "/api/v1/auth/social-signups",
+  ]);
+  for (const { url, init } of calls) {
+    assert.deepEqual(url.searchParams.getAll("flowId"), [FLOW_ID]);
+    assert.equal(init.credentials, "include");
+    assert.equal(init.cache, "no-store");
+    assert.equal(new Headers(init.headers).has("Origin"), false);
+  }
+  assert.deepEqual(JSON.parse(calls[2].init.body), SIGNUP_REQUEST);
 });

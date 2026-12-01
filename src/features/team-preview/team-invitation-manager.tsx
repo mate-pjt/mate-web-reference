@@ -4,6 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { FigmaToast } from "@/components/ui/figma-page";
+import type { CompanyMembershipRequestReviewPageResponse } from "@/data/company-membership/review-api-types";
+import { formatCompanyDate } from "@/data/shared/company-date";
 import type { CompanyInvitationPageResponse, CompanyInvitationResponse } from "@/data/company-invitations/api-types";
 import {
   cancelCompanyInvitation,
@@ -26,6 +30,9 @@ import { getCompanyPermissionDefinitions, getCompanyPositions } from "@/data/com
 
 import { useCompanyTeamSession } from "./company-team-access";
 import { TeamInvitationModal } from "./team-invitation-modal";
+import { TeamRequestRow, TeamRequestsBanner, TeamRequestsEmpty, teamRequestButtonClass } from "./team-request-presentation";
+
+export type JoinRequestPageState = { readonly result: CompanyMembershipRequestReviewPageResponse | null; readonly loading: boolean; readonly error: string | null; readonly retry: () => void; readonly onPage: (page: number) => void; readonly onReview: (id: number) => void };
 
 const PAGE_SIZE = 10;
 
@@ -37,15 +44,17 @@ type InvitationDependencies = {
 
 type InvitationModalState =
   | { readonly mode: "create"; readonly invitation: null }
-  | { readonly mode: "edit"; readonly invitation: CompanyInvitationResponse };
+  | { readonly mode: "edit" | "resend"; readonly invitation: CompanyInvitationResponse };
 
-export function TeamInvitationManagerConnected() {
+export function TeamInvitationManagerConnected({ requests }: { readonly requests?: JoinRequestPageState }) {
   const session = useCompanyTeamSession();
   return (
     <TeamInvitationManager
       accessToken={session.accessToken}
       accountId={session.accountId}
       companyId={session.companyId}
+      canViewInvitations={session.hasPermission("COMPANY_MEMBER_LIST_VIEW")}
+      requests={requests}
       key={`${session.accountId}:${session.companyId}`}
     />
   );
@@ -55,10 +64,14 @@ export function TeamInvitationManager({
   accessToken,
   accountId,
   companyId,
+  canViewInvitations = true,
+  requests,
 }: {
   readonly accessToken: string;
   readonly accountId: number;
   readonly companyId: number;
+  readonly canViewInvitations?: boolean;
+  readonly requests?: JoinRequestPageState;
 }) {
   const [pageNumber, setPageNumber] = useState(0);
   const scope = `${accountId}:${companyId}:${pageNumber}`;
@@ -70,15 +83,17 @@ export function TeamInvitationManager({
   const [action, setAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<CompanyInvitationResponse | null>(null);
+  useEffect(() => { if (!notice) return; const timeout = setTimeout(() => setNotice(null), 5000); return () => clearTimeout(timeout); }, [notice]);
 
   const load = useCallback(async () => {
     setLoadedScope("");
     setLoadError(null);
     try {
       const [invitations, definitions, positions] = await Promise.all([
-        getCompanyInvitations(accessToken, companyId, pageNumber, PAGE_SIZE),
-        getCompanyPermissionDefinitions(accessToken),
-        getCompanyPositions(accessToken, companyId),
+        canViewInvitations ? getCompanyInvitations(accessToken, companyId, pageNumber, PAGE_SIZE) : Promise.resolve(emptyInvitations()),
+        canViewInvitations ? getCompanyPermissionDefinitions(accessToken) : Promise.resolve({ catalogVersion: "", categories: [], presets: [] }),
+        canViewInvitations ? getCompanyPositions(accessToken, companyId) : Promise.resolve([]),
       ]);
       setDependencies({ invitations, definitions, positions });
       setLoadedScope(scope);
@@ -86,14 +101,14 @@ export function TeamInvitationManager({
       setLoadError(invitationErrorMessage(cause));
       setLoadedScope(scope);
     }
-  }, [accessToken, companyId, pageNumber, scope]);
+  }, [accessToken, canViewInvitations, companyId, pageNumber, scope]);
 
   useEffect(() => {
     let active = true;
     void Promise.all([
-      getCompanyInvitations(accessToken, companyId, pageNumber, PAGE_SIZE),
-      getCompanyPermissionDefinitions(accessToken),
-      getCompanyPositions(accessToken, companyId),
+      canViewInvitations ? getCompanyInvitations(accessToken, companyId, pageNumber, PAGE_SIZE) : Promise.resolve(emptyInvitations()),
+      canViewInvitations ? getCompanyPermissionDefinitions(accessToken) : Promise.resolve({ catalogVersion: "", categories: [], presets: [] }),
+      canViewInvitations ? getCompanyPositions(accessToken, companyId) : Promise.resolve([]),
     ])
       .then(([invitations, definitions, positions]) => {
         if (!active) return;
@@ -108,31 +123,25 @@ export function TeamInvitationManager({
     return () => {
       active = false;
     };
-  }, [accessToken, companyId, pageNumber, scope]);
+  }, [accessToken, canViewInvitations, companyId, pageNumber, scope]);
 
   function openCreate() {
     if (!dependencies?.invitations.capabilities.canInvite) return;
     const initial = emptyCompanyInvitationDraft();
-    const firstCustomPosition = dependencies.positions.find(isCustomPosition);
-    setDraft({
-      ...initial,
-      position: firstCustomPosition
-        ? { kind: "EXISTING", positionId: firstCustomPosition.id }
-        : { kind: "NEW", name: "" },
-    });
+    setDraft(initial);
     setModal({ mode: "create", invitation: null });
     setActionError(null);
     setNotice(null);
   }
 
-  async function openEdit(invitationId: number) {
+  async function openEdit(invitationId: number, mode: "edit" | "resend" = "edit") {
     if (!dependencies?.invitations.capabilities.canInvite || action) return;
     setAction(`detail:${invitationId}`);
     setActionError(null);
     try {
       const invitation = await getCompanyInvitation(accessToken, companyId, invitationId);
       setDraft(invitationDraftFromResponse(invitation, dependencies.definitions));
-      setModal({ mode: "edit", invitation });
+      setModal({ mode, invitation });
     } catch (cause) {
       setActionError(invitationErrorMessage(cause));
     } finally {
@@ -161,16 +170,24 @@ export function TeamInvitationManager({
     try {
       if (submission.mode === "create") {
         await createCompanyInvitation(accessToken, companyId, submission.command);
-        setNotice("초대를 만들고 이메일 전달을 요청했습니다.");
+        setNotice("팀원을 초대했어요!");
       } else {
-        await updateCompanyInvitation(accessToken, companyId, submission.invitationId, submission.command);
-        setNotice("초대 내용을 변경했습니다. 기존 만료 시각은 유지됩니다.");
+        if (modal.mode === "create") return;
+        if (modal.mode === "resend") {
+          const before = buildUpdateCompanyInvitationRequest(invitationDraftFromResponse(modal.invitation, dependencies.definitions), dependencies.definitions, modal.invitation.version);
+          const current = JSON.stringify(before) === JSON.stringify(submission.command) ? modal.invitation : await updateCompanyInvitation(accessToken, companyId, submission.invitationId, submission.command);
+          await resendCompanyInvitation(accessToken, companyId, current.invitationId, current.version);
+          setNotice("초대를 다시 보냈어요!");
+        } else {
+          await updateCompanyInvitation(accessToken, companyId, submission.invitationId, submission.command);
+          setNotice("초대 내용을 변경했어요!");
+        }
       }
       setModal(null);
       await load();
     } catch (cause) {
       setActionError(invitationErrorMessage(cause));
-      if (modal.mode === "edit" && cause instanceof CompanyInvitationApiError && cause.status === 409) {
+      if (modal.mode !== "create" && cause instanceof CompanyInvitationApiError && cause.status === 409) {
         await refreshEditingInvitation(modal.invitation.invitationId, dependencies.definitions);
       }
     } finally {
@@ -182,42 +199,26 @@ export function TeamInvitationManager({
     try {
       const invitation = await getCompanyInvitation(accessToken, companyId, invitationId);
       setDraft(invitationDraftFromResponse(invitation, definitions));
-      setModal({ mode: "edit", invitation });
+      setModal(current => ({ mode: current?.mode === "resend" ? "resend" : "edit", invitation }));
     } catch {
       setModal(null);
       await load();
     }
   }
 
-  async function resend(invitation: CompanyInvitationResponse) {
-    if (action || !dependencies?.invitations.capabilities.canInvite) return;
-    setAction(`resend:${invitation.invitationId}`);
-    setActionError(null);
-    setNotice(null);
-    try {
-      await resendCompanyInvitation(accessToken, companyId, invitation.invitationId, invitation.version);
-      setNotice("새 초대 링크로 이메일 전달을 다시 요청했습니다.");
-      await load();
-    } catch (cause) {
-      setActionError(invitationErrorMessage(cause));
-      if (cause instanceof CompanyInvitationApiError && cause.status === 409) await load();
-    } finally {
-      setAction(null);
-    }
-  }
-
   async function cancel(invitation: CompanyInvitationResponse) {
-    if (action || invitation.status === "EXPIRED" || !dependencies?.invitations.capabilities.canInvite || !window.confirm(`${invitation.invitedEmail} 초대를 취소할까요?`)) return;
+    if (action || invitation.status === "EXPIRED" || !dependencies?.invitations.capabilities.canInvite) return;
     setAction(`cancel:${invitation.invitationId}`);
     setActionError(null);
     setNotice(null);
     try {
       await cancelCompanyInvitation(accessToken, companyId, invitation.invitationId, invitation.version);
-      setNotice("초대를 취소했습니다.");
+      setNotice("보낸 초대를 취소했어요!");
+      setCancelTarget(null);
       await load();
     } catch (cause) {
       setActionError(invitationErrorMessage(cause));
-      if (cause instanceof CompanyInvitationApiError && cause.status === 409) await load();
+      if (cause instanceof CompanyInvitationApiError && cause.status === 409) { setCancelTarget(null); await load(); }
     } finally {
       setAction(null);
     }
@@ -230,87 +231,29 @@ export function TeamInvitationManager({
   if (!dependencies) return <StatePanel label="초대 목록을 불러오지 못했습니다." />;
 
   const { capabilities } = dependencies.invitations;
-  return (
-    <section className="mt-12 border-t border-grayscale-200 pt-10">
-      <div className="flex items-start justify-between gap-5">
-        <div>
-          <h2 className="type-heading-7 text-grayscale-900">대기 중인 초대</h2>
-          <p className="mt-2 type-body-8 text-grayscale-600">초대는 7일 동안 유효하며 재발송하면 새 링크와 만료 시각이 만들어집니다.</p>
-        </div>
-        <Button disabled={!capabilities.canInvite || action !== null} onClick={openCreate} size="lg">팀원 초대하기</Button>
-      </div>
-
-      {!capabilities.canInvite ? (
-        <p className="mt-4 rounded-lg bg-grayscale-50 px-4 py-3 type-body-8 text-grayscale-600">팀원을 초대할 권한이 없습니다.</p>
-      ) : null}
-      {notice ? <p aria-live="polite" className="mt-4 rounded-lg bg-success-surface px-4 py-3 type-body-8 text-success">{notice}</p> : null}
-      {actionError && !modal ? <p aria-live="polite" className="mt-4 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">{actionError}</p> : null}
-
-      {dependencies.invitations.content.length === 0 ? (
-        <div className="mt-6 rounded-xl bg-grayscale-50 px-6 py-10 text-center type-body-8 text-grayscale-500">대기 중이거나 만료된 초대가 없습니다.</div>
-      ) : (
-        <div className="mt-6 overflow-hidden rounded-xl border border-grayscale-200">
-          <table className="w-full table-fixed border-separate border-spacing-0 text-left">
-            <thead className="bg-grayscale-50 type-body-7 text-grayscale-500">
-              <tr>{['이름', '이메일', '직급', '역할', '상태', '만료', '작업'].map((label) => <th className="border-b border-grayscale-200 px-3 py-4 font-medium" key={label}>{label}</th>)}</tr>
-            </thead>
-            <tbody className="type-body-8 text-grayscale-700">
-              {dependencies.invitations.content.map((invitation) => (
-                <tr key={invitation.invitationId}>
-                  <td className="border-b border-grayscale-100 px-3 py-5 type-body-6">{invitation.inviteeDisplayName}</td>
-                  <td className="break-all border-b border-grayscale-100 px-3 py-5">{invitation.invitedEmail}</td>
-                  <td className="border-b border-grayscale-100 px-3 py-5">{invitation.representative ? "대표자" : invitation.position?.name ?? "미지정"}</td>
-                  <td className="border-b border-grayscale-100 px-3 py-5">{roleLabel(invitation.role)}</td>
-                  <td className="border-b border-grayscale-100 px-3 py-5"><StatusBadge invitation={invitation} /></td>
-                  <td className="border-b border-grayscale-100 px-3 py-5">{formatDateTime(invitation.expiresAt)}</td>
-                  <td className="border-b border-grayscale-100 px-3 py-5">
-                    <div className="flex flex-wrap gap-2">
-                      <button className="text-primary-700 disabled:text-grayscale-400" disabled={action !== null || !capabilities.canInvite || invitation.status === "EXPIRED"} onClick={() => void openEdit(invitation.invitationId)} type="button">편집</button>
-                      <button className="text-primary-700 disabled:text-grayscale-400" disabled={action !== null || !capabilities.canInvite} onClick={() => void resend(invitation)} type="button">재발송</button>
-                      <button className="text-[#c63f3f] disabled:text-grayscale-400" disabled={action !== null || !capabilities.canInvite || invitation.status === "EXPIRED"} onClick={() => void cancel(invitation)} type="button">취소</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {dependencies.invitations.totalPages > 1 ? (
-        <div className="mt-8 flex justify-center"><Pagination onPageChange={(page) => setPageNumber(page - 1)} page={dependencies.invitations.page + 1} totalPages={dependencies.invitations.totalPages} /></div>
-      ) : null}
-
-      {modal ? (
-        <TeamInvitationModal
-          capabilities={capabilities}
-          definitions={dependencies.definitions}
-          draft={draft}
-          error={actionError}
-          mode={modal.mode}
-          onChange={setDraft}
-          onClose={() => { if (!action) setModal(null); }}
-          onSubmit={() => void submitModal()}
-          pending={action === "save"}
-          positions={dependencies.positions}
-          registeredAccount={modal.invitation?.registeredAccount ?? false}
-        />
-      ) : null}
-    </section>
-  );
+  const invitationCount = dependencies.invitations.totalElements;
+  const requestCount = requests?.result?.totalElements ?? 0;
+  const empty = invitationCount + requestCount === 0 && !requests?.loading && !requests?.error;
+  const invite = <button type="button" disabled={!capabilities.canInvite || action !== null} onClick={openCreate} className="h-12 rounded-xl bg-primary-400 px-[18px] text-base font-semibold leading-[22px] text-white disabled:opacity-40">{empty ? "팀원 초대하기" : "새 팀원 초대하기"}</button>;
+  return <section>
+    {empty ? <TeamRequestsEmpty invite={invite} /> : <TeamRequestsBanner invitations={invitationCount} requests={requestCount} invite={invite} />}
+    {!capabilities.canInvite && <p className="mt-4 text-sm text-grayscale-500">팀원을 초대할 권한이 없습니다.</p>}
+    {actionError && !modal && <p role="alert" className="mt-4 rounded-lg bg-danger-surface p-3 text-sm text-danger">{actionError}</p>}
+    {requests?.loading && <p role="status" className="py-6 text-sm text-grayscale-500">합류 신청을 불러오고 있어요.</p>}
+    {requests?.error && <div role="alert" className="py-6 text-sm text-danger">{requests.error}<Button size="sm" onClick={requests.retry}>다시 불러오기</Button></div>}
+    {!empty && <div className={`mt-6 grid gap-4 ${invitationCount && requestCount ? "xl:grid-cols-2" : ""}`}>
+      {dependencies.invitations.content.map(invitation => <TeamRequestRow key={`invitation:${invitation.invitationId}`} kind="invitation" email={<button type="button" aria-label={`${invitation.invitedEmail} 초대 내용 편집`} disabled={action !== null || !capabilities.canInvite || invitation.status === "EXPIRED"} className="max-w-full truncate text-left hover:underline" onClick={() => void openEdit(invitation.invitationId)}>{invitation.invitedEmail}</button>} description={<>{roleLabel(invitation.role)} ∙ {dotDate(invitation.createdAt)} 초대 <span title={formatCompanyDate(invitation.expiresAt, "date-time")}>({invitation.status === "EXPIRED" ? "만료됨" : `${dotDate(invitation.expiresAt)} 만료`})</span>{invitation.delivery.status === "FAILED" && <span className="ml-1 text-danger">발송 실패</span>}</>} actions={<><button type="button" className="h-9 rounded-lg bg-[#ffebee] px-4 text-base font-semibold text-[#ee2f3f] disabled:opacity-40" disabled={action !== null || !capabilities.canInvite || invitation.status === "EXPIRED"} onClick={() => setCancelTarget(invitation)}>초대취소</button><button type="button" className={teamRequestButtonClass} disabled={action !== null || !capabilities.canInvite} onClick={() => void openEdit(invitation.invitationId, "resend")}>재발송</button></>} />)}
+      {requests?.result?.content.map(request => <TeamRequestRow key={`request:${request.requestId}`} kind="request" email={request.googleVerifiedEmail ?? "이메일 미제공"} description={<>{request.accountName ?? "이름 미제공"} ∙ {dotDate(request.createdAt)} 합류 요청</>} actions={<button type="button" className={teamRequestButtonClass} onClick={() => requests.onReview(request.requestId)}>{request.capabilities.canReview ? "검토" : "보기"}</button>} />)}
+    </div>}
+    {dependencies.invitations.totalPages > 1 && <div className="mt-8 flex items-center justify-center gap-4"><span className="text-sm">초대 목록</span><Pagination ariaLabel="초대 목록 페이지" onPageChange={page => setPageNumber(page - 1)} page={dependencies.invitations.page + 1} totalPages={dependencies.invitations.totalPages} /></div>}
+    {requests?.result && requests.result.totalPages > 1 && <div className="mt-8 flex items-center justify-center gap-4"><span className="text-sm">합류 신청 목록</span><Pagination ariaLabel="합류 신청 페이지" onPageChange={page => requests.onPage(page - 1)} page={requests.result.page + 1} totalPages={requests.result.totalPages} /></div>}
+    {modal && <TeamInvitationModal capabilities={capabilities} definitions={dependencies.definitions} draft={draft} error={actionError} mode={modal.mode} onChange={setDraft} onClose={() => { if (!action) setModal(null); }} onSubmit={() => void submitModal()} pending={action === "save"} positions={dependencies.positions} registeredAccount={modal.invitation?.registeredAccount ?? false} />}
+    {cancelTarget && <ReferenceDialog variant="notice" icon="figma/letter-cancel" title="보낸 초대를 취소할까요?" onClose={() => { if (!action) setCancelTarget(null); }} footer={<><button type="button" disabled={action !== null} className="bg-grayscale-50 text-grayscale-600" onClick={() => void cancel(cancelTarget)}>초대 취소하기</button><button type="button" disabled={action !== null} className="bg-primary-400 text-white" onClick={() => setCancelTarget(null)}>돌아가기</button></>}>취소하면 상대방이 초대를 수락할 수 없게 돼요.{actionError && <p role="alert" className="mt-3 text-danger">{actionError}</p>}</ReferenceDialog>}
+    {notice && <FigmaToast>{notice}</FigmaToast>}
+  </section>;
 }
-
-function isCustomPosition(position: CompanyPositionResponse): boolean {
-  return position.type === "CUSTOM" && !position.system;
-}
-
-function StatusBadge({ invitation }: { readonly invitation: CompanyInvitationResponse }) {
-  const label = invitation.status === "EXPIRED" ? "만료" : invitation.delivery.status === "FAILED" ? "발송 실패" : "초대 대기";
-  const tone = invitation.status === "EXPIRED" || invitation.delivery.status === "FAILED"
-    ? "bg-[#fff4f4] text-[#c63f3f]"
-    : "bg-primary-100 text-primary-700";
-  return <span className={`rounded-full px-2 py-1 type-caption-2 ${tone}`}>{label}</span>;
-}
+function emptyInvitations(): CompanyInvitationPageResponse { return { content: [], page: 0, size: PAGE_SIZE, totalElements: 0, totalPages: 0, capabilities: { canInvite: false, canEditPosition: false, canManagePermissions: false, canInviteRepresentative: false } }; }
+function dotDate(value: string): string { return formatCompanyDate(value).split("-").join("."); }
 
 function roleLabel(role: "VIEWER" | "AGENT" | "ADMIN"): string {
   return { VIEWER: "뷰어", AGENT: "대리인", ADMIN: "관리자" }[role];
@@ -321,11 +264,6 @@ function invitationErrorMessage(error: unknown): string {
   if (error.status === 403) return "이 초대 작업을 수행할 권한이 없습니다.";
   if (error.status === 409) return "초대가 다른 곳에서 변경되었습니다. 최신 내용을 다시 불러왔습니다.";
   return error.message;
-}
-
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
 function StatePanel({ children, label, loading = false }: { readonly children?: React.ReactNode; readonly label: string; readonly loading?: boolean }) {

@@ -6,6 +6,8 @@ import { useState } from "react";
 import { CheckIcon, CloseIcon } from "@/components/icons";
 import { CheckboxCircle, CheckboxSquare } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { ActionButton } from "@/components/ui/reference-controls";
 
 type PopupWidth = "basic" | "sm" | "md";
 type PopupButtonTone = "primary" | "secondary" | "danger";
@@ -750,28 +752,15 @@ export function EmailVerificationPopup({
     const codeStep = step === "code";
 
     return (
-        <PopupShell
-            className={className}
-            footer={
-                <PopupActions
-                    actions={[{
-                        label: busy ? "처리 중" : codeStep ? "인증하기" : "인증번호 보내기",
-                        disabled: busy || primaryDisabled,
-                        onClick: onAction,
-                    }]}
-                />
-            }
-            width={codeStep ? "sm" : "md"}
-            {...props}
+        <ReferenceDialog
+            variant="form"
+            wide={!codeStep}
+            paddingBottom={22}
+            title={codeStep ? "메일로 보낸 인증번호\n4자리를 입력해주세요!" : "알림 받을 사장님의\n이메일을 적어주세요!"}
+            onClose={() => { if (!busy) onClose(); }}
+            footer={<ActionButton disabled={busy || primaryDisabled} onClick={onAction}>{busy ? "처리 중" : codeStep ? "인증하기" : "인증번호 보내기"}</ActionButton>}
         >
-            <div className="flex w-full flex-col gap-2.5">
-                <PopupHeader onClose={busy ? undefined : onClose} />
-                <div className="flex w-full flex-col gap-6">
-                    <PopupTitle>
-                        {codeStep
-                            ? "메일로 보낸 인증번호\n4자리를 입력해 주세요!"
-                            : "알림 받을 사장님의\n이메일을 적어주세요!"}
-                    </PopupTitle>
+                <div className={className} {...props}>
                     {codeStep ? (
                         <VerificationCodePanel
                             code={code}
@@ -782,24 +771,25 @@ export function EmailVerificationPopup({
                             resendDisabled={resendDisabled || busy}
                         />
                     ) : (
-                        <label className="flex w-full flex-col gap-2 text-grayscale-700 type-body-3">
+                        <label className="flex w-full flex-col gap-2 text-base font-medium leading-[22px] text-grayscale-800">
                             이메일
+                            <span className="relative block">
                             <input
                                 autoComplete="email"
-                                autoFocus
-                                className="h-12 w-full rounded-[8px] border border-grayscale-200 bg-white px-3 text-grayscale-700 outline-none type-body-3 focus:border-primary-400"
+                                className="h-12 w-full rounded-[8px] border border-grayscale-200 bg-white pl-3 pr-10 text-base font-medium leading-[22px] text-grayscale-700 placeholder:text-grayscale-500 outline-none focus:border-primary-400"
                                 disabled={busy}
                                 onChange={(event) => onEmailChange(event.target.value)}
-                                placeholder="알림 받을 이메일 주소 입력해 주세요."
+                                placeholder="알림 받을 이메일 주소를 입력해주세요."
                                 type="email"
                                 value={email}
                             />
+                            {email && !busy ? <button aria-label="이메일 지우기" type="button" onClick={() => onEmailChange("")} className="absolute right-3 top-3.5 size-5"><Image src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" /></button> : null}
+                            </span>
                             {error ? <span className="pl-2 text-[#e65555] type-body-8">{error}</span> : null}
                         </label>
                     )}
                 </div>
-            </div>
-        </PopupShell>
+        </ReferenceDialog>
     );
 }
 
@@ -898,7 +888,7 @@ function VerificationCodePanel({
 
     return (
         <div className="flex w-full flex-col gap-2">
-            <p className="text-grayscale-600 type-body-3">
+            <p className="text-base font-medium leading-[22px] text-grayscale-600">
                 입력하신 메일 주소로 인증번호를 보내드렸어요!
             </p>
             <div className="flex w-full flex-col gap-2">
@@ -906,7 +896,6 @@ function VerificationCodePanel({
                     {onCodeChange ? (
                         <input
                             aria-label="이메일 인증번호 4자리"
-                            autoFocus
                             className="absolute inset-0 z-10 cursor-text opacity-0"
                             inputMode="numeric"
                             maxLength={4}
@@ -917,21 +906,21 @@ function VerificationCodePanel({
                     ) : null}
                     {digits.map((digit, index) => (
                         <div
-                            className="flex h-24 flex-1 items-center justify-center rounded-[16px] border border-grayscale-200 bg-white text-center text-grayscale-700 type-heading-3"
+                            className="flex h-24 flex-1 items-center justify-center rounded-[16px] border border-grayscale-200 bg-white text-center text-[26px] font-bold leading-9 text-grayscale-900"
                             key={`${digit}-${index}`}
                         >
                             <span className={digit ? "" : "text-transparent"}>{digit}</span>
                         </div>
                     ))}
                 </div>
-                <div className="flex w-full items-start justify-between pl-2">
-                    <p className={mergeClasses("text-[#e65555] type-body-8", error ? "" : "opacity-0")}>
+                <div className="flex h-5 w-full items-start justify-between pl-2">
+                    <p className={mergeClasses("text-sm font-normal leading-5 text-[#e65555]", error ? "" : "opacity-0")}>
                         {typeof error === "string" ? error : "인증번호를 다시 확인해 주세요!"}
                     </p>
-                    <span className="text-primary-400 type-body-6">{remainingTime}</span>
+                    <span className="text-sm font-semibold leading-5 text-primary-400">{remainingTime}</span>
                 </div>
             </div>
-            <div className="flex w-full justify-center pt-4 text-center text-grayscale-600 type-body-7">
+            <div className="relative left-2 flex w-full justify-center pt-2 text-center text-sm font-medium leading-5 text-grayscale-600">
                 인증번호가 안 오나요?&nbsp;
                 <button className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" disabled={resendDisabled} onClick={onResend} type="button">
                     재전송

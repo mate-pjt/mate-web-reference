@@ -12,7 +12,6 @@ import {
 
 import type { AuthenticationResponse } from "@/data/auth/api-types";
 import {
-  AccountNotificationApiError,
   getMyNotificationUnreadCount,
 } from "@/data/notifications/client";
 import { connectAccountNotificationRealtime } from "@/data/notifications/realtime-client";
@@ -22,7 +21,7 @@ import {
 } from "@/data/notifications/resync-coordinator";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
-type NotificationRealtimeContextValue = {
+export type NotificationRealtimeContextValue = {
   readonly unreadCount: number | null;
   readonly resyncRevision: number;
   readonly requestResync: () => void;
@@ -72,21 +71,13 @@ export function NotificationRealtimeProvider({ children }: { readonly children: 
     async function synchronize() {
       const current = authenticationRef.current;
       if (!current || current.account.id !== accountId) return;
-      setResyncRevision((revision) => revision + 1);
-
       try {
         const result = await getMyNotificationUnreadCount(current.accessToken);
-        if (active) setAccountUnreadCount({ accountId, count: result.unreadCount });
-      } catch (cause) {
-        if (!(cause instanceof AccountNotificationApiError) || (cause.status !== 401 && cause.status !== 403)) return;
-        const refreshed = await refreshForAccount();
-        if (!refreshed) return;
-        try {
-          const result = await getMyNotificationUnreadCount(refreshed.accessToken);
-          if (active) setAccountUnreadCount({ accountId, count: result.unreadCount });
-        } catch {
-          // WebSocket과 unread-count 장애는 기존 REST 화면을 막지 않는다.
-        }
+        if (active && authenticationRef.current?.account.id === accountId) setAccountUnreadCount({ accountId, count: result.unreadCount });
+      } catch {
+        // Shared authenticatedFetch handles access-token expiry once. Keep existing data on transport failure.
+      } finally {
+        if (active && authenticationRef.current?.account.id === accountId) setResyncRevision((revision) => revision + 1);
       }
     }
 
@@ -98,13 +89,20 @@ export function NotificationRealtimeProvider({ children }: { readonly children: 
       initialAccessToken,
       resolveReconnectAccessToken: async () => {
         const refreshed = await refreshForAccount();
-        return refreshed?.accessToken ?? authenticationRef.current?.accessToken ?? initialAccessToken;
+        if (!active || !refreshed || refreshed.account.id !== accountId) throw new Error("Notification session ended");
+        return refreshed.accessToken;
       },
       onConnected: coordinator.request,
       onNotificationChanged: coordinator.request,
     });
 
+    const onVisible = () => { if (document.visibilityState === "visible") coordinator.request(); };
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = setInterval(() => coordinator.request(), 60_000);
+
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(timer);
       active = false;
       if (coordinatorRef.current === coordinator) coordinatorRef.current = null;
       coordinator.dispose();
@@ -131,4 +129,9 @@ export function useNotificationRealtime(): NotificationRealtimeContextValue {
   const context = useContext(NotificationRealtimeContext);
   if (!context) throw new Error("useNotificationRealtime must be used inside NotificationRealtimeProvider");
   return context;
+}
+
+/** Fixture views exercise REST refreshes without opening a real STOMP connection. */
+export function NotificationRealtimeOverrideProvider({ value, children }: { value: NotificationRealtimeContextValue; children: React.ReactNode }) {
+  return <NotificationRealtimeContext.Provider value={value}>{children}</NotificationRealtimeContext.Provider>;
 }

@@ -108,7 +108,7 @@ function PaginationNumber({
             className={[
                 "inline-flex size-[30px] shrink-0 items-center justify-center rounded-full type-body-6 transition-colors",
                 current
-                    ? "bg-grayscale-50 text-grayscale-700"
+                    ? "bg-grayscale-50 text-grayscale-800"
                     : "text-grayscale-600 hover:bg-grayscale-50 hover:text-grayscale-700",
             ]
                 .filter(Boolean)

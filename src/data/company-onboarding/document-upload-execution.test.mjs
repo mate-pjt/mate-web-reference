@@ -44,7 +44,7 @@ test("a lost initial POST response leaves pending intent and replays the exact c
       return {
         ok: true,
         status: 201,
-        json: async () => ({
+        text: async () => JSON.stringify({
           isSuccess: true,
           data: {
             documentId: "document-1",
@@ -148,7 +148,7 @@ test("a lost replacement POST response replays the same URL, key, and replacemen
       return {
         ok: true,
         status: 201,
-        json: async () => ({
+        text: async () => JSON.stringify({
           isSuccess: true,
           data: {
             documentId: "document-1",

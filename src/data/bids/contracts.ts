@@ -76,6 +76,8 @@ export type PublicBidListQuery = {
   readonly amountType?: PublicBidAmountType;
   readonly amountMin?: number;
   readonly amountMax?: number;
+  readonly successfulBidAmountMin?: number;
+  readonly successfulBidAmountMax?: number;
   readonly regionOnly: boolean;
   readonly jointContract: PublicBidJointContract;
   /** 화면과 URL에서 사용하는 1부터 시작하는 page 번호다. */
@@ -174,6 +176,8 @@ export type PublicBidListUrlState = {
   readonly view: PublicBidListView;
   readonly sort: PublicBidListSort;
   readonly keyword?: string;
+  readonly successfulBidAmountMin?: number;
+  readonly successfulBidAmountMax?: number;
   readonly page: number;
   readonly size: 10 | 20 | 30;
   readonly explicitFilter: ExplicitPersonalBidNoticeFilter;

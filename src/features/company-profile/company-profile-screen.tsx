@@ -1,0 +1,230 @@
+"use client";
+
+import { amountInputLabel, moneyLabel } from "@/data/company-profile/money";
+export { amountInputLabel, moneyLabel } from "@/data/company-profile/money";
+import Image from "@/components/ui/figma-image";
+import Link from "@/components/ui/fixture-link";
+import { RightArrowIcon, CloseIcon, CheckIcon } from "@/components/icons";
+import { useRef, useState } from "react";
+import { useRouter } from "@/lib/fixture-aware-router";
+import { CompanyProfileEditDialog } from "./company-profile-dialogs";
+import { DigitAmountInput } from "@/components/ui/digit-amount-input";
+import { Select } from "@/components/ui/select";
+import { SearchInput } from "@/components/ui/input";
+import { ActionButton, fieldClass } from "@/components/ui/reference-controls";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { FigmaPageHeading } from "@/components/ui/figma-page";
+import { companyPrimaryIndustries } from "@/data/company-profile/primary-industries";
+import type { CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
+
+export type ProfilePresentation = { photo: string | null; industries: string[]; address: string; year: string; month: string };
+export type ProfileScreenData = {
+  presentation?: ProfilePresentation;
+  basic: CompanyBasicProfileResponse;
+  capabilities: CompanyConstructionCapabilityAssessmentsResponse | null;
+  certifications: CompanyPublicCertificationsResponse | null;
+  preference: PreferredBidNoticeAmountRange | null;
+  proposals: readonly ProfileProposal[];
+};
+export type ProfileDraft = {
+  presentation?: ProfilePresentation;
+  telephoneNumber: string;
+  assessments: Record<string, { amountKrw: string; assessmentYear: number | null; representativeLicense: boolean | null }>;
+  certifications: Record<string, boolean | null>;
+  preference: PreferredBidNoticeAmountRange | null;
+};
+export const amountRanges: Record<PreferredBidNoticeAmountRange, string> = {
+  BELOW_100_MILLION: "1억 원 미만", FROM_100_MILLION_TO_500_MILLION: "1억 원 ~ 5억 원",
+  FROM_500_MILLION_TO_1_BILLION: "5억 원 ~ 10억 원", FROM_1_BILLION_TO_5_BILLION: "10억 원 ~ 50억 원",
+  AT_LEAST_5_BILLION: "50억 원 이상", ANY: "금액 무관",
+};
+const editorAmountRanges = { ...amountRanges, BELOW_100_MILLION: "~ 1억 원 미만", ANY: "상관없어요!" };
+const certificationLabels: Record<string, string> = { WOMEN_OWNED: "여성기업", DISABLED_OWNED: "장애인기업", SOCIAL_ENTERPRISE: "사회적기업" };
+export function profileDraft(data: ProfileScreenData): ProfileDraft {
+  return {
+    telephoneNumber: data.basic.telephoneNumber ?? "",
+    assessments: Object.fromEntries(data.capabilities?.industries.flatMap(i => i.assessments.map(a => [a.assessmentId, { amountKrw: String(a.amountKrw), assessmentYear: a.assessmentYear, representativeLicense: a.representativeLicense }])) ?? []),
+    certifications: Object.fromEntries(data.certifications?.items.map(c => [c.type, c.status === "UNKNOWN" ? null : c.status === "YES"]) ?? []),
+    preference: data.preference,
+  };
+}
+export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onRefresh, onDecide, banner, onEditRequest, onPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete }: {
+  data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
+  presentationLabels?: { refresh?: string; preferredAmount?: string; spacedCertifications?: boolean; certificationTitles?: Record<string, string> };
+  canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
+  banner?: "refresh" | "verify"; onEditRequest?: () => void; onPhoto?: (photo: string) => void;
+  onSave?: (draft: ProfileDraft) => Promise<void>; onRefresh?: () => Promise<void>;
+  onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
+  updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
+  onDecisionsComplete?: (decision: "ACCEPT" | "REJECT") => void;
+}) {
+  const router = useRouter();
+  const [localUpdatesOpen, setLocalUpdatesOpen] = useState(false);
+  const updatesOpen = controlledUpdatesOpen ?? localUpdatesOpen;
+  const setUpdatesOpen = onUpdatesOpenChange ?? setLocalUpdatesOpen;
+  const [editConfirmationOpen, setEditConfirmationOpen] = useState(false);
+  const prefix = preview ? "/preview" : "";
+  const basic = data.basic;
+  const assessments = data.capabilities?.industries.flatMap(i => i.assessments) ?? [];
+  // The representative is selected by the server. Never add unrelated industry amounts together.
+  const representative = assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
+  const pending = data.proposals.filter(p => p.items.some(i => i.status === "PENDING"));
+  if (view === "edit") return <ProfileEditor data={data} busy={busy} preview={preview} message={message} onSave={onSave} />;
+  return <>
+    {view === "dashboard" ? <div className="mb-8 [&_h1]:leading-[45px] [&_header>p]:leading-[25px]"><FigmaPageHeading title={<>{basic.companyName} 사장님!<br />메이트에 오신 것을 환영해요!</>} description="우리 회사에 딱! 맞는 공고와 실시간 알림을 받아보세요." /></div> : <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>}
+    {banner && <Link href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 text-lg font-bold leading-[25px] text-white"><Image loading="eager" src={`/icon/24dp/${banner === "verify" ? "documents" : "important"}.svg`} width={32} height={32} alt="" /><span>{banner === "verify" ? "사업자등록증을 첨부하여 인증받으면, 우리 회사 맞춤 입찰공고를 실시간으로 받을 수 있어요!" : "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해보세요!"}</span><span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc]">{banner === "verify" ? "첨부하러가기" : "최신 정보 불러오기"}<RightArrowIcon className="size-4" /></span></Link>}
+    <div className={`flex flex-wrap items-center justify-between gap-5 ${view === "dashboard" ? "px-2" : ""}`}>
+
+      <CompanyIdentity profile={basic} photo={data.presentation?.photo} detail={view === "detail"} onPhoto={onPhoto} />
+      <div className="flex flex-wrap gap-2">
+        {view === "dashboard" ? <><Link href={`${prefix}/my/documents`} className="rounded-lg bg-primary-100 px-4 py-2 text-base font-semibold leading-[22px] text-primary-400">서류함</Link><Link href={`${prefix}/my/company`} className="rounded-lg bg-primary-400 px-4 py-2 text-base font-semibold leading-[22px] text-white">회사 정보 관리</Link></> : <>
+          {canEdit ? <button disabled={busy} className="h-12 rounded-xl bg-primary-100 px-[18px] text-base font-semibold text-primary-400 disabled:opacity-50" onClick={() => onEditRequest ? onEditRequest() : setEditConfirmationOpen(true)}>직접 편집</button> : null}
+          {canRefresh ? <ActionButton className="h-12 rounded-xl px-[18px] text-base! font-semibold!" disabled={busy} onClick={() => void onRefresh?.()}>{busy ? "최신 정보 확인 중…" : presentationLabels.refresh ?? "최신 정보 불러오기"}</ActionButton> : null}
+        </>}
+      </div>
+    </div>
+    {view === "detail" && !preview && !onPhoto ? <p className="mt-3 text-sm text-grayscale-500">회사 프로필 사진 변경은 준비 중이에요.</p> : null}
+    {message ? <p role="status" className="mt-5 rounded-lg bg-primary-100 p-4 text-sm text-grayscale-700">{message}</p> : null}
+    {pending.length && canReview ? <button className="mt-6 flex w-full items-center justify-between rounded-xl bg-primary-100 p-4 text-left text-sm text-primary-500" onClick={() => setUpdatesOpen(true)}>새로 확인된 회사 정보가 있어요. 업데이트할 정보를 선택해 주세요.<span className="flex items-center gap-1">확인하기<RightArrowIcon className="size-4" /></span></button> : null}
+    <dl className="mt-5 grid grid-cols-2 gap-4 p-6 md:grid-cols-3">
+      <Info label="대표자명" value={basic.representativeName} /><Info label="사업자등록번호" value={formatBusinessNumber(basic.businessNumber)} />
+      <Info label="주력업종" value={(data.presentation?.industries ?? companyPrimaryIndustries(basic).map(i => i.name)).join(" · ")} />
+      <Info label="주소" value={data.presentation?.address ?? [basic.address?.baseAddress, basic.address?.detailAddress].filter(Boolean).join(" ")} /><Info label="전화번호" value={basic.telephoneNumber} />
+      <Info label="설립일" value={data.presentation?.year ? `${data.presentation.year}년 ${data.presentation.month ? `${data.presentation.month}월` : ""} 설립` : basic.establishedYear ? `${basic.establishedYear}년 설립` : null} />
+    </dl>
+    <div className={`relative mt-8 pt-[33px] before:absolute before:top-0 before:border-t before:border-grayscale-200 ${view === "detail" ? "before:-left-10 before:-right-10" : "before:left-6 before:right-6"}`}><div className={`grid gap-4 ${view === "detail" ? "sm:grid-cols-[494fr_542fr]" : "sm:grid-cols-[558fr_606fr]"}`}>
+      <Metric amount tall={tallMetrics} icon="crane" title={`${representative?.assessmentYear ? `${String(representative.assessmentYear).slice(2)}년 ` : ""}시공능력평가액`} value={representative ? moneyLabel(representative.amountKrw) : assessments.length ? "대표 평가 미선택" : "확인된 정보가 없어요"} />
+      <Metric tall={tallMetrics} icon="bid_ing" title={presentationLabels.preferredAmount ?? "희망 입찰공고 금액"} value={data.preference ? amountRanges[data.preference] : "선택하지 않았어요"} />
+    </div>
+    <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <Metric icon="figma/license" title="대표면허 여부" value={representative?.representativeLicense === true ? "해당" : representative?.representativeLicense === false ? "미해당" : "미확인"} />
+      {Object.entries(certificationLabels).map(([type, label]) => { const item = data.certifications?.items.find(c => c.type === type); return <Metric key={type} icon={type === "SOCIAL_ENTERPRISE" ? "figma/society" : type === "WOMEN_OWNED" ? "figma/women" : "figma/obstacle"} title={presentationLabels.certificationTitles?.[type] ?? `${label} ${presentationLabels.spacedCertifications ? "인증 여부" : "인증여부"}`} value={item?.status === "YES" ? "해당" : item?.status === "NO" ? "미해당" : "미확인"} />; })}
+    </div>
+    </div>
+    {view === "detail" && assessments.length > 1 ? <section className="mt-8"><h2 className="mb-4 font-semibold">업종별 시공능력평가액</h2><div className="divide-y divide-grayscale-100 rounded-xl bg-grayscale-50 px-6">{data.capabilities?.industries.map(i => i.assessments.map(a => <div key={a.assessmentId} className="flex justify-between gap-4 py-4 text-sm"><span>{i.industryName} · {a.assessmentSubjectName}</span><strong>{moneyLabel(a.amountKrw)}</strong></div>))}</div></section> : null}
+    {updatesOpen && canReview ? <ProfileUpdates proposals={pending} busy={busy} onClose={() => setUpdatesOpen(false)} onDecide={onDecide} onComplete={onDecisionsComplete} /> : null}
+    {editConfirmationOpen && canEdit ? <CompanyProfileEditDialog unverified={basic.verificationStatus !== "VERIFIED"} onClose={() => setEditConfirmationOpen(false)} onConfirm={() => { setEditConfirmationOpen(false); router.push(`${prefix}/my/company/edit`); }} /> : null}
+  </>;
+}
+
+function CompanyIdentity({ profile, photo, detail = false, onPhoto }: { profile: CompanyBasicProfileResponse; photo?: string | null; detail?: boolean; onPhoto?: (photo: string) => void }) {
+  const verified = profile.verificationStatus === "VERIFIED";
+  return <div className={`flex items-center ${detail ? "gap-6" : "gap-5"}`}><div className={`grid size-20 shrink-0 place-items-center rounded-full ${verified ? "bg-grayscale-50" : "bg-grayscale-300"}`}>{photo ? <div role="img" aria-label="회사 프로필" className="size-20 rounded-full bg-cover bg-center" style={{ backgroundImage: `url(${photo})` }} /> : <Image unoptimized loading="eager" src={verified ? "/icon/24dp/ceo.svg" : "/icon/figma/company-unverified.png"} width={verified ? 60 : 80} height={verified ? 60 : 80} alt="회사 프로필" />}</div><div><div className={`flex gap-2 ${detail ? "items-center" : "flex-col items-start"}`}><h2 className="text-2xl font-bold leading-[34px] text-grayscale-900">{profile.companyName}</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold leading-5 ${verified ? "bg-[#eeffeb] text-[#24c304]" : "bg-grayscale-50 text-grayscale-800"}`}>{verified ? "인증" : "인증필요"}</span></div>{detail && <div className="mt-2 flex items-center gap-2">{onPhoto ? <label className="flex h-8 w-32 cursor-pointer items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium text-grayscale-800">프로필 사진 업로드<input aria-label="회사 프로필 사진" type="file" accept="image/png,image/jpeg" className="sr-only" onChange={e => { const file = e.target.files?.[0]; if (!file || !["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024) return; const reader = new FileReader(); reader.onload = () => onPhoto?.(String(reader.result)); reader.readAsDataURL(file); }} /></label> : <button type="button" disabled title="사진 저장 기능은 준비 중이에요." className="flex h-8 w-32 items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium text-grayscale-500">프로필 사진 업로드</button>}<span className="text-sm font-medium text-grayscale-500">JPG, PNG 파일 (최대 5MB)</span></div>}</div></div>;
+}
+function Info({ label, value }: { label: string; value: string | null | undefined }) {
+  return <div><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 text-base font-semibold leading-[22px]">{value || "아직 등록되지 않았어요"}</dd></div>;
+}
+function Metric({ icon, title, value, tall = false, amount = false }: { icon: string; title: string; value: string; tall?: boolean; amount?: boolean }) {
+  const eokValue = amount ? /^(.*)(억 원)$/.exec(value) : null;
+  return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}</div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">{eokValue ? <span className="inline-flex gap-0.5"><span>{eokValue[1]}</span><span>{eokValue[2]}</span></span> : value}</p></div>;
+}
+
+function ProfileEditor({ data, preview, busy, message, onSave }: { data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onSave?: (draft: ProfileDraft) => Promise<void> }) {
+  const [draft, setDraft] = useState(() => { const d = profileDraft(data); return preview ? { ...d, telephoneNumber: "042-365-3371", assessments: Object.fromEntries(Object.entries(d.assessments).map(([id, a]) => [id, { ...a, amountKrw: "120000000" }])) } : d; });
+  const [photo, setPhoto] = useState<string | null>(data.presentation?.photo ?? null);
+  const [city, setCity] = useState(data.presentation?.address?.split(" ")[0] ?? "대전광역시"), [district, setDistrict] = useState(data.presentation?.address?.split(" ")[1] ?? "대덕구");
+  const [year, setYear] = useState(data.presentation?.year ?? String(data.basic.establishedYear ?? ""));
+  const [month, setMonth] = useState(data.presentation?.month ?? "");
+  const [industries, setIndustries] = useState(() => preview ? ["금속 · 창호 · 지붕 · 건축물 조립"] : data.presentation?.industries ?? companyPrimaryIndustries(data.basic).map(i => i.name));
+  const [industry, setIndustry] = useState("");
+  const [cancel, setCancel] = useState(false), [localChanged, setLocalChanged] = useState(false), [localNotice, setLocalNotice] = useState("");
+  const prefix = preview ? "/preview" : "";
+  const selectClass = "w-full [&>button]:h-12 [&>button]:justify-between [&>button]:px-[9px] [&>button_svg]:text-grayscale-500 [&>button]:text-base [&>button]:font-medium [&>button]:text-grayscale-800";
+  const assessmentEntries = Object.entries(draft.assessments);
+  return <form className="text-grayscale-800 [&_input]:text-base [&_input]:font-medium" onSubmit={async e => { e.preventDefault(); await onSave?.({ ...draft, presentation: { photo, industries, address: `${city} ${district}`, year, month } }); if (localChanged && !preview) setLocalNotice("사진·주력업종·주소·설립일 변경은 이 화면에서만 적용돼요. 해당 항목의 서버 저장 기능은 준비 중이에요."); }}>
+    <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>
+    {!preview && <p className="mb-5 rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">사진·주력업종·주소·설립일의 직접 변경은 아직 지원하지 않아요. 현재 등록된 정보를 표시하며, 전화번호·실적·인증·희망 금액을 저장할 수 있어요.</p>}
+    <CompanyIdentity profile={data.basic} photo={photo} detail onPhoto={preview ? next => { setPhoto(next); setLocalChanged(true); } : undefined} />
+    <div className="mt-6 space-y-4">
+      <EditorField label="회사명"><input className={fieldClass} value={preview ? "파인엠이이에스" : data.basic.companyName.replace("(주)", "")} disabled /></EditorField>
+      <EditorField label="사업자등록번호"><input className={fieldClass} value={formatBusinessNumber(data.basic.businessNumber)} disabled /></EditorField>
+      <EditorField label="대표자명"><input className={fieldClass} value={data.basic.representativeName ?? ""} disabled /></EditorField>
+      <EditorField label="주력업종">{!preview ? <p className={fieldClass}>{industries.join(" · ") || "미등록"}</p> : <><SearchInput className="h-12 w-full bg-white [&>svg]:order-2 [&>svg]:ml-1 [&>svg]:mr-0 [&>svg]:size-5" placeholder="주력업종을 검색해주세요." value={industry} onValueChange={setIndustry} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (industry.trim()) { setIndustries([...new Set([...industries, industry.trim()])]); setIndustry(""); setLocalChanged(true); } } }} /><div className="mt-4 flex flex-wrap gap-2">{industries.map(i => <button type="button" key={i} className="inline-flex h-7 items-center gap-1 rounded-md bg-primary-100 px-2 text-sm font-medium text-primary-400" onClick={() => { setIndustries(industries.filter(v => v !== i)); setLocalChanged(true); }}>{i}<CloseIcon className="size-4" aria-label={`${i} 삭제`} /></button>)}</div></>}</EditorField>
+      <EditorField label="주소">{!preview ? <p className={fieldClass}>{[data.basic.address?.baseAddress, data.basic.address?.detailAddress].filter(Boolean).join(" ") || "미등록"}</p> : <div className="grid grid-cols-2 gap-2"><Select className={selectClass} boxClassName="w-full" value={city} options={["대전광역시", "서울특별시", "인천광역시", "경상남도"].map(label => ({ value: label, label }))} onValueChange={v => { setCity(v); setLocalChanged(true); }} /><Select className={selectClass} boxClassName="w-full" value={district} options={["대덕구", "중구", "서구", "유성구", "동구"].map(label => ({ value: label, label }))} onValueChange={v => { setDistrict(v); setLocalChanged(true); }} /></div>}</EditorField>
+      <EditorField label="전화번호"><input type="tel" maxLength={30} className={fieldClass} value={draft.telephoneNumber} onChange={e => setDraft({ ...draft, telephoneNumber: e.target.value })} /></EditorField>
+      <EditorField label="설립일">{!preview ? <p className={fieldClass}>{data.basic.establishedYear ? `${data.basic.establishedYear}년` : "미확인"} (월 정보 미제공)</p> : <div className="grid grid-cols-2 gap-2"><Select className={selectClass} boxClassName="w-full" value={year} options={Array.from({ length: 100 }, (_, i) => ({ value: String(2026 - i), label: `${2026 - i}년` }))} onValueChange={v => { setYear(v); setLocalChanged(true); }} /><Select ariaLabel="설립월" className={selectClass} boxClassName="w-full" value={month} options={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}월` }))} onValueChange={v => { setMonth(v); setLocalChanged(true); }} /></div>}</EditorField>
+    </div>
+    <div data-profile-divider="basic" className="my-6 border-t border-grayscale-200" />
+    {assessmentEntries.map(([id, assessment]) => <div key={id}><h2 className="mb-3 text-lg font-bold leading-[25px]">회사의 가장 최근 시공능력평가액은 얼마인가요?<span className="ml-1 text-base font-medium leading-[22px] text-primary-400" aria-hidden>*</span></h2><DigitAmountInput height={48} showLeadingSeparators maxLength={preview ? 15 : 20} value={assessment.amountKrw} onChange={amountKrw => setDraft({ ...draft, assessments: { ...draft.assessments, [id]: { ...assessment, amountKrw } } })} /><p className="mt-1.5 text-right text-sm font-semibold leading-5 text-primary-400">{amountInputLabel(assessment.amountKrw, { compactMan: true })}</p></div>)}
+    {!assessmentEntries.length && <p className="rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">등록된 평가 항목이 없어요. 최근 정보 업데이트에서 업종과 실적을 먼저 확인해 주세요.</p>}
+    <div className="mt-5 space-y-8 rounded-lg bg-grayscale-50 p-6 [&_legend]:mb-3">{assessmentEntries.map(([id, assessment]) => <BooleanChoice key={id} label="회사를 대표하는 면허를 가지고 있나요?" value={assessment.representativeLicense} onChange={representativeLicense => setDraft({ ...draft, assessments: { ...draft.assessments, [id]: { ...assessment, representativeLicense } } })} />)}{data.certifications?.items.map(c => <BooleanChoice key={c.type} label={`회사가 ${certificationLabels[c.type]}에 해당하시나요?`} value={draft.certifications[c.type] ?? null} onChange={v => setDraft({ ...draft, certifications: { ...draft.certifications, [c.type]: v } })} />)}</div>
+    <div data-profile-divider="preferences" className="my-6 border-t border-grayscale-200" /><h2 className="mb-4 text-lg font-bold leading-[25px]">희망하시는 입찰공고 금액대가 있으신가요?</h2>
+    <div className="grid grid-cols-2 gap-2">{Object.entries(editorAmountRanges).map(([value, label]) => <button key={value} type="button" aria-pressed={draft.preference === value} onClick={() => setDraft({ ...draft, preference: value as PreferredBidNoticeAmountRange })} className={`h-12 rounded-lg border text-base font-semibold ${draft.preference === value ? "border-primary-400 bg-primary-100 text-primary-400" : "border-grayscale-200"}`}>{label}</button>)}</div>
+    {message || localNotice ? <p role="status" className="mt-5 rounded-lg bg-primary-100 p-4 text-sm text-grayscale-700">{[message, localNotice].filter(Boolean).join(" ")}</p> : null}
+    <div className="mt-[26px] grid grid-cols-2 gap-2"><ActionButton className="h-16 rounded-2xl! border-0 bg-grayscale-50! text-lg! font-bold! leading-[25px] text-grayscale-600!" tone="secondary" onClick={() => setCancel(true)}>돌아가기</ActionButton><ActionButton className="h-16 rounded-2xl! text-lg! font-bold! leading-[25px]" type="submit" disabled={busy || !onSave}>{busy ? "저장 중…" : "저장하기"}</ActionButton></div>
+    {cancel && <ReferenceDialog variant="notice" title="변경사항을 취소할까요?" onClose={() => setCancel(false)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => setCancel(false)}>계속 수정</button><Link href={`${prefix}/my/company`} className="flex items-center justify-center bg-primary-400 text-white">취소하기</Link></>}>저장하지 않은 변경사항은 사라져요.</ReferenceDialog>}
+  </form>;
+}
+function EditorField({ label, children }: { label: string; children: React.ReactNode }) { return <div><p className="mb-2 text-base font-medium leading-[22px]">{label}</p>{children}</div>; }
+
+export function BooleanChoice({ label, value, onChange }: { label: string; value: boolean | null; onChange: (value: boolean) => void }) {
+  return <fieldset><legend className="mb-4 text-base font-bold leading-[22px]">{label}</legend><div className="grid grid-cols-2 gap-2">{[true, false].map(v => <button type="button" key={String(v)} aria-pressed={v === value} className={`h-12 rounded-xl border bg-white px-3 text-base font-semibold leading-[22px] ${value === v ? "border-primary-400 text-primary-400" : "border-grayscale-200"}`} onClick={() => onChange(v)}>{v ? "네, 있어요!" : "아니오, 없어요!"}</button>)}</div>{value === null ? <p className="mt-2 text-xs text-grayscale-500">아직 확인되지 않았어요</p> : null}</fieldset>;
+}
+
+function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete }: { proposals: readonly ProfileProposal[]; busy: boolean; onClose: () => void; onDecide?: (proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT") => Promise<void>; onComplete?: (decision: "ACCEPT" | "REJECT") => void }) {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const lock = useRef(false);
+  const rows = proposals.flatMap(proposal => proposal.items.filter(item => item.status === "PENDING").map(item => ({
+    proposal, item, key: JSON.stringify([proposal.proposalId, item.itemId, item.version]),
+  })));
+  // A refreshed version requires fresh consent; a transient failure keeps the selection.
+  const activeSelection = rows.filter(row => selected.includes(row.key));
+  const disabled = busy || submitting;
+  const close = () => { if (!disabled && !lock.current) onClose(); };
+  async function decide(decision: "ACCEPT" | "REJECT") {
+    if (disabled || lock.current || !onDecide || !activeSelection.length) return;
+    lock.current = true; setSubmitting(true); setError("");
+    try {
+      for (const proposal of proposals) {
+        const selectedRows = activeSelection.filter(row => row.proposal.proposalId === proposal.proposalId);
+        if (!selectedRows.length) continue;
+        await onDecide(proposal, selectedRows.map(row => row.item.itemId), decision);
+        // Do not submit an acknowledged proposal again if a later proposal fails.
+        setSelected(current => current.filter(key => !selectedRows.some(row => row.key === key)));
+      }
+      onComplete?.(decision);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error && /[가-힣]/.test(cause.message)
+        ? cause.message : "변경사항을 적용하지 못했어요. 선택한 항목을 유지했으니 다시 시도해 주세요.");
+    } finally { lock.current = false; setSubmitting(false); }
+  }
+  return <ReferenceDialog variant="form" backdropOpacity={0.4} title={"업데이트할\n항목을 선택해주세요!"} onClose={close} footer={<><button type="button" disabled={disabled} className="bg-grayscale-50 text-grayscale-600" onClick={close}>닫기</button><ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !activeSelection.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton></>}>
+    <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">{rows.map(({ item, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-900">
+      <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => { setError(""); setSelected(current => e.target.checked ? [...current, key] : current.filter(value => value !== key)); }} />
+      <span aria-hidden className="grid size-6 shrink-0 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-primary-400"><span className={`grid size-5 place-items-center rounded-full ${selected.includes(key) ? "bg-primary-400 text-white" : "bg-grayscale-100 text-grayscale-300"}`}><CheckIcon className="size-3.5" /></span></span>
+      <strong className="min-w-0">{item.target.assessmentSubjectName ?? item.target.industryName ?? (certificationLabels[item.target.type ?? ""] ? `${certificationLabels[item.target.type!]} 인증여부` : "회사 정보")}</strong>
+      <span className="ml-auto flex min-w-0 flex-col gap-1 font-medium text-grayscale-800">{proposalComparisons(item.beforeValue, item.afterValue).map(comparison => <span key={comparison.label} className="flex flex-wrap items-center gap-1"><span>{comparison.label ? `${comparison.label} ` : ""}{comparison.before}</span><RightArrowIcon className="size-4 shrink-0" /><span className="font-bold text-primary-400">{comparison.after}</span></span>)}</span>
+    </label>)}</div>
+    {!rows.length && <p className="py-8 text-center">회사 정보가 모두 최신이에요.</p>}{activeSelection.length > 0 && <button type="button" disabled={disabled || !onDecide} className="mt-3 text-sm text-grayscale-600 underline" onClick={() => void decide("REJECT")}>선택 정보 유지</button>}{error && <p role="alert" className="mt-4 text-danger">{error}</p>}
+  </ReferenceDialog>;
+}
+
+function formatBusinessNumber(value: string): string {
+  return /^\d{10}$/.test(value) ? `${value.slice(0, 3)}-${value.slice(3, 5)}-${value.slice(5)}` : value;
+}
+
+function proposalValue(value: ProfileProposalValue | null): string {
+  if (!value) return "정보 없음";
+  if (value.amountKrw !== undefined) return moneyLabel(value.amountKrw).replaceAll(" ", "");
+  if (value.industryName) return value.industryName;
+  if (value.present !== undefined) return value.present ? "등록" : "미등록";
+  return value.status === "YES" ? "Y" : value.status === "NO" ? "N" : "미확인";
+}
+
+function proposalComparisons(before: ProfileProposalValue | null, after: ProfileProposalValue | null) {
+  const fields = (["amountKrw", "assessmentYear", "representativeLicense"] as const)
+    .filter(field => before?.[field] !== undefined || after?.[field] !== undefined);
+  if (!fields.length) return [{ label: "", before: proposalValue(before), after: proposalValue(after) }];
+  const labels = { amountKrw: "평가액", assessmentYear: "평가연도", representativeLicense: "대표면허" };
+  function valueFor(value: ProfileProposalValue | null, field: typeof fields[number]) {
+    if (!value) return "정보 없음";
+    if (value[field] === undefined || value[field] === null) return "미확인";
+    if (field === "amountKrw") return moneyLabel(value.amountKrw!).replaceAll(" ", "");
+    if (field === "assessmentYear") return `${value.assessmentYear}년`;
+    return value.representativeLicense ? "해당" : "미해당";
+  }
+  return fields.map(field => ({ label: labels[field], before: valueFor(before, field), after: valueFor(after, field) }));
+}

@@ -145,3 +145,23 @@ test("403 and 404 auto-clear resolved state but preserve pending response-loss r
   assert.equal(shouldClearCompanyDocumentStateAfterReadError(resolved, 404), true);
   assert.equal(shouldClearCompanyDocumentStateAfterReadError(resolved, 500), false);
 });
+
+test("live preview uploads remain in scenario memory and preserve the real pending session", () => {
+  const previous = globalThis.window;
+  const storage = new MemoryStorage();
+  const real = { state: "PENDING", kind: "INITIAL", ownerAccountId: ACCOUNT_ID, idempotencyKey: "real", metadataDigest: DIGEST };
+  saveCompanyDocumentBrowserState(storage, real);
+  const serialized = [...storage.values.values()][0];
+  globalThis.window = { sessionStorage: storage, location: { pathname: "/preview/live/auth/company/register/document", search: "?state=onboarding-document" }, Event, dispatchEvent() {} };
+  try {
+    assert.equal(loadCompanyDocumentBrowserState(storage, ACCOUNT_ID), null);
+    saveCompanyDocumentBrowserState(storage, { ...real, idempotencyKey: "fixture" });
+    assert.equal(loadCompanyDocumentBrowserState(storage, ACCOUNT_ID).idempotencyKey, "fixture");
+    window.location.search = "?state=another-fixture";
+    assert.equal(loadCompanyDocumentBrowserState(storage, ACCOUNT_ID), null);
+    clearCompanyDocumentBrowserState(storage);
+    assert.equal([...storage.values.values()][0], serialized);
+    window.location.pathname = "/auth/company/register/document";
+    assert.deepEqual(loadCompanyDocumentBrowserState(storage, ACCOUNT_ID), real);
+  } finally { globalThis.window = previous; }
+});

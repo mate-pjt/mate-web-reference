@@ -1,38 +1,20 @@
-import Link from "next/link";
-import Image from "next/image";
+"use client";
 
-export function CompanyOptionCard({
-  description,
-  href,
-  iconSrc,
-  recommended = false,
-  title,
-}: {
+import Link from "@/components/ui/fixture-link";
+import Image from "@/components/ui/figma-image";
+import { showOnboardingWelcome } from "@/features/auth/onboarding-welcome";
+
+export function CompanyOptionCard({ description, href, iconSrc, recommended = false, title }: {
   readonly description: string;
   readonly href: string;
   readonly iconSrc: string;
   readonly recommended?: boolean;
   readonly title: string;
 }) {
-  return (
-    <Link
-      className={`group relative flex min-h-52 flex-col items-center justify-center rounded-2xl border p-6 text-center transition-colors ${
-        recommended
-          ? "border-grayscale-800 bg-grayscale-800 text-white hover:bg-grayscale-700"
-          : "border-grayscale-100 bg-grayscale-50 text-grayscale-800 hover:border-primary-300 hover:bg-primary-100"
-      }`}
-      href={href}
-    >
-      {recommended ? (
-        <span className="absolute top-5 rounded-md bg-white px-2 py-1 type-caption-2 text-primary">Mate 추천</span>
-      ) : null}
-      <span className={`flex size-16 items-center justify-center rounded-2xl ${recommended ? "bg-white/10" : "bg-white"}`}>
-        <Image aria-hidden alt="" height={40} src={iconSrc} width={40} />
-      </span>
-      <strong className="mt-5 type-heading-9">{title}</strong>
-      <span className={`mt-3 type-body-8 ${recommended ? "text-grayscale-300" : "text-grayscale-600"}`}>
-        {description}
-      </span>
-    </Link>
-  );
+  return <Link data-company-choice className="group flex h-[234px] flex-col items-center rounded-3xl bg-grayscale-50 px-4 py-6 text-center text-grayscale-800 transition-colors hover:bg-grayscale-900 hover:text-white focus-visible:ring-2 focus-visible:ring-primary-400 [[data-company-entry=my]_&]:h-[273px] [[data-company-entry=my]_&]:py-8" href={href} onClick={event => { if (href === "/bids" && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) showOnboardingWelcome(); }}>
+    <span className={`h-7 shrink-0 rounded-md bg-primary-50 px-2 py-1 text-sm font-semibold leading-5 text-primary-400 ${recommended ? "" : "invisible"}`}>메이트 추천</span>
+    <Image unoptimized aria-hidden alt="" height={80} src={iconSrc} width={80} className="mt-2 size-16 [[data-company-entry=my]_&]:size-20" />
+    <strong className="mt-4 whitespace-nowrap text-base font-bold leading-[22px] [[data-company-entry=my]_&]:text-lg [[data-company-entry=my]_&]:leading-[25px]">{title}</strong>
+    <span className="mt-2 whitespace-pre-line text-sm font-medium leading-5 text-grayscale-600 [[data-company-entry=my]_&]:text-base [[data-company-entry=my]_&]:leading-[22px]">{description}</span>
+  </Link>;
 }

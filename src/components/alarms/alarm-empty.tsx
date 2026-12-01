@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/ui/figma-image";
 
 type AlarmEmptyProps = {
   focusRef?: React.Ref<HTMLElement>;
@@ -8,25 +8,26 @@ export function AlarmEmpty({ focusRef }: AlarmEmptyProps) {
   return (
     <section
       aria-labelledby="alarm-empty-title"
-      className="grid flex-1 place-items-center px-4 pb-14 focus:outline-none sm:px-6"
+      className="grid min-h-[calc(100dvh-56px)] flex-1 place-items-center px-4 focus:outline-none sm:px-6"
       ref={focusRef}
       tabIndex={-1}
     >
-      <div className="flex w-full max-w-[369px] flex-col items-center gap-4 text-center">
+      <div className="flex w-full max-w-[369px] flex-col items-center gap-4 text-center min-[1600px]:relative min-[1600px]:-left-[0.5px]">
         <Image
           alt="소식을 기다리는 사장님"
-          className="size-[120px]"
-          height={120}
+          className="size-20"
+          height={80}
           priority
-          src="/images/alarms/no-result.png"
-          width={120}
+          unoptimized
+          src="/icon/figma/notification-empty.png"
+          width={80}
         />
-        <div className="flex flex-col gap-2">
-          <h1 id="alarm-empty-title" className="type-heading-7 text-grayscale-800">
+        <div className="flex w-full flex-col gap-2">
+          <h1 id="alarm-empty-title" className="text-xl font-bold leading-[1.4] text-[#222529]">
             사장님! 아직 소식이 오지 않았어요!
           </h1>
-          <p className="type-body-3 text-grayscale-600">
-            회사 소속 신청이나 팀원 초대 소식이 오면
+          <p className="text-base font-medium leading-[22px] text-grayscale-600">
+            메이트의 소식, 입찰 알림이 오면
             <br />
             사장님에게 소식을 바로 알려드릴게요!
           </p>

@@ -1,3 +1,4 @@
+import { authenticatedFetch, hasAttemptedSessionRecovery } from "../auth/authenticated-fetch.ts";
 import type { BidApiCommonResponse } from "./api-types";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
@@ -10,17 +11,19 @@ export type BidApiErrorKind =
 
 export class BidApiError extends Error {
   readonly kind: BidApiErrorKind;
+  readonly sessionRecoveryAttempted?: boolean;
   readonly status?: number;
   readonly code?: string;
 
   constructor(
     kind: BidApiErrorKind,
     message: string,
-    options?: { readonly status?: number; readonly code?: string; readonly cause?: unknown },
+    options?: { readonly status?: number; readonly code?: string; readonly cause?: unknown; readonly sessionRecoveryAttempted?: boolean },
   ) {
     super(message, { cause: options?.cause });
     this.name = "BidApiError";
     this.kind = kind;
+    this.sessionRecoveryAttempted = options?.sessionRecoveryAttempted;
     this.status = options?.status;
     this.code = options?.code;
   }
@@ -32,7 +35,7 @@ export async function fetchBidApiData(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(buildBidApiUrl(path), {
+    response = await authenticatedFetch(buildBidApiUrl(path), {
       ...init,
       cache: "no-store",
       headers: {
@@ -63,12 +66,14 @@ export async function fetchBidApiData(
     throw new BidApiError("HTTP", body.message ?? `Bid API returned HTTP ${response.status}`, {
       status: response.status,
       code: body.code,
+      sessionRecoveryAttempted: hasAttemptedSessionRecovery(response),
     });
   }
   if (!body.isSuccess) {
     throw new BidApiError("API", body.message ?? "Bid API reported a failure", {
       status: response.status,
       code: body.code,
+      sessionRecoveryAttempted: hasAttemptedSessionRecovery(response),
     });
   }
   if (body.data === undefined) {

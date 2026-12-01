@@ -9,10 +9,12 @@ import { publicBidViewOptions } from "./bid-list-presentation";
 
 type BidViewSelectorProps = {
   readonly value: PublicBidListView;
+  readonly matched?: boolean;
+  readonly onMatchedSelect?: () => void;
   readonly onValueChange: (view: PublicBidListView) => void;
 };
 
-export function BidViewSelector({ onValueChange, value }: BidViewSelectorProps) {
+export function BidViewSelector({ onValueChange, value, matched = false, onMatchedSelect }: BidViewSelectorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const selected = publicBidViewOptions.find((option) => option.value === value) ?? publicBidViewOptions[0];
@@ -37,11 +39,11 @@ export function BidViewSelector({ onValueChange, value }: BidViewSelectorProps) 
     <div className="relative inline-flex" ref={rootRef}>
       <button
         aria-expanded={open}
-        className="flex items-center gap-2 text-left text-grayscale-800 type-heading-1"
+        className="flex min-h-[45px] items-center gap-2 text-left text-grayscale-800 type-heading-1"
         onClick={() => setOpen((current) => !current)}
         type="button"
       >
-        {selected.label}
+        {matched ? "나를 위한 맞춤 입찰공고" : selected.label}
         <DownArrowIcon aria-hidden className="size-8 shrink-0" focusable="false" />
       </button>
       {open && (
@@ -60,6 +62,7 @@ export function BidViewSelector({ onValueChange, value }: BidViewSelectorProps) 
               {option.label}
             </button>
           ))}
+          {onMatchedSelect ? <button type="button" className={`flex w-full px-4 py-3 text-left type-body-3 ${matched ? "bg-primary-100 text-primary-400" : "text-grayscale-700 hover:bg-grayscale-50"}`} onClick={() => { setOpen(false); onMatchedSelect(); }}>나를 위한 맞춤 입찰공고</button> : null}
         </div>
       )}
     </div>

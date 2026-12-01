@@ -26,14 +26,14 @@ type BidCardDetailRowProps = {
 };
 
 const variantClasses: Record<BidCardVariant, string> = {
-    fill: "border border-transparent shadow-[0_0_12px_var(--grayscale-100)]",
+    fill: "shadow-[0_0_12px_var(--grayscale-100)]",
     stroke: "border border-grayscale-200",
 };
 
 const categoryToneClasses: Record<BidCardCategoryTone, string> = {
     primary: "bg-primary-100 text-primary-400",
-    success: "bg-success/10 text-success",
-    warning: "bg-warning/10 text-warning",
+    success: "bg-[#eeffeb] text-[#24c304]",
+    warning: "bg-[#fff7ec] text-[#ea570b]",
 };
 
 export function BidCard({
@@ -68,14 +68,14 @@ export function BidCard({
             <div className={["flex flex-col gap-5", selected ? "opacity-10" : ""].filter(Boolean).join(" ")}>
                 <div className="flex flex-col gap-2.5">
                     <div className="flex items-center justify-between gap-4">
-                        <span className={`type-caption-2 inline-flex min-h-6 shrink-0 items-center justify-center rounded-[6px] px-2 py-[3.5px] ${categoryToneClasses[categoryTone]}`}>
+                        <span className={`type-caption-2 inline-flex min-h-6 shrink-0 items-center justify-center rounded-[6px] px-2 py-[3.5px] leading-[17px] ${categoryToneClasses[categoryTone]}`}>
                             <span className="whitespace-nowrap">{category}</span>
                         </span>
-                        <span className="type-body-7 shrink-0 whitespace-nowrap text-grayscale-500">
+                        <span className="type-body-7 shrink-0 whitespace-nowrap leading-5 text-grayscale-500">
                             {publishedAt}
                         </span>
                     </div>
-                    <h3 className="type-body-1 break-words text-grayscale-800">{title}</h3>
+                    <h3 className="type-body-1 break-words leading-[22px] text-grayscale-900">{title}</h3>
                 </div>
 
                 <dl className="flex flex-col gap-3 rounded-2xl bg-grayscale-50 p-5">
@@ -112,12 +112,12 @@ export function BidCard({
 
 function BidCardDetailRow({ accent = false, label, underlined = false, value }: BidCardDetailRowProps) {
     return (
-        <div className="type-body-7 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4">
+        <div className="type-body-7 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 leading-5">
             <dt className="shrink-0 whitespace-nowrap text-grayscale-600">{label}</dt>
             <dd
                 className={[
-                    "type-body-6 min-w-0 break-words text-right",
-                    accent ? "text-primary-400" : "text-grayscale-700",
+                    "type-body-6 min-w-0 break-words text-right leading-5",
+                    accent ? "text-primary-400" : "text-grayscale-800",
                     underlined ? "underline decoration-solid [text-underline-position:from-font]" : "",
                 ]
                     .filter(Boolean)
