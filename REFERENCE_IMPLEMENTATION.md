@@ -18,7 +18,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 1. 기획 이미지와 원본 Frontend의 현재 화면 흐름을 확인한다.
 2. 화면에 필요한 데이터를 필드 단위로 정리한다.
 3. 기존 Backend API로 충족되는지 확인한다.
-4. 부족한 Backend 또는 Pipeline 계약은 저장소별 Linear slice로 분리한다.
+4. 부족한 Backend 또는 Pipeline 계약은 저장소별 Plane 이슈(MATEP)로 분리한다.
 5. 이 저장소에서 실제 API를 연결하고 loading, empty, error, 권한과 재시도 상태를 구현한다.
 6. 실제 DB와 수집 데이터를 사용해 E2E로 검증한다.
 7. 화면 코드와 함께 아래 인수인계 정보를 남긴다.
