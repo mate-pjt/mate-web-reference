@@ -1,5 +1,7 @@
 # Mate Web Reference AI Guide
 
+규칙은 이 파일에만 쓴다. `CLAUDE.md`는 Claude Code가 이 파일을 읽도록 `@AGENTS.md` 한 줄만 둔다.
+
 ## Repository Purpose
 
 - 이 저장소는 Mate 기획 화면과 Backend API 연동을 빠르게 확인하는 실행 가능한 테스트·참고 구현이다.
@@ -10,7 +12,7 @@
 ## Lightweight Working Agreement
 
 - 이 저장소에서는 정식 design → implement → test → review → inspect workflow를 요구하지 않는다.
-- 별도 worktree, 단계별 승인, 구현 계획서, Linear issue와 PR은 사용자가 명시적으로 요청하지 않는 한 만들지 않는다.
+- 별도 worktree, 단계별 승인, 구현 계획서, Plane 이슈(MATEP)와 PR은 사용자가 명시적으로 요청하지 않는 한 만들지 않는다.
 - 기획과 기존 코드에서 의도가 명확하면 바로 구현하고 필요한 범위만 검증한다.
 - 테스트용이라고 해도 실제 Backend API 계약과 화면 동작을 왜곡하는 임시 추론은 하지 않는다.
 - 변경 후에는 최소한 관련 lint, type check, test 또는 실제 E2E 중 위험에 맞는 검증을 수행한다.
