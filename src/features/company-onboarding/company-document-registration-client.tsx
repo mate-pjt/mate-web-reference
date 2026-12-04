@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "@/components/ui/figma-image";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { CompanyRegistrationStep } from "./company-registration-step";
+import { PendingAwareBackLink } from "./pending-aware-back-link";
+import { CloseIcon } from "@/components/icons";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import type {
@@ -45,6 +50,9 @@ import {
   CompanyRegistrationFlow,
   type CompanyRegistrationSubmission,
 } from "./company-registration-flow";
+import { CompanyRegistrationComplete } from "./company-registration-complete";
+import { RegistrationManualSave } from "./company-manual-performance";
+import type { RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
 import { getCompanyRegistrationErrorMessage } from "./company-registration-error-message";
 
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -87,6 +95,7 @@ export function CompanyDocumentRegistrationClient({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<"type" | "size" | null>(null);
   const [phase, setPhase] = useState<Phase>("select");
   const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
   const [proposal, setProposal] = useState<CompanyRegistrationProposalResponse | null>(null);
@@ -95,6 +104,7 @@ export function CompanyDocumentRegistrationClient({
   const [recovery, setRecovery] = useState<Recovery>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
@@ -215,18 +225,21 @@ export function CompanyDocumentRegistrationClient({
 
   function chooseFile(nextFile: File | null) {
     setError(null);
+    setFileError(null);
     setNotice(null);
     if (!nextFile) {
       setFile(null);
       return;
     }
     if (!ALLOWED_CONTENT_TYPES.has(nextFile.type)) {
-      setError("PDF, JPG, PNG 형식의 사업자등록증명만 올릴 수 있어요.");
+      setFileError("type");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       setFile(null);
       return;
     }
     if (nextFile.size < 1 || nextFile.size > MAX_FILE_SIZE) {
-      setError("파일 크기는 10MB 이하여야 해요.");
+      setFileError("size");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       setFile(null);
       return;
     }
@@ -337,6 +350,7 @@ export function CompanyDocumentRegistrationClient({
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
+    setManualPerformance(selection.manualPerformance ?? null);
     const {
       businessNumberCorrectionChoice,
       conflictChoice,
@@ -381,8 +395,7 @@ export function CompanyDocumentRegistrationClient({
       try {
         await refreshAuthentication();
       } catch {
-        window.location.assign("/bids");
-        return;
+        // Preserve completion and manual edits; the completion screen can retry authentication.
       }
       setPhase("complete");
     } catch (caught) {
@@ -451,7 +464,7 @@ export function CompanyDocumentRegistrationClient({
       <CompanyRegistrationFlow
         alternativeHref="/auth/company/register/business-number"
         alternativeLabel="사업자번호로 조회"
-        basicInformationSourceLabel="사업자등록증명에서 확인한 기본정보"
+        basicInformationSourceLabel="서류와 공개정보로 확인한 회사 정보"
         businessNumberCorrection={proposal.businessNumberCorrection}
         conflict={proposal.conflict}
         description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
@@ -460,11 +473,12 @@ export function CompanyDocumentRegistrationClient({
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={proposal.primaryIndustrySelectionRequired ? {
+        primaryIndustrySelection={{
           accessToken,
           onSelect: setSelectedPrimaryIndustry,
           selected: selectedPrimaryIndustry,
-        } : undefined}
+          required: proposal.primaryIndustrySelectionRequired,
+        }}
         profile={{
           ...proposal.companyProfile,
           companyName: proposal.companyName,
@@ -475,7 +489,6 @@ export function CompanyDocumentRegistrationClient({
         }}
         publicProfileDescription="나라장터·G2B 등 공개정보로 보강한 업종, 시공능력과 인증 정보입니다. 확인되지 않은 값은 등록 후 보완할 수 있어요."
         restartLabel="재업로드"
-        separatePublicInformation
         submitting={registering}
       />
     );
@@ -492,12 +505,13 @@ export function CompanyDocumentRegistrationClient({
             ? "별도 인증 회사가 등록됐습니다. 기존 회사에 합치기를 제안하거나 진행 상태를 확인해 주세요. 구성원·권한·정보는 검토와 최종화 없이 이전되지 않습니다."
             : "기존 구성원의 직급과 권한을 확인해야 합니다."}
         >
+          <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance}>
           <ButtonLink
             href={`/my/company-merge/${mergeCase.caseId}?companyId=${mergeCase.verifiedCompanyId}`}
             size="lg"
           >
             {crossCompany ? "합치기 제안·진행 상태 확인하기" : "구성원 검토 확인하기"}
-          </ButtonLink>
+          </ButtonLink></RegistrationManualSave>
           {mergeCase.decisionDueAt ? (
             <p className="mt-3 type-caption-3 text-grayscale-500">
               요청 가능 기한 {formatDateTime(mergeCase.decisionDueAt)}
@@ -506,7 +520,7 @@ export function CompanyDocumentRegistrationClient({
         </StatePanel>
       );
     }
-    return (
+    const completion = (
       <StatePanel
         title={registrationResult?.registrationMode === "CONVERTED"
           ? "기존 회사를 인증 회사로 전환했어요"
@@ -515,27 +529,20 @@ export function CompanyDocumentRegistrationClient({
           ? "기존 구성원과 권한은 그대로 유지됩니다."
           : "첫 구성원은 관리자 권한으로 등록됐어요. 이제 회사 정보와 입찰공고를 확인할 수 있습니다."}
       >
-        <ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink>
+        {registrationResult ? <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance}><ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink></RegistrationManualSave> : <ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink>}
       </StatePanel>
     );
+    return registrationResult && registrationResult.registrationMode !== "CONVERTED" ? <CompanyRegistrationComplete companyId={registrationResult.companyId} companyName={proposal?.companyName ?? null} draft={manualPerformance} sessionRefreshing={registering} /> : completion;
   }
 
   if (phase === "processing" || phase === "uploading") {
-    const label = phase === "uploading" ? "사업자등록증명을 안전하게 올리고 있어요." : statusLabel(processing?.status);
-    return (
-      <StatePanel loading title="회사 정보를 확인하고 있어요" description={label}>
-        {processing?.extractedFields ? (
-          <div className="mt-6 rounded-xl bg-grayscale-50 p-4 text-left type-body-8 text-grayscale-700">
-            <p>사업자등록번호 {processing.extractedFields.businessNumber}</p>
-            <p className="mt-1">회사명 {processing.extractedFields.companyName}</p>
-            <p className="mt-1">대표자 {processing.extractedFields.representativeName}</p>
-            <p className="mt-1">개업일 {processing.extractedFields.openingDate}</p>
-            <p className="mt-1">사업장 주소 {processing.extractedFields.businessAddress}</p>
-            {processing.extractedFields.issueDate ? <p className="mt-1">발급일 {processing.extractedFields.issueDate}</p> : null}
-          </div>
-        ) : null}
-      </StatePanel>
-    );
+    const scanning = ["OCR_PENDING", "OCR_PROCESSING", "OCR_RETRY_WAIT"].includes(processing?.status ?? "");
+    const companyName = processing?.extractedFields?.companyName?.trim();
+    const title = phase === "uploading" ? "사업자등록증명서 업로드 중..." : scanning ? "사업자등록증명서 텍스트 스캔 중..." : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
+    return <div data-document-processing className="-translate-y-5 text-center" role="status">
+      <Image src="/icon/figma/search-company.png" unoptimized width={80} height={80} alt="" className="mx-auto" />
+      <h2 className="mt-4 text-xl font-bold leading-7 text-grayscale-900">{title}</h2>
+    </div>;
   }
 
   if (phase === "error") {
@@ -588,10 +595,13 @@ export function CompanyDocumentRegistrationClient({
   }
 
   return (
-    <div>
-      <div className="rounded-xl bg-primary-100 px-5 py-4 type-body-7 text-primary-800">
-        최근 30일 이내 발급된 정확한 <strong>사업자등록증명</strong>을 올려주세요.
-        사업자등록증이나 다른 문서는 인증에 사용할 수 없어요.
+    <><CompanyRegistrationStep bodyHeight={620}
+      back={<PendingAwareBackLink hiddenWhenDocumentPending href="/auth/company/register" />}
+      title={<>사업자등록증명서 한 장만 올리면<br />회사 정보와 실적까지 한 번에 채워줘요!</>}
+      actions={<Button className="h-16 w-full rounded-2xl" disabled={!file} onClick={() => void startUpload()} size="lg">{pendingRecoveryUi ? pendingRecoveryUi.primaryLabel : "정보 불러오기"}</Button>}
+    >
+      <div className="flex min-h-[62px] items-center gap-1 rounded-xl bg-primary-50 px-5 py-5 text-base font-semibold leading-[22px] text-primary-400">
+        <Image unoptimized src="/icon/24dp/exclamation.svg" width={20} height={20} alt="" />최근 30일 이내에 정부24에서 발급받은 사업자등록증명서를 올려주세요!
       </div>
       {notice ? <p className="mt-4 rounded-xl bg-grayscale-50 p-4 type-body-8 text-grayscale-700">{notice}</p> : null}
       {pendingRecoveryUi ? (
@@ -603,43 +613,25 @@ export function CompanyDocumentRegistrationClient({
         </div>
       ) : null}
 
-      <button
-        className="mt-4 flex min-h-64 w-full cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-grayscale-300 bg-grayscale-50 p-8 hover:border-primary-400 hover:bg-primary-100"
-        onClick={() => fileInputRef.current?.click()}
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault();
-          chooseFile(event.dataTransfer.files.item(0));
-        }}
-        type="button"
-      >
-        <span aria-hidden className="text-5xl">📄</span>
-        <strong className="mt-4 type-body-2 text-grayscale-800">
-          {file ? file.name : "파일을 끌어다 놓거나 클릭해서 선택하세요"}
-        </strong>
-        <span className="mt-2 type-caption-3 text-grayscale-600">PDF, JPG, PNG · 최대 10MB</span>
-      </button>
+      <div className="mt-2 flex h-[290px] w-full flex-col rounded-2xl border border-dashed border-grayscale-200 bg-grayscale-50 p-[23px]" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseFile(event.dataTransfer.files.item(0)); }}>
+        {file ? <><div className="flex min-h-[74px] shrink-0 items-center gap-5 rounded-lg bg-white p-4"><span className="h-10 w-10 shrink-0 rounded-lg bg-[#bfd8fc] [[data-company-entry=my]_&]:self-start" /><div className="min-w-0 max-w-[277px] flex-1 [[data-company-entry=my]_&]:max-w-[249px]"><p className="break-words text-base font-semibold leading-[22px] text-grayscale-900">{file.name}</p><p className="text-sm font-medium leading-5 text-grayscale-600">{(file.size / 1024 / 1024).toFixed(1)}MB</p></div><button type="button" aria-label="첨부 파일 삭제" className="ml-auto size-6 shrink-0" onClick={() => { chooseFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}><CloseIcon className="size-6" /></button></div><div className="flex flex-1 translate-y-2.5 flex-col justify-center text-center"><Image unoptimized src="/icon/24dp/check_circle.svg" width={36} height={36} alt="" className="mx-auto" /><p className="mt-1 text-base font-bold leading-[22px] text-grayscale-800">서류 확인 준비 완료!<br />이제 회사 정보를 불러올게요.</p></div></> : <div className="flex h-full flex-col items-center justify-center"><p className="text-center text-base font-bold leading-[22px] text-grayscale-800">파일을 여기에 끌어다 놓거나<br />클릭하여 선택해주세요!</p><p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">PDF, JPG, PNG 파일만 업로드 가능 (최대 10MB)</p><button type="button" onClick={() => fileInputRef.current?.click()} className="mt-6 h-[38px] w-[92px] rounded-lg bg-primary-400 px-4 text-base font-semibold leading-[22px] text-white">파일 선택</button></div>}
+      </div>
       <input
+        aria-label="사업자등록증명서 파일"
         accept="application/pdf,image/jpeg,image/png"
-        className="sr-only"
+        className="hidden"
         onChange={(event) => chooseFile(event.target.files?.item(0) ?? null)}
         ref={fileInputRef}
         type="file"
       />
       {error ? <p className="mt-3 type-body-8 text-danger" role="alert">{error}</p> : null}
 
-      <div className="mt-6 rounded-xl bg-grayscale-50 p-5">
-        <strong className="type-body-6 text-grayscale-800">확인해 주세요</strong>
-        <ul className="mt-3 list-disc space-y-2 pl-5 type-body-8 text-grayscale-600">
-          <li>발급 기관은 제한하지 않지만 문서 제목과 실제 양식이 사업자등록증명이어야 합니다.</li>
-          <li>모든 면과 글자가 선명하게 보여야 합니다.</li>
-          <li>정보가 다르면 재업로드, 사업자번호 조회, 둘러보기 중 선택할 수 있습니다.</li>
-        </ul>
-      </div>
-      <Button className="mt-6 h-14 w-full" disabled={!file} onClick={() => void startUpload()} size="lg">
-        {pendingRecoveryUi ? pendingRecoveryUi.primaryLabel : "정보 불러오기"}
-      </Button>
-    </div>
+      <div className="mt-2 rounded-2xl bg-[#f8f9fa] p-6"><p className="flex items-center gap-1 text-sm font-semibold leading-5 text-grayscale-800"><Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />확인해주세요!</p><ul className="mt-4 space-y-4">{[["최근에 발급받은 서류인가요?", "정보가 바뀌었다면 최신본이 필요해요!"], ["서류의 모든 면이 다 보이나요?", "귀퉁이가 잘리면 승인이 어려워요."], ["글자가 흐릿하지 않고 선명한가요?", "글자가 흐리면 확인이 어려워요."], ["가급적 스캔한 PDF 파일을 추천드려요.", "다른 확장명은 업로드가 되지않을 수 있어요!"]].map(([title, text]) => <li key={title} className="relative pl-5 before:absolute before:left-[4.667px] before:top-[4.667px] before:size-[6.667px] before:rounded-full before:bg-primary-400"><p className="text-sm font-medium leading-5 text-grayscale-800">{title}</p><p className="text-xs font-medium leading-[17px] text-grayscale-600">- {text}</p></li>)}</ul></div>
+    </CompanyRegistrationStep>
+    {fileError && <ReferenceDialog variant="notice" icon="warning" title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"} onClose={() => setFileError(null)} footer={<Button className="rounded-2xl!" onClick={() => setFileError(null)}>확인</Button>}>
+      {fileError === "type" ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요!</> : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
+    </ReferenceDialog>}
+    </>
   );
 }
 
@@ -672,12 +664,6 @@ function StatePanel({
       {children}
     </div>
   );
-}
-
-function statusLabel(status?: string): string {
-  if (status?.startsWith("OCR_")) return "사업자등록증명 종류와 필수 정보를 읽고 있어요.";
-  if (status?.startsWith("VERIFICATION_")) return "발급일과 국세청 등록정보를 확인하고 있어요.";
-  return "회사 정보를 준비하고 있어요.";
 }
 
 function failureMessage(processing: CompanyDocumentProcessingResponse | null): string {

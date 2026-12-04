@@ -33,6 +33,15 @@ function snapshot(filter, overrides = {}) {
   };
 }
 
+test("RESULT award bounds round-trip independently of personal filter and other views", () => {
+  const state = readPublicBidListUrlState(new URLSearchParams("view=RESULT&successfulBidAmountMin=0&successfulBidAmountMax=100"));
+  assert.equal(buildPublicBidListQuery(state, null).successfulBidAmountMin, 0);
+  assert.equal(buildPublicBidListQuery(state, null).successfulBidAmountMax, 100);
+  assert.equal(serializePublicBidListUrlState(state).get("successfulBidAmountMin"), "0");
+  assert.equal(buildPublicBidListQuery({ ...state, view: "ALL", sort: "bidCloseAt,asc" }, null).successfulBidAmountMax, undefined);
+  assert.throws(() => readPublicBidListUrlState(new URLSearchParams("view=RESULT&successfulBidAmountMin=-1")), /non-negative/);
+});
+
 test("URL explicit fields override only their matching personal values", () => {
   const personal = {
     ...emptyPersonalBidNoticeFilter(),

@@ -104,7 +104,7 @@ test("position screen loads and mutates real versioned endpoints while locking a
   const calls = [];
   const originalFetch = globalThis.fetch;
   const originalConfirm = window.confirm;
-  window.confirm = () => true;
+  window.confirm = () => { throw new Error("Native browser confirm must not be used"); };
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
     const pathname = new URL(url).pathname;
@@ -132,16 +132,16 @@ test("position screen loads and mutates real versioned endpoints while locking a
     )));
     await flushEffects();
     assert.match(document.body.textContent, /대표자/);
-    assert.equal(enabledButton("이름 변경").disabled, false);
-    assert.equal(buttons("이름 변경").find((button) => button.closest("div")?.parentElement?.textContent.includes("대표자")).disabled, true);
+    assert.equal(enabledButton("이름변경").disabled, false);
+    assert.equal(buttons("이름변경").find((button) => button.closest("div")?.parentElement?.textContent.includes("대표자")).disabled, true);
 
-    await setInput(document.querySelector("input[placeholder='새 직급 이름']"), "이사");
+    await setInput(document.querySelector("input[placeholder='추가할 직급 이름을 입력해주세요.']"), "이사");
     await click(button("직급 추가"));
     assert.match(document.body.textContent, /이사/);
     const post = calls.find(({ init }) => init.method === "POST");
     assert.deepEqual(JSON.parse(post.init.body), { name: "이사" });
 
-    await click(buttonInRow("이름 변경", "이사"));
+    await click(buttonInRow("이름변경", "이사"));
     const renameInput = [...document.querySelectorAll("input")].find((input) => input.value === "이사");
     await setInput(renameInput, "매니저");
     await click(button("저장"));
@@ -150,6 +150,15 @@ test("position screen loads and mutates real versioned endpoints while locking a
     assert.deepEqual(JSON.parse(patchCall.init.body), { name: "매니저", expectedVersion: 1 });
 
     await click(buttonInRow("삭제", "매니저"));
+    assert.match(document.querySelector('[role="dialog"]').textContent, /매니저 직급을 삭제할까요/);
+    assert.equal(calls.some(({ init }) => init.method === "DELETE"), false);
+    await click(button("취소"));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.match(document.body.textContent, /매니저/);
+    assert.equal(calls.some(({ init }) => init.method === "DELETE"), false);
+    await click(buttonInRow("삭제", "매니저"));
+    await click(dialogButton("삭제"));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
     assert.doesNotMatch(document.body.textContent, /매니저/);
     const deleteCall = calls.find(({ init }) => init.method === "DELETE");
     assert.equal(new URL(deleteCall.url).searchParams.get("expectedVersion"), "2");
@@ -219,17 +228,17 @@ test("member editor renders Backend category, leaf, description and preset witho
     );
 
     await click(button("뷰어"));
-    assert.match(document.body.textContent, /현재 뷰어/);
+    assert.match(document.querySelector("h1").textContent, /테스트 팀원님 뷰어/);
 
     await click(document.querySelector("button[aria-label='Backend 전용 직원 초대']"));
-    assert.match(document.body.textContent, /현재 뷰어/);
-    assert.doesNotMatch(document.body.textContent, /현재 대리인/);
+    assert.match(document.querySelector("h1").textContent, /테스트 팀원님 뷰어/);
+    assert.doesNotMatch(document.querySelector("h1").textContent, /대리인/);
     assert.equal(button("대리인").getAttribute("aria-pressed"), "true");
     assert.equal(button("뷰어").getAttribute("aria-pressed"), "false");
 
     await click(document.querySelector("button[aria-label='Backend 관리']"));
-    assert.match(document.body.textContent, /현재 뷰어/);
-    assert.doesNotMatch(document.body.textContent, /현재 관리자/);
+    assert.match(document.querySelector("h1").textContent, /테스트 팀원님 뷰어/);
+    assert.doesNotMatch(document.querySelector("h1").textContent, /관리자/);
     assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
     assert.equal(button("대리인").getAttribute("aria-pressed"), "false");
     assert.equal(calls.some(({ init }) => ["POST", "PATCH", "DELETE"].includes(init.method)), false);
@@ -277,8 +286,8 @@ test("stale rename shows the stable error and reloads the latest position versio
       }),
     )));
     await flushEffects();
-    await click(enabledButton("이름 변경"));
-    await setInput(document.querySelector("input"), "매니저");
+    await click(enabledButton("이름변경"));
+    await setInput([...document.querySelectorAll("input")].find(input => input.value === "사원"), "매니저");
     await click(button("저장"));
 
     assert.match(document.body.textContent, /최신 목록을 다시 불러왔습니다/);
@@ -289,6 +298,61 @@ test("stale rename shows the stable error and reloads the latest position versio
     globalThis.fetch = originalFetch;
   }
 });
+
+test("position delete retains errors and rows, then requires fresh confirmation after a stale version", async () => {
+  resetDom();
+  let getCount = 0;
+  let deleteCount = 0;
+  const versions = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if ((init.method ?? "GET") === "GET") {
+      getCount += 1;
+      return success([position(8, getCount === 1 ? "사원" : "대리", "CUSTOM", false, getCount)]);
+    }
+    if (init.method === "DELETE") {
+      deleteCount += 1;
+      versions.push(new URL(url).searchParams.get("expectedVersion"));
+      if (deleteCount <= 2) return {
+        ok: false, status: 409,
+        json: async () => ({ isSuccess: false, code: deleteCount === 1 ? "CP004" : "CP005" }),
+      };
+      return success({ positionId: 8, version: 3, deletedAt: NOW });
+    }
+    throw new Error("unexpected request");
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    act(() => flushSync(() => root.render(React.createElement(PositionManagement, {
+      accessToken: "mate-token", accountId: 42, companyId: 77,
+    }))));
+    await flushEffects();
+    await click(buttonInRow("삭제", "사원"));
+    await click(dialogButton("삭제"));
+    assert.match(document.querySelector('[role="dialog"] [role="alert"]').textContent, /사용 중인 회사 직급/);
+    assert.ok(buttonInRow("이름변경", "사원"));
+    assert.equal(deleteCount, 1);
+    await click(dialogButton("삭제"));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.match(document.querySelector('[role="alert"]').textContent, /최신 목록을 다시 불러왔습니다/);
+    assert.ok(buttonInRow("이름변경", "대리"));
+    assert.equal(deleteCount, 2);
+    await click(buttonInRow("삭제", "대리"));
+    await click(dialogButton("삭제"));
+    assert.deepEqual(versions, ["1", "1", "2"]);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.match(document.body.textContent, /등록된 회사 직급이 없습니다/);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+  }
+});
+
+function dialogButton(label) {
+  const target = [...document.querySelectorAll('[role="dialog"] button')].find(candidate => candidate.textContent.trim() === label);
+  assert.ok(target, `dialog button not found: ${label}`);
+  return target;
+}
 
 function position(id, name, type, system, version) {
   return { id, name, type, system, version, createdAt: NOW, updatedAt: NOW };
@@ -324,7 +388,7 @@ function success(data, status = 200) {
 }
 
 function buttons(label) {
-  return [...document.querySelectorAll("button")].filter((candidate) => candidate.textContent.trim() === label);
+  return [...document.querySelectorAll("button")].filter((candidate) => (candidate.textContent.trim() === label || candidate.getAttribute("aria-label") === label));
 }
 
 function button(label) {

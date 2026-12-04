@@ -1,4 +1,5 @@
 "use client";
+import { wholeKrw } from "@/data/company-profile/money";
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -315,7 +316,8 @@ function refreshStatusLabel(status: CompanyProfileEnrichmentRunResponse["status"
 }
 
 function formatKrw(value: number | string): string {
-  return `${Number(value).toLocaleString("ko-KR")}원`;
+  const exact = wholeKrw(value);
+  return exact === null ? "금액 확인 필요" : `${exact.toLocaleString("ko-KR")}원`;
 }
 
 function formatDate(value: string): string {

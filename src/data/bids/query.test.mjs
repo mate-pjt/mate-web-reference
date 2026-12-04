@@ -83,6 +83,15 @@ test("RESULT sends opening-date range without dateType and uses result ordering"
   );
 });
 
+test("RESULT final award amount uses inclusive bounds and is not allowed on other views", () => {
+  const params = serializePublicBidListQuery(query({ view: "RESULT", successfulBidAmountMin: 0, successfulBidAmountMax: 100 }));
+  assert.equal(params.get("successfulBidAmountMin"), "0");
+  assert.equal(params.get("successfulBidAmountMax"), "100");
+  assert.throws(() => serializePublicBidListQuery(query({ successfulBidAmountMin: 1 })), /requires RESULT/);
+  assert.throws(() => serializePublicBidListQuery(query({ view: "RESULT", successfulBidAmountMin: 101, successfulBidAmountMax: 100 })), /greater/);
+  assert.throws(() => serializePublicBidListQuery(query({ view: "RESULT", successfulBidAmountMin: -1 })), /non-negative/);
+});
+
 test("CLOSING_SOON rejects a caller-supplied date filter", () => {
   const params = serializePublicBidListQuery(query({ view: "CLOSING_SOON" }));
   assert.equal(params.get("sort"), "bidCloseAt,asc");

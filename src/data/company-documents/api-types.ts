@@ -52,8 +52,10 @@ export type CompanyDocumentProcessingResponse = {
   readonly updatedAt: string;
   readonly extractedFields: {
     readonly businessNumber: string;
+    readonly companyName: string;
     readonly representativeName: string;
     readonly openingDate: string;
+    readonly businessAddress: string;
   } | null;
   readonly filename: string | null;
   readonly contentType: string | null;

@@ -1,12 +1,14 @@
-import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
+import { BidDetailMoneyMode, BidMoneyAmount } from "./bid-detail-money";
+import { BidCollectionStatus } from "./bid-collection-status";
 
 import {
   CompanyIcon,
+  RightArrowIcon,
   ShortcutIcon,
-  UpArrowIcon,
 } from "@/components/icons";
-import { ButtonLink } from "@/components/ui/button";
+import { PageTopButton } from "@/components/ui/figma-page";
+import { BidAlertSidebar } from "./bid-alert-sidebar";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 
 import { BidDetailCard, BidDetailInfoGrid } from "./bid-detail-layout";
@@ -15,8 +17,6 @@ import {
   bidTypeLabels,
   buildBidDetailTitle,
   contractMethodLabels,
-  deadlineCopy,
-  formatAmount,
   formatDate,
   formatDateTime,
   presentBaseAmount,
@@ -24,26 +24,31 @@ import {
   presentIndustries,
   presentRegion,
 } from "./bid-detail-presentation";
-import { BidDetailItemSection, BidDetailSections } from "./bid-detail-sections";
+import { BidDetailItemSection, BidDetailResults, BidDetailSections } from "./bid-detail-sections";
 import { BidDetailShareButton } from "./bid-detail-share-button";
 
 export function BidDetailView({
   detail,
   returnTo,
+  preview = false,
+  previewAlert,
+  supplementaryContent,
 }: {
   readonly detail: PublicBidDetailApiResponse;
   readonly returnTo: string;
+  readonly preview?: boolean;
+  readonly previewAlert?: { active: boolean; onChange: (active: boolean) => void };
+  readonly supplementaryContent?: React.ReactNode;
 }) {
   const title = buildBidDetailTitle(detail);
-  const deadline = deadlineCopy(detail.schedule.bidCloseAt);
   const selectedBidClsfcNo = detail.classificationContext.selectedBidClsfcNo ?? undefined;
   const contractMethod = detail.procedure.contractMethod
     ? contractMethodLabels[detail.procedure.contractMethod]
     : "미제공";
   const typeTone = {
-    CONSTRUCTION: "bg-[#e9f8ee] text-[#199447]",
-    SERVICE: "bg-primary-100 text-primary-500",
-    GOODS: "bg-[#fff4e8] text-[#f07818]",
+    CONSTRUCTION: "bg-primary-100 text-primary-400",
+    SERVICE: "bg-[#eeffeb] text-[#24c304]",
+    GOODS: "bg-[#fff7ec] text-[#ea570b]",
   }[detail.header.bidType];
   const lastCollectedAt = latestDate([
     detail.amount.baseAmountCollectionState.lastSuccessfulAt,
@@ -53,42 +58,42 @@ export function BidDetailView({
   ]);
 
   return (
-    <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 py-8" id="bid-detail-top">
-      <div className="mx-auto max-w-[1088px]">
-        <nav aria-label="현재 위치" className="mb-5 flex items-center gap-2 text-grayscale-500 type-body-7">
+    <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 pb-20 pt-[30px]" id="bid-detail-top">
+      <BidDetailMoneyMode>
+        <nav aria-label="현재 위치" className="mb-4 flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-600">
           <Link className="hover:text-primary-500" href={returnTo}>입찰공고</Link>
-          <span aria-hidden>›</span>
-          <strong className="text-grayscale-800">공고 상세</strong>
+          <RightArrowIcon aria-hidden className="size-4" />
+          <strong className="text-grayscale-800">입찰공고 상세</strong>
         </nav>
 
-        <div className="grid items-start justify-center gap-5 lg:grid-cols-[minmax(0,744px)_300px]">
+        <div className="grid items-start justify-center gap-4 xl:grid-cols-[minmax(0,792px)_372px] has-[[data-bid-results=true]]:xl:grid-cols-1">
           <main className="min-w-0 space-y-4">
-            <section className="rounded-[16px] border border-grayscale-200 bg-white p-6">
+            <section className="rounded-[20px] bg-white p-6 shadow-[0_0_20px_rgba(0,0,0,0.02)]">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="text-primary-500 type-body-8">
+                  <p className="text-primary-400 text-sm font-semibold leading-5">
                     {detail.sourceKey.bidNtceNo}-{detail.sourceKey.bidNtceOrd}
                   </p>
                   <h1 className="mt-2 break-keep text-[20px] font-bold leading-7 text-grayscale-900">{title}</h1>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-2">
                   {detail.header.noticeUrl ? (
                     <a
                       aria-label="나라장터 원문 열기"
-                      className="inline-flex size-8 items-center justify-center rounded-full text-grayscale-500 transition hover:bg-grayscale-100 hover:text-grayscale-800"
+                      className="inline-flex size-6 items-center justify-center rounded text-grayscale-600 transition hover:bg-grayscale-100 hover:text-grayscale-800"
                       href={detail.header.noticeUrl}
                       rel="noreferrer"
                       target="_blank"
                       title="나라장터 원문 열기"
                     >
-                      <ShortcutIcon aria-hidden className="size-5" />
+                      <ShortcutIcon aria-hidden className="size-6" />
                     </a>
                   ) : null}
                   <BidDetailShareButton title={title} />
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
-                <span className={`rounded-[6px] px-2 py-1 type-body-8 ${typeTone}`}>
+                <span className={`rounded-[6px] px-2 py-1 text-sm font-semibold leading-5 ${typeTone}`}>
                   {bidTypeLabels[detail.header.bidType]}
                 </span>
                 {detail.header.status !== "NORMAL" ? (
@@ -100,6 +105,7 @@ export function BidDetailView({
               </div>
             </section>
 
+            {!preview ? <BidDetailResults bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
             <BidDetailCard title="기본정보">
               <BidDetailInfoGrid
                 items={[
@@ -111,91 +117,84 @@ export function BidDetailView({
                   { label: "협정마감일", value: formatDateTime(detail.jointSupply.agreementDeadlineAt) },
                 ]}
               />
-              <div className="mt-6 flex items-center gap-2 rounded-[10px] bg-grayscale-50 px-4 py-3 text-grayscale-700">
-                <CompanyIcon aria-hidden className="size-4 shrink-0 text-grayscale-500" />
-                <strong className="type-body-7">나라장터</strong>
-                <span className="text-grayscale-500 type-body-8">(국가종합전자조달시스템)</span>
-              </div>
+              <a href="https://www.g2b.go.kr" target="_blank" rel="noreferrer" className="mt-6 flex h-[54px] items-center gap-1 rounded-lg bg-grayscale-50 px-4">
+                <CompanyIcon aria-hidden className="size-5 shrink-0 text-grayscale-600" />
+                <span className="flex flex-wrap items-center gap-0.5">
+                  <strong className="w-14 text-base font-semibold leading-[22px] text-grayscale-900">나라장터</strong>
+                  <span className="text-sm font-medium leading-5 text-grayscale-600">(국가종합전자조달시스템)</span>
+                </span>
+              </a>
             </BidDetailCard>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <BidDetailCard title="금액정보">
-                <BidDetailInfoGrid
-                  columns={2}
-                  items={[
-                    { label: "배정예산", value: formatAmount(detail.amount.budgetAmount) },
-                    { label: "추정가격", value: <span className="text-primary-500">{formatAmount(detail.amount.estimatedPrice)}</span> },
-                    { label: "예가결정방법", value: detail.amount.priceDecisionMethod ?? "미제공" },
-                  ]}
-                />
-              </BidDetailCard>
-              <BidDetailCard title="입찰정보">
-                <BidDetailInfoGrid
-                  columns={2}
-                  items={[
-                    { label: "기초금액", value: <strong className="text-primary-500">{presentBaseAmount(detail)}</strong> },
-                    { label: "낙찰하한율", value: detail.amount.lowerBoundRate === null ? "-" : `${detail.amount.lowerBoundRate}%` },
-                  ]}
-                />
-              </BidDetailCard>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {[{ label: "기초금액", value: <BidMoneyAmount value={detail.amount.basePrice} fallback={presentBaseAmount(detail)} /> }, { label: "추정가격", value: <BidMoneyAmount value={detail.amount.estimatedPrice} /> }, { label: "배정예산", value: <BidMoneyAmount value={detail.amount.budgetAmount} /> }].map((item, index) => <BidDetailCard key={item.label} title={item.label} className="min-h-[125px]"><p className={`break-words text-xl font-bold leading-7 ${index === 0 ? "text-primary-400" : "text-grayscale-900"}`}>{item.value}</p></BidDetailCard>)}
             </div>
+            <BidDetailCard title="예가정보"><BidDetailInfoGrid items={[
+              { label: "낙찰하한률", value: detail.amount.lowerBoundRate === null ? "-" : `${detail.amount.lowerBoundRate}%` },
+              { label: "예가결정방법", value: detail.amount.priceDecisionMethod ?? "미제공" },
+              { label: "순공사비", value: <BidMoneyAmount value={detail.amount.pureConstructionCost} /> },
+            ]} /></BidDetailCard>
 
-            <BidDetailItemSection
+            {!preview ? <BidDetailItemSection key={`${detail.id}:${selectedBidClsfcNo ?? "NOTICE"}`}
               bidNoticeId={detail.id}
               bidType={detail.header.bidType}
               contractMethodLabel={contractMethod}
               selectedBidClsfcNo={selectedBidClsfcNo}
-            />
+            /> : null}
 
-            <BidDetailCard title="입찰조건">
-              <div className="rounded-[12px] bg-grayscale-50 p-4">
-                <p className="text-grayscale-500 type-body-8">업종</p>
-                <div className="mt-3 flex flex-wrap gap-x-3 gap-y-2">
-                  {presentIndustries(detail).map((industry) => (
-                    <span className="font-semibold text-primary-500 type-body-7" key={industry}>{industry}</span>
-                  ))}
+            <BidDetailCard title="입찰조건 및 자격" className="!rounded-2xl">
+              <div className="space-y-4">
+                <div className="grid gap-4 p-4 sm:grid-cols-2">
+                  <ConditionItem label="업종" value={presentIndustries(detail).join(", ")} primary />
+                  <ConditionItem label="지역" value={<>{presentRegion(detail)}{detail.eligibility.isLocalRestricted ? <span className="ml-1.5 inline-flex h-[22px] items-center rounded bg-primary-100 px-1 align-top text-xs font-medium leading-[17px] text-primary-400">지역제한</span> : null}</>} />
                 </div>
-              </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <ConditionItem label="지역제한" value={presentRegion(detail)} />
-                <ConditionItem label="계약방법" value={contractMethod} />
-                <ConditionItem label="낙찰자결정방법" value={detail.procedure.successfulBidMethod ?? detail.procedure.successfulBidMethodStandard ?? "미제공"} />
-                <ConditionItem label="계약방법 및 조건" value={detail.procedure.bidMethod ?? "미제공"} />
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <ConditionBadge label="PQ 심사" value={detail.eligibility.isPqRequired ? "필요" : "비대상"} />
-                <ConditionBadge label="현장 설명" value={detail.eligibility.isSiteExplanationRequired ? "필요" : "불필요"} />
-                <ConditionBadge label="내역 입찰" value={detail.eligibility.isDetailedBid ? "해당" : "해당 없음"} />
-                <ConditionBadge label="실적 경쟁" value={presentBooleanMetadata(detail.eligibility.performanceCompetition, "해당", "해당 없음")} />
-                <ConditionBadge label="제조 제한" value={presentBooleanMetadata(detail.eligibility.manufacturingRestriction, "요구", "미요구")} />
-                <ConditionBadge label="상호시장 진출" value={presentBooleanMetadata(detail.eligibility.mutualMarketEntry, "해당", "해당 없음")} />
+                <div className="grid gap-4 p-4 sm:grid-cols-2">
+                  <ConditionItem label="입찰방식" value={detail.procedure.bidMethod ?? "미제공"} />
+                  <ConditionItem label="계약방식" value={contractMethod} />
+                  <ConditionItem label="결정방법" value={<span className="flex flex-wrap items-start gap-x-1">
+                    <span>{detail.procedure.successfulBidMethod ?? detail.procedure.successfulBidMethodStandard ?? "미제공"}</span>
+                    {detail.procedure.successfulBidMethod && detail.procedure.successfulBidMethodStandard && detail.procedure.successfulBidMethodStandard !== detail.procedure.successfulBidMethod ? <span className="text-sm font-medium leading-5 text-grayscale-600">{detail.procedure.successfulBidMethodStandard}</span> : null}
+                  </span>} />
+                  <ConditionItem label="업종제한" value={detail.eligibility.isIndustryRestricted ? "제한적용" : "제한없음"} />
+                </div>
+                <div className="rounded-xl bg-grayscale-50 p-4"><p className="text-sm font-semibold leading-5 text-grayscale-600">세부자격 및 제한조건</p><div className="mt-4 flex flex-wrap gap-2">
+                  <ConditionBadge label="현장설명" value={detail.eligibility.isSiteExplanationRequired ? "필요" : "불필요"} />
+                  <ConditionBadge label="PQ심사" value={detail.eligibility.isPqRequired ? "대상" : "비대상"} />
+                  <ConditionBadge label="내역입찰" value={detail.eligibility.isDetailedBid ? "대상" : "비대상"} />
+                  <ConditionBadge label="실적경쟁" value={presentBooleanMetadata(detail.eligibility.performanceCompetition, "대상", "비대상")} />
+                  <ConditionBadge label="상호시장진출" value={presentBooleanMetadata(detail.eligibility.mutualMarketEntry, "해당", "해당없음")} />
+                  {detail.header.bidType === "GOODS" ? <ConditionBadge label="제조제한" value={presentBooleanMetadata(detail.eligibility.manufacturingRestriction, "요구", "미요구")} /> : null}
+                </div></div>
               </div>
             </BidDetailCard>
 
             <BidDetailCard title="발주기관">
-              <BidDetailInfoGrid
-                items={[
-                  { label: "기관명", value: detail.agencies.noticeAgency.name ?? "미제공" },
-                  { label: "수요기관", value: detail.agencies.demandAgency.name ?? "미제공" },
-                  { label: "담당자", value: detail.agencies.noticeAgency.officerName ?? "미제공" },
-                  { label: "연락처", value: detail.agencies.noticeAgency.officerPhone ?? "미제공" },
-                  { label: "이메일", value: detail.agencies.noticeAgency.officerEmail ?? detail.agencies.demandAgency.officerEmail ?? "미제공" },
-                ]}
-              />
+              <BidDetailInfoGrid columns={2} items={[
+                { label: "기관명", value: detail.agencies.noticeAgency.name ?? "미제공" },
+                { label: "담당부서", value: "원본 공고 확인" },
+              ]} />
+              <div className="mt-4"><BidDetailInfoGrid items={[
+                { label: "담당자", value: <span className="text-grayscale-800">{detail.agencies.noticeAgency.officerName ?? "미제공"}</span> },
+                { label: "연락처", value: detail.agencies.noticeAgency.officerPhone ?? "미제공" },
+                { label: "이메일", value: detail.agencies.noticeAgency.officerEmail ?? detail.agencies.demandAgency.officerEmail ?? "미제공" },
+              ]} /></div>
+              {detail.agencies.demandAgency.name && detail.agencies.demandAgency.name !== detail.agencies.noticeAgency.name ? <p className="mt-4 text-sm text-grayscale-600">수요기관 · {detail.agencies.demandAgency.name}</p> : null}
             </BidDetailCard>
+            <BidDetailCard title="자격사항"><div className="rounded-xl bg-grayscale-50 p-4 text-sm font-medium leading-5 text-grayscale-600">세부 자격사항은 원본 공고에서 확인해 주세요.{detail.header.noticeUrl ? <a className="mt-4 block text-center text-primary-400" href={detail.header.noticeUrl} target="_blank" rel="noreferrer">원본 공고 확인하기</a> : null}</div></BidDetailCard>
 
-            <BidDetailSections
+            {supplementaryContent ?? <BidDetailSections
               bidNoticeId={detail.id}
               noticeStatus={detail.header.status}
               returnTo={returnTo}
               selectedBidClsfcNo={selectedBidClsfcNo}
-            />
+            />}
 
-            <BidDetailCard title="데이터 수집 안내">
+            <BidDetailCard title="데이터 수집안내">
+              {!preview ? <><BidCollectionStatus state={detail.amount.baseAmountCollectionState} label="기초금액" /><BidCollectionStatus state={detail.eligibility.licenseLimitCollectionState} label="업종" /><BidCollectionStatus state={detail.eligibility.participationRegionCollectionState} label="지역" /><p className="mb-4 text-sm text-grayscale-600">세부 자격사항, 정정 이력, 현장설명일과 담당부서는 원본 공고에서 확인해 주세요.</p></> : null}
               <BidDetailInfoGrid
                 items={[
                   { label: "기준일", value: formatDate(detail.header.noticeChangedAt ?? detail.schedule.noticePublishedAt) },
-                  { label: "수집일", value: formatDateTime(lastCollectedAt) },
+                  { label: "최근 항목 확인일", value: formatDateTime(lastCollectedAt) },
                   {
                     label: "참조번호",
                     value: detail.header.noticeUrl ? (
@@ -209,51 +208,20 @@ export function BidDetailView({
             </BidDetailCard>
           </main>
 
-          <aside className="sticky top-5 rounded-[16px] border border-grayscale-200 bg-white p-6 text-center">
-            <Image alt="" aria-hidden className="mx-auto size-16" height={64} src="/icon/24dp/calendar_alarm.svg" width={64} />
-            <p className="mt-4 break-keep text-grayscale-800 type-body-2">
-              현재 보시는 공고가 마음에 드셨다면<br />중요한 일정 알림을 켜두세요!
-            </p>
-            <div className="mt-5 flex items-center justify-between gap-3 border-y border-grayscale-200 py-4">
-              <span className="inline-flex items-center gap-2 text-grayscale-600 type-body-7">
-                <Image alt="" aria-hidden height={20} src="/icon/24dp/clock_pri.svg" width={20} />
-                입찰마감
-              </span>
-              <strong className="text-grayscale-800 type-body-2">{deadline.value}</strong>
-            </div>
-            <ButtonLink className="mt-4 w-full" href="/auth" size="lg" variant="primary">
-              공고 알림받기
-            </ButtonLink>
-          </aside>
+          <BidAlertSidebar key={detail.id} preview={preview} previewActive={previewAlert?.active} onPreviewChange={previewAlert?.onChange} bidNoticeId={detail.id} closeAt={detail.schedule.bidCloseAt} />
         </div>
-      </div>
+      </BidDetailMoneyMode>
 
-      <a
-        aria-label="페이지 맨 위로"
-        className="fixed bottom-8 right-8 inline-flex size-12 items-center justify-center rounded-full bg-grayscale-800 text-white shadow-lg transition hover:bg-grayscale-900"
-        href="#bid-detail-top"
-      >
-        <UpArrowIcon aria-hidden className="size-5" />
-      </a>
+      <PageTopButton />
     </div>
   );
 }
 
-function ConditionItem({ label, value }: { readonly label: string; readonly value: string }) {
-  return (
-    <div className="rounded-[12px] bg-grayscale-50 p-4">
-      <p className="text-grayscale-500 type-body-8">{label}</p>
-      <p className="mt-2 font-semibold text-primary-500 type-body-7">{value}</p>
-    </div>
-  );
+function ConditionItem({ label, value, primary = false }: { readonly label: string; readonly value: React.ReactNode; readonly primary?: boolean }) {
+  return <div><p className="text-sm font-medium leading-5 text-grayscale-600">{label}</p><p className={`mt-1 text-base font-bold leading-[22px] ${primary ? "text-primary-400" : "text-grayscale-900"}`}>{value}</p></div>;
 }
-
 function ConditionBadge({ label, value }: { readonly label: string; readonly value: string }) {
-  return (
-    <span className="rounded-full bg-grayscale-100 px-3 py-1.5 text-grayscale-600 type-body-8">
-      {label} · {value}
-    </span>
-  );
+  return <span className="inline-flex h-8 items-center justify-center rounded-lg border border-grayscale-200 bg-white px-[11px] text-sm font-medium leading-5"><span className="mr-1 text-grayscale-600">{label}</span><span className="font-semibold text-grayscale-800">{value}</span></span>;
 }
 
 function latestDate(values: readonly (string | null)[]): string | null {

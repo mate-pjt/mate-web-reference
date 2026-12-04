@@ -174,10 +174,12 @@ export function CompanyMergeCaseClient({
     );
   }
   if (!mergeCase) return <StatePanel label="회사 합치기 상태를 찾을 수 없습니다." />;
+  const sourceRequestLayout = mergeCase.actions.canRequest !== null && mergeCase.type === "CROSS_COMPANY"
+    && mergeCase.status === "REVIEW_PENDING" && !mergeCase.proposal;
 
   return (
-    <div>
-      <div className="mb-5 flex justify-end"><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>
+    <div className={sourceRequestLayout ? "relative flex flex-col" : "relative"}>
+      <div className={sourceRequestLayout ? "order-last mt-6 flex justify-end" : "mb-5 flex justify-end xl:absolute xl:right-0 xl:top-2"}><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>
       {operationError ? (
         <p aria-live="polite" className="mb-5 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">
           {operationError}
@@ -226,12 +228,10 @@ export function CompanyMergeCaseClient({
         </div>
       ) : dependencies ? (
         <div>
-          <ReviewOpeningNotice mergeCase={mergeCase} />
-          <CompanyMergeProposal mergeCase={mergeCase} source={false} operation={operation} />
           <CompanyMergeReview
             definitions={dependencies.definitions}
-            key={mergeCase.revision}
             mergeCase={mergeCase}
+            operationError={operationError}
             onApproveRepresentatives={() => void mutate(
               "representative-approval",
               (current) => approveCompanyMergeRepresentatives(
@@ -251,7 +251,7 @@ export function CompanyMergeCaseClient({
                 decision,
               ),
             )}
-            onDecideMember={(membershipId, decision, draft) => void mutate(
+            onDecideMember={(membershipId, decision, draft) => mutate(
               "member-decision",
               (current) => decideCompanyMergeMember(
                 accessToken,
@@ -261,7 +261,7 @@ export function CompanyMergeCaseClient({
                 { expectedRevision: current.revision, decision, draft },
               ),
             )}
-            onDecideMembers={(selector, decision, draft) => void mutate(
+            onDecideMembers={(selector, decision, draft) => mutate(
               "member-decision",
               (current) => decideCompanyMergeMembers(
                 accessToken,
@@ -286,6 +286,8 @@ export function CompanyMergeCaseClient({
             operation={operation}
             positions={dependencies.positions}
           />
+          <ReviewOpeningNotice mergeCase={mergeCase} />
+          <CompanyMergeProposal mergeCase={mergeCase} source={false} operation={operation} />
         </div>
       ) : (
         <StatePanel label="회사 합치기 검토에 필요한 직급과 권한 정보를 불러오지 못했습니다." />
@@ -332,6 +334,9 @@ function operationErrorMessage(error: unknown): string {
   if (error.code === "COMPANY_MERGE_REVISION_CONFLICT") return "다른 사용자가 먼저 변경했습니다. 최신 상태를 확인한 뒤 다시 시도해 주세요.";
   if (error.code === "COMPANY_MERGE_REPRESENTATIVE_APPROVAL_REQUIRED") return "새 공동대표 추가에 기존 대표자의 승인이 필요합니다.";
   if (error.status === 403) return "이 작업을 처리할 권한이 없습니다.";
+  if (error.status >= 500 || error.message === error.code || /^COMPANY_MERGE_HTTP_\d+$/.test(error.message)) {
+    return "회사 합치기 작업을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  }
   return error.message;
 }
 

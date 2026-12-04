@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import ts from "typescript";
+
+const source = readFileSync(new URL("./company.ts", import.meta.url), "utf8");
+const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { createCompanyFixtureHandler, companyFixtureIds } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
+const request = async (handler, path, method = "GET", data, headers) => handler(new URL(path, "http://preview.test"), { method, ...(data === undefined ? {} : { body: JSON.stringify(data) }), headers });
+const payload = async response => (await response.json()).data;
+
+test("membership cancellation checks identity, version and state and retains canceled history", async () => {
+  const handler = createCompanyFixtureHandler("onboarding-pending");
+  const base = "/api/v1/company-membership-requests";
+  const pending = await payload(await request(handler, `${base}/me`));
+  for (const [path, status, code] of [
+    [`${base}/999?expectedVersion=${pending.version}`, 404, "CR001"],
+    [`${base}/${pending.requestId}?expectedVersion=${pending.version + 1}`, 409, "CR004"],
+  ]) {
+    const response = await request(handler, path, "DELETE");
+    assert.equal(response.status, status);
+    assert.equal((await response.json()).code, code);
+    assert.equal((await payload(await request(handler, `${base}/me`))).status, "PENDING");
+  }
+  const canceled = await payload(await request(handler, `${base}/${pending.requestId}?expectedVersion=${pending.version}`, "DELETE"));
+  assert.equal(canceled.status, "CANCELED");
+  assert.equal(canceled.version, pending.version + 1);
+  assert.deepEqual(await payload(await request(handler, `${base}/me`)), canceled);
+  const repeated = await request(handler, `${base}/${pending.requestId}?expectedVersion=${canceled.version}`, "DELETE");
+  assert.equal(repeated.status, 409);
+  assert.equal((await repeated.json()).code, "CR003");
+});
+
+test("team-viewer actual list and detail responses deny direct, consent-request and self actions", async () => {
+  const handler = createCompanyFixtureHandler("team-viewer");
+  const base = "/api/v1/companies/77";
+  const context = await payload(await request(handler, `${base}/memberships/me`));
+  assert.deepEqual(context.permissionCodes, ["COMPANY_INFORMATION_VIEW", "COMPANY_MEMBER_LIST_VIEW"]);
+  const list = await payload(await request(handler, `${base}/members`));
+  assert.equal(list.content.length, 2);
+  assert.deepEqual(list.capabilities, { canInvite: false, canReviewRequests: false, canManagePositions: false });
+  const expected = {
+    canChangePermissions: false, canChangePosition: false, canRemove: false,
+    canSelfDemote: false, canLeave: false, canRequestPermissionChange: false,
+    canRequestPositionChange: false, canRequestRemoval: false, canAppointSelfRepresentative: false,
+  };
+  for (const member of list.content) {
+    assert.deepEqual(member.capabilities, expected);
+    const detail = await payload(await request(handler, `${base}/members/${member.membershipId}`));
+    assert.deepEqual(detail.capabilities, expected);
+  }
+  const invitations = await payload(await request(handler, `${base}/membership-invitations`));
+  assert.deepEqual(invitations.capabilities, { canInvite: false, canEditPosition: false, canManagePermissions: false, canInviteRepresentative: false });
+});
+
+test("merge fixture opens the target review and requires decisions plus representative consent before finalization", async () => {
+  const handler = createCompanyFixtureHandler("merge");
+  const base = "/api/v1/companies/77/merge-cases/3";
+  let current = await payload(await request(handler, base));
+  assert.equal(current.actions.canRequest, null);
+  assert.equal(current.actions.canReview, true);
+  assert.equal(current.actions.canFinalize, false);
+  for (const member of current.members) {
+    current = await payload(await request(handler, `${base}/members/${member.sourceMembershipId}/decision`, "POST", {
+      expectedRevision: current.revision, decision: "APPROVE",
+      draft: member.sourcePositionType === "REPRESENTATIVE"
+        ? { representative: true, targetPositionId: null, targetPositionName: null, permissionPreset: "ADMIN", extraPermissionCodes: [] }
+        : { representative: false, targetPositionId: null, targetPositionName: member.sourcePositionName, permissionPreset: "VIEWER", extraPermissionCodes: [] },
+    }));
+  }
+  current = await payload(await request(handler, `${base}/manual-settings/decision`, "POST", { expectedRevision: current.revision, decision: "TRANSFER" }));
+  assert.equal(current.actions.representativeApprovalState, "REQUIRED");
+  assert.equal(current.actions.canFinalize, false);
+  assert.equal((await request(handler, `${base}/finalization`, "POST", { expectedRevision: current.revision })).status, 409);
+  current = await payload(await request(handler, `${base}/representative-approval`, "POST", { expectedRevision: current.revision }));
+  assert.equal(current.actions.canFinalize, true);
+  current = await payload(await request(handler, `${base}/finalization`, "POST", { expectedRevision: current.revision }));
+  assert.equal(current.status, "FINALIZED");
+  assert.equal(current.actions.canReview, false);
+  assert.equal(current.actions.canFinalize, false);
+  const source = await payload(await request(createCompanyFixtureHandler("merge-source"), base));
+  assert.equal(source.sourceCompanyId, 77);
+  assert.equal(source.actions.canRequest, false);
+  assert.equal(source.actions.canReview, null);
+});
+
+test("company fixture exposes real response fields and preserves large amount text", async () => {
+  const handler = createCompanyFixtureHandler("company-large-amount");
+  const permissions = await payload(await request(handler, "/api/v1/companies/77/memberships/me"));
+  assert.ok(permissions.permissionCodes.includes("COMPANY_INFORMATION_CHANGE_REVIEW"));
+  const data = await payload(await request(handler, "/api/v1/companies/77/construction-capability-assessments"));
+  assert.equal(data.industries[0].assessments[0].amountKrw, "99999999999999999999");
+});
+test("fixture proposals update the displayed profile and reject stale decisions", async () => {
+  const handler = createCompanyFixtureHandler("company-updates");
+  const path = "/api/v1/companies/77/profile-change-proposals/profile-proposal/decisions";
+  const command = { items: [{ itemId: "amount-change", expectedVersion: 1, decision: "ACCEPT" }] };
+  assert.equal((await request(handler, path, "POST", command)).status, 200);
+  const current = await payload(await request(handler, "/api/v1/companies/77/construction-capability-assessments"));
+  assert.equal(current.industries[0].assessments[0].amountKrw, 3890000000);
+  assert.equal(current.industries[0].assessments[0].assessmentYear, 2026);
+  assert.equal(current.industries[0].assessments[0].representativeLicense, true);
+  const stale = await request(handler, path, "POST", command);
+  assert.equal(stale.status, 409);
+  assert.equal((await payload(stale)).proposal.items[0].version, 2);
+});
+test("fixture state is isolated per session and unknown routes do not succeed", async () => {
+  const a = createCompanyFixtureHandler("company-profile"), b = createCompanyFixtureHandler("company-profile");
+  await request(a, "/api/v1/companies/77/contact-information", "PATCH", { telephoneNumber: "010-0000-0000" });
+  assert.equal((await payload(await request(b, "/api/v1/companies/77"))).telephoneNumber, "042-475-7731");
+  assert.equal(await request(a, "/api/v1/companies/77/unsupported", "POST", {}), null);
+  assert.equal(await request(a, "/api/v1/accounts/42", "DELETE"), null);
+});
+test("fixture replacement session replays the same idempotency key and completes", async () => {
+  const handler = createCompanyFixtureHandler("document-detail"), base = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+  const metadata = { replacesVersionId: companyFixtureIds.versionId, originalFilename: "new.pdf", contentType: "application/pdf", sizeBytes: 1024 };
+  const headers = { "Idempotency-Key": "replace-one" };
+  const first = await payload(await request(handler, `${base}/versions`, "POST", metadata, headers));
+  const repeated = await payload(await request(handler, `${base}/versions`, "POST", metadata, headers));
+  assert.deepEqual(repeated, first);
+  await request(handler, `${base}/versions/${first.versionId}/upload-completions`, "POST", {});
+  const document = await payload(await request(handler, base));
+  assert.equal(document.filename, "new.pdf");assert.equal(document.status, "VERIFIED");assert.equal(document.versionNumber, 2);
+});
+test("fixture number connection retains stable industry ID and registration returns actual fields", async () => {
+  const handler = createCompanyFixtureHandler("onboarding-number");
+  assert.equal((await request(handler, "/api/v1/account-business-connections/current")).status, 404);
+  const connection = await payload(await request(handler, "/api/v1/account-business-connections", "POST", { businessNumber: "1234567890" }));
+  assert.equal(connection.primaryIndustry.industryId, 8);
+  const result = await payload(await request(handler, "/api/v1/unverified-company-registrations", "POST", { connectionId: connection.connectionId, representative: false, positionName: "이사", preferredBidNoticeAmountRange: "ANY" }));
+  assert.equal(result.companyId, 77);assert.equal(result.role, "ADMIN");assert.equal(result.positionName, "이사");
+});
+test("fixture invitation mismatch returns an error and acceptance is explicit", async () => {
+  const wrong = createCompanyFixtureHandler("onboarding-invitation-wrong-account");
+  assert.equal((await request(wrong, "/api/v1/company-membership-invitations/resume", "POST")).status, 403);
+  const handler = createCompanyFixtureHandler("onboarding-invitation");
+  assert.equal((await payload(await request(handler, "/api/v1/company-membership-invitations/resume", "POST"))).canAccept, true);
+  await request(handler, "/api/v1/company-membership-invitations/acceptance", "POST", { expectedVersion: 1 });
+  assert.equal((await payload(await request(handler, "/api/v1/company-membership-invitations/resume", "POST"))).canAccept, false);
+});
+test("fixture merge cannot finalize while member or company-information review is pending", async () => {
+  const handler = createCompanyFixtureHandler("merge");
+  const response = await request(handler, "/api/v1/companies/77/merge-cases/3/finalization", "POST", { expectedRevision: 1 });
+  assert.equal(response.status, 409);assert.equal((await response.json()).code, "REVIEW_INCOMPLETE");
+});
+
+
+test("document replacement candidate retains the old current until completion and versions stay distinct", async () => {
+  const handler = createCompanyFixtureHandler("document-detail"), base = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+  let currentId = companyFixtureIds.versionId;
+  for (const versionNumber of [2, 3]) {
+    const next = await payload(await request(handler, `${base}/versions`, "POST", { replacesVersionId: currentId, originalFilename: `v${versionNumber}.pdf`, contentType: "application/pdf", sizeBytes: 1024 }, { "Idempotency-Key": `replace-${versionNumber}` }));
+    let versions = await payload(await request(handler, `${base}/versions`));
+    assert.equal(versions.find(v => v.current).versionId, currentId);
+    assert.equal(versions[0].current, false);
+    assert.equal(versions[0].status, "UPLOAD_READY");
+    await request(handler, `${base}/versions/${next.versionId}/upload-completions`, "POST", {});
+    versions = await payload(await request(handler, `${base}/versions`));
+    assert.equal(versions.filter(v => v.current).length, 1);
+    assert.equal(versions[0].versionNumber, versionNumber);
+    assert.equal(new Set(versions.map(v => v.versionId)).size, versionNumber);
+    currentId = next.versionId;
+  }
+});
+
+test("document delete failure preserves the record; retry removes it without inventing company de-verification", async () => {
+  const handler = createCompanyFixtureHandler("document-delete-error"), base = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+  assert.equal((await request(handler, base, "DELETE")).status, 500);
+  assert.equal((await request(handler, base)).status, 200);
+  assert.equal((await request(handler, base, "DELETE")).status, 200);
+  assert.equal((await request(handler, base)).status, 404);
+  assert.equal((await request(handler, `${base}/versions`)).status, 404);
+  const list = await payload(await request(handler, "/api/v1/companies/77/documents?page=0&size=20"));
+  assert.equal(list.totalElements, 0);
+  assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "VERIFIED");
+  assert.equal((await request(createCompanyFixtureHandler("document-detail"), base)).status, 200);
+});
+
+test("document tickets separate inline preview from attachment download and reject a deleted document", async () => {
+  const handler = createCompanyFixtureHandler("document-detail");
+  const base = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+  const path = `${base}/versions/${companyFixtureIds.versionId}/access-tickets`;
+  const preview = await payload(await request(handler, path, "POST", { purpose: "PREVIEW" }));
+  const download = await payload(await request(handler, path, "POST", { purpose: "DOWNLOAD" }));
+  assert.equal(preview.url, "/fixtures/company-certificate.pdf");
+  assert.equal(download.url, "/fixtures/company-certificate/download");
+  await request(handler, base, "DELETE");
+  assert.equal((await request(handler, path, "POST", { purpose: "DOWNLOAD" })).status, 404);
+});
+
+test("onboarding upload fixtures distinguish scanning, verification and confirmation with backend fields", async () => {
+  for (const [scenario, status] of [
+    ["onboarding-document-ocr", "OCR_PROCESSING"],
+    ["onboarding-document-verification", "VERIFICATION_PENDING"],
+    ["onboarding-document", "COMPANY_CONFIRMATION_REQUIRED"],
+  ]) {
+    const handler = createCompanyFixtureHandler(scenario);
+    const session = await payload(await request(handler, "/api/v1/company-documents", "POST", {
+      documentType: "BUSINESS_REGISTRATION", originalFilename: "certificate.pdf",
+      contentType: "application/pdf", sizeBytes: 60486, sha256: "a".repeat(64),
+    }));
+    const base = `/api/v1/company-documents/${session.documentId}`;
+    assert.equal((await payload(await request(handler, base))).status, "UPLOAD_READY");
+    assert.equal((await request(handler, session.upload.url, "PUT")).status, 200);
+    await request(handler, `${base}/versions/${session.versionId}/upload-completions`, "POST", {});
+    const current = await payload(await request(handler, base));
+    assert.equal(current.status, status);
+    assert.equal(current.filename, "certificate.pdf");
+    assert.equal(current.sizeBytes, 60486);
+    assert.equal(typeof current.extractedFields.companyName, "string");
+    assert.equal(typeof current.extractedFields.businessAddress, "string");
+    if (status === "COMPANY_CONFIRMATION_REQUIRED") {
+      const proposal = await payload(await request(handler, `/api/v1/company-registration-proposals/${current.proposalId}`));
+      assert.equal(proposal.companyName, current.extractedFields.companyName);
+      assert.deepEqual(proposal.publicInformationComparison, { source: "NARA_COMPANY", companyNameDiffers: false, businessAddressDiffers: false });
+    }
+  }
+});
+
+
+test("position fixture enforces system, membership use, and expectedVersion before deletion", async () => {
+  const handler = createCompanyFixtureHandler("team"), base = "/api/v1/companies/77/positions";
+  for (const [id, version, code] of [[1, 1, "CP003"], [2, 1, "CP004"], [3, 9, "CP005"]]) {
+    const response = await request(handler, `${base}/${id}?expectedVersion=${version}`, "DELETE");
+    assert.equal(response.status, 409); assert.equal((await response.json()).code, code);
+  }
+  assert.equal((await payload(await request(handler, base))).length, 3);
+  assert.equal((await request(handler, `${base}/3?expectedVersion=1`, "DELETE")).status, 200);
+  assert.equal((await payload(await request(handler, base))).some(p => p.id === 3), false);
+});
+test("position conflict scenario requires reconfirmation with the updated name and version", async () => {
+  const handler = createCompanyFixtureHandler("team-position-conflict"), base = "/api/v1/companies/77/positions";
+  const conflict = await request(handler, `${base}/3?expectedVersion=1`, "DELETE");
+  assert.equal((await conflict.json()).code, "CP005");
+  const current = (await payload(await request(handler, base))).find(p => p.id === 3);
+  assert.equal(current.name, "상무"); assert.equal(current.version, 2);
+  assert.equal((await request(handler, `${base}/3?expectedVersion=1`, "DELETE")).status, 409);
+  assert.equal((await request(handler, `${base}/3?expectedVersion=2`, "DELETE")).status, 200);
+});
+
+
+test("unverified company scenarios retain their company status when combined with bid UI states", async()=>{
+  for(const scenario of ["company-unverified","company-unverified-inactive","goods-unverified"]){
+    const data=await payload(await request(createCompanyFixtureHandler(scenario),"/api/v1/companies/77"));
+    assert.equal(data.verificationStatus,"UNVERIFIED");
+  }
+});

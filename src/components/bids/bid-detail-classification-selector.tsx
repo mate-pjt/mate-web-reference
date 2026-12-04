@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
 
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 

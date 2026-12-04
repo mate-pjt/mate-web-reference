@@ -125,6 +125,7 @@ test("RESULT requires a published result and preserves its actual source values"
         plannedOpenAt: "2026-08-30T11:00:00+09:00",
         actualOpenAt: "2026-08-30T11:07:00+09:00",
         winnerName: "주식회사 메이트",
+        openingFirstPlace: { companyName: "1순위 회사", bidRate: null },
         successfulBidAmount: 123456789,
         successfulBidRate: 87.4321,
         participantCount: 17,
@@ -137,6 +138,9 @@ test("RESULT requires a published result and preserves its actual source values"
   assert.equal(mapped.items[0].resultSummary.plannedOpenAt, "2026-08-30T11:00:00+09:00");
   assert.equal(mapped.items[0].resultSummary.successfulBidAmount, 123456789);
   assert.equal(mapped.items[0].resultSummary.successfulBidRate, 87.4321);
+  assert.deepEqual(mapped.items[0].resultSummary.openingFirstPlace, { companyName: "1순위 회사", bidRate: null });
+  const noFirst = { ...published, resultSummary: { ...published.resultSummary, openingFirstPlace: null } };
+  assert.equal(mapPublicBidListResponse(page([noFirst]), "RESULT").items[0].resultSummary.openingFirstPlace, null);
 
   assert.throws(
     () => mapPublicBidListResponse(page([item(published.row, { resultSummary: null })]), "RESULT"),

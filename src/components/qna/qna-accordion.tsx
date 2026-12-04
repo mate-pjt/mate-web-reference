@@ -1,18 +1,21 @@
+import Link from "@/components/ui/fixture-link";
 import { Fragment } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/figma-image";
 
 import { DownArrowIcon, UpArrowIcon } from "@/components/icons";
 import type { QnaItem, QnaTextSegment } from "@/types/qna";
 
 type QnaAccordionProps = {
   readonly items: readonly QnaItem[];
+  readonly initialOpen?: boolean;
+  readonly preview?: boolean;
 };
 
-export function QnaAccordion({ items }: QnaAccordionProps) {
+export function QnaAccordion({ items, initialOpen = false, preview = false }: QnaAccordionProps) {
   return (
     <div className="flex flex-col gap-4">
-      {items.map((item) => (
-        <details className="group" key={item.question}>
+      {items.map((item, itemIndex) => (
+        <details className="group" key={item.question} open={initialOpen}>
           <summary className="flex min-h-20 cursor-pointer list-none items-center justify-between gap-4 rounded-[20px] p-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400 [&::-webkit-details-marker]:hidden">
             <span className="flex min-w-0 items-center gap-4">
               <Image
@@ -23,7 +26,7 @@ export function QnaAccordion({ items }: QnaAccordionProps) {
                 src="/icon/24dp/question.svg"
                 width={32}
               />
-              <span className="type-heading-7 text-grayscale-800">
+              <span className="whitespace-pre-wrap type-heading-7 text-grayscale-900">
                 {item.question}
               </span>
             </span>
@@ -40,19 +43,19 @@ export function QnaAccordion({ items }: QnaAccordionProps) {
             />
           </summary>
 
-          <div className="mt-4 rounded-[20px] bg-grayscale-50 px-6 py-6 lg:pr-[145px]">
-            <div className="type-heading-10 text-grayscale-700">
+          <div className={`mt-4 flex min-h-[73px] items-center rounded-[20px] bg-grayscale-50 px-6 ${itemIndex < 3 ? "py-2" : "py-6"}`}>
+            <div className="type-heading-10 leading-[25px] text-grayscale-800">
               {item.answer.paragraphs.map((paragraph, index) => (
                 <p key={index}>
-                  <QnaText segments={paragraph} />
+                  <QnaText segments={paragraph} preview={preview} />
                 </p>
               ))}
 
               {item.answer.listItems ? (
-                <ul className="mt-5 list-disc space-y-2.5 pl-[26px]">
+                <ul className="mt-[25px] list-disc space-y-2.5 pl-[26px]">
                   {item.answer.listItems.map((listItem, index) => (
                     <li key={index}>
-                      <QnaText segments={listItem} />
+                      <QnaText segments={listItem} preview={preview} />
                     </li>
                   ))}
                 </ul>
@@ -67,9 +70,10 @@ export function QnaAccordion({ items }: QnaAccordionProps) {
 
 type QnaTextProps = {
   readonly segments: readonly QnaTextSegment[];
+  readonly preview?: boolean;
 };
 
-function QnaText({ segments }: QnaTextProps) {
+function QnaText({ segments, preview }: QnaTextProps) {
   return segments.map((segment, index) => {
     const className = [
       segment.emphasis ? "font-bold" : "",
@@ -80,7 +84,7 @@ function QnaText({ segments }: QnaTextProps) {
 
     return (
       <Fragment key={`${segment.text}-${index}`}>
-        {className ? <span className={className}>{segment.text}</span> : segment.text}
+        {segment.underline && segment.text.includes("알림 설정") ? <Link className={className} href={preview ? "/preview/my/settings/notifications" : "/my/settings/notifications"}>{segment.text}</Link> : className ? <span className={className}>{segment.text}</span> : segment.text}
       </Fragment>
     );
   });

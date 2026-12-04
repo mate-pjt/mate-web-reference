@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useRouter } from "@/lib/fixture-aware-router";
 
 import { Select } from "@/components/ui/select";
 import {
@@ -25,6 +26,8 @@ import {
   serializePublicBidListUrlState,
 } from "@/features/bids/personal-filter-state";
 import { usePersonalBidFilter } from "@/features/bids/use-personal-bid-filter";
+import { buildPublicBidListQuery } from "@/features/bids/personal-filter-state";
+import { serializePublicBidListQuery } from "@/data/bids/query";
 
 import { BidFilterToolbar } from "./bid-filter-toolbar";
 import { BidListEmpty } from "./bid-list-empty";
@@ -54,9 +57,13 @@ export function BidListClient({
   regionError,
   regions,
 }: BidListClientProps) {
+  const [searchActive, setSearchActive] = useState(false);
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const currentSearch = searchParams.toString();
+  const matched = searchParams.get("matched") === "1";
+  const [importedFilter, setImportedFilter] = useState<string>();
   const { controller, state } = usePersonalBidFilter({
     initialQuery,
     initialResult,
@@ -67,7 +74,7 @@ export function BidListClient({
     state.committed,
   );
   const copy = publicBidViewCopy(state.urlState.view);
-  const listHref = hrefFor(pathname, state.listUrlState);
+  const listHref = hrefFor(pathname, state.listUrlState, matched);
   const interaction = resolveBidFilterInteraction(state);
   const totalPages = Math.max(1, state.listResult.totalPages);
 
@@ -79,15 +86,18 @@ export function BidListClient({
     void controller.setUrlState(next);
   }, [controller, currentSearch]);
 
-  async function navigate(next: PublicBidListUrlState) {
-    window.history.pushState(null, "", hrefFor(pathname, next));
+  async function navigate(next: PublicBidListUrlState, nextMatched = matched) {
+    try { serializePublicBidListQuery(buildPublicBidListQuery(next, state.committed)); }
+    catch { await controller.setUrlState(next); return; }
+    window.history.pushState(null, "", hrefFor(pathname, next, nextMatched));
     await controller.setUrlState(next);
   }
 
   function updateUrl(
     updates: Partial<Pick<PublicBidListUrlState, "view" | "sort" | "keyword" | "page" | "size">>,
+    nextMatched = matched,
   ) {
-    return navigate({ ...state.urlState, ...updates });
+    return navigate({ ...state.urlState, ...updates }, nextMatched);
   }
 
   async function saveFilter(draft: PersonalBidNoticeFilterValues) {
@@ -110,11 +120,18 @@ export function BidListClient({
   async function resetFilter(clearKeyword = false) {
     if (interaction.persistsPersonalFilter) {
       const succeeded = await controller.reset(clearKeyword);
-      if (succeeded) replaceUrl(pathname, controller.getState().urlState);
+      if (succeeded) {
+        const current = controller.getState().urlState;
+        if (current.successfulBidAmountMin !== undefined || current.successfulBidAmountMax !== undefined) {
+          await navigate({ ...current, successfulBidAmountMin: undefined, successfulBidAmountMax: undefined });
+        } else replaceUrl(pathname, current);
+      }
       return;
     }
     await navigate({
       ...state.urlState,
+      successfulBidAmountMin: undefined,
+      successfulBidAmountMax: undefined,
       keyword: clearKeyword ? undefined : state.urlState.keyword,
       page: 1,
       explicitFilter: {
@@ -138,30 +155,38 @@ export function BidListClient({
       <section className="w-full">
         <div className="p-2">
           <BidViewSelector
+            matched={matched}
+            onMatchedSelect={() => {
+              if (state.sessionStatus !== "authenticated") { router.push("/auth?returnTo=" + encodeURIComponent("/bids?matched=1")); return; }
+              void navigate({ ...state.urlState, view: "ALL", sort: defaultPublicBidListSort("ALL"), keyword: undefined, page: 1, explicitFilter: emptyExplicitPersonalBidNoticeFilter() }, true);
+            }}
             onValueChange={(view) => void updateUrl({
               view,
               sort: defaultPublicBidListSort(view),
               page: 1,
-            })}
+            }, false)}
             value={state.urlState.view}
           />
-          <p className="mt-2 text-grayscale-600 type-heading-10">
-            {copy.description}
+          <p className="mt-[10px] text-lg font-medium leading-[25px] text-grayscale-600">
+            전국의 모든 입찰공고를 한눈에, 사장님께 꼭 필요한 정보만 골라 정리했어요!
           </p>
         </div>
 
-        <div className="mt-[18px]">
+        <div className={`mt-4 ${searchActive ? "opacity-40" : ""} ${matched ? "invisible" : ""}`}>
           <BidFilterToolbar
-            canImportCompany={canShowCompanyFilterImport(state)}
+            canImportCompany={canShowCompanyFilterImport(state) && importedFilter !== JSON.stringify(filter)}
             disabled={interaction.inputDisabled}
             errorMessage={errorMessage}
             filter={filter}
             onImportCompany={async () => {
               const succeeded = await controller.importCompany();
-              if (succeeded) replaceUrl(pathname, controller.getState().urlState);
+              if (succeeded) { const latest = controller.getState(); setImportedFilter(JSON.stringify(mergePersonalFilter(latest.urlState.explicitFilter, latest.committed))); replaceUrl(pathname, latest.urlState); }
             }}
             onResetAll={resetFilter}
             onSave={saveFilter}
+            resultAmountMin={state.urlState.successfulBidAmountMin}
+            resultAmountMax={state.urlState.successfulBidAmountMax}
+            onSaveResultAmount={async (min, max) => { await navigate({ ...state.urlState, successfulBidAmountMin: min ?? undefined, successfulBidAmountMax: max ?? undefined, page: 1 }); return true; }}
             pendingLabel={statusMessage}
             persistsPersonalFilter={interaction.persistsPersonalFilter}
             regions={regions}
@@ -182,8 +207,9 @@ export function BidListClient({
           </div>
         )}
 
-        <div className="mt-8 flex flex-wrap items-center justify-end gap-2">
+        <div className={`mt-8 flex flex-wrap items-center justify-end gap-2 ${matched ? "invisible" : ""}`}>
           <BidListSearch
+            onActiveChange={setSearchActive}
             initialValue={state.urlState.keyword ?? ""}
             key={state.urlState.keyword ?? ""}
             onSearch={(keyword) => void updateUrl({
@@ -193,6 +219,7 @@ export function BidListClient({
             placeholder={copy.searchPlaceholder}
           />
           <Select
+            className={searchActive ? "opacity-40" : ""}
             align="right"
             ariaLabel="페이지당 공고 수"
             boxClassName="w-[107px] justify-between"
@@ -223,9 +250,15 @@ export function BidListClient({
 
         <div
           aria-busy={state.listStatus === "loading"}
-          className={`mt-6 transition-opacity ${state.listStatus === "loading" ? "opacity-60" : "opacity-100"}`}
+          className={`mt-6 transition-opacity ${searchActive ? "opacity-40" : state.listStatus === "loading" ? "opacity-60" : "opacity-100"}`}
         >
-          {state.listResult.items.length > 0 ? (
+          {matched && state.sessionStatus !== "authenticated" ? (
+            <div className="min-h-[600px] py-40 text-center">
+              {state.sessionStatus === "loading" ? <p role="status">로그인 상태를 확인하고 있어요.</p> : <><p className="mb-4 text-lg font-bold">로그인하고 맞춤 입찰공고를 확인해 보세요.</p><button type="button" className="rounded-xl bg-primary-400 px-6 py-3 font-semibold text-white" onClick={() => router.push("/auth?returnTo=" + encodeURIComponent("/bids?matched=1"))}>로그인하기</button></>}
+            </div>
+          ) : matched && state.personalStatus !== "ready" ? (
+            <div className="min-h-[600px] py-40 text-center" role="status">{state.personalStatus === "error" ? "맞춤 필터를 불러온 뒤 공고를 확인할 수 있어요." : "내 맞춤 필터를 불러오고 있어요."}</div>
+          ) : state.listResult.items.length > 0 ? (
             <BidListTable
               bids={state.listResult.items}
               listHref={listHref}
@@ -235,6 +268,7 @@ export function BidListClient({
               totalPages={totalPages}
               totalResults={state.listResult.totalCount}
               view={state.listView}
+              showPagination={totalPages > 1}
             />
           ) : (
             <BidListEmpty />
@@ -245,13 +279,19 @@ export function BidListClient({
   );
 }
 
-function hrefFor(pathname: string, state: PublicBidListUrlState): string {
-  const params = serializePublicBidListUrlState(state).toString();
+function hrefFor(pathname: string, state: PublicBidListUrlState, matched = false): string {
+  const values = serializePublicBidListUrlState(state);
+  if (matched) values.set("matched", "1");
+  if (pathname.startsWith("/preview/live/") && typeof window !== "undefined") {
+    const scenario = new URLSearchParams(window.location.search).get("state");
+    if (scenario) values.set("state", scenario);
+  }
+  const params = values.toString();
   return params ? `${pathname}?${params}` : pathname;
 }
 
 function replaceUrl(pathname: string, state: PublicBidListUrlState) {
-  const next = hrefFor(pathname, state);
+  const next = hrefFor(pathname, state, new URLSearchParams(window.location.search).get("matched") === "1");
   const current = `${window.location.pathname}${window.location.search}`;
   if (current !== next) window.history.replaceState(null, "", next);
 }

@@ -8,6 +8,8 @@ import { createServer } from "vite";
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 let resolveAlarmContent;
 let companyMergeNotificationPath;
+let bidNotificationPath;
+let adminNotificationPath;
 let membershipChangeNotificationPath;
 let vite;
 
@@ -18,7 +20,7 @@ before(async () => {
     logLevel: "silent",
     server: { middlewareMode: true },
   });
-  ({ resolveAlarmContent, companyMergeNotificationPath, membershipChangeNotificationPath } = await vite.ssrLoadModule("/src/components/alarms/alarm-list-item.tsx"));
+  ({ resolveAlarmContent, companyMergeNotificationPath, membershipChangeNotificationPath, bidNotificationPath, adminNotificationPath } = await vite.ssrLoadModule("/src/components/alarms/alarm-list-item.tsx"));
 });
 
 after(async () => {
@@ -64,8 +66,8 @@ test("company merge notifications use their snapshots and tolerate legacy rows w
   assert.deepEqual(
     resolveAlarmContent({ ...baseNotification, type: "COMPANY_MERGE_CLEANUP_STARTED" }),
     {
-      label: "회사 소식",
-      lines: ["회사와 관련된 새로운 소식이 있습니다.", "회사 관리 화면에서 확인해 주세요."],
+      label: "메이트 소식",
+      lines: ["새로운 소식이 있습니다.", "알림의 안내를 확인해 주세요."],
     },
   );
 });
@@ -85,4 +87,20 @@ test("member consent notification links only the matching authenticated history 
   const notification = { ...baseNotification, type: "COMPANY_MEMBERSHIP_CHANGE_REQUEST_RECEIVED", resourceId: 31, actionPath: "/my/team/change-requests/31" };
   assert.equal(membershipChangeNotificationPath(notification), notification.actionPath);
   for (const actionPath of ["https://other.test/my/team/change-requests/31", "//other.test", "/my/team/change-requests/32", "/my/team/change-requests/31?redirect=bad", null]) assert.equal(membershipChangeNotificationPath({ ...notification, actionPath }), null);
+});
+
+test("backend bid action paths open the matching current bid route", () => {
+  for (const type of ["BID_NOTICE_CORRECTED", "BID_NOTICE_REANNOUNCED", "BID_NOTICE_DEADLINE_REMINDER", "BID_NOTICE_RESULT_COMPLETED"]) {
+    assert.equal(bidNotificationPath({ ...baseNotification, type, actionPath: "/bid-notices/10" }), "/bids/10");
+    assert.equal(bidNotificationPath({ ...baseNotification, type, actionPath: "/bids/10" }), "/bids/10");
+    for (const actionPath of ["/bid-notices/11", "/bid-notices/10?next=x", "//evil.test/bid-notices/10", "/bid-notices/9007199254740992"]) assert.equal(bidNotificationPath({ ...baseNotification, type, actionPath }), null);
+  }
+});
+
+test("admin notifications retain content and only link supported internal routes", () => {
+  const notification = { ...baseNotification, type: "ADMIN_DIRECT_NOTIFICATION", title: "메이트 안내", body: "알림 본문", actionPath: "/news/company-merge" };
+  assert.equal(adminNotificationPath(notification), "/news/company-merge");
+  assert.deepEqual(resolveAlarmContent(notification), { label: "메이트 안내", lines: ["알림 본문"] });
+  assert.equal(adminNotificationPath({ ...notification, actionPath: "/bids/99?tab=detail" }), "/bids/99?tab=detail");
+  for (const actionPath of ["https://evil.test", "//evil.test", "/%2fevil.test", "/%25252fevil.test", "/%255cevil.test", "/api/private", "/notices", "/auth/callback", "/preview/alarms", "/bids/9007199254740992", "/bids\\evil", "/bids\n"]) assert.equal(adminNotificationPath({ ...notification, actionPath }), null, actionPath);
 });

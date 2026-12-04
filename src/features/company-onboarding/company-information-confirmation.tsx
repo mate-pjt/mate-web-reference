@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/ui/figma-image";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 
@@ -14,6 +14,7 @@ export type CompanyInformationView = {
 };
 
 export function CompanyInformationConfirmation({
+  browseHref = "/bids",
   basicInformationSourceLabel,
   company,
   differenceNotice,
@@ -28,7 +29,10 @@ export function CompanyInformationConfirmation({
   confirmDisabled = false,
   confirmLabel = "다음",
   submitting = false,
+  registrationStep = false,
+  hideActions = false,
 }: {
+  readonly browseHref?: string;
   readonly basicInformationSourceLabel?: string;
   readonly company: CompanyInformationView;
   readonly differenceNotice?: string | null;
@@ -43,38 +47,40 @@ export function CompanyInformationConfirmation({
   readonly confirmDisabled?: boolean;
   readonly confirmLabel?: string;
   readonly submitting?: boolean;
+  readonly registrationStep?: boolean;
+  readonly hideActions?: boolean;
 }) {
   return (
     <div>
-      <div className="rounded-2xl bg-grayscale-50 p-6">
-        {basicInformationSourceLabel ? (
+      <div className="rounded-2xl bg-grayscale-50 p-6" title={registrationStep ? [basicInformationSourceLabel, description].filter(Boolean).join(" · ") : undefined}>
+        {basicInformationSourceLabel && !registrationStep ? (
           <p className="mb-4 type-caption-1 text-primary-500">{basicInformationSourceLabel}</p>
         ) : null}
-        <div className="inline-flex items-center gap-2 rounded-lg bg-grayscale-800 px-4 py-2 type-body-2 text-white">
-          <Image aria-hidden alt="" className="brightness-0 invert" height={20} src="/icon/24dp/company.svg" width={20} />
+        <div className="inline-flex items-center gap-2 rounded-lg bg-grayscale-900 px-3 py-2 text-base font-semibold leading-[22px] text-white">
+          <Image aria-hidden alt="" unoptimized height={24} src="/icon/24dp/company.svg" width={24} />
           {company.companyName ?? "회사명 미제공"}
         </div>
-        <dl className="mt-5 grid grid-cols-2 gap-x-10 gap-y-5">
+        <dl className="mt-4 grid grid-cols-2 gap-x-[47px] gap-y-4">
           <Information label="대표자명" value={company.representativeName} />
           <Information label="사업자등록번호" value={formatBusinessNumber(company.businessNumber)} />
           {showEnrichmentFields ? <Information label="주력업종" value={company.primaryIndustryName} /> : null}
           <Information label="주소" value={company.address} />
           {showEnrichmentFields ? <Information label="전화번호" value={company.telephoneNumber} /> : null}
-          <Information label="개업일" value={company.openingDate} />
+          <Information label="설립일" value={company.openingDate?.match(/^\d{4}-\d{2}/) ? `${company.openingDate.slice(0, 4)}년 ${Number(company.openingDate.slice(5, 7))}월 설립` : company.openingDate} />
           {company.issueDate !== undefined ? (
             <Information label="증명 발급일" value={company.issueDate} />
           ) : null}
         </dl>
       </div>
 
-      {description ? <p className="mt-4 type-body-8 text-grayscale-600">{description}</p> : null}
+      {description && !registrationStep ? <p className="mt-4 type-body-8 text-grayscale-600">{description}</p> : null}
       {differenceNotice ? (
         <p className="mt-4 rounded-xl bg-primary-100 px-5 py-4 type-body-8 text-primary-800" role="status">
           {differenceNotice}
         </p>
       ) : null}
 
-      <div className={`mt-6 grid gap-3 ${showAlternative ? "grid-cols-3" : "grid-cols-2"}`}>
+      {hideActions ? null : registrationStep ? <Button className="mt-[30px] h-16 w-full rounded-2xl" disabled={confirmDisabled || submitting} onClick={onConfirm} size="lg">{submitting ? "처리 중..." : confirmLabel}</Button> : <><div className={`mt-6 grid gap-3 ${showAlternative ? "grid-cols-3" : "grid-cols-2"}`}>
         {onReupload ? (
           <Button onClick={onReupload} size="lg" variant="secondary">{reuploadLabel}</Button>
         ) : (
@@ -91,9 +97,10 @@ export function CompanyInformationConfirmation({
           {submitting ? "처리 중..." : confirmLabel}
         </Button>
       </div>
-      <ButtonLink className="mt-3 w-full" href="/bids" size="lg" variant="text_gray">
+      <ButtonLink className="mt-3 w-full" href={browseHref} size="lg" variant="text_gray">
         회사 등록 없이 입찰공고 둘러보기
       </ButtonLink>
+      </>}
     </div>
   );
 }
@@ -101,8 +108,8 @@ export function CompanyInformationConfirmation({
 function Information({ label, value }: { readonly label: string; readonly value: string | null }) {
   return (
     <div>
-      <dt className="type-body-8 text-grayscale-600">{label}</dt>
-      <dd className="mt-1 type-body-2 text-grayscale-800">{value?.trim() || "미제공"}</dd>
+      <dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt>
+      <dd className="mt-1 text-base font-semibold leading-[22px] text-grayscale-900">{value?.trim() || "미제공"}</dd>
     </div>
   );
 }

@@ -1,36 +1,29 @@
 "use client";
-
-import { useRouter } from "next/navigation";
-
-import { TabMenu } from "@/components/ui/tab-menu";
+import { useEffect, useState } from "react";
+import { getCompanyMembers } from "@/data/company-team/client";
+import Link from "@/components/ui/fixture-link";
+import Image from "@/components/ui/figma-image";
+import { FigmaPageHeading } from "@/components/ui/figma-page";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
-
 export type TeamSection = "members" | "requests" | "positions" | "changes";
-
-const routes: Readonly<Record<TeamSection, string>> = {
-  members: "/my/team",
-  requests: "/my/team/requests",
-  positions: "/my/team/positions",
-  changes: "/my/team/change-requests",
-};
-
 const items = [
-  { value: "members", label: "팀원", permission: "COMPANY_MEMBER_LIST_VIEW" },
-  { value: "requests", label: "소속 신청", permission: "COMPANY_MEMBERSHIP_REQUEST_REVIEW" },
-  { value: "positions", label: "직급 관리", permission: "COMPANY_POSITION_MANAGE" },
+  { value: "members", label: "팀원", href: "/my/team", icon: "/icon/figma/society.png", permission: "COMPANY_MEMBER_LIST_VIEW" },
+  { value: "requests", label: "팀원 신청", href: "/my/team/requests", icon: "/icon/figma/team-person.png", permission: "COMPANY_MEMBERSHIP_REQUEST_REVIEW" },
+  { value: "positions", label: "직급 관리", href: "/my/team/positions", icon: "/icon/24dp/career.svg", permission: "COMPANY_POSITION_MANAGE" },
 ];
-
 export function TeamSectionTabs({ current }: { readonly current: TeamSection }) {
-  const router = useRouter();
-  const { hasPermission } = useCompanyTeamSession();
-  const visibleItems = [...items.filter((item) => hasPermission(item.permission)), { value: "changes", label: "변경 요청" }];
-  return (
-    <TabMenu
-      ariaLabel="팀 관리 메뉴"
-      className="mb-8 w-full"
-      items={visibleItems}
-      onValueChange={(value) => router.push(routes[value as TeamSection])}
-      value={current}
-    />
-  );
+  const { hasPermission, accountId, companyId, accessToken } = useCompanyTeamSession();
+  const canViewMembers = hasPermission("COMPANY_MEMBER_LIST_VIEW");
+  const scope = `${accountId}:${companyId}:${accessToken}`;
+  const [memberCount, setMemberCount] = useState<{ scope: string; total: number } | null>(null);
+  useEffect(() => {
+    if (!canViewMembers) return;
+    let active = true;
+    void getCompanyMembers(accessToken, companyId, 0, 1).then(page => {
+      if (active) setMemberCount({ scope, total: page.totalElements });
+    }).catch(() => { if (active) setMemberCount(null); });
+    return () => { active = false; };
+  }, [accessToken, companyId, scope, canViewMembers]);
+  const total = canViewMembers && memberCount?.scope === scope ? memberCount.total : null;
+  return <><FigmaPageHeading title="우리 팀원을 한곳에서 관리해요!" description="팀원의 역활을 확인하고 정보를 편집할 수 있어요." /><nav aria-label="팀 관리 메뉴" className="mb-6 mt-8 flex flex-wrap items-center gap-2">{items.filter(item => hasPermission(item.permission) || (item.value === "requests" && hasPermission("COMPANY_MEMBER_LIST_VIEW"))).map(item => <Link key={item.value} href={item.href} aria-current={current === item.value ? "page" : undefined} className={`flex h-[45px] items-center gap-2 rounded-xl px-[18px] text-lg font-bold leading-[25px] ${current === item.value ? item.value === "members" ? "bg-grayscale-900 text-white" : "bg-grayscale-800 text-white" : "bg-grayscale-50 text-grayscale-800"}`}><Image src={item.icon} width={24} height={24} alt="" />{item.label}{item.value === "members" && total !== null ? ` ${total}` : ""}</Link>)}<Link href="/my/team/change-requests" aria-current={current === "changes" ? "page" : undefined} className="ml-auto text-sm font-semibold text-grayscale-600 underline">변경 요청</Link></nav></>;
 }

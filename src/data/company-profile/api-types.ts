@@ -36,6 +36,7 @@ export type CompanyConstructionCapabilityAssessmentsResponse = {
     readonly industryName: string;
     readonly assessments: readonly {
       readonly assessmentId: string;
+      readonly version: number;
       readonly assessmentSubjectName: string;
       readonly amountKrw: number | string;
       readonly assessmentYear: number | null;
@@ -50,6 +51,7 @@ export type CompanyPublicCertificationsResponse = {
     readonly type: "WOMEN_OWNED" | "DISABLED_OWNED" | "SOCIAL_ENTERPRISE";
     readonly status: "YES" | "NO" | "UNKNOWN";
     readonly snapshotDate: string | null;
+    readonly version: number;
   }[];
 };
 
@@ -71,21 +73,55 @@ export type CompanyProfileEnrichmentRunResponse = {
   readonly totalSteps: number;
   readonly completedSteps: number;
   readonly updatedAt: string;
+  readonly steps: readonly { readonly type: string; readonly status: string; readonly attemptCount: number; readonly nextAttemptAt: string | null; readonly completedAt: string | null }[];
 };
 
 export type CompanyProfileProposalPageResponse = {
   readonly items: readonly {
     readonly proposalId: string;
-    readonly status: "PENDING" | "PARTIALLY_DECIDED" | "DECIDED" | "SUPERSEDED";
+    readonly version: number;
+    readonly status: "PENDING" | "PARTIALLY_DECIDED" | "DECIDED" | "SUPERSEDED" | "INVALIDATED";
     readonly detectedAt: string;
     readonly items: readonly {
       readonly itemId: string;
+      readonly version: number;
+      readonly target: { readonly industryName?: string; readonly assessmentSubjectName?: string; readonly type?: string };
+      readonly beforeValue: ProfileProposalValue | null;
+      readonly afterValue: ProfileProposalValue | null;
       readonly fieldType: "CAPABILITY_AMOUNT" | "PUBLIC_CERTIFICATION" | "INDUSTRY";
-      readonly status: "PENDING" | "ACCEPTED" | "REJECTED" | "SUPERSEDED";
+      readonly status: "PENDING" | "ACCEPTED" | "REJECTED" | "SUPERSEDED" | "INVALIDATED";
     }[];
   }[];
   readonly page: number;
   readonly size: number;
   readonly totalElements: number;
   readonly totalPages: number;
+};
+
+export type ProfileProposalValue = {
+  readonly amountKrw?: number | string;
+  readonly representativeLicense?: boolean | null;
+  readonly assessmentYear?: number | null;
+  readonly status?: string;
+  readonly present?: boolean;
+  readonly industryName?: string | null;
+};
+export type CapabilityAssessment = CompanyConstructionCapabilityAssessmentsResponse["industries"][number]["assessments"][number];
+export type PublicCertification = CompanyPublicCertificationsResponse["items"][number];
+export type ProfileProposal = CompanyProfileProposalPageResponse["items"][number];
+export type CapabilityWrite = { readonly amountKrw: string; readonly assessmentYear: number | null; readonly representativeLicense: boolean | null };
+
+export type CompanyPublicProcurementPerformancesResponse = {
+  readonly fromYear: number;
+  readonly toYear: number;
+  readonly items: readonly {
+    readonly basisYear: number;
+    readonly periodType: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+    readonly constructionContractCount: number | string;
+    readonly constructionContractAmountKrw: number | string;
+    readonly linkSystemName: string;
+    readonly observedAt: string;
+  }[];
 };

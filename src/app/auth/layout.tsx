@@ -1,30 +1,46 @@
+"use client";
+
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { CloseIcon } from "@/components/icons";
+import { CompanyOnboardingNavigation } from "@/features/company-onboarding/company-onboarding-navigation";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="relative flex min-h-dvh flex-1 items-center justify-center overflow-hidden bg-primary-100 px-4 py-24">
-      <div aria-hidden className="absolute -left-32 bottom-[-260px] size-[560px] rounded-full bg-primary-200 blur-3xl" />
-      <div aria-hidden className="absolute -right-40 top-[-280px] size-[560px] rounded-full bg-white blur-3xl" />
+  return <Suspense><AuthLayoutContent>{children}</AuthLayoutContent></Suspense>;
+}
 
+function AuthLayoutContent({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const companyFromMy = pathname.replace(/^\/preview\/live/, "").startsWith("/auth/company") && searchParams.get("entry") === "my";
+  const login = pathname === "/auth" || pathname === "/preview/live/auth";
+  if (companyFromMy) return <div data-company-entry="my" className="relative flex min-h-[calc(100dvh-56px)] flex-1 items-center justify-center bg-white px-4 py-6 [&:has([data-registration-step])]:items-start [&:has([data-registration-step])]:pt-[142px] [&:has([data-company-choice])]:items-start [&:has([data-company-choice])]:pt-[142px] [&:has([data-membership-screen])]:items-start [&:has([data-membership-screen])]:pt-[142px] [&:has([data-membership-status=pending])]:pt-[266px] [&:has([data-membership-status=rejected])]:pt-[202px]">
+    <div className="absolute inset-x-0 top-0 hidden [div[data-company-entry=my]:has([data-membership-status])>&]:block"><CompanyOnboardingNavigation /></div>
+    {children}
+  </div>;
+  return (
+    <div data-company-entry="signup" className="figma-auth-background relative min-h-dvh flex-1">
+      <header className={`flex h-14 items-center justify-between px-6 sm:pl-[68px] ${login ? "sm:pr-[67px]" : "sm:pr-[60px]"}`}>
       <Link
         aria-label="Mate 홈으로 이동"
-        className="absolute left-6 top-6 z-10 flex items-center gap-2 sm:left-12 sm:top-8"
+        className="flex items-center gap-[10px]"
         href="/"
       >
-        <Image alt="" aria-hidden height={24} src="/icon/mate-brand.svg" width={32} />
-        <span className="type-heading-9 text-primary">메이트</span>
+        <Image alt="" aria-hidden height={24} src="/icon/mate-brand.svg" width={31.38} />
+        <span className={`text-[18.46px] font-bold leading-[22px] ${login ? "text-primary-400" : "text-grayscale-900"}`}>메이트</span>
       </Link>
 
       <Link
         aria-label="인증 화면 닫기"
-        className="absolute right-6 top-6 z-10 text-3xl text-grayscale-700 sm:right-12 sm:top-8"
+        className={`grid place-items-center text-grayscale-900 ${login ? "size-6" : "size-8"}`}
         href="/"
       >
-        ×
+        <CloseIcon className={login ? "size-6" : "size-8"} />
       </Link>
-
-      <div className="relative z-10 flex w-full justify-center">{children}</div>
+      </header>
+      <div className="flex min-h-[calc(100dvh-56px)] w-full items-center justify-center px-4 py-6">{children}</div>
     </div>
   );
 }

@@ -92,6 +92,8 @@ export function readPublicBidListUrlState(
     view: view as PublicBidListUrlState["view"],
     sort: sort as PublicBidListSort,
     keyword: params.get("keyword")?.trim() || undefined,
+    successfulBidAmountMin: readResultAmount(params, "successfulBidAmountMin"),
+    successfulBidAmountMax: readResultAmount(params, "successfulBidAmountMax"),
     page,
     size: size as PublicBidListUrlState["size"],
     explicitFilter: { fields, filter },
@@ -132,6 +134,8 @@ export function buildPublicBidListQuery(
     amountType: filter.amountType ?? undefined,
     amountMin: filter.amountMin ?? undefined,
     amountMax: filter.amountMax ?? undefined,
+    successfulBidAmountMin: url.view === "RESULT" ? url.successfulBidAmountMin : undefined,
+    successfulBidAmountMax: url.view === "RESULT" ? url.successfulBidAmountMax : undefined,
     regionOnly: filter.regionOnly,
     jointContract: filter.jointContract,
     page: url.page,
@@ -150,6 +154,8 @@ export function serializePublicBidListUrlState(
   if (url.view !== "ALL") params.set("view", url.view);
   params.set("sort", url.sort);
   if (url.keyword) params.set("keyword", url.keyword);
+  if (url.view === "RESULT" && url.successfulBidAmountMin !== undefined) params.set("successfulBidAmountMin", String(url.successfulBidAmountMin));
+  if (url.view === "RESULT" && url.successfulBidAmountMax !== undefined) params.set("successfulBidAmountMax", String(url.successfulBidAmountMax));
   if (url.page !== 1) params.set("page", String(url.page));
   if (url.size !== 10) params.set("size", String(url.size));
 
@@ -338,6 +344,14 @@ function readPositiveInteger(
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new TypeError(`${field} must be a positive integer`);
   }
+  return value;
+}
+
+function readResultAmount(params: URLSearchParams, name: string): number | undefined {
+  const raw = params.get(name);
+  if (raw === null || raw === "") return undefined;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) throw new TypeError(`${name} must be a non-negative safe integer`);
   return value;
 }
 

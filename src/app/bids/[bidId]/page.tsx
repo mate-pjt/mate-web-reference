@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
 import { notFound, redirect } from "next/navigation";
 
 import { BidDetailClassificationSelector } from "@/components/bids/bid-detail-classification-selector";

@@ -1,0 +1,229 @@
+import type { BidNoticeListApiResponse, BidNoticeSummaryApiResponse, PersonalBidNoticeFilterApiResponse, SavePersonalBidNoticeFilterApiRequest } from "@/data/bids/api-types";
+import type { BidBaseAmountSectionApiResponse, BidPurchaseItemSectionApiResponse, BidResultSectionApiResponse } from "@/data/bids/detail-api-types";
+import type { AlertCategory, BidAlert } from "@/data/bid-alerts/client";
+import { mapPublicBidListResponse } from "@/data/bids/api-mapper";
+import { mapPersonalBidNoticeFilterResponse } from "@/data/bids/api-mapper";
+import { validateBidFilter } from "@/data/bids/filter-validation";
+import { emptyPersonalBidNoticeFilter, readPublicBidListUrlState, buildPublicBidListQuery } from "@/features/bids/personal-filter-state";
+import { previewIndustries, previewRegions, readReferenceBidDetail, readReferenceBids, readReferenceResult } from "@/data/reference-preview/bids";
+import { createFigmaBidSummaryRows, mockFigmaBidListHref } from "./figma-bid-list";
+import { withFigmaDetailValues } from "./figma-bid-detail";
+import { BID_ATTACHMENT_FIXTURE_NAME } from "@/data/reference-preview/bid-attachment-fixture";
+import { readReferenceAlerts } from "@/data/reference-preview/reader";
+
+// Only the explicitly mounted /preview/live boundary imports this module.
+// These synthetic values are API DTOs, never a fallback for an unavailable live API.
+const mockCollected = readReferenceBidDetail().amount.baseAmountCollectionState;
+const mockNow = "2026-10-20T09:00:00+09:00";
+const mockSchedule = {
+  noticePublishedAt: "2026-10-19T09:00:00+09:00",
+  bidQualificationRegistrationDeadlineAt: "2026-10-22T18:00:00+09:00",
+  bidBeginAt: "2026-10-20T10:00:00+09:00",
+  bidCloseAt: "2026-10-23T10:00:00+09:00",
+  openAt: "2026-10-23T11:00:00+09:00",
+};
+const mockRegions = [...previewRegions, { code: "30110", name: "동구", fullName: "대전광역시 동구", parentCode: "30", depth: 2 }];
+const mockCompanyFilter = { ...emptyPersonalBidNoticeFilter(), bidTypes: ["CONSTRUCTION"] as const, regionCodes: ["48"], industryCodes: ["4991"] };
+const ok = (data: unknown) => Response.json({ isSuccess: true, data });
+const fail = (status: number, code: string, message: string) => Response.json({ isSuccess: false, code, message }, { status });
+const has = (scenario: string, name: string) => scenario.toLowerCase().includes(name);
+
+function mockSummaryRows(scenario: string, resultView = has(scenario, "result")): BidNoticeSummaryApiResponse[] {
+  if (has(scenario, "empty")) return [];
+  if (has(scenario, "figma")) return createFigmaBidSummaryRows(resultView);
+  return readReferenceBids().map(row => ({
+    id: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder, noticeName: row.noticeName,
+    bidType: row.bidType, status: has(scenario, "corrected") ? "MODIFIED" : row.status,
+    progressState: resultView ? "RESULT_AVAILABLE" : "OPEN",
+    ...mockSchedule, contractMethod: row.contractMethod, noticeAgencyName: row.noticeAgencyName,
+    demandAgencyName: row.demandAgencyName, budgetAmount: row.budgetAmount, estimatedPrice: row.estimatedPrice,
+    basePrice: row.row.baseAmount, baseAmountPublicationStatus: row.baseAmountPublicationStatus,
+    baseAmountCollectionState: row.baseAmountCollectionState, aValueAcquisitionStatus: row.aValueAcquisitionStatus,
+    lowerBoundRate: row.lowerBoundRate, lowerBoundRateStatus: row.lowerBoundRateStatus,
+    participationRegionStatus: row.participationRegionStatus, participationRegionCount: row.participationRegionCount,
+    participationRegionCollectionState: row.participationRegionCollectionState,
+    participationRegionDisplayName: row.participationRegionDisplayName, participationRegions: row.participationRegions,
+    representativeIndustry: row.representativeIndustry, industryCount: row.industryCount,
+    licenseLimitStatus: row.licenseLimitStatus, licenseLimitCollectionState: row.licenseLimitCollectionState,
+    resultSummary: resultView ? row.resultSummary : null, row: { ...row.row, kind: "CLASSIFICATION", bidClsfcNo: "1" },
+  }));
+}
+
+function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiResponse {
+  let rows = mockSummaryRows(scenario, params.get("view") === "RESULT");
+  const values = (key: string) => params.getAll(key).flatMap(value => value.split(",")).filter(Boolean);
+  const keyword = (params.get("keyword") ?? "").trim().toLowerCase();
+  if (keyword) rows = rows.filter(row => [row.noticeName, row.bidNtceNo, row.noticeAgencyName, ...(params.get("view") === "RESULT" ? [row.resultSummary?.openingFirstPlace?.companyName] : [])].some(value => value?.toLowerCase().includes(keyword)));
+  for (const key of ["bidTypes", "contractMethods", "industryCodes", "regionCodes"] as const) {
+    const selected = values(key);
+    if (selected.length) rows = rows.filter(row => selected.includes(key === "bidTypes" ? row.bidType : key === "contractMethods" ? row.contractMethod ?? "" : key === "industryCodes" ? row.representativeIndustry?.code ?? "" : row.participationRegionDisplayName === "대전광역시" ? "30" : "48"));
+  }
+  const dateField = params.get("view") === "RESULT" ? "openAt" : params.get("dateType") === "BID_BEGIN" ? "bidBeginAt" : params.get("dateType") === "PARTICIPATION_DEADLINE" ? "bidQualificationRegistrationDeadlineAt" : "bidCloseAt";
+  const from = params.get("dateFrom"), to = params.get("dateTo");
+  if (from || to) rows = rows.filter(row => { const value = row[dateField]?.slice(0, 10); return value && (!from || value >= from) && (!to || value <= to); });
+  const amountField = params.get("amountType") === "ESTIMATED_PRICE" ? "estimatedPrice" : "basePrice";
+  if (params.has("amountMin")) rows = rows.filter(row => row[amountField] !== null && row[amountField]! >= Number(params.get("amountMin")));
+  if (params.has("amountMax")) rows = rows.filter(row => row[amountField] !== null && row[amountField]! <= Number(params.get("amountMax")));
+  if (params.has("successfulBidAmountMin")) rows = rows.filter(row => row.resultSummary?.successfulBidAmount != null && row.resultSummary.successfulBidAmount >= Number(params.get("successfulBidAmountMin")));
+  if (params.has("successfulBidAmountMax")) rows = rows.filter(row => row.resultSummary?.successfulBidAmount != null && row.resultSummary.successfulBidAmount <= Number(params.get("successfulBidAmountMax")));
+  // Fixtures use a fixed procurement window. No Date.now-dependent data changes.
+  if (params.get("regionOnly") === "true") rows = rows.filter(row => row.participationRegionCount === 1);
+  if (params.get("jointContract") && params.get("jointContract") !== "ALL") rows = [];
+  const page = Math.max(0, Number(params.get("page")) || 0), size = Math.max(1, Math.min(100, Number(params.get("size")) || 10));
+  rows.sort((a, b) => (params.get("view") === "RESULT" ? (b.openAt ?? "").localeCompare(a.openAt ?? "") : (a.bidCloseAt ?? "").localeCompare(b.bidCloseAt ?? "")) || b.id - a.id);
+  return { items: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), hasNext: (page + 1) * size < rows.length };
+}
+
+function mockBidDetail(scenario: string, id: number) {
+  const source = readReferenceBidDetail(id);
+  if (has(scenario, "detail-source")) return withFigmaDetailValues(source);
+  if (scenario.startsWith("bid-alerts-")) {
+    const alert = readReferenceAlerts()[0];
+    return {
+      ...source, id, sourceKey: { bidNtceNo: alert.bidNtceNo, bidNtceOrd: alert.bidNtceOrd },
+      header: { ...source.header, noticeName: alert.noticeName, bidType: "CONSTRUCTION" as const, status: "NORMAL" as const },
+      schedule: { ...source.schedule, bidBeginAt: alert.bidBeginAt, bidCloseAt: alert.bidCloseAt, openAt: alert.openAt },
+      amount: { ...source.amount, estimatedPrice: 28250000 },
+      procedure: { ...source.procedure, contractMethod: "LIMITED" as const },
+      agencies: { ...source.agencies, demandAgency: { name: "경상남도 함양군", officerEmail: null } },
+    };
+  }
+  const row = has(scenario, "figma") ? createFigmaBidSummaryRows().find(item => item.id === id) : undefined;
+  if (row) return {
+    ...source, id: row.id,
+    sourceKey: { bidNtceNo: row.bidNtceNo, bidNtceOrd: row.bidNtceOrd },
+    header: { ...source.header, noticeName: row.noticeName, bidType: row.bidType, status: row.status, noticeChangedAt: row.noticePublishedAt, changeReason: null, referenceNumber: null },
+    schedule: { noticePublishedAt: row.noticePublishedAt, bidQualificationRegistrationDeadlineAt: null, bidBeginAt: null, bidCloseAt: row.bidCloseAt, openAt: null },
+    amount: { ...source.amount, estimatedPrice: row.estimatedPrice, basePrice: row.basePrice, budgetAmount: row.budgetAmount },
+    procedure: { ...source.procedure, contractMethod: row.contractMethod },
+    agencies: { ...source.agencies, noticeAgency: { name: row.noticeAgencyName, officerName: null, officerPhone: null, officerEmail: null }, demandAgency: { name: null, officerEmail: null } },
+    eligibility: { ...source.eligibility, industries: row.representativeIndustry ? [row.representativeIndustry] : [], participationRegionDisplayName: row.participationRegionDisplayName, participationRegions: row.participationRegions },
+  };
+  return { ...source, schedule: mockSchedule, header: { ...source.header, status: has(scenario, "corrected") ? "MODIFIED" as const : "NORMAL" as const, noticeChangedAt: mockSchedule.noticePublishedAt, changeReason: has(scenario, "corrected") ? source.header.changeReason : null } };
+}
+
+export function createBidsFixtureData(scenario = "default", noticeId?: number) {
+  const resultView = has(scenario, "result");
+  const params = new URLSearchParams(resultView ? "view=RESULT" : has(scenario, "closing") ? "view=CLOSING_SOON" : "");
+  if (has(scenario, "figma")) params.set("bidTypes", "CONSTRUCTION");
+  const initialUrlState = readPublicBidListUrlState(params);
+  const initialQuery = buildPublicBidListQuery(initialUrlState, null);
+  const initialResult = mapPublicBidListResponse(listPage(scenario, new URLSearchParams({ ...Object.fromEntries(params), size: "10" })), initialQuery.view);
+  const id = noticeId ?? (has(scenario, "goods") ? 4 : has(scenario, "service") ? 3 : 1);
+  const detail = mockBidDetail(scenario, id);
+  return {
+    listFixtureHref: has(scenario, "figma") ? mockFigmaBidListHref : "/preview/live/bids?state=" + encodeURIComponent(scenario),
+    listProps: { initialQuery, initialResult, initialUrlState, regions: mockRegions, regionError: false },
+    detailProps: { detail, returnTo: "/bids" },
+    homeBids: mapPublicBidListResponse(listPage(scenario, new URLSearchParams({ size: "9" })), "ALL").items,
+  };
+}
+
+export function createBidsFixtureHandler(scenario: string, canImportCompany: () => boolean = () => true): (url: URL, init: RequestInit) => Promise<Response | null> {
+  let personal: PersonalBidNoticeFilterApiResponse = {
+    source: has(scenario, "matched") ? "COMPANY_DEFAULT" : "EMPTY_DEFAULT", version: null,
+    canImportCompany: canImportCompany(),
+    filter: has(scenario, "matched") ? structuredClone(mockCompanyFilter) : { ...emptyPersonalBidNoticeFilter(), bidTypes: has(scenario, "figma") ? ["CONSTRUCTION"] : [] },
+  };
+  const alerts = new Map<number, BidAlert>();
+  const figmaAlerts = scenario.startsWith("bid-alerts-");
+  let alertFailure = false;
+  if (figmaAlerts && !has(scenario, "empty")) {
+    const count = has(scenario, "many") || has(scenario, "page-error") ? 24 : 6;
+    Array.from({ length: count }, (_, index) => ({
+      ...readReferenceAlerts()[index % 6], bidNoticeId: index + 1,
+      registeredAt: `2026-05-26T09:00:${String(59 - index).padStart(2, "0")}+09:00`,
+    })).forEach(row => alerts.set(row.bidNoticeId, row));
+  } else if (!has(scenario, "empty") && !has(scenario, "inactive")) {
+    const categories: AlertCategory[] = ["GENERAL", "GENERAL", "GENERAL", "CORRECTED", "CLOSED", "RESULT_COMPLETED"];
+    mockSummaryRows("default").slice(0, 6).forEach((row, index) => alerts.set(row.id, {
+      bidNoticeId: row.id, bidNtceNo: row.bidNtceNo, bidNtceOrd: row.bidNtceOrd, noticeName: row.noticeName,
+      category: categories[index], status: categories[index] === "CORRECTED" ? "MODIFIED" : "NORMAL",
+      progressState: categories[index] === "CLOSED" ? "CLOSED" : categories[index] === "RESULT_COMPLETED" ? "RESULT_AVAILABLE" : "OPEN",
+      bidBeginAt: row.bidBeginAt, bidCloseAt: row.bidCloseAt, openAt: row.openAt,
+      registeredAt: `2026-10-20T09:00:0${5 - index}+09:00`,
+    }));
+  }
+  return async (url, init) => {
+    const path = url.pathname, method = (init.method ?? "GET").toUpperCase();
+    if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (method === "GET" && path === "/api/v1/bid-notices") return has(scenario, "list-error") ? fail(503, "SERVICE_UNAVAILABLE", "목 목록 조회 실패") : ok(listPage(scenario, url.searchParams));
+    if (method === "GET" && path === "/api/v1/regions") return ok({ items: mockRegions });
+    if (method === "GET" && path === "/api/v1/industries/categories") return ok({ categories: [{ code: "CONSTRUCTION", name: "건설", displayMode: "VISIBLE", sortOrder: 1, industryCount: previewIndustries.length }] });
+    if (method === "GET" && path === "/api/v1/industries") {
+      const keyword = url.searchParams.get("keyword") ?? "", category = url.searchParams.get("categoryCode");
+      const items = previewIndustries.filter(item => (!category || item.categoryCodes.includes(category)) && (!keyword || item.name.includes(keyword) || item.code.includes(keyword)));
+      return ok({ items, totalCount: items.length });
+    }
+    if (path === "/api/v1/bid-notice-filters/current" && method === "GET") return has(scenario, "filter-error") ? fail(503, "SERVICE_UNAVAILABLE", "목 개인 필터 조회 실패") : ok({ ...personal, canImportCompany: canImportCompany() });
+    if ((path === "/api/v1/bid-notice-filters/current" && method === "PUT") || (/^\/api\/v1\/bid-notice-filters\/current\/(reset|import-company)$/.test(path) && method === "POST")) {
+      let body: SavePersonalBidNoticeFilterApiRequest;
+      try { body = JSON.parse(String(init.body)); } catch { return fail(400, "C001", "요청 본문이 올바르지 않아요."); }
+      if (!body || typeof body !== "object") return fail(400, "C001", "요청 본문이 올바르지 않아요.");
+      if (body.expectedVersion !== personal.version) return fail(409, "C007", "다른 화면에서 변경되었어요.");
+      if (path.endsWith("import-company") && !canImportCompany()) return fail(404, "CO001", "회사 정보가 필요해요.");
+      const filter = path.endsWith("reset") ? emptyPersonalBidNoticeFilter() : path.endsWith("import-company") ? structuredClone(mockCompanyFilter) : body.filter;
+      try { mapPersonalBidNoticeFilterResponse({ ...personal, filter }); if (validateBidFilter(filter)) throw new Error("Invalid filter"); } catch { return fail(400, "C001", "필터 값이 올바르지 않아요."); }
+      personal = { ...personal, source: "SAVED", version: (personal.version ?? 0) + 1, filter, canImportCompany: canImportCompany() };
+      return ok(personal);
+    }
+    if (path === "/api/v1/me/bid-notice-alerts" && method === "GET") {
+      const page = Math.max(0, Number(url.searchParams.get("page")) || 0);
+      if (has(scenario, "alerts-error") || (!alertFailure && (has(scenario, "bid-alerts-load-error") || (has(scenario, "bid-alerts-page-error") && page === 1)))) {
+        alertFailure = true;
+        return fail(503, "SERVICE_UNAVAILABLE", "목 공고 알림 조회 실패");
+      }
+      const category = url.searchParams.get("category") ?? "GENERAL";
+      const all = [...alerts.values()].sort((a, b) => b.registeredAt.localeCompare(a.registeredAt) || b.bidNoticeId - a.bidNoticeId);
+      const rows = all.filter(row => row.category === category);
+      const size = Math.max(1, Number(url.searchParams.get("size")) || 20);
+      return ok({ content: rows.slice(page * size, (page + 1) * size), category, page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), counts: { total: all.length, general: all.filter(r => r.category === "GENERAL").length, corrected: all.filter(r => r.category === "CORRECTED").length, closed: all.filter(r => r.category === "CLOSED").length, resultCompleted: all.filter(r => r.category === "RESULT_COMPLETED").length } });
+    }
+    const alert = /^\/api\/v1\/me\/bid-notice-alerts\/(\d+)$/.exec(path);
+    if (alert && ["GET", "PUT", "DELETE"].includes(method)) {
+      const id = Number(alert[1]), row = mockSummaryRows(has(scenario, "figma") ? "figma" : "default").find(item => item.id === id);
+      if (!row) return fail(404, "BID_NOTICE_NOT_FOUND", "공고가 없어요.");
+      if (method !== "GET" && has(scenario, "mutation-error")) return fail(503, "SERVICE_UNAVAILABLE", "목 알림 변경 실패");
+      if (method === "DELETE" && has(scenario, "bid-alerts-partial-error") && id === 1 && !alertFailure) {
+        alertFailure = true;
+        return fail(503, "SERVICE_UNAVAILABLE", "목 단건 알림 해제 실패");
+      }
+      if (method === "DELETE") alerts.delete(id);
+      if (method === "PUT" && !alerts.has(id)) alerts.set(id, { bidNoticeId: id, bidNtceNo: row.bidNtceNo, bidNtceOrd: row.bidNtceOrd, noticeName: row.noticeName, category: "GENERAL", status: row.status, progressState: row.progressState, bidBeginAt: row.bidBeginAt, bidCloseAt: row.bidCloseAt, openAt: row.openAt, registeredAt: mockNow });
+      return ok({ bidNoticeId: id, active: alerts.has(id), registeredAt: alerts.get(id)?.registeredAt ?? null });
+    }
+    const match = /^\/api\/v1\/bid-notices\/(\d+)(?:\/(.*))?$/.exec(path);
+    if (!match || method !== "GET") return null;
+    const id = Number(match[1]), suffix = match[2] ?? "";
+    if (id < 1 || id > (has(scenario, "figma") ? 2719 : 36)) return fail(404, "BID_NOTICE_NOT_FOUND", "공고가 없어요.");
+    const source = mockBidDetail(scenario, id);
+    const detail = source;
+    if (!suffix) return ok(detail);
+    if (has(scenario, "section-error") && ["base-amounts", "purchase-items", "bid-results", "related-notices"].includes(suffix)) return fail(503, "SERVICE_UNAVAILABLE", "목 세부정보 조회 실패");
+    if (suffix === "attachments") return has(scenario, "attachment-list-error") ? fail(503, "SERVICE_UNAVAILABLE", "목 첨부 목록 조회 실패") : ok({ bidNoticeId: id, attachments: has(scenario, "detail-source") ? [1, 2, 3].map(attachmentId => ({ attachmentId, fileOrder: attachmentId, fileName: BID_ATTACHMENT_FIXTURE_NAME, previewType: "HWPX" })) : [] });
+    if (suffix === "construction-capability-limits") return ok({ bidNoticeId: id, limits: [] });
+    if (suffix === "base-amounts") return ok({
+      bidNoticeId: id, businessType: source.header.bidType, scope: "NOTICE", requestedBidClsfcNo: null,
+      publicationStatus: "PUBLISHED", classificationCatalogAvailability: "PROVIDED", lastCompleteSnapshotAt: mockNow, sectionCollectionState: mockCollected,
+      items: [{ bidClsfcNo: null, observedAt: mockNow, availability: "PROVIDED", baseAmount: source.amount.basePrice, evaluationBaseAmount: null, pureConstructionCost: source.amount.pureConstructionCost, availableAmount: null, baseAmountOpenedAt: mockNow, sourceInputAt: mockNow, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3, difficultyCoefficient: null, otherGeneralExpenseBaseRate: null, generalManagementBaseRate: null, profitBaseRate: null, laborCostBaseRate: null, environmentConservationCost: null, subcontractPaymentGuaranteeFee: null, remark1: null, remark2: null }],
+    } satisfies BidBaseAmountSectionApiResponse);
+    if (suffix === "purchase-items") {
+      const goods = source.header.bidType === "GOODS";
+      const sourceValues = has(scenario, "detail-source");
+      const quantity = sourceValues ? 2 : 100, unitPrice = sourceValues ? 54133200 : 1000000;
+      return ok({ bidNoticeId: id, businessType: source.header.bidType, status: goods ? "HAS_ROWS" : "NO_ROWS", sectionCollectionState: mockCollected, sourceVersionAt: mockNow, lastSuccessfulCollectedAt: mockNow,
+        summary: { itemCount: goods ? 1 : 0, totalQuantity: goods ? quantity : null, totalQuantityAvailability: goods ? "PROVIDED" : "NOT_APPLICABLE", totalAmount: goods ? quantity * unitPrice : null, totalAmountAvailability: goods ? "PROVIDED" : "NOT_APPLICABLE", minUnitPrice: goods ? unitPrice : null, maxUnitPrice: goods ? unitPrice : null, unitPriceRangeAvailability: goods ? "PROVIDED" : "NOT_APPLICABLE" },
+        items: goods ? [{ bidClsfcNo: "1", productSequenceNo: 1, itemClassificationNo: sourceValues ? null : "00000000", itemClassificationName: sourceValues ? null : "급식실 비품", detailedItemNo: sourceValues ? null : "0000000000", detailedItemName: sourceValues ? null : "급식용 식탁", specification: sourceValues ? "규격서 참조" : "6인용", specificationType: "TEXT", quantity, unit: sourceValues ? "set" : "개", unitPrice, unitPriceAvailability: "PROVIDED", deliveryDeadline: sourceValues ? null : "2026-12-01", deliveryDays: null, deliveryPlace: sourceValues ? null : "학교 급식실", deliveryCondition: null }] : [],
+        page: 0, size: 100, totalElements: goods ? 1 : 0, totalPages: goods ? 1 : 0,
+      } satisfies BidPurchaseItemSectionApiResponse);
+    }
+    const result = readReferenceResult();
+    if (suffix === "bid-results") return ok({ bidNoticeId: id, sectionCollectionState: mockCollected, completeness: has(scenario, "result") ? "RESULTS_AVAILABLE" : "NOT_PUBLISHED", noticeLevelState: { resultStatus: "NOT_PUBLISHED", plannedOpenAt: mockSchedule.openAt, recheck: null }, results: has(scenario, "result") ? [result.result] : [], classificationStates: [] } satisfies BidResultSectionApiResponse);
+    if (/^bid-results\/\d+\/participants$/.test(suffix)) {
+      const page = Math.max(0, Number(url.searchParams.get("page")) || 0), size = Math.max(1, Number(url.searchParams.get("size")) || 50);
+      return ok({ bidNoticeId: id, bidResultId: result.result.bidResultId, participants: result.participants.slice(page * size, (page + 1) * size), page, size, totalElements: result.participants.length, totalPages: Math.ceil(result.participants.length / size), hasNext: (page + 1) * size < result.participants.length });
+    }
+    if (suffix === "related-notices") return ok({ relationType: "INDUSTRY", items: mockSummaryRows("default").filter(row => row.id !== id && row.bidType === source.header.bidType).slice(0, 3).map(row => ({ bidNoticeId: row.id, bidClsfcNo: null, knownClassificationCount: 1, noticeName: row.noticeName, bidType: row.bidType, participationRegionDisplayName: row.participationRegionDisplayName, noticePublishedAt: row.noticePublishedAt, projectAmount: row.budgetAmount, projectAmountAvailability: "PROVIDED" })), page: 0, size: 3, hasNext: false });
+    return null;
+  };
+}

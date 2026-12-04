@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { TeamInvitationManagerConnected } from "@/features/team-preview/team-invitation-manager";
 import { TeamMembersConnected } from "@/features/team-preview/team-members-preview";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
 import { TeamSectionTabs } from "@/features/team-preview/team-section-tabs";
@@ -12,7 +11,6 @@ export default function TeamPage() {
     <TeamPreviewLayout current="members">
       <TeamSectionTabs current="members" />
       <TeamMembersConnected />
-      <TeamInvitationManagerConnected />
     </TeamPreviewLayout>
   );
 }

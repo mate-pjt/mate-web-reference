@@ -41,14 +41,14 @@ function setup(handler){
 }
 const tick=()=>new Promise(r=>setTimeout(r,0));
 async function render(root,component,props={}){await act(async()=>{root.render(React.createElement(component,props));await tick();await tick();});}
-function button(text){const found=[...document.querySelectorAll("button")].find(el=>el.textContent.trim()===text);assert.ok(found,`missing button ${text}: ${document.body.textContent}`);return found;}
+function button(text){const found=[...document.querySelectorAll("button")].find(el=>(el.textContent.trim()===text||el.getAttribute("aria-label")===text));assert.ok(found,`missing button ${text}: ${document.body.textContent}`);return found;}
 async function click(el){await act(async()=>{el.dispatchEvent(new window.MouseEvent("click",{bubbles:true}));await tick();await tick();});}
 async function position(id){await act(async()=>{const select=document.querySelector("select[aria-label='직급']");select.value=String(id);select.dispatchEvent(new window.Event("change",{bubbles:true}));await tick();});}
 
 test("ambiguous create retains identical key/version/proposal and pending never applies member optimistically",async()=>{
   let creates=0;
   const ctx=setup((p)=>{if(p.endsWith("/2/change-requests")){creates++;if(creates===1)throw new TypeError("response lost");return success({outcome:"REUSED",request:request(),membership:null});}});
-  try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button("직급 저장"));assert.equal(creates,1);assert.equal(document.querySelector("select").disabled,true);await click(button("같은 요청 재시도"));assert.equal(creates,2);const payloads=ctx.calls.filter(c=>c.pathname.endsWith("/2/change-requests")).map(c=>JSON.parse(c.init.body));assert.deepEqual(payloads[0],payloads[1]);assert.equal(payloads[0].expectedMembershipVersion,7);assert.equal(payloads[0].positionId,1);assert.match(document.body.textContent,/대상자의 수락을 기다립니다/);assert.match(document.body.textContent,/현재 직급: 사원/);}finally{await ctx.dispose();}
+  try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button("직급 저장"));assert.equal(creates,1);assert.equal(document.querySelector("select").disabled,true);await click(button("같은 요청 재시도"));assert.equal(creates,2);const payloads=ctx.calls.filter(c=>c.pathname.endsWith("/2/change-requests")).map(c=>JSON.parse(c.init.body));assert.deepEqual(payloads[0],payloads[1]);assert.equal(payloads[0].expectedMembershipVersion,7);assert.equal(payloads[0].positionId,1);assert.match(document.body.textContent,/대상자의 수락을 기다립니다/);assert.match(document.body.textContent,/현재 직급\s*사원/);}finally{await ctx.dispose();}
 });
 
 test("combined DIRECT classification never becomes two partial PATCHes",async()=>{
@@ -69,4 +69,18 @@ test("LAST_ADMIN_REQUIRED permits reject, and revoked detail clears stale action
 test("self ADMIN permission demotion uses dedicated route and omits position for nonrepresentative",async()=>{
   const ctx=setup((p)=>{if(p.endsWith("/members/2"))return success({...member(),accountId:42,capabilities:{...member().capabilities,canRequestPermissionChange:false,canRequestPositionChange:false,canSelfDemote:true,canAppointSelfRepresentative:true}});if(p.endsWith("self-demotion"))return success({status:"ACTIVE"});});
   try{await render(ctx.root,Editor,{memberId:2});await click(document.querySelector("button[aria-label='회사 관리']"));await click(button("권한 저장"));const demotion=ctx.calls.find(c=>c.pathname.endsWith("self-demotion"));assert.ok(demotion);assert.deepEqual(JSON.parse(demotion.init.body),{expectedVersion:7,permissionCodes:["VIEW"]});assert.equal(ctx.calls.some(c=>c.pathname.endsWith("/permissions")),false);}finally{await ctx.dispose();}
+});
+
+
+test("full member page derives breadcrumb from response and shows position save only after editing", async () => {
+  const ctx = setup();
+  try {
+    await render(ctx.root, Editor, { memberId: 2, fullPage: true });
+    assert.match(document.querySelector('nav[aria-label="현재 위치"]').textContent, /동의 대상님 정보/);
+    assert.equal([...document.querySelectorAll("button")].some(b => b.textContent.trim() === "직급 저장"), false);
+    await position(9); assert.equal(button("직급 저장").disabled, false);
+    await position(8); assert.equal([...document.querySelectorAll("button")].some(b => b.textContent.trim() === "직급 저장"), false);
+    assert.equal(ctx.calls.filter(c => c.pathname.endsWith("/members/2")).length, 1);
+    assert.equal(ctx.calls.some(c => c.init.method && c.init.method !== "GET"), false);
+  } finally { await ctx.dispose(); }
 });

@@ -7,12 +7,13 @@ import {
   mapPublicBidDetailResponse,
   mapRelatedBidNoticeResponse,
 } from "./detail-api-mapper";
+import { bidAttachmentFixtureUrl } from "../reference-preview/bid-attachment-fixture";
 import { buildBidApiUrl, fetchBidApiData } from "./api-client";
 
-export async function loadPublicBidDetail(bidNoticeId: number, bidClsfcNo?: string) {
+export async function loadPublicBidDetail(bidNoticeId: number, bidClsfcNo?: string, signal?: AbortSignal) {
   const query = classificationQuery(bidClsfcNo);
   return mapPublicBidDetailResponse(
-    await fetchBidApiData(`/api/v1/bid-notices/${bidNoticeId}${query}`),
+    await fetchBidApiData(`/api/v1/bid-notices/${bidNoticeId}${query}`, { signal }),
   );
 }
 
@@ -39,8 +40,9 @@ export async function loadBidPurchaseItems(
   bidNoticeId: number,
   bidClsfcNo?: string,
   signal?: AbortSignal,
+  page = 0,
 ) {
-  const params = new URLSearchParams({ page: "0", size: "100" });
+  const params = new URLSearchParams({ page: String(page), size: "100" });
   if (bidClsfcNo) params.set("bidClsfcNo", bidClsfcNo);
   return mapBidPurchaseItemSectionResponse(
     await fetchBidApiData(
@@ -95,6 +97,8 @@ export function bidAttachmentContentUrl(
   attachmentId: number,
   disposition: "inline" | "attachment",
 ) {
+  const fixture = bidAttachmentFixtureUrl(bidNoticeId, attachmentId, disposition);
+  if (fixture) return fixture;
   const params = new URLSearchParams({ disposition });
   return buildBidApiUrl(
     `/api/v1/bid-notices/${bidNoticeId}/attachments/${attachmentId}/content?${params.toString()}`,

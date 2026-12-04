@@ -1,39 +1,42 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter } from "@/lib/fixture-aware-router";
+import { useEffect, useRef, useState } from "react";
 
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { AuthApiError, completeGoogleOAuthSession } from "@/data/auth/client";
-import { resolvePostAuthPath } from "@/lib/auth-redirect";
+import { resolvePostAuthPath, sanitizeLocalNextPath } from "@/lib/auth-redirect";
 import { getAuthErrorMessage } from "./auth-error-message";
 import { useAuthSession } from "./session/auth-session-provider";
 
 type OAuthCallbackClientProps = {
   readonly returnTo: string;
+  readonly flowId?: string;
   readonly errorCode?: string;
 };
 
-let completionPromise: ReturnType<typeof completeGoogleOAuthSession> | null = null;
-
-function completeOAuthSessionOnce() {
-  completionPromise ??= completeGoogleOAuthSession();
-  return completionPromise;
-}
-
 export function OAuthCallbackClient({
+  flowId,
   returnTo,
   errorCode,
 }: OAuthCallbackClientProps) {
+  const completion = useRef<{
+    flowId: string;
+    promise: ReturnType<typeof completeGoogleOAuthSession>;
+  } | null>(null);
   const router = useRouter();
   const { acceptAuthentication } = useAuthSession();
   const [completionError, setCompletionError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (errorCode) return;
+    if (errorCode || !flowId) return;
 
     let active = true;
-    void completeOAuthSessionOnce()
+    // React Strict Mode must reuse this attempt's one-use completion request.
+    if (completion.current?.flowId !== flowId) {
+      completion.current = { flowId, promise: completeGoogleOAuthSession(flowId) };
+    }
+    void completion.current.promise
       .then((authentication) => {
         if (!active) return;
         acceptAuthentication(authentication);
@@ -51,13 +54,24 @@ export function OAuthCallbackClient({
     return () => {
       active = false;
     };
-  }, [acceptAuthentication, errorCode, returnTo, router]);
+  }, [acceptAuthentication, errorCode, flowId, returnTo, router]);
 
   if (errorCode) {
     return (
       <AuthCallbackMessage
+        returnTo={returnTo}
         description={getAuthErrorMessage(errorCode)}
         title="Google 로그인을 완료하지 못했어요"
+      />
+    );
+  }
+
+  if (!flowId) {
+    return (
+      <AuthCallbackMessage
+        returnTo={returnTo}
+        description="로그인 시도를 확인할 수 없어요. Google 로그인을 다시 시작해 주세요."
+        title="로그인을 다시 시작해 주세요"
       />
     );
   }
@@ -65,8 +79,8 @@ export function OAuthCallbackClient({
   if (completionError) {
     return (
       <AuthCallbackMessage
+        returnTo={returnTo}
         description={completionError}
-        retryCurrentPage
         title="로그인 상태를 확인하지 못했어요"
       />
     );
@@ -74,6 +88,7 @@ export function OAuthCallbackClient({
 
   return (
     <AuthCallbackMessage
+      returnTo={returnTo}
       description="안전하게 로그인 세션을 완료하고 있어요."
       loading
       title="Google 로그인 확인 중"
@@ -85,12 +100,12 @@ function AuthCallbackMessage({
   title,
   description,
   loading = false,
-  retryCurrentPage = false,
+  returnTo,
 }: {
   readonly title: string;
   readonly description: string;
   readonly loading?: boolean;
-  readonly retryCurrentPage?: boolean;
+  readonly returnTo: string;
 }) {
   return (
     <section className="w-full max-w-[440px] rounded-2xl border border-grayscale-100 bg-white p-8 text-center shadow-[var(--shadow-floating)]">
@@ -104,15 +119,9 @@ function AuthCallbackMessage({
       <p className="mt-3 type-body-8 text-grayscale-600">{description}</p>
       {!loading ? (
         <div className="mt-7">
-          {retryCurrentPage ? (
-            <Button onClick={() => window.location.reload()} size="lg">
-              다시 확인하기
-            </Button>
-          ) : (
-            <ButtonLink href="/auth" size="lg">
-              Google 로그인 다시 시작
-            </ButtonLink>
-          )}
+          <ButtonLink href={`/auth?returnTo=${encodeURIComponent(sanitizeLocalNextPath(returnTo))}`} size="lg">
+            Google 로그인 다시 시작
+          </ButtonLink>
         </div>
       ) : null}
     </section>

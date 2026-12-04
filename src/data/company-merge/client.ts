@@ -1,3 +1,4 @@
+import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 
 import type {
@@ -27,7 +28,7 @@ function apiUrl(path: string): string {
 }
 
 async function request<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authenticatedFetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",
@@ -52,7 +53,7 @@ export async function getCurrentCompanyMergeCase(
   accessToken: string,
   companyId: number,
 ): Promise<CompanyMergeCaseResponse | null> {
-  const response = await fetch(apiUrl(`/api/v1/companies/${companyId}/merge-cases/current`), {
+  const response = await authenticatedFetch(apiUrl(`/api/v1/companies/${companyId}/merge-cases/current`), {
     cache: "no-store",
     credentials: "include",
     headers: {

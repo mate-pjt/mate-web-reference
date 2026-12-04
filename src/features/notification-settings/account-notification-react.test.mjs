@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import test, { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { createServer } from "vite";
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+let vite, dom, cacheDir, NotificationBell, NotificationEmailSettings, NotificationPreferences;
+const mocks = {
+  "next/navigation": 'export function useRouter() { return globalThis.accountTest.router; }',
+  "next/link": 'import React from "react"; export default function Link({href,children,...props}) {return React.createElement("a",{href,...props},children);}',
+  "@/components/ui/figma-image": 'import React from "react"; export default function Image({unoptimized,...props}) {return React.createElement("img",props);}',
+  "@/features/auth/session/auth-session-provider": 'export function useAuthSession() {return globalThis.accountTest.auth;}',
+  "@/features/notifications/notification-realtime-provider": 'export function useNotificationRealtime() {return globalThis.accountTest.realtime;}',
+  "@/components/ui/toast": 'export function showToast(message) {globalThis.accountTest.toasts.push(message);}',
+  "@/components/ui/checkbox": 'import React from "react"; export function CheckboxSquare({ariaLabel,checked,disabled,onCheckedChange,role}) {return React.createElement("button",{"aria-label":ariaLabel,"aria-checked":checked,role,disabled,type:"button",onClick:()=>onCheckedChange(!checked)},ariaLabel);}',
+  "@/components/ui/popup": 'import React from "react"; export function BasicPopup({title}) {return React.createElement("p",null,title);} export function EmailVerificationPopup({step,email,code,busy,onEmailChange,onCodeChange,onAction,primaryDisabled,error}) {return React.createElement("section",{"aria-label":step==="email"?"이메일 입력":"인증번호 입력"},React.createElement("input",{"aria-label":step==="email"?"이메일":"인증번호",value:step==="email"?email:code,onInput:e=>(step==="email"?onEmailChange:onCodeChange)(e.currentTarget.value)}),React.createElement("button",{type:"button",disabled:busy||primaryDisabled,onClick:onAction},"인증 진행"),error);}',
+  "@/data/notifications/client": 'export function getMyNotifications(...args) {return globalThis.accountTest.list(...args);} export function markMyNotificationRead(...args) {return globalThis.accountTest.read(...args);}',
+  "@/data/bid-alerts/client": 'export function getMatchedEmailSetting(...args) {return globalThis.accountTest.getMatched(...args);} export function setMatchedEmailSetting(...args) {return globalThis.accountTest.setMatched(...args);}',
+  "@/data/notification-email-settings/client": 'export class NotificationEmailApiError extends Error {} export function getNotificationEmailSetting(...args) {return globalThis.accountTest.getEmails(...args);} export function changeNotificationEmailRecipient(...args) {return globalThis.accountTest.setEmail(...args);} export function startNotificationEmailVerification(...args) {return globalThis.accountTest.startVerification(...args);} export function resendNotificationEmailVerification(...args) {return globalThis.accountTest.resendVerification(...args);} export function confirmNotificationEmailVerification(...args) {return globalThis.accountTest.confirmVerification(...args);}',
+};
+
+before(async () => {
+  dom = new JSDOM("<!doctype html><body><div id='root'></div></body>", { url: "https://local.mate-bid.com/alarms" });
+  Object.defineProperties(globalThis, {
+    window: { configurable: true, value: dom.window },
+    document: { configurable: true, value: dom.window.document },
+    Node: { configurable: true, value: dom.window.Node },
+    HTMLElement: { configurable: true, value: dom.window.HTMLElement },
+    IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true, writable: true },
+  });
+  cacheDir = await mkdtemp(path.join(tmpdir(), "mate-account-test-"));
+  vite = await createServer({
+    root: PROJECT_ROOT, cacheDir, appType: "custom", logLevel: "silent", server: { middlewareMode: true },
+    resolve: { alias: [...Object.keys(mocks).map(source => ({ find: source, replacement: "virtual:account:" + source })), { find: "@", replacement: path.join(PROJECT_ROOT, "src") }] },
+    plugins: [{
+      name: "account-contract-tests", enforce: "pre",
+      resolveId(source) { return source.startsWith("virtual:account:") ? "\0account:" + source.slice(16) : null; },
+      load(id) { return id.startsWith("\0account:") ? mocks[id.slice(9)] : null; },
+    }],
+  });
+  ({ NotificationBell } = await vite.ssrLoadModule("/src/components/alarms/notification-bell.tsx"));
+  ({ NotificationEmailSettings } = await vite.ssrLoadModule("/src/features/notification-settings/notification-email-settings.tsx"));
+  ({ NotificationPreferences } = await vite.ssrLoadModule("/src/features/notification-settings/notification-preferences.tsx"));
+});
+after(async () => { await vite?.close(); dom?.window.close(); if (cacheDir) await rm(cacheDir, { recursive: true, force: true }); });
+
+function notification(id = 1) { return { notificationId: id, type: "BID_NOTICE_CORRECTED", resourceId: 10, title: "공고 " + id, body: "정정 안내", actionPath: "/bid-notices/10", createdAt: "2026-10-19T00:00:00Z", readAt: null }; }
+function settings(account = "A") { return { signupEmail: account + "@example.com", alternateEmail: "alternate-" + account + "@example.com", recipientType: "SIGNUP_EMAIL", recipientEmail: account + "@example.com" }; }
+function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
+function setup() {
+  document.body.innerHTML = "<div id='root'></div>";
+  const state = {
+    auth: { status: "authenticated", authentication: { accessToken: "A", account: { id: 1, email: "A@example.com" } } },
+    realtime: { resyncRevision: 0, requestResync: () => { state.resyncs++; } },
+    resyncs: 0, routes: [], toasts: [],
+    router: { push: path => state.routes.push(path) },
+    list: async () => ({ content: [notification()] }),
+    read: async () => ({ ...notification(), readAt: "2026-10-19T01:00:00Z" }),
+    getEmails: async token => settings(token),
+    setEmail: async token => ({ ...settings(token), recipientType: "ALTERNATE_EMAIL" }),
+    getMatched: async () => ({ enabled: false }),
+    setMatched: async (_token, enabled) => ({ enabled }),
+    startVerification: async () => ({ verificationId: "id", expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAvailableAt: new Date(Date.now() + 60_000).toISOString() }),
+  };
+  globalThis.accountTest = state;
+  return state;
+}
+function otherAccount(state) { state.auth = { status: "authenticated", authentication: { accessToken: "B", account: { id: 2, email: "B@example.com" } } }; }
+function button(label) { const result = [...document.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === label || el.textContent.trim() === label); assert.ok(result, label); return result; }
+async function click(el) { await act(async () => { el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true })); }); }
+async function flush() { for (let i=0; i<4; i++) await act(async () => new Promise(resolve => setImmediate(resolve))); }
+async function render(root, Component, props = {}) { await act(async () => root.render(React.createElement(Component, props))); await flush(); }
+
+test("open bell reloads on realtime revision and exposes read failure before retry navigation", async () => {
+  const state = setup(); let lists = 0; let reads = 0;
+  state.list = async () => ({ content: [notification(++lists)] });
+  state.read = async () => { if (++reads === 1) throw new Error("offline"); return { ...notification(2), readAt: "2026-10-19T01:00:00Z" }; };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationBell, { unreadCount: 1 });
+    await click(button("읽지 않은 알림 1개")); await flush();
+    assert.match(document.body.textContent, /공고 1/);
+    state.realtime = { ...state.realtime, resyncRevision: 1 };
+    await render(root, NotificationBell, { unreadCount: 2 });
+    assert.match(document.body.textContent, /공고 2/);
+    await click(document.querySelector('a[href="/bids/10"]'));
+    assert.match(document.body.textContent, /읽음 처리에 실패/);
+    assert.deepEqual(state.routes, []);
+    assert.ok([...document.querySelectorAll("a")].some(el => el.textContent === "읽음 처리 없이 열기"));
+    await click([...document.querySelectorAll('a[href="/bids/10"]')].find(el => el.textContent.includes("공고 2")));
+    assert.deepEqual(state.routes, ["/bids/10"]); assert.equal(state.resyncs, 1);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("bell ignores an old account's delayed read completion", async () => {
+  const state = setup(), pending = deferred(); state.read = () => pending.promise;
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationBell, { unreadCount: 1 });
+    await click(button("읽지 않은 알림 1개")); await flush();
+    await click(document.querySelector('a[href="/bids/10"]'));
+    otherAccount(state); await render(root, NotificationBell, { unreadCount: 0 });
+    await act(async () => pending.resolve({ ...notification(), readAt: "2026-10-19T01:00:00Z" }));
+    assert.deepEqual(state.routes, []); assert.equal(state.resyncs, 0);
+    assert.equal(document.querySelector("#notification-popover"), null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("email settings discard the previous account's delayed GET", async () => {
+  const state = setup(), pending = deferred(); state.getEmails = token => token === "A" ? pending.promise : Promise.resolve(settings("B"));
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    otherAccount(state); await render(root, NotificationEmailSettings);
+    await act(async () => pending.resolve(settings("A"))); await flush();
+    assert.match(document.body.textContent, /B@example.com/); assert.doesNotMatch(document.body.textContent, /A@example.com/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("email recipient PATCH cannot replace the new account state or show its toast", async () => {
+  const state = setup(), pending = deferred(); state.setEmail = () => pending.promise;
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    await click(button("다른 이메일로 받기"));
+    otherAccount(state); await render(root, NotificationEmailSettings);
+    await act(async () => pending.resolve({ ...settings("A"), recipientType: "ALTERNATE_EMAIL" })); await flush();
+    assert.equal(button("가입한 이메일로 받기").getAttribute("aria-checked"), "true");
+    assert.match(document.body.textContent, /B@example.com/); assert.doesNotMatch(document.body.textContent, /A@example.com/);
+    assert.deepEqual(state.toasts, []);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("email verification response does not reopen a modal after switching accounts", async () => {
+  const state = setup(), pending = deferred(); state.startVerification = () => pending.promise;
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    await click(button("변경"));
+    await act(async () => { const input = document.querySelector('input[aria-label="이메일"]'); input.value = "new@example.com"; input.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    await click(button("인증 진행"));
+    otherAccount(state); await render(root, NotificationEmailSettings);
+    await act(async () => pending.resolve({ verificationId: "old", expiresAt: new Date(Date.now()+180_000).toISOString(), resendAvailableAt: new Date(Date.now()+60_000).toISOString() })); await flush();
+    assert.equal(document.querySelector('section[aria-label="인증번호 입력"]'), null);
+    assert.match(document.body.textContent, /B@example.com/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("verified alternate email closes its dialog and shows success only after the API response", async () => {
+  const state = setup(), pending = deferred();
+  state.confirmVerification = () => pending.promise;
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    await click(button("변경"));
+    await act(async () => { const input = document.querySelector('input[aria-label="이메일"]'); input.value = "new@example.com"; input.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    await click(button("인증 진행")); await flush();
+    await act(async () => { const input = document.querySelector('input[aria-label="인증번호"]'); input.value = "1234"; input.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    await click(button("인증 진행"));
+    assert.doesNotMatch(document.body.textContent, /인증완료되었어요/);
+    assert.ok(document.querySelector('section[aria-label="인증번호 입력"]'));
+    await act(async () => pending.resolve({ ...settings(), alternateEmail: "new@example.com", recipientType: "ALTERNATE_EMAIL", recipientEmail: "new@example.com" })); await flush();
+    assert.equal(document.querySelector('section[aria-label="인증번호 입력"]'), null);
+    assert.match(document.body.textContent, /인증완료되었어요/);
+    assert.match(document.body.textContent, /new@example.com/);
+    assert.equal(button("다른 이메일로 받기").getAttribute("aria-checked"), "true");
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("matched email GET and PATCH are account scoped and unavailable live toggles stay disabled", async () => {
+  const state = setup(), getPending = deferred(), setPending = deferred();
+  state.getMatched = token => token === "A" ? getPending.promise : Promise.resolve({ enabled: false });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences);
+    otherAccount(state); await render(root, NotificationPreferences);
+    await act(async () => getPending.resolve({ enabled: true })); await flush();
+    assert.equal(button("나에게 맞는 입찰공고 알림").getAttribute("aria-checked"), "false");
+    assert.equal(button("입찰공고 상세 알림").disabled, true);
+    assert.equal(button("실시간 알림 야간 수신 동의").disabled, true);
+    assert.match(document.body.textContent, /오전 8시 30분/);
+    state.setMatched = () => setPending.promise;
+    await click(button("나에게 맞는 입찰공고 알림"));
+    state.auth = { status: "authenticated", authentication: { accessToken: "C", account: { id: 3, email: "C@example.com" } } };
+    await render(root, NotificationPreferences);
+    await act(async () => setPending.resolve({ enabled: true })); await flush();
+    assert.equal(button("나에게 맞는 입찰공고 알림").getAttribute("aria-checked"), "false");
+    assert.doesNotMatch(document.body.textContent, /수신 설정을 저장했어요/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("preview preference copy and interactive switches remain unchanged", async () => {
+  setup();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences, { preview: true });
+    assert.match(document.body.textContent, /공고를 찾아 실시간으로/);
+    assert.equal(button("입찰공고 상세 알림").disabled, false);
+    assert.equal(button("실시간 알림 야간 수신 동의").disabled, false);
+    assert.equal(button("입찰공고 상세 알림").getAttribute("aria-checked"), "true");
+    await click(button("입찰공고 상세 알림"));
+    assert.equal(button("입찰공고 상세 알림").getAttribute("aria-checked"), "false");
+  } finally { await act(async () => root.unmount()); }
+});

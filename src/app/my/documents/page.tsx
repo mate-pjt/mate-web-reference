@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 
 import { CompanyDocumentBox } from "@/features/company-documents/company-document-box";
-import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
+import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
+import { CompanySubpage } from "@/features/company-profile/company-subpage";
 import { noIndexRobots } from "@/lib/metadata";
 
 export const metadata: Metadata = {
@@ -10,10 +11,11 @@ export const metadata: Metadata = {
   robots: noIndexRobots,
 };
 
-export default function CompanyDocumentsPage() {
+export default async function CompanyDocumentsPage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
+  const { deleted } = await searchParams;
   return (
-    <TeamPreviewLayout current="documents">
-      <CompanyDocumentBox />
-    </TeamPreviewLayout>
+    <CompanyTeamAccess returnTo="/my/documents"><CompanySubpage breadcrumbs={[{ label: "마이페이지", href: "/my" }, { label: "서류함" }]}>
+      <CompanyDocumentBox deleted={deleted === "1"} />
+    </CompanySubpage></CompanyTeamAccess>
   );
 }

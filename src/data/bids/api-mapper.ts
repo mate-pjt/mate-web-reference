@@ -334,6 +334,7 @@ function mapRepresentativeIndustry(input: unknown, itemIndex: number) {
 function mapResultSummary(input: unknown, itemIndex: number) {
   if (input === null || input === undefined) return null;
   const result = readRecord(input, `items[${itemIndex}].resultSummary`);
+  const first = result.openingFirstPlace == null ? null : readRecord(result.openingFirstPlace, `items[${itemIndex}].resultSummary.openingFirstPlace`);
   return {
     bidResultId: readInteger(result, "bidResultId", 1),
     rebidNo: readString(result, "rebidNo"),
@@ -341,6 +342,7 @@ function mapResultSummary(input: unknown, itemIndex: number) {
     plannedOpenAt: readNullableString(result, "plannedOpenAt"),
     actualOpenAt: readNullableString(result, "actualOpenAt"),
     winnerName: readNullableString(result, "winnerName"),
+    openingFirstPlace: first === null ? null : { companyName: readNullableString(first, "companyName"), bidRate: readNullableNumber(first, "bidRate") },
     successfulBidAmount: readNullableNumber(result, "successfulBidAmount"),
     successfulBidRate: readNullableNumber(result, "successfulBidRate"),
     participantCount: readNullableInteger(result, "participantCount", 0),

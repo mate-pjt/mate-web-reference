@@ -7,8 +7,9 @@ import type { BidListQuery, BidReader, PublicBidListQuery } from "./contracts";
 
 const bidReader: BidReader = mockBidReader;
 
-export function getHomeBids() {
-  return bidReader.getHomeBids();
+export async function getHomeBids() {
+  const result = await publicBidHttpReader.getBidList({ view: "ALL", sort: "bidCloseAt,asc", bidTypes: [], regionCodes: [], industryCodes: [], contractMethods: [], regionOnly: false, jointContract: "ALL", page: 1, size: 10 });
+  return result.items.slice(0, 9);
 }
 
 /** Step 2·3에서 새 목록 UI가 교체되기 전까지 기존 화면을 유지하는 조회다. */

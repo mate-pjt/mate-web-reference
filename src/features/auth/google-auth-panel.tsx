@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import Link from "@/components/ui/fixture-link";
+import { isLiveFixturePath } from "@/data/reference-preview/live-transport";
 
 import { beginGoogleAuthentication } from "@/data/auth/client";
 import { getAuthErrorMessage } from "./auth-error-message";
@@ -13,58 +15,61 @@ type GoogleAuthPanelProps = {
 
 export function GoogleAuthPanel({ returnTo, errorCode }: GoogleAuthPanelProps) {
   const [leaving, setLeaving] = useState(false);
+  const [fixtureNotice, setFixtureNotice] = useState(false);
 
   function startGoogle(): void {
+    if (isLiveFixturePath(window.location.pathname)) {
+      setFixtureNotice(true);
+      return;
+    }
     setLeaving(true);
     beginGoogleAuthentication(returnTo);
   }
 
   return (
-    <section className="w-full max-w-[440px] rounded-2xl border border-grayscale-100 bg-white p-8 shadow-[var(--shadow-floating)]">
-      <div className="text-center">
-        <h1 className="type-heading-3 text-grayscale-900">Mate 시작하기</h1>
-        <p className="mt-3 type-body-8 text-grayscale-600">
-          로그인과 회원가입을 한 번에 진행해요.
-        </p>
-      </div>
+    <section className="w-full max-w-[420px] text-center text-grayscale-900">
+      <h1 className="mb-6 text-[32px] font-bold leading-[45px]">로그인</h1>
+      <div className="rounded-[20px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-grayscale-200)]">
 
       {errorCode ? (
         <div
-          className="mt-6 rounded-xl bg-danger-surface px-4 py-3 type-body-8 text-danger"
+          className="mb-4 rounded-xl bg-danger-surface px-4 py-3 text-sm leading-5 text-danger"
           role="alert"
         >
           {getAuthErrorMessage(errorCode)}
         </div>
       ) : null}
 
-      <div className="mt-8 space-y-3">
+      <div>
         <button
-          className="flex h-14 w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-grayscale-200 bg-white type-body-2 text-grayscale-900 hover:bg-grayscale-50 disabled:cursor-wait disabled:opacity-60"
+          className="flex h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-grayscale-200 bg-white text-base font-bold leading-[22px] text-grayscale-800 hover:bg-grayscale-50 disabled:cursor-wait disabled:opacity-60"
           disabled={leaving}
           onClick={startGoogle}
           type="button"
         >
-          <Image alt="" aria-hidden height={24} src="/icon/social/google.svg" width={24} />
-          {leaving ? "Google로 이동 중..." : "Google로 계속하기"}
+          <Image alt="" aria-hidden height={20} src="/icon/figma/social-google.png" width={20} />
+          {leaving ? "Google로 이동 중..." : "Google로 로그인"}
         </button>
 
         <button
           aria-describedby="naver-coming-soon"
-          className="flex h-14 w-full cursor-not-allowed items-center justify-center gap-3 rounded-xl bg-provider-naver type-body-2 text-white opacity-40"
+          className="mt-[10px] flex h-14 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-provider-naver pr-[13px] text-base font-bold leading-[22px] text-white opacity-40"
           disabled
           type="button"
         >
-          <Image alt="" aria-hidden height={24} src="/icon/social/naver.svg" width={24} />
-          Naver로 계속하기
+          <Image alt="" aria-hidden height={18} src="/icon/figma/social-naver.png" width={18} />
+          네이버 로그인
         </button>
-        <p className="text-center type-caption-3 text-grayscale-500" id="naver-coming-soon">
-          Naver 로그인은 준비 중이에요.
+        <p className="mt-2 text-center text-xs leading-[17px] text-grayscale-500" id="naver-coming-soon">
+          네이버 로그인은 준비 중이에요.
         </p>
       </div>
+      {fixtureNotice ? <p role="status" className="mt-4 text-sm leading-5 text-grayscale-600">목 데이터 화면에서는 Google 인증을 요청하지 않아요. <Link className="text-primary-500 underline" href="/preview/live/auth/signup">회원가입 목 화면</Link>에서 다음 단계를 확인할 수 있어요.</p> : null}
 
-      <p className="mt-8 text-center type-caption-3 text-grayscale-500">
-        Google 인증 후 필수 약관을 확인하고 가입을 완료할 수 있어요.
+      <p className="mt-[30px] text-center text-sm font-medium leading-5 text-grayscale-600">
+        간편하게 로그인하고 바로 시작해보세요!
       </p>
+      </div>
     </section>
   );
 }

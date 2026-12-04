@@ -10,20 +10,23 @@ let activeToastId: number | string | undefined;
 
 export type ShowToastOptions = {
   duration?: number;
+  bottomOffset?: number;
+  icon?: "check" | "celebration";
 };
 
-function ToastContent({ message }: { message: string }) {
+function ToastContent({ message, icon }: { message: string; icon: "check" | "celebration" }) {
   return (
-    <div className="mx-auto flex min-h-14 w-fit max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-grayscale-900 px-4 py-2.5 text-basic-white">
+    <div className="pointer-events-auto mx-auto flex min-h-14 w-fit max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-[#121212] px-4 py-2.5 font-sans text-basic-white">
       <Image
         alt=""
         aria-hidden
         className="size-8 shrink-0"
         height={32}
-        src="/icon/24dp/check_circle.svg"
+        src={icon === "celebration" ? "/icon/figma/confetti-toast.png" : "/icon/24dp/check_circle.svg"}
+        unoptimized
         width={32}
       />
-      <span className="min-w-0 type-heading-9">{message}</span>
+      <span className="min-w-0 text-lg font-bold leading-[25px]">{message}</span>
     </div>
   );
 }
@@ -34,24 +37,25 @@ function clearActiveToast(toastId: number | string) {
   }
 }
 
-export function showToast(message: string, { duration = DEFAULT_TOAST_DURATION }: ShowToastOptions = {}) {
+export function showToast(message: string, { duration = DEFAULT_TOAST_DURATION, bottomOffset = 50, icon = "check" }: ShowToastOptions = {}) {
   if (activeToastId !== undefined) {
     sonnerToast.dismiss(activeToastId);
   }
 
-  activeToastId = sonnerToast.custom(() => <ToastContent message={message} />, {
+  activeToastId = sonnerToast.custom(() => <ToastContent message={message} icon={icon} />, {
     duration,
     onAutoClose: (closedToast) => clearActiveToast(closedToast.id),
     onDismiss: (dismissedToast) => clearActiveToast(dismissedToast.id),
     toasterId: TOASTER_ID,
     unstyled: true,
+    style: { bottom: bottomOffset - 50 },
   });
 }
 
 export function ToastViewport() {
   return (
     <SonnerToaster
-      className="[--width:max-content]"
+      className="pointer-events-none [--width:calc(100vw-32px)]!"
       closeButton={false}
       customAriaLabel="알림"
       duration={DEFAULT_TOAST_DURATION}
@@ -62,7 +66,7 @@ export function ToastViewport() {
       position="bottom-center"
       swipeDirections={["bottom"]}
       toastOptions={{
-        className: "data-[visible=false]:!opacity-0 data-[visible=false]:!transition-none",
+        className: "w-full! data-[visible=false]:!opacity-0 data-[visible=false]:!transition-none",
         unstyled: true,
       }}
       visibleToasts={1}
