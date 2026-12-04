@@ -1,3 +1,10 @@
+/** Missing, duplicated or non-canonical IDs must restart login instead of selecting another attempt. */
+export function readOAuthFlowId(value?: string | string[]): string | undefined {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+    ? value
+    : undefined;
+}
+
 const DEFAULT_AUTH_NEXT_PATH = "/bids";
 export const COMPANY_INVITATION_HANDOFF_PATH = "/auth/company/invitations";
 const LOCAL_URL_ORIGIN = "https://mate.local";

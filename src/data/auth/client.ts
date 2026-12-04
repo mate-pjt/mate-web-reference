@@ -1,3 +1,4 @@
+import { capturePreviewAwareFetch, isLiveFixturePath, previewAwareFetch } from "../reference-preview/live-transport.ts";
 import type {
   AuthenticationResponse,
   CommonResponse,
@@ -17,8 +18,9 @@ export class AuthApiError extends Error {
     status: number,
     code?: string,
     retryAfterSeconds?: number,
+    message?: string,
   ) {
-    super(code ?? `AUTH_HTTP_${status}`);
+    super(message ?? code ?? `AUTH_HTTP_${status}`);
     this.name = "AuthApiError";
     this.status = status;
     this.code = code;
@@ -33,8 +35,8 @@ function apiUrl(path: string): string {
   return `${baseUrl.replace(/\/$/, "")}${path}`;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+async function request<T>(path: string, init?: RequestInit, fetcher = previewAwareFetch): Promise<T> {
+  const response = await fetcher(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",
@@ -50,6 +52,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       response.status,
       body.code,
       body.retryAfterSeconds,
+      body.message,
     );
   }
 
@@ -57,32 +60,45 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function beginGoogleAuthentication(returnTo: string): void {
-  const query = new URLSearchParams({ returnTo });
+  if (isLiveFixturePath(window.location.pathname)) {
+    window.location.assign("/preview/live/auth/signup");
+    return;
+  }
+  const query = new URLSearchParams({
+    returnTo,
+    returnOrigin: window.location.origin,
+  });
   window.location.assign(
     apiUrl(`/api/v1/auth/oauth/google/authorizations?${query.toString()}`),
   );
 }
 
 export function refreshBrowserSession(): Promise<AuthenticationResponse> {
+  const fetcher = capturePreviewAwareFetch();
   return withBrowserSessionMutationLock(() =>
     request<AuthenticationResponse>("/api/v1/auth/token/refresh", {
       method: "POST",
-    }),
+    }, fetcher),
   );
 }
 
-export function completeGoogleOAuthSession(): Promise<AuthenticationResponse> {
+export function completeGoogleOAuthSession(
+  flowId: string,
+): Promise<AuthenticationResponse> {
+  const fetcher = capturePreviewAwareFetch();
   return withBrowserSessionMutationLock(() =>
     request<AuthenticationResponse>(
-      "/api/v1/auth/oauth/google/session-completions",
+      `/api/v1/auth/oauth/google/session-completions?${new URLSearchParams({ flowId })}`,
       { method: "POST" },
+      fetcher,
     ),
   );
 }
 
 export async function logoutBrowserSession(): Promise<void> {
+  const fetcher = capturePreviewAwareFetch();
   return withBrowserSessionMutationLock(async () => {
-    const response = await fetch(apiUrl("/api/v1/auth/logout"), {
+    const response = await fetcher(apiUrl("/api/v1/auth/logout"), {
       method: "POST",
       cache: "no-store",
       credentials: "include",
@@ -95,25 +111,34 @@ export async function logoutBrowserSession(): Promise<void> {
         response.status,
         body.code,
         body.retryAfterSeconds,
+      body.message,
       );
     }
   });
 }
 
-export function getCurrentSocialSignup(): Promise<SocialSignupContextResponse> {
+export function getCurrentSocialSignup(
+  flowId: string,
+): Promise<SocialSignupContextResponse> {
   return request<SocialSignupContextResponse>(
-    "/api/v1/auth/social-signups/current",
+    `/api/v1/auth/social-signups/current?${new URLSearchParams({ flowId })}`,
   );
 }
 
 export function completeSocialSignup(
+  flowId: string,
   signup: CompleteSocialSignupRequest,
 ): Promise<AuthenticationResponse> {
+  const fetcher = capturePreviewAwareFetch();
   return withBrowserSessionMutationLock(() =>
-    request<AuthenticationResponse>("/api/v1/auth/social-signups", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(signup),
-    }),
+    request<AuthenticationResponse>(
+      `/api/v1/auth/social-signups?${new URLSearchParams({ flowId })}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(signup),
+      },
+      fetcher,
+    ),
   );
 }

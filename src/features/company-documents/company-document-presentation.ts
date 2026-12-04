@@ -1,10 +1,5 @@
 import type { CompanyDocumentStatus } from "@/data/company-documents/api-types";
-
-const dateTimeFormatter = new Intl.DateTimeFormat("ko-KR", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Asia/Seoul",
-});
+import { formatCompanyDate } from "@/data/shared/company-date";
 
 const statusLabels: Readonly<Record<CompanyDocumentStatus, string>> = {
   UPLOAD_READY: "업로드 대기",
@@ -25,7 +20,7 @@ const statusLabels: Readonly<Record<CompanyDocumentStatus, string>> = {
 };
 
 export function companyDocumentTypeLabel(documentType: string): string {
-  return documentType === "BUSINESS_REGISTRATION" ? "사업자등록증명" : documentType;
+  return documentType === "BUSINESS_REGISTRATION" ? "사업자등록증명서" : documentType;
 }
 
 export function companyDocumentStatusLabel(status: CompanyDocumentStatus): string {
@@ -33,7 +28,7 @@ export function companyDocumentStatusLabel(status: CompanyDocumentStatus): strin
 }
 
 export function companyDocumentStatusClass(status: CompanyDocumentStatus): string {
-  if (["VERIFIED", "OCR_SUCCEEDED"].includes(status)) return "bg-[#eaf8ed] text-[#17803d]";
+  if (["VERIFIED", "OCR_SUCCEEDED"].includes(status)) return "bg-[#eeffeb] text-[#24c304]";
   if (["OCR_FAILED", "REUPLOAD_REQUIRED", "VERIFICATION_FAILED", "VERIFICATION_REJECTED"].includes(status)) {
     return "bg-danger-surface text-danger";
   }
@@ -44,9 +39,7 @@ export function companyDocumentStatusClass(status: CompanyDocumentStatus): strin
 }
 
 export function formatCompanyDocumentDateTime(value: string | null): string {
-  if (!value) return "미제공";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : dateTimeFormatter.format(date);
+  return formatCompanyDate(value, "korean");
 }
 
 export function formatCompanyDocumentSize(sizeBytes: number | null): string {
@@ -54,4 +47,8 @@ export function formatCompanyDocumentSize(sizeBytes: number | null): string {
   if (sizeBytes < 1024) return `${sizeBytes} B`;
   if (sizeBytes < 1024 ** 2) return `${(sizeBytes / 1024).toFixed(1)} KB`;
   return `${(sizeBytes / 1024 ** 2).toFixed(1)} MB`;
+}
+
+export function formatCompanyDocumentListDate(value: string | null): string {
+  return formatCompanyDate(value).replaceAll("-", ".");
 }

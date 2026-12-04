@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import test, { before, after } from "node:test";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import React, { act, useState } from "react";
+import { JSDOM } from "jsdom";
+import { createServer } from "vite";
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const cacheDir = mkdtempSync(path.join(tmpdir(), "mate-company-remediation-"));
+let dom, vite, Controller, Screen, Leave, Access, Detail, CapabilityManager, DigitAmount, createRoot;
+const virtual = {
+ "next/navigation": 'export function useRouter(){return {push:(href)=>globalThis.__companyNavigation?.push(href),replace:(href)=>globalThis.__companyReplacements?.push(href),refresh:()=>{}}} export function useSearchParams(){return new URLSearchParams()}',
+ "next/link": 'import React from "react"; export default function Link({children,...p}) {return React.createElement("a",p,children)}',
+ "next/image": 'import React from "react"; export default function Image({fill,priority,unoptimized,...p}) {return React.createElement("img",p)}',
+ "@/components/ui/file-preview": 'import React from "react"; export function FilePreview({url}) {return React.createElement("div",{"data-preview-url":url},"문서 미리보기")}',
+ "@/features/team-preview/company-team-access": 'export function useCompanyTeamSession(){return globalThis.__companySession}',
+ "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__companyAuth}',
+};
+before(async () => {
+ dom = new JSDOM("<!doctype html><html><body></body></html>", {url:"http://localhost/my/company"});
+ for (const [key,value] of Object.entries({window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,HTMLInputElement:dom.window.HTMLInputElement,Event:dom.window.Event,MouseEvent:dom.window.MouseEvent,IS_REACT_ACT_ENVIRONMENT:true})) Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});
+ ({createRoot}=await import("react-dom/client"));
+ globalThis.__companySession={accessToken:"test-token",accountId:42,companyId:77,hasPermission:()=>true,refreshContext:async()=>{}};
+ vite=await createServer({root:PROJECT_ROOT,cacheDir,appType:"custom",logLevel:"silent",server:{middlewareMode:true},resolve:{alias:[...Object.keys(virtual).map(find=>({find,replacement:`virtual:company:${find}`})),{find:"@",replacement:path.join(PROJECT_ROOT,"src")}]},plugins:[{name:"company-tests",enforce:"pre",resolveId(id){return id.startsWith("virtual:company:")?`\0${id}`:null},load(id){return id.startsWith("\0virtual:company:")?virtual[id.slice("\0virtual:company:".length)]:null}}]});
+ ({CompanyProfileController:Controller}=await vite.ssrLoadModule("/src/features/company-profile/company-profile-controller.tsx"));
+ ({CompanyProfileScreen:Screen}=await vite.ssrLoadModule("/src/features/company-profile/company-profile-screen.tsx"));
+ ({CompanyMembershipLeave:Leave}=await vite.ssrLoadModule("/src/features/team-preview/company-membership-leave.tsx"));
+ ({CompanyTeamAccess:Access}=await vite.ssrLoadModule("/src/features/team-preview/company-team-access.tsx"));
+ ({CompanyCapabilityManager:CapabilityManager}=await vite.ssrLoadModule("/src/features/company-profile/company-profile-extra.tsx"));
+ ({CompanyDocumentDetail:Detail}=await vite.ssrLoadModule("/src/features/company-documents/company-document-detail.tsx"));
+ ({DigitAmountInput:DigitAmount}=await vite.ssrLoadModule("/src/components/ui/digit-amount-input.tsx"));
+});
+after(async()=>{await vite?.close();dom?.window.close();rmSync(cacheDir,{recursive:true,force:true});});
+const ok=data=>Response.json({isSuccess:true,data});
+const basic=()=>({companyId:77,companyName:"테스트 회사",businessNumber:"1234567890",representativeName:"대표",verificationStatus:"VERIFIED",address:{baseAddress:"부산광역시 해운대구",detailAddress:"테스트로 3",zipCode:null},telephoneNumber:"051-111-2222",establishedYear:2019,primaryIndustry:{code:"4991",name:"지붕판금"},updatedAt:"2026-10-19T00:00:00Z"});
+const capabilities=()=>({asOf:null,representativeStatus:"SELECTED",representativeAssessmentId:"a",unmappedObservationCount:0,industries:[{industryId:8,industryCode:"4991",industryName:"지붕판금",assessments:[{assessmentId:"a",version:1,assessmentSubjectName:"기본 실적",amountKrw:"100",assessmentYear:2025,representativeLicense:false}]}]});
+const proposal=version=>({proposalId:"p",version,status:"PENDING",detectedAt:"2026-10-19T00:00:00Z",items:[{itemId:"i",version,status:"PENDING",fieldType:"CAPABILITY_AMOUNT",target:{assessmentSubjectName:"기본 실적"},beforeValue:{amountKrw:"100"},afterValue:{amountKrw:version===1?"200":"300"}}]});
+const data=()=>({basic:basic(),capabilities:capabilities(),certifications:{items:[]},preference:null,proposals:[]});
+async function mounted(t,element){const div=document.createElement("div");document.body.append(div);const root=createRoot(div);t.after(async()=>{await act(async()=>root.unmount());div.remove()});await act(async()=>root.render(element));await settle();return root;}
+async function settle(){await act(async()=>{await new Promise(resolve=>setTimeout(resolve,15))});}
+function button(text){const el=[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")===text||b.textContent.trim()===text||b.textContent.includes(text));assert.ok(el,`button missing ${text}`);return el;}
+async function click(el){await act(async()=>el.dispatchEvent(new window.MouseEvent("click",{bubbles:true})));await settle();}
+function profileServer(t,{decision,contact,partial=false}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:[]});throw new Error(path)});return ()=>basicReads;}
+
+test("capability proposals disclose year and representative-license changes even when the amount is unchanged",async t=>{
+ const profile=data(),p=proposal(1);
+ p.items=[
+  {...p.items[0],itemId:"year",target:{assessmentSubjectName:"연도만 변경"},beforeValue:{amountKrw:"100",assessmentYear:2025,representativeLicense:false},afterValue:{amountKrw:"100",assessmentYear:2026,representativeLicense:false}},
+  {...p.items[0],itemId:"license",target:{assessmentSubjectName:"면허만 변경"},beforeValue:{amountKrw:"99999999999999999999",assessmentYear:null,representativeLicense:null},afterValue:{amountKrw:"99999999999999999999",assessmentYear:2026,representativeLicense:true}},
+ ];profile.proposals=[p];const decisions=[];
+ await mounted(t,React.createElement(Screen,{data:profile,view:"detail",updatesOpen:true,onDecide:async(...args)=>decisions.push(args)}));
+ const labels=[...document.querySelectorAll('[role="dialog"] label')];
+ assert.match(labels[0].textContent,/평가연도 2025년2026년/);assert.match(labels[0].textContent,/대표면허 미해당/);
+ assert.match(labels[1].textContent,/평가연도 미확인2026년/);assert.match(labels[1].textContent,/대표면허 미확인해당/);
+ assert.match(labels[1].textContent,/99,999,999,999,999,999,999/);
+ await click(labels[0].querySelector('input'));await click(labels[1].querySelector('input'));await click(button("선택한 정보 업데이트"));
+ assert.deepEqual(decisions.map(([,ids,decision])=>({ids,decision})),[{ids:["year","license"],decision:"ACCEPT"}]);
+});
+
+async function inputValue(input,value){await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new window.Event("input",{bubbles:true}));});}
+function recordReplacements(t){globalThis.__companyReplacements=[];t.after(()=>{delete globalThis.__companyReplacements;window.history.replaceState(null,"","/my/company");});return globalThis.__companyReplacements;}
+
+test("company save waits for the last write before returning to detail and preserves fixture navigation",async t=>{
+ const routes=recordReplacements(t);
+ const requests=[];let finish;profileServer(t,{contact:body=>{requests.push({kind:"contact",body});return ok({telephoneNumber:body.telephoneNumber});}});
+ const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{if(new URL(url).pathname.endsWith("/construction-capability-assessments/a")){requests.push({kind:"capability",body:JSON.parse(init.body)});return await new Promise(resolve=>{finish=resolve});}return read(url,init);});
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ await inputValue(document.querySelector('input[type="tel"]'),"051-999-0000");await inputValue(document.querySelector('input[aria-label="시공능력평가액"]'),"200");
+ await click(button("저장하기"));assert.deepEqual(routes,[]);assert.equal(requests.length,2);
+ assert.equal(requests[1].body.expectedVersion,1);
+ window.history.replaceState(null,"","/preview/live/my/company/edit?state=company");
+ await act(async()=>finish(ok({...capabilities().industries[0].assessments[0],amountKrw:"200",version:2})));await settle();
+ assert.deepEqual(routes,["/preview/live/my/company?state=company"]);
+});
+
+test("partial company save keeps the editor and retries only the failed write before returning",async t=>{
+ const routes=recordReplacements(t),writes=[];let failed=true;
+ profileServer(t,{contact:body=>{writes.push("contact");return ok({telephoneNumber:body.telephoneNumber});}});
+ const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{if(new URL(url).pathname.endsWith("/construction-capability-assessments/a")){writes.push("capability");return failed?Response.json({isSuccess:false,code:"UNAVAILABLE"},{status:503}):ok({...capabilities().industries[0].assessments[0],amountKrw:"200",version:2});}return read(url,init);});
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await inputValue(document.querySelector('input[type="tel"]'),"051-999-0000");await inputValue(document.querySelector('input[aria-label="시공능력평가액"]'),"200");
+ await click(button("저장하기"));assert.deepEqual(routes,[]);assert.match(document.body.textContent,/1개 항목은 저장/);assert.equal(document.querySelector('input[type="tel"]').value,"051-999-0000");assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value,"200");
+ failed=false;await click(button("저장하기"));assert.deepEqual(writes,["contact","capability","capability"]);assert.deepEqual(routes,["/my/company"]);
+});
+
+test("saving an unchanged company returns to detail without a write",async t=>{
+ const routes=recordReplacements(t);profileServer(t);const read=globalThis.fetch;let writes=0;
+ t.mock.method(globalThis,"fetch",async(url,init={})=>{if(init.method==="PATCH")writes++;return read(url,init);});
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await click(button("저장하기"));assert.equal(writes,0);assert.deepEqual(routes,["/my/company"]);
+});
+test("live editor uses actual address and disables unsupported changes, preview keeps photo input",async t=>{
+ const root=await mounted(t,React.createElement(Screen,{data:data(),view:"edit"}));
+ assert.match(document.body.textContent,/부산광역시 해운대구 테스트로 3/);assert.doesNotMatch(document.body.textContent,/대전광역시/);assert.equal(document.querySelector('input[type="file"]'),null);assert.match(document.body.textContent,/직접 변경은 아직 지원하지/);assert.ok([...document.querySelectorAll("input[disabled]")].some(input=>input.value==="123-45-67890"));
+ await act(async()=>root.render(React.createElement(Screen,{data:data(),view:"edit",preview:true})));assert.ok(document.querySelector('input[type="file"]'));
+});
+test("live amount editor preserves twenty digits through display and submit",async t=>{
+ const amount="99999999999999999999";const profile=data();profile.capabilities.industries[0].assessments[0].amountKrw=amount;let saved;
+ await mounted(t,React.createElement(Screen,{data:profile,view:"edit",onSave:async draft=>{saved=draft}}));
+ const input=document.querySelector('input[aria-label="시공능력평가액"]');
+ assert.equal(input.maxLength,20);assert.equal(input.value,amount);
+ assert.match(input.closest("label").textContent,/99,999,999,999,999,999,999원/);
+ await act(async()=>document.querySelector("form").dispatchEvent(new window.Event("submit",{bubbles:true,cancelable:true})));
+ assert.equal(saved.assessments.a.amountKrw,amount);
+});
+test("amount input supports blocked registration fields without imposing a required value",async t=>{
+ const root=await mounted(t,React.createElement(DigitAmount,{value:"",onChange:()=>{},maxLength:20,disabled:true,required:false}));
+ let input=document.querySelector('input[aria-label="시공능력평가액"]');assert.equal(input.maxLength,20);assert.equal(input.disabled,true);assert.equal(input.required,false);
+ await act(async()=>root.render(React.createElement(DigitAmount,{value:"120000000",onChange:()=>{}})));
+ input=document.querySelector('input[aria-label="시공능력평가액"]');assert.equal(input.maxLength,15);assert.equal(input.disabled,false);assert.equal(input.required,true);assert.match(input.closest("label").textContent,/120,000,000원/);
+});
+test("409 decision refreshes proposal and clears selection before retrying with newest version",async t=>{
+ const versions=[];let first=true;const reads=profileServer(t,{decision:body=>{versions.push(body.items[0].expectedVersion);if(first){first=false;return Response.json({isSuccess:false,data:{proposal:proposal(2),conflictReason:"VERSION_CONFLICT"}},{status:409})}return ok({proposal:proposal(2),conflictReason:null})}});
+ await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("새로 확인된 회사 정보"));await click(document.querySelector('input[type="checkbox"]'));await click(button("선택한 정보 업데이트"));
+ assert.ok(reads()>=2);assert.equal(document.querySelector('input[type="checkbox"]').checked,false);assert.match(document.body.textContent,/다른 사용자가 정보를 변경/);await click(document.querySelector('input[type="checkbox"]'));await click(button("선택한 정보 업데이트"));assert.deepEqual(versions,[1,2]);
+});
+test("explicit reload resets stale editor values while keeping the same assessment ID",async t=>{
+ profileServer(t,{partial:true});await mounted(t,React.createElement(Controller,{view:"edit"}));assert.equal(document.querySelector('input[type="tel"]').value,"051-111-2222");await click(button("다시 불러오기"));assert.equal(document.querySelector('input[type="tel"]').value,"051-999-8888");
+});
+test("409 response proposal survives a failed follow-up proposal list read",async t=>{
+ const versions=[];let failList=false;profileServer(t,{decision:body=>{versions.push(body.items[0].expectedVersion);failList=true;return Response.json({isSuccess:false,data:{proposal:proposal(2),conflictReason:"VERSION_CONFLICT"}},{status:409})}});const fetchProfile=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init)=>failList&&new URL(url).pathname.endsWith("profile-change-proposals")?Response.json({isSuccess:false},{status:503}):fetchProfile(url,init));
+ await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("새로 확인된 회사 정보"));await click(document.querySelector('input[type="checkbox"]'));await click(button("선택한 정보 업데이트"));assert.equal(document.querySelector('input[type="checkbox"]').checked,false);await click(document.querySelector('input[type="checkbox"]'));await click(button("선택한 정보 업데이트"));assert.deepEqual(versions,[1,2]);
+});
+test("own leave requires explicit confirmation and refreshes company context",async t=>{
+ let refresh=0,request=null;t.mock.method(globalThis,"fetch",async(url,init)=>{request={path:new URL(url).pathname,body:JSON.parse(init.body)};return ok({status:"LEFT",version:8})});
+ await mounted(t,React.createElement(Leave,{member:{accountId:42,membershipId:12,version:7,capabilities:{canLeave:true}},accountId:42,accessToken:"test-token",refreshContext:async()=>{refresh++},reload:async()=>{}}));assert.equal(button("회사에서 나가기").disabled,true);await click(document.querySelector('input[type="checkbox"]'));await click(button("회사에서 나가기"));assert.equal(request.path,"/api/v1/company-memberships/12/leave");assert.equal(request.body.expectedVersion,7);assert.equal(refresh,1);
+});
+test("same-company account change remounts local draft and waits for the new permissions",async t=>{
+ let resolveB;globalThis.__companyAuth={status:"authenticated",authentication:{account:{id:42},accessToken:"a-token",companyContext:{companyId:77}},refreshAuthentication:async()=>globalThis.__companyAuth.authentication};
+ t.mock.method(globalThis,"fetch",async(url,init)=>new Headers(init.headers).get("Authorization")==="Bearer b-token"?await new Promise(resolve=>{resolveB=resolve}):ok({permissionCodes:["COMPANY_INFORMATION_EDIT"]}));
+ function Draft(){const [value,setValue]=useState(0);return React.createElement("button",{onClick:()=>setValue(1)},`draft:${value}`)}
+ const root=await mounted(t,React.createElement(Access,null,React.createElement(Draft)));await click(button("draft:0"));assert.ok(button("draft:1"));globalThis.__companyAuth={...globalThis.__companyAuth,authentication:{account:{id:43},accessToken:"b-token",companyContext:{companyId:77}}};await act(async()=>root.render(React.createElement(Access,null,React.createElement(Draft))));assert.doesNotMatch(document.body.textContent,/draft:1/);await act(async()=>resolveB(ok({permissionCodes:["COMPANY_INFORMATION_VIEW"]})));await settle();assert.ok(button("draft:0"));
+});
+test("document retry uses candidate version, keeps stable key and exposes refreshed status",async t=>{
+ let retried=false;const requests=[];t.mock.method(globalThis,"fetch",async(url,init={})=>{const p=new URL(url).pathname;if(p.endsWith("ocr-attempts")){requests.push({path:p,key:new Headers(init.headers).get("Idempotency-Key")});retried=true;return ok({status:"OCR_PENDING"})}if(p.endsWith("access-tickets"))return ok({url:"https://objects.test/preview",expiresAt:"later"});if(p.endsWith("/versions"))return ok([{versionId:"v1",current:true,status:"VERIFIED",filename:"old.pdf",modifiedAt:"2026-10-19T00:00:00Z",sizeBytes:3,pageCount:1,versionNumber:1}]);return ok({documentId:"d",versionId:"v2",status:retried?"OCR_PENDING":"OCR_FAILED",canRetry:!retried,retryExpiresAt:"2099-10-19T00:00:00Z",filename:"new.pdf",pageCount:null,current:false,versionNumber:2,updatedAt:retried?"2026-10-19T00:01:00Z":"2026-10-19T00:00:00Z"})});
+ await mounted(t,React.createElement(Detail,{documentId:"d"}));await click(button("문서 인식 재시도"));assert.equal(requests[0].path,"/api/v1/company-documents/d/versions/v2/ocr-attempts");assert.ok(requests[0].key);assert.match(document.body.textContent,/상태를 자동으로 확인/);
+});
+
+test("processing document reload preserves same-version preview and hides old preview while a new version ticket loads",async t=>{
+ let current="v1",resolveNew;const tickets=[];t.mock.method(globalThis,"fetch",async(url)=>{const p=new URL(url).pathname;if(p.endsWith("access-tickets")){tickets.push(p);if(p.includes("/v2/"))return await new Promise(resolve=>{resolveNew=resolve});return ok({url:"https://objects.test/v1",expiresAt:"later"})}if(p.endsWith("/versions"))return ok([]);return ok({documentId:"d",versionId:current,status:"VERIFICATION_PENDING",canRetry:false,filename:current+".pdf",pageCount:1,current:true,versionNumber:current==="v1"?1:2,updatedAt:"2026-10-19T00:00:00Z"})});
+ await mounted(t,React.createElement(Detail,{documentId:"d"}));assert.equal(document.querySelector("[data-preview-url]").dataset.previewUrl,"https://objects.test/v1");await click(button("상태 새로고침"));assert.equal(document.querySelector("[data-preview-url]").dataset.previewUrl,"https://objects.test/v1");assert.equal(tickets.length,1);current="v2";await click(button("상태 새로고침"));assert.equal(document.querySelector("[data-preview-url]"),null);await act(async()=>resolveNew(ok({url:"https://objects.test/v2",expiresAt:"later"})));await settle();assert.equal(document.querySelector("[data-preview-url]").dataset.previewUrl,"https://objects.test/v2");
+});
+test("leave conflict plus failed reload stays recoverable without an unhandled rejection",async t=>{
+ let reads=0;t.mock.method(globalThis,"fetch",async()=>Response.json({isSuccess:false,error:{code:"COMPANY_MEMBERSHIP_VERSION_CONFLICT"}},{status:409}));
+ await mounted(t,React.createElement(Leave,{member:{accountId:42,membershipId:12,version:7,capabilities:{canLeave:true}},accountId:42,accessToken:"test-token",refreshContext:async()=>{},reload:async()=>{if(reads++===0)throw new Error("offline")}}));await click(document.querySelector('input[type="checkbox"]'));await click(button("회사에서 나가기"));assert.match(document.body.textContent,/최신 회사 상태도 확인하지 못했어요/);assert.equal(button("회사에서 나가기").disabled,true);await click(button("회사 정보 다시 불러오기"));assert.match(document.body.textContent,/최신 회사 상태를 확인했어요/);assert.equal(document.querySelector('input[type="checkbox"]').disabled,false);assert.equal(reads,2);
+});
+test("unknown capability create remains blocked when reload is partial",async t=>{
+ let creates=0;let partial=true;t.mock.method(globalThis,"fetch",async()=>{creates++;throw new Error("network response lost")});await mounted(t,React.createElement(CapabilityManager,{data:data(),onChanged:async()=>partial}));
+ const select=document.querySelector('select[aria-label="추가할 평가 업종"]');await act(async()=>{select.value="8";select.dispatchEvent(new window.Event("change",{bubbles:true}))});const fields=document.querySelectorAll('form input');
+ for(const [el,value] of [[fields[0],"새 평가"],[fields[1],"99999999999999999999"]])await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(el,value);el.dispatchEvent(new window.Event("input",{bubbles:true}))});
+ await act(async()=>document.querySelector("form").dispatchEvent(new window.Event("submit",{bubbles:true,cancelable:true})));await settle();assert.equal(creates,1);assert.equal(button("평가 항목 추가").disabled,true);await click(button("추가 결과 다시 확인"));assert.equal(button("평가 항목 추가").disabled,true);partial=false;await click(button("추가 결과 다시 확인"));assert.equal(button("평가 항목 추가").disabled,false);
+});
+
+test("direct editing requires the Figma confirmation and keeps fixture navigation isolated",async t=>{
+ globalThis.__companyNavigation=[];window.history.replaceState(null,"","/preview/live/my/company?state=company");
+ t.after(()=>{delete globalThis.__companyNavigation;window.history.replaceState(null,"","/my/company")});
+ const profile=data();profile.basic.verificationStatus="UNVERIFIED";
+ await mounted(t,React.createElement(Screen,{data:profile,view:"detail"}));
+ await click(button("직접 편집"));assert.equal(globalThis.__companyNavigation.length,0);
+ assert.match(document.querySelector('[role="dialog"]').textContent,/회사 정보를 직접 입력할까요/);
+ await click(button("다음에 하기"));assert.equal(document.querySelector('[role="dialog"]'),null);assert.equal(globalThis.__companyNavigation.length,0);
+ await click(button("직접 편집"));await click(button("직접 입력하기"));
+ assert.deepEqual(globalThis.__companyNavigation,["/preview/live/my/company/edit?state=company"]);
+});
+
+test("completed refresh opens actual pending proposals only after the response is received",async t=>{
+ profileServer(t);const baseFetch=globalThis.fetch;let finish,requests=0;
+ t.mock.method(globalThis,"fetch",async(url,init)=>new URL(url).pathname.endsWith("/profile-enrichment-runs")?(requests++,await new Promise(resolve=>{finish=resolve})):baseFetch(url,init));
+ await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("최신 정보 불러오기"));
+ assert.equal(requests,1);assert.match(document.body.textContent,/최신 정보를 불러오는중/);assert.equal(document.querySelector('[role="dialog"]'),null);
+ await act(async()=>finish(ok({id:"run",status:"COMPLETED",totalSteps:1,completedSteps:1,steps:[{type:"NARA_REGISTERED_INDUSTRIES",status:"SUCCESS"}]})));await settle();
+ assert.doesNotMatch(document.body.textContent,/불러오는중/);assert.match(document.querySelector('[role="dialog"]').textContent,/업데이트할/);
+ assert.match(document.querySelector('[role="dialog"]').textContent,/기본 실적/);assert.equal(document.querySelector('input[type="checkbox"]').checked,false);
+});
+
+test("failed refresh removes the loading overlay without reporting an update",async t=>{
+ profileServer(t);const baseFetch=globalThis.fetch;
+ t.mock.method(globalThis,"fetch",async(url,init)=>new URL(url).pathname.endsWith("/profile-enrichment-runs")?Response.json({isSuccess:false},{status:503}):baseFetch(url,init));
+ await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("최신 정보 불러오기"));
+ assert.doesNotMatch(document.body.textContent,/불러오는중|정보가 새롭게 업데이트되었어요/);
+ assert.match(document.body.textContent,/최근 정보를 확인하지 못했어요/);assert.equal(document.querySelector('[role="dialog"]'),null);
+ assert.equal(button("최신 정보 불러오기").disabled,false);
+});
+
+test("proposal failure keeps consent, blocks dismiss and duplicate submission, then retries the same version",async t=>{
+ const writes=[];let finish;
+ profileServer(t,{decision:body=>{writes.push(body);return writes.length===1?new Promise(resolve=>{finish=resolve}):ok({proposal:proposal(2)})}});
+ await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("새로 확인된 회사 정보"));await click(document.querySelector('input[type="checkbox"]'));
+ await click(button("선택한 정보 업데이트"));assert.equal(writes.length,1);assert.equal(document.querySelector('input[type="checkbox"]').disabled,true);
+ await click(button("닫기"));assert.ok(document.querySelector('[role="dialog"]'));await click(button("선택한 정보 업데이트"));assert.equal(writes.length,1);
+ await act(async()=>finish(Response.json({isSuccess:false,code:"INTERNAL_SERVER_ERROR"},{status:503})));await settle();
+ assert.equal(document.querySelector('input[type="checkbox"]').checked,true);assert.equal(document.querySelector('input[type="checkbox"]').disabled,false);
+ assert.match(document.querySelector('[role="alert"]').textContent,/선택한 항목을 유지/);assert.doesNotMatch(document.body.textContent,/INTERNAL_SERVER_ERROR/);
+ await click(button("선택한 정보 업데이트"));assert.deepEqual(writes[1],writes[0]);assert.equal(document.querySelector('[role="dialog"]'),null);
+ assert.match(document.body.textContent,/정보가 새롭게 업데이트되었어요/);
+});
+
+test("partly successful proposal batch retries only the failed proposal even when item IDs overlap",async t=>{
+ const profile=data();profile.proposals=[{...proposal(1),proposalId:"p1"},{...proposal(1),proposalId:"p2"}];
+ const writes=[],completed=[];let failed=false;
+ await mounted(t,React.createElement(Screen,{data:profile,view:"detail",onDecisionsComplete:decision=>completed.push(decision),onDecide:async(p,ids)=>{writes.push({proposalId:p.proposalId,ids});if(p.proposalId==="p2"&&!failed){failed=true;throw new Error("network failed")}}}));
+ await click(button("새로 확인된 회사 정보"));for(const input of document.querySelectorAll('input[type="checkbox"]'))await click(input);
+ await click(button("선택한 정보 업데이트"));
+ assert.deepEqual([...document.querySelectorAll('input[type="checkbox"]')].map(input=>input.checked),[false,true]);
+ assert.deepEqual(completed,[]);
+ await click(button("선택한 정보 업데이트"));
+ assert.deepEqual(writes,[{proposalId:"p1",ids:["i"]},{proposalId:"p2",ids:["i"]},{proposalId:"p2",ids:["i"]}]);assert.equal(document.querySelector('[role="dialog"]'),null);
+ assert.deepEqual(completed,["ACCEPT"]);
+});
+
+test("missing proposal list after refresh does not open stale proposals as a fresh result",async t=>{
+ profileServer(t);const baseFetch=globalThis.fetch;let refreshed=false;
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith("/profile-enrichment-runs")){refreshed=true;return ok({id:"run",status:"COMPLETED",totalSteps:1,completedSteps:1,steps:[{type:"NARA_REGISTERED_INDUSTRIES",status:"SUCCESS"}]})}
+  if(refreshed&&path.endsWith("profile-change-proposals"))return Response.json({isSuccess:false},{status:503});
+  return baseFetch(url,init);
+ });
+ await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("최신 정보 불러오기"));
+ assert.equal(document.querySelector('[role="dialog"]'),null);assert.match(document.body.textContent,/일부 회사 정보를 불러오지 못했어요/);
+ assert.doesNotMatch(document.body.textContent,/이미 최신 정보로 유지되고 있어요/);
+ await click(button("새로 확인된 회사 정보"));assert.match(document.querySelector('[role="dialog"]').textContent,/기본 실적/);
+});
+
+test("acknowledged decision survives failed profile reads and recovery never resubmits it",async t=>{
+ let committed=false,failReads=true,writes=0;
+ const accepted={...proposal(2),status:"DECIDED",items:proposal(2).items.map(item=>({...item,status:"ACCEPTED"}))};
+ profileServer(t,{decision:()=>{committed=true;writes++;return ok({proposal:accepted,conflictReason:null})}});
+ const baseFetch=globalThis.fetch;
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  const path=new URL(url).pathname;
+  if(committed&&failReads&&(path.endsWith("/companies/77")||path.endsWith("profile-change-proposals")))return Response.json({isSuccess:false},{status:503});
+  if(committed&&path.endsWith("profile-change-proposals"))return ok({items:[accepted],page:0,size:2,totalPages:1,totalElements:1});
+  return baseFetch(url,init);
+ });
+ await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("새로 확인된 회사 정보"));await click(document.querySelector('input[type="checkbox"]'));await click(button("선택한 정보 업데이트"));
+ assert.equal(document.querySelector('[role="dialog"]'),null);assert.match(document.body.textContent,/결정은 저장했지만 일부 최신 정보를 불러오지 못했어요/);
+ assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|정보가 새롭게 업데이트되었어요/);assert.equal(writes,1);
+ failReads=false;await click(button("다시 불러오기"));assert.equal(writes,1);assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|결정은 저장했지만/);
+});

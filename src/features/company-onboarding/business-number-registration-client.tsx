@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
 import type {
   AccountBusinessConnectionResponse,
-  CompanyRegistrationSelection,
   UnverifiedCompanyRegistrationResponse,
+  IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
 import { resolveBusinessNumberRegistrationView } from "@/data/company-onboarding/business-number-registration-state";
 import {
@@ -24,7 +24,9 @@ import {
   resolveBusinessEnrichmentOutcome,
 } from "@/data/company-onboarding/status";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
-import { CompanyRegistrationFlow } from "./company-registration-flow";
+import { CompanyRegistrationFlow, type CompanyRegistrationSubmission } from "./company-registration-flow";
+import { CompanyRegistrationComplete } from "./company-registration-complete";
+import type { RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
 
 export function BusinessNumberRegistrationAccess() {
   return (
@@ -56,6 +58,8 @@ export function BusinessNumberRegistrationClient({
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
+  const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] = useState<UnverifiedCompanyRegistrationResponse | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -145,6 +149,7 @@ export function BusinessNumberRegistrationClient({
       setConnection(
         await createAccountBusinessConnection(accessToken, crypto.randomUUID(), normalized),
       );
+      setSelectedPrimaryIndustry(null);
       setPollingPaused(false);
     } catch (caught) {
       setFormError(
@@ -177,10 +182,12 @@ export function BusinessNumberRegistrationClient({
       setBusinessNumber("");
       setRegistrationError(null);
       setRegistrationResult(null);
+      setSelectedPrimaryIndustry(null);
       setPollingPaused(false);
     } catch (caught) {
       if (caught instanceof CompanyOnboardingApiError && caught.status === 404) {
         setConnection(null);
+        setSelectedPrimaryIndustry(null);
         setPollingPaused(false);
       } else {
         setConnectionError("기존 사업자번호 조회를 정리하지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -190,9 +197,10 @@ export function BusinessNumberRegistrationClient({
     }
   }
 
-  async function registerCompany(selection: CompanyRegistrationSelection) {
+  async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!connection || registering) return;
-    const request = { connectionId: connection.connectionId, ...selection };
+    const request = { connectionId: connection.connectionId, preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}) };
+    setManualPerformance(selection.manualPerformance ? { ...selection.manualPerformance, resolvedIndustry: selection.manualPerformance.resolvedIndustry ?? (connection.primaryIndustry?.code === selection.manualPerformance.primaryIndustryCode ? connection.primaryIndustry : null) } : null);
     const payload = JSON.stringify(request);
     const previousAttempt = registrationAttemptRef.current;
     const idempotencyKey = previousAttempt?.payload === payload
@@ -211,7 +219,7 @@ export function BusinessNumberRegistrationClient({
       try {
         await refreshAuthentication();
       } catch {
-        window.location.assign("/bids");
+        // Keep the completed registration and its manual draft for session retry.
       }
     } catch (caught) {
       setRegistrationError(registrationErrorMessage(caught));
@@ -236,12 +244,7 @@ export function BusinessNumberRegistrationClient({
   if (connection) {
     if (registrationResult) {
       return (
-        <CenteredMessage title="미인증 회사 등록이 완료됐어요">
-          <p className="mb-5 type-body-8 text-grayscale-600">
-            첫 구성원은 관리자 권한으로 등록됐어요. 사업자등록증명을 제출하면 같은 회사를 인증할 수 있습니다.
-          </p>
-          <ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink>
-        </CenteredMessage>
+        <CompanyRegistrationComplete companyId={registrationResult.companyId} companyName={connection.companyProfile.companyName} draft={manualPerformance} sessionRefreshing={registering} />
       );
     }
 
@@ -289,6 +292,7 @@ export function BusinessNumberRegistrationClient({
 
     return (
       <CompanyRegistrationFlow
+        initialResolvedIndustry={connection.primaryIndustry}
         alternativeHref="/auth/company/register/document"
         alternativeLabel="사업자등록증명으로 등록"
         description={outcome === "PARTIAL"
@@ -297,6 +301,7 @@ export function BusinessNumberRegistrationClient({
         error={registrationError}
         onRestart={() => void clearAndReset()}
         onSubmit={(selection) => void registerCompany(selection)}
+        primaryIndustrySelection={{ accessToken, selected: selectedPrimaryIndustry, onSelect: setSelectedPrimaryIndustry }}
         profile={connection.companyProfile}
         restartLabel="다른 번호 입력"
         submitting={registering}
@@ -306,32 +311,32 @@ export function BusinessNumberRegistrationClient({
 
   return (
     <form onSubmit={submit}>
-      <label className="block">
-        <span className="mb-2 block type-body-7 text-grayscale-800">사업자등록번호</span>
+      <div className="flex items-start gap-2">
         <TextInput
+          aria-label="사업자등록번호"
           autoComplete="off"
-          className="w-full"
+          className="!w-auto min-w-0 flex-1"
+          clearable={false}
           inputMode="numeric"
           maxLength={12}
           onValueChange={(value) => {
-            setBusinessNumber(value);
+            const digits = normalizeBusinessNumber(value).slice(0, 10);
+            setBusinessNumber(digits.length > 5 ? `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}` : digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits);
             setFormError(null);
           }}
-          placeholder="000-00-00000"
+          placeholder="사업자등록번호를 10자리를 입력해주세요."
+          status={formError ? "error" : "default"}
           value={businessNumber}
         />
-      </label>
-      <div className="mt-5 rounded-xl bg-grayscale-50 p-5 type-body-8 text-grayscale-600">
-        사업자등록증명 없이 조회한 회사는 <strong className="text-grayscale-800">미인증</strong> 상태로 시작해요.
-        이후 마이페이지에서 사업자등록증명을 제출해 인증할 수 있습니다.
+        <Button className="h-12 min-w-[106px] shrink-0" disabled={submitting || !businessNumber} type="submit">
+          {submitting ? "조회 중..." : "조회하기"}
+        </Button>
       </div>
       {formError ? <p className="mt-3 type-body-8 text-danger" role="alert">{formError}</p> : null}
-      <Button className="mt-6 h-14 w-full" disabled={submitting} size="lg" type="submit">
-        {submitting ? "조회 시작 중..." : "회사 정보 불러오기"}
-      </Button>
-      <ButtonLink className="mt-3 w-full" href="/bids" size="lg" variant="text_gray">
-        회사 등록 없이 둘러보기
-      </ButtonLink>
+      <div className="mt-4 rounded-2xl bg-grayscale-50 p-6 text-sm font-medium leading-5 text-grayscale-600">
+        <p>예시 사업자등록번호:</p>
+        <p className="mt-2 inline-block rounded-lg border border-grayscale-200 bg-white px-3 py-[5px] text-grayscale-700">123-45-67890</p>
+      </div>
     </form>
   );
 }
@@ -378,7 +383,7 @@ function CenteredMessage({
   return (
     <div className="py-12 text-center">
       {loading ? <span aria-hidden className="mx-auto mb-6 block size-10 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400" /> : null}
-      <h2 className="type-heading-7 text-grayscale-900">{title}</h2>
+      <h2 data-onboarding-step-title className="type-heading-7 text-grayscale-900">{title}</h2>
       {children ? <div className="mt-6">{children}</div> : null}
     </div>
   );

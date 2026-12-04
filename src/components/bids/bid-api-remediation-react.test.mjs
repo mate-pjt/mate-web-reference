@@ -1,0 +1,268 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test, { before, after } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { createServer } from "vite";
+
+let dom, vite, Board, Sidebar, ResultPanel, OfficePreview, DetailSections, DetailResults, DetailItems, MoneyMode;
+const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const mocks = {
+  "@/lib/fixture-aware-router": 'export function useRouter(){return {push(){},replace(){},refresh(){},back(){}};}',
+  "next/image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
+  "@/components/ui/figma-image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
+  "next/link": 'import React from "react"; export default function Link({children,...p}) { return React.createElement("a",p,children); }',
+  "@/components/icons": 'import React from "react"; export function CheckIcon(){return null;} export function RightArrowIcon() { return null; } export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;}',
+  "@/components/ui/figma-page": 'import React from "react"; export function FigmaPageHeading(){return null;} export function FigmaToast({children}){return React.createElement("p",null,children);}',
+  "@/components/ui/file-preview": 'export function FilePreview(){return null;}',
+  "@/components/ui/pagination": 'export function Pagination(){return null;}',
+  "@/components/my-page-shell": 'import React from "react"; export function MyPageShell({children}){return React.createElement("main",null,children);}',
+  "@/components/ui/reference-controls": 'import React from "react"; export function ActionButton({children,tone,...p}){return React.createElement("button",p,children);}',
+  "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog"},title,children,footer);}',
+  "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__bidTest.session;}',
+  "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__bidTest.list(...args);} export function getBidAlertStatus(...args){return globalThis.__bidTest.status(...args);} export function setBidAlert(...args){return globalThis.__bidTest.write(...args);}',
+  "@/data/bids/detail-reader": 'export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(){return Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
+  "@/data/bids/api-client": 'export function fetchBidApiData(...args){return globalThis.__bidTest.participants(...args);}',
+  "@/data/company-profile/client": 'export function getCompanyProfileChangeProposals(...args){return globalThis.__bidTest.proposals(...args);}',
+};
+before(async () => {
+  dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/bids" });
+  Object.defineProperties(globalThis, { window: { configurable: true, value: dom.window }, document: { configurable: true, value: dom.window.document }, HTMLElement: { configurable: true, value: dom.window.HTMLElement }, MouseEvent: { configurable: true, value: dom.window.MouseEvent }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true } });
+  vite = await createServer({ root: rootPath, appType: "custom", logLevel: "silent", resolve: { alias: [...Object.keys(mocks).map(find => ({ find, replacement: "virtual:bid-test:" + find })), { find: "@", replacement: path.join(rootPath, "src") }] }, server: { middlewareMode: true }, plugins: [{ name: "bid-remediation-tests", enforce: "pre", resolveId(id){if(id.startsWith("virtual:bid-test:"))return "\0"+id;}, load(id){if(id.startsWith("\0virtual:bid-test:"))return mocks[id.slice("\0virtual:bid-test:".length)];} }] });
+  Board = (await vite.ssrLoadModule("/src/features/bid-alerts/bid-alert-board.tsx")).BidAlertBoard;
+  Sidebar = (await vite.ssrLoadModule("/src/components/bids/bid-alert-sidebar.tsx")).BidAlertSidebar;
+  ResultPanel = (await vite.ssrLoadModule("/src/components/bids/bid-result-panel.tsx")).BidResultPanel;
+  DetailSections = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailSections;
+  DetailResults = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailResults;
+  DetailItems = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailItemSection;
+  MoneyMode = (await vite.ssrLoadModule("/src/components/bids/bid-detail-money.tsx")).BidDetailMoneyMode;
+  OfficePreview = (await vite.ssrLoadModule("/src/components/bids/bid-office-preview.tsx")).BidOfficePreview;
+});
+after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__bidTest; });
+const deferred = () => { let resolve; let reject; const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject}; };
+const session = id => ({ status: "authenticated", authentication: { account: { id }, accessToken: "token-"+id }, refreshAuthentication: async()=>{} });
+const alert = (id,name="공고"+id) => ({bidNoticeId:id,bidNtceNo:"R",bidNtceOrd:"001",noticeName:name,category:"GENERAL",registeredAt:"2026-10-19T01:00:00Z",bidCloseAt:null,openAt:null});
+const page = (category,content) => ({ category,content,page:0,totalPages:1,counts:{total:content.length,general:content.length,corrected:0,closed:0,resultCompleted:0} });
+function fixture(){ return { session:session(1),list:async(token,category)=>page(category,category==="GENERAL"?[alert(1,"A 전용 공고")]:[]),status:async()=>({active:false}),write:async()=>({active:true}),detail:async()=>({header:{bidType:"GOODS"},agencies:{demandAgency:{name:"기관"},noticeAgency:{name:"공고기관"}},procedure:{contractMethod:"LIMITED"},amount:{estimatedPrice:10000}}),participants:async()=>({participants:[],totalElements:0,hasNext:false}) }; }
+async function mount(Component,props={}) { const host=document.createElement("div");document.body.replaceChildren(host);const root=createRoot(host);await act(async()=>{root.render(React.createElement(Component,props));});return root; }
+async function settle(fn=()=>{}){await act(async()=>{await fn();await Promise.resolve();});}
+function button(text){const result=[...document.querySelectorAll("button")].find(b=>b.textContent===text);assert.ok(result,`button ${text}`);return result;}
+async function click(element){await settle(()=>element.dispatchEvent(new MouseEvent("click",{bubbles:true})));}
+
+test("attachment retry restores real file actions and changing notices clears the previous preview", async()=>{
+  const h=globalThis.__bidTest=fixture();let failing=true;
+  h.base={sectionCollectionState:{status:"SUCCEEDED",freshness:"CURRENT"},items:[]};h.related={items:[]};
+  h.attachmentsLoad=async bid=>{
+    if(failing)throw Error("offline");
+    return {bidNoticeId:bid,attachments:[{attachmentId:bid*10+1,fileOrder:1,fileName:`공고-${bid}.pdf`,previewType:"PDF"}]};
+  };
+  const props=bidNoticeId=>({bidNoticeId,noticeStatus:"NORMAL",returnTo:"/bids"});
+  const root=await mount(DetailSections,props(1));
+  try{
+    assert.match(document.body.textContent,/정보를 불러오지 못했어요/);assert.equal(document.querySelector('a[download]'),null);
+    failing=false;await click(button("다시 시도"));
+    assert.equal(document.querySelector('a[download]').getAttribute('download'),"공고-1.pdf");
+    assert.equal(document.querySelector('a[download]').getAttribute('href'),"/content/1/11?disposition=attachment");
+    await click(button("미리보기"));assert.ok(document.querySelector('[role="dialog"]'));
+    assert.equal(document.querySelector('[role="dialog"] a[download]').getAttribute('download'),"공고-1.pdf");
+    await settle(()=>root.render(React.createElement(DetailSections,props(2))));
+    assert.equal(Boolean(document.querySelector('[role="dialog"]')),false);
+    assert.doesNotMatch(document.body.textContent,/공고-1.pdf/);
+    assert.equal(document.querySelector('a[download]').getAttribute('href'),"/content/2/21?disposition=attachment");
+  }finally{await settle(()=>root.unmount());}
+});
+
+test("account change clears private alert cards immediately and ignores the late previous-account response", async()=>{
+  const h=globalThis.__bidTest=fixture(), old=deferred(), fresh=deferred();
+  let root=await mount(Board);
+  assert.match(document.body.textContent,/A 전용 공고/);assert.match(document.body.textContent,/물품/);assert.doesNotMatch(document.body.textContent,/공사/);
+  h.list=(token,category)=> category!=="GENERAL"?Promise.resolve(page(category,[])) : token.startsWith("token-1")?old.promise:fresh.promise;
+  h.session={...h.session,authentication:{...h.session.authentication,accessToken:"token-1-refreshed"}};
+  await settle(()=>root.render(React.createElement(Board)));
+  h.session=session(2);await settle(()=>root.render(React.createElement(Board)));
+  assert.doesNotMatch(document.body.textContent,/A 전용 공고/);
+  await settle(()=>old.resolve(page("GENERAL",[alert(99,"늦은 A 응답")])));
+  assert.doesNotMatch(document.body.textContent,/늦은 A 응답/);
+  await settle(()=>fresh.resolve(page("GENERAL",[alert(2,"B 공고")])));
+  assert.match(document.body.textContent,/B 공고/);
+  await settle(()=>root.unmount());
+});
+test("sidebar resets account state and ignores a late mutation from the old account", async()=>{
+  const h=globalThis.__bidTest=fixture(), pending=deferred(), newStatus=deferred();
+  h.status=async()=>({active:true});h.write=()=>pending.promise;
+  const root=await mount(Sidebar,{bidNoticeId:5,closeAt:null});
+  await click(button("알림 받는 중"));await click(document.querySelector('[role="switch"]'));await click(button("알림 설정하기"));
+  h.session=session(2);h.status=()=>newStatus.promise;await settle(()=>root.render(React.createElement(Sidebar,{bidNoticeId:5,closeAt:null})));
+  assert.equal(button("입찰공고 알림 받기").disabled,true);
+  await settle(()=>pending.resolve({active:true}));assert.equal(button("입찰공고 알림 받기").disabled,true);
+  await settle(()=>newStatus.resolve({active:false}));assert.equal(button("입찰공고 알림 받기").disabled,false);
+  await settle(()=>root.unmount());
+});
+test("alert draft cancellation never writes and failed save stays retryable without changing the active state", async()=>{
+  const h=globalThis.__bidTest=fixture(), calls=[], pending=deferred();
+  h.write=(token,id,active)=>{calls.push({id,active});return pending.promise;};
+  const root=await mount(Sidebar,{bidNoticeId:7,closeAt:null});
+  await click(button("입찰공고 알림 받기"));
+  assert.equal(button("알림 설정하기").disabled,true);
+  await click(document.querySelector('[role="switch"]'));await click(button("다음에 하기"));
+  assert.equal(document.querySelector('[role="dialog"]'),null);assert.deepEqual(calls,[]);
+  await click(button("입찰공고 알림 받기"));
+  assert.equal(document.querySelector('[role="switch"]').getAttribute('aria-checked'),'false');
+  await click(document.querySelector('[role="switch"]'));await click(button("알림 설정하기"));
+  assert.equal(button("변경 중…").disabled,true);assert.equal(button("다음에 하기").disabled,true);
+  assert.equal(document.querySelector('[role="switch"]').disabled,true);
+  await settle(()=>pending.reject(Error("offline")));
+  assert.match(document.body.textContent,/알림 설정을 변경하지 못했어요/);
+  assert.equal(button("알림 설정하기").disabled,false);assert.ok(button("입찰공고 알림 받기"));
+  h.write=async(token,id,active)=>{calls.push({id,active});return {active};};
+  await click(button("알림 설정하기"));assert.equal(document.querySelector('[role="dialog"]'),null);
+  assert.match(document.body.textContent,/공고 알림을 설정했어요/);assert.ok(button("알림 받는 중"));
+  assert.deepEqual(calls,[{id:7,active:true},{id:7,active:true}]);
+  await click(button("알림 받는 중"));assert.equal(button("알림 설정하기").disabled,true);
+  await click(document.querySelector('[role="switch"]'));await click(button("알림 설정하기"));
+  assert.deepEqual(calls.at(-1),{id:7,active:false});assert.match(document.body.textContent,/공고 알림을 해제했어요/);
+  await settle(()=>root.unmount());
+});
+
+test("a known deadline renders on the initial clock tick and never counts below zero", async()=>{
+  globalThis.__bidTest=fixture();
+  const root=await mount(Sidebar,{bidNoticeId:8,closeAt:new Date(Date.now()+86400000).toISOString()});
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,20));});
+  assert.doesNotMatch(document.body.textContent,/일정 확인 중/);assert.match(document.body.textContent,/D-/);
+  await settle(()=>root.render(React.createElement(Sidebar,{bidNoticeId:8,closeAt:"2000-01-01T00:00:00Z"})));
+  assert.match(document.body.textContent,/입찰 마감/);assert.doesNotMatch(document.body.textContent,/D-/);
+  await settle(()=>root.render(React.createElement(Sidebar,{bidNoticeId:8,closeAt:null})));
+  assert.match(document.body.textContent,/마감일 미제공/);
+  await settle(()=>root.unmount());
+});
+
+test("failed initial alert status keeps saving unavailable until its retry succeeds", async()=>{
+  const h=globalThis.__bidTest=fixture();h.status=async()=>{throw Error("offline");};
+  const root=await mount(Sidebar,{bidNoticeId:8,closeAt:null});
+  assert.match(document.body.textContent,/알림 설정을 확인하지 못했어요/);assert.equal(button("입찰공고 알림 받기").disabled,true);
+  h.status=async()=>({active:true});await click(button("다시 시도"));
+  assert.equal(button("알림 받는 중").disabled,false);assert.doesNotMatch(document.body.textContent,/확인하지 못했어요/);
+  await settle(()=>root.unmount());
+});
+
+test("failed participant page disables next and retry requests the same page before advancing", async()=>{
+  const h=globalThis.__bidTest=fixture(), calls=[];let failed=false;
+  h.participants=async path=>{const p=Number(new URL(path,"http://localhost").searchParams.get("page"));calls.push(p);if(p===1&&!failed){failed=true;throw Error("offline");}return {participants:Array.from({length:6},(_,i)=>({rank:String(p*6+i+1),companyName:"업체"+(p*6+i),ceoName:null,bidAt:null,bidRate:null,bidAmount:null,resultRemark:null})),totalElements:18,hasNext:p<2};};
+  const root=await mount(ResultPanel,{bidNoticeId:1,result:{bidResultId:7,bidClsfcNo:"2",rbidNo:"001",resultStatus:"AWARDED",actualOpenAt:null,plannedOpenAt:null,participantCount:18,winner:null,failing:null,rebid:null}});
+  assert.match(document.body.textContent,/분류 2 · 재입찰 회차 001 · 낙찰/);
+  await click(button("모든 참여업체 순위 보기"));await click(button("다음 참여업체 불러오기"));
+  assert.equal(button("다음 참여업체 불러오기").disabled,true);
+  await click(button("다시 시도"));await click(button("다음 참여업체 불러오기"));
+  assert.deepEqual(calls,[0,1,1,2]);await settle(()=>root.unmount());
+});
+test("unsupported document preview states its limitation and keeps the download fallback guidance", async()=>{
+  globalThis.__bidTest=fixture();const original=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(new Uint8Array([1,2,3]));
+  const root=await mount(OfficePreview,{url:"http://localhost/file",kind:"HWPX"});
+  await settle();assert.match(document.body.textContent,/지원하지 않는 문서/);assert.match(document.body.textContent,/원본 파일을 내려받아/);assert.match(document.body.textContent,/그림·서식·수식 계산은 포함하지 않/);
+  await settle(()=>root.unmount());globalThis.fetch=original;
+});
+
+test("opening first-place panel does not borrow final winner identity fields", async()=>{
+  globalThis.__bidTest=fixture();
+  const first={rank:"1",companyName:"개찰 1위",ceoName:"1위 대표",bidAt:null,bidRate:88,bidAmount:100000000,resultRemark:null};
+  const result={bidResultId:7,bidClsfcNo:"1",rbidNo:"000",resultStatus:"AWARDED",actualOpenAt:null,plannedOpenAt:null,participantCount:1,openingFirstPlace:first,winner:{companyName:"최종 낙찰업체",businessNo:"1234567890",ceoName:"낙찰 대표",address:"낙찰 주소",phone:null,successfulBidAmount:110000000,successfulBidRate:89},failing:null,rebid:null};
+  const root=await mount(ResultPanel,{bidNoticeId:1,result,previewParticipants:[first]});
+  assert.match(document.body.textContent,/개찰 1위/);assert.doesNotMatch(document.body.textContent,/최종 낙찰업체|1234567890/);
+  assert.equal(document.querySelector("table"),null,"participant table begins collapsed");
+  await click(button("모든 참여업체 순위 보기"));assert.ok(document.querySelector("table"));
+  await click(button("낙찰업체 상세 ›"));assert.match(document.querySelector('[role="dialog"]').textContent,/최종 낙찰업체/);
+  await settle(()=>root.unmount());
+});
+
+test("latest company banner follows real pending proposals and ignores the previous company response", async()=>{
+  const h=globalThis.__bidTest=fixture(), pending=deferred();
+  h.session.authentication.companyContext={companyId:77,role:"ADMIN"};
+  h.proposals=()=>pending.promise;
+  const root=await mount(Board);
+  assert.doesNotMatch(document.body.textContent,/새로 확인된 우리 회사/);
+  h.session={...session(1),authentication:{...session(1).authentication,companyContext:{companyId:88,role:"ADMIN"}}};
+  h.proposals=async()=>({items:[]});
+  await settle(()=>root.render(React.createElement(Board)));
+  await settle(()=>pending.resolve({items:[{items:[{status:"PENDING"}]}]}));
+  assert.doesNotMatch(document.body.textContent,/새로 확인된 우리 회사/);
+  h.session={...session(1),authentication:{...session(1).authentication,companyContext:{companyId:99,role:"ADMIN"}}};
+  h.proposals=async()=>({items:[{items:[{status:"PENDING"}]}]});
+  await settle(()=>root.render(React.createElement(Board)));
+  assert.match(document.body.textContent,/새로 확인된 우리 회사/);
+  assert.ok(document.querySelector('a[href="/my/company"]'));
+  await settle(()=>root.unmount());
+});
+
+test("detail sections consume base amounts, expose collection failure, and label related item criteria", async()=>{
+  const h=globalThis.__bidTest=fixture();
+  const state={status:"SUCCEEDED",freshness:"CURRENT",reasonCode:"COLLECTION_COMPLETED",lastSuccessfulAt:null,lastAttemptedAt:null,sourceVersionAt:null};
+  h.base={sectionCollectionState:state,items:[{bidClsfcNo:"1",availability:"PROVIDED",baseAmount:1234,evaluationBaseAmount:null,pureConstructionCost:null,availableAmount:null,reservePriceRangeBeginRate:null,reservePriceRangeEndRate:null,difficultyCoefficient:null,otherGeneralExpenseBaseRate:null,generalManagementBaseRate:null,profitBaseRate:null,laborCostBaseRate:null,environmentConservationCost:null,subcontractPaymentGuaranteeFee:null,baseAmountOpenedAt:null,sourceInputAt:null,observedAt:null}]};
+  h.results={results:[],noticeLevelState:null,sectionCollectionState:{...state,status:"FAILED",freshness:"STALE"},completeness:"NOT_EVALUATED"};
+  h.related={relationType:"DETAILED_ITEM",items:[{bidNoticeId:9,bidClsfcNo:null,knownClassificationCount:0,noticeName:"관련 품목",bidType:"GOODS",participationRegionDisplayName:null,noticePublishedAt:null,projectAmount:null,projectAmountAvailability:"SOURCE_NOT_PROVIDED"}]};
+  const root=await mount(() => React.createElement(React.Fragment,null,React.createElement(DetailResults,{bidNoticeId:1}),React.createElement(DetailSections,{bidNoticeId:1,noticeStatus:"NORMAL",returnTo:"/bids"})));
+  assert.match(document.body.textContent,/기초금액 세부정보/);assert.match(document.body.textContent,/1,234원/);
+  assert.match(document.body.textContent,/일부 정보를 수집하지 못했어요/);
+  assert.match(document.body.textContent,/같은 세부품목 최근공고/);assert.doesNotMatch(document.body.textContent,/같은업종 최근공고/);
+  await settle(()=>root.unmount());
+});
+
+
+test("confirmed empty sections do not add cards but collection warnings and inconsistent totals remain visible", async()=>{
+  const h=globalThis.__bidTest=fixture();
+  const current={status:"SUCCEEDED",freshness:"CURRENT",reasonCode:"COLLECTION_COMPLETED",lastSuccessfulAt:null,lastAttemptedAt:null,sourceVersionAt:null};
+  const empty={status:"NO_ROWS",sectionCollectionState:current,items:[],totalElements:0,summary:{itemCount:0}};
+  const cases=[
+    [empty,false],
+    [{...empty,status:"HAS_ROWS"},true],
+    [{...empty,totalElements:1},true],
+    [{...empty,summary:{itemCount:1}},true],
+    ...[{status:"FAILED",freshness:"STALE"},{status:"PENDING",freshness:"NO_SUCCESS"},{status:"SUCCEEDED",freshness:"STALE"}].map(state=>[{...empty,sectionCollectionState:{...current,...state}},true]),
+  ];
+  for(const [response,visible] of cases){
+    h.purchase=response;
+    const root=await mount(DetailItems,{bidNoticeId:3,bidType:"SERVICE",contractMethodLabel:"일반경쟁"});
+    assert.equal(document.body.textContent.includes("품목정보"),visible,JSON.stringify(response));
+    await settle(()=>root.unmount());
+  }
+});
+
+test("empty construction capability response hides the card while failures remain retryable and real limits remain visible", async()=>{
+  const h=globalThis.__bidTest=fixture(), pending=deferred();
+  h.capability=()=>pending.promise;
+  const root=await mount(DetailItems,{bidNoticeId:1,bidType:"CONSTRUCTION",contractMethodLabel:"일반경쟁"});
+  assert.match(document.body.textContent,/정보를 불러오는 중/);
+  await settle(()=>pending.reject(Error("offline")));
+  assert.match(document.body.textContent,/정보를 불러오지 못했어요/);
+  h.capability=async()=>({bidNoticeId:1,limits:[]});
+  await click(button("다시 시도"));
+  assert.doesNotMatch(document.body.textContent,/시공능력 제한|제한이 없어요/);
+  h.capability=async()=>({bidNoticeId:2,limits:[{groupNo:1,sequenceNo:1,rawIndustryName:"토목공사업",rawIndustryCode:"0001",requiredAmountKrw:100000000,matchedIndustry:null,displaySubcategoryName:null}]});
+  await settle(()=>root.render(React.createElement(DetailItems,{bidNoticeId:2,bidType:"CONSTRUCTION",contractMethodLabel:"일반경쟁"})));
+  assert.match(document.body.textContent,/시공능력 제한.*토목공사업.*업종코드 0001.*100,000,000원/s);
+  await settle(()=>root.unmount());
+});
+
+test("purchase table opens and closes, separates units, and never invents a total from unavailable or unsafe values", async()=>{
+  const h=globalThis.__bidTest=fixture();
+  const state={status:"SUCCEEDED",freshness:"CURRENT",reasonCode:"COLLECTION_COMPLETED",lastSuccessfulAt:null,lastAttemptedAt:null,sourceVersionAt:null};
+  const item={bidClsfcNo:"1",productSequenceNo:1,detailedItemName:"식탁",itemClassificationName:null,specification:"6인용",deliveryPlace:"학교",quantity:2,unit:"set",unitPrice:54133200,unitPriceAvailability:"PROVIDED"};
+  h.purchase={sectionCollectionState:state,summary:{itemCount:4,totalQuantity:null,totalAmount:null,totalAmountAvailability:"SOURCE_NOT_PROVIDED",minUnitPrice:0,maxUnitPrice:54133200,unitPriceRangeAvailability:"PROVIDED"},items:[item,{...item,productSequenceNo:2,quantity:0},{...item,productSequenceNo:3,unitPriceAvailability:"SOURCE_NOT_PROVIDED"},{...item,productSequenceNo:4,quantity:Number.MAX_SAFE_INTEGER}],size:100,totalPages:1};
+  const root=await mount(MoneyMode,{children:React.createElement(DetailItems,{bidNoticeId:4,bidType:"GOODS",contractMethodLabel:"일반경쟁"})});
+  assert.equal(document.querySelector("table"),null);
+  await click(button("전체 품목 리스트 보기"));
+  assert.deepEqual([...document.querySelectorAll("th")].map(n=>n.textContent),["No.","품목","수량","단위","단가(원)","합계(원)"]);
+  const rows=[...document.querySelectorAll("tbody tr")];
+  assert.equal(rows[0].children[2].textContent,"2");assert.equal(rows[0].children[3].textContent,"set");
+  assert.match(rows[0].children[5].textContent,/108,266,400/);assert.match(rows[1].children[5].textContent,/^0/);
+  assert.equal(rows[2].children[5].textContent,"-");assert.equal(rows[3].children[5].textContent,"-");
+  assert.equal(rows[0].children[1].title,"6인용 · 학교");
+  await click(button("원"));
+  assert.equal(document.querySelector("[data-money-mode]").dataset.moneyMode,"compact");
+  assert.equal(rows[0].children[4].textContent,"54,133,200");assert.equal(rows[0].children[5].textContent,"108,266,400");
+  assert.ok([...document.querySelectorAll("dd")].some(n=>n.textContent==="0 ~ 54,133,200"));
+  await click(button("전체 품목 리스트 접기"));assert.equal(document.querySelector("table"),null);
+  await settle(()=>root.unmount());
+});

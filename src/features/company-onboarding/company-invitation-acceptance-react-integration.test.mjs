@@ -17,6 +17,9 @@ let vite;
 let CompanyInvitationAcceptance;
 
 const virtualModules = {
+  "next/image": `import React from "react"; export default function Image({ unoptimized, priority, ...props }) { return React.createElement("img", props); }`,
+  "next/link": `import React from "react"; export default function Link({ children, href, ...props }) { return React.createElement("a", { href, ...props }, children); }`,
+  "next/navigation": `export function useRouter() { return { replace(href) { window.history.replaceState(null, "", href); }, push(href) { window.history.pushState(null, "", href); } }; }`,
   "@/features/auth/session/auth-session-provider": `
     export function useAuthSession() { return globalThis.__MATE_INVITATION_AUTH__; }
   `,
@@ -86,7 +89,7 @@ test("mail fragment is removed before authenticated resume and decisions never r
     await flushEffects();
     assert.match(document.body.textContent, /초대받은 회사/);
 
-    await click(button("초대 수락"));
+    await click(button("초대 수락하기"));
     await flushEffects();
     const preview = calls.find(({ url }) => url.endsWith("/preview"));
     const resume = calls.find(({ url }) => url.endsWith("/resume"));
@@ -97,8 +100,8 @@ test("mail fragment is removed before authenticated resume and decisions never r
     assert.deepEqual(JSON.parse(acceptance.init.body), { expectedVersion: 4 });
     assert.equal(JSON.stringify([resume, acceptance]).includes("raw-mail-secret"), false);
     assert.equal(globalThis.__MATE_INVITATION_REFRESH_COUNT__, 1);
-    assert.match(document.body.textContent, /회사 초대를 수락했습니다/);
-    assert.ok(button("팀원 화면으로"));
+    assert.match(document.body.textContent, /초대받은 회사 팀에합류했어요!/);
+    assert.ok(button("팀원 화면으로 이동하기"));
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
@@ -147,7 +150,7 @@ test("authenticated email mismatch can restart Google login without reusing the 
   try {
     act(() => flushSync(() => root.render(React.createElement(CompanyInvitationAcceptance))));
     await flushEffects();
-    assert.match(document.body.textContent, /초대받은 이메일과 다릅니다/);
+    assert.match(document.body.textContent, /초대받은 Google 계정이 아니에요!/);
     assert.doesNotMatch(document.body.textContent, /member@example.com/);
     assert.equal([...document.querySelectorAll("button")].some((element) => element.textContent.includes("수락")), false);
     await click(button("다른 Google 계정으로 로그인"));

@@ -1,5 +1,8 @@
+import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
+import { readLosslessJson } from "../shared/lossless-json.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
+  CapabilityAssessment, CapabilityWrite, PublicCertification, ProfileProposal, PreferredBidNoticeAmountRange,
   CompanyBasicProfileResponse,
   CompanyBidNoticePreferenceResponse,
   CompanyContactInformationResponse,
@@ -12,12 +15,19 @@ import type {
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
 
 export class CompanyProfileApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly data?: unknown;
   constructor(
-    readonly status: number,
-    readonly code?: string,
+    status: number,
+    code?: string,
+    data?: unknown,
   ) {
     super(code ?? `COMPANY_PROFILE_HTTP_${status}`);
     this.name = "CompanyProfileApiError";
+    this.status = status;
+    this.code = code;
+    this.data = data;
   }
 }
 
@@ -27,7 +37,7 @@ function apiUrl(path: string): string {
 }
 
 async function request<T>(accessToken: string, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authenticatedFetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",
@@ -37,9 +47,10 @@ async function request<T>(accessToken: string, path: string, init?: RequestInit)
       ...init?.headers,
     },
   });
-  const body = (await response.json()) as CommonResponse<T>;
+  if (response.status === 204 && response.ok) return undefined as T;
+  const body = await readLosslessJson<CommonResponse<T>>(response);
   if (!response.ok || !body.isSuccess || body.data === undefined) {
-    throw new CompanyProfileApiError(response.status, body.code);
+    throw new CompanyProfileApiError(response.status, body.code, body.data);
   }
   return body.data;
 }
@@ -103,9 +114,55 @@ export function getCompanyProfileEnrichmentRun(
   return request(accessToken, `/api/v1/companies/${companyId}/profile-enrichment-runs/${runId}`);
 }
 
-export function getCompanyProfileChangeProposals(
+export async function getCompanyProfileChangeProposals(
   accessToken: string,
   companyId: number,
 ): Promise<CompanyProfileProposalPageResponse> {
-  return request(accessToken, `/api/v1/companies/${companyId}/profile-change-proposals?page=0&size=2`);
+  // Server page size is capped at 2. Gather all pages, deduplicating if a new
+  // proposal shifts page boundaries during this read. Versions still guard writes.
+  const items = new Map<string, ProfileProposal>();
+  let page = 0, totalPages = 1, result: CompanyProfileProposalPageResponse;
+  do {
+    result = await request<CompanyProfileProposalPageResponse>(accessToken, `/api/v1/companies/${companyId}/profile-change-proposals?page=${page}&size=2`);
+    for (const item of result.items) items.set(item.proposalId, item);
+    totalPages = result.totalPages;
+    page++;
+  } while (page < totalPages);
+  return { ...result!, items: [...items.values()] };
+}
+
+export function updateCompanyCapability(accessToken: string, companyId: number, assessmentId: string, value: CapabilityWrite, expectedVersion: number): Promise<CapabilityAssessment> {
+  return request(accessToken, `/api/v1/companies/${companyId}/construction-capability-assessments/${assessmentId}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...value, expectedVersion }),
+  });
+}
+export function createCompanyCapability(accessToken: string, companyId: number, value: CapabilityWrite & { industryId: number; assessmentSubjectName: string }): Promise<CapabilityAssessment> {
+  return request(accessToken, `/api/v1/companies/${companyId}/construction-capability-assessments`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
+  });
+}
+export function updateCompanyCertification(accessToken: string, companyId: number, type: PublicCertification["type"], value: boolean | null, expectedVersion: number): Promise<PublicCertification> {
+  return request(accessToken, `/api/v1/companies/${companyId}/public-certifications/${type}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value, expectedVersion }),
+  });
+}
+export function updateCompanyBidPreference(accessToken: string, companyId: number, preferredBidNoticeAmountRange: PreferredBidNoticeAmountRange): Promise<CompanyBidNoticePreferenceResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/bid-notice-preferences`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferredBidNoticeAmountRange }),
+  });
+}
+export function decideCompanyProfileProposal(accessToken: string, companyId: number, proposalId: string, items: readonly { itemId: string; expectedVersion: number; decision: "ACCEPT" | "REJECT" }[]): Promise<{ proposal: ProfileProposal; conflictReason: string | null }> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-change-proposals/${proposalId}/decisions`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }),
+  });
+}
+
+export function deleteCompanyCapability(accessToken: string, companyId: number, assessmentId: string): Promise<void> {
+  return request(accessToken, `/api/v1/companies/${companyId}/construction-capability-assessments/${assessmentId}`, { method: "DELETE" });
+}
+export function getCompanyPublicProcurementPerformances(accessToken: string, companyId: number, fromYear?: number, toYear?: number): Promise<import("./api-types").CompanyPublicProcurementPerformancesResponse> {
+  const query = new URLSearchParams();
+  if (fromYear !== undefined) query.set("fromYear", String(fromYear));
+  if (toYear !== undefined) query.set("toYear", String(toYear));
+  return request(accessToken, `/api/v1/companies/${companyId}/public-procurement-performances?${query}`);
 }

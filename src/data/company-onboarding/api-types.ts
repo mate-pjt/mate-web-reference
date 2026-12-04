@@ -147,7 +147,7 @@ export type CompanyRegistrationProfileResponse = {
   } | null;
   readonly primaryIndustrySource: string | null;
   readonly capability: {
-    readonly amountKrw: number | null;
+    readonly amountKrw: number | string | null;
     readonly assessmentYear: number | null;
     readonly representativeLicenseStatus: CompanyProfileFactStatus;
     readonly source: string | null;
@@ -218,6 +218,7 @@ export type RegisteredCompanyConflictResponse = {
 };
 
 export type IndustrySearchItemResponse = {
+  readonly industryId: number;
   readonly code: string;
   readonly name: string;
   readonly classificationCode: string | null;

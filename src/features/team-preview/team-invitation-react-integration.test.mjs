@@ -101,11 +101,12 @@ test("manager creates a normal invitation with actual position and permission re
       companyId: 7,
     }))));
     await flushEffects();
-    assert.match(document.body.textContent, /대기 중인 초대/);
+    assert.match(document.body.textContent, /초대한 팀원이 수락을 기다리고 있어요/);
 
-    await click(lastButton("팀원 초대하기"));
-    await setInput(input("초대할 팀원 이름"), "신규 팀원");
-    await setInput(input("name@company.com"), "new@example.com");
+    await click(lastButton("새 팀원 초대하기"));
+    await setInput(input("초대할 팀원명을 입력해주세요."), "신규 팀원");
+    await setInput(input("초대할 팀원의 이메일을 입력해주세요."), "new@example.com");
+    await selectPosition("8");
     await click(button("대리인"));
     await click(lastButton("팀원 초대하기"));
     await flushEffects();
@@ -121,7 +122,7 @@ test("manager creates a normal invitation with actual position and permission re
       preset: "AGENT",
       extraPermissionCodes: [],
     });
-    assert.match(document.body.textContent, /초대를 만들고 이메일 전달을 요청했습니다/);
+    assert.match(document.body.textContent, /팀원을 초대했어요!/);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
@@ -143,9 +144,9 @@ test("editing keeps email immutable and resend/cancel use the current optimistic
       companyId: 7,
     }))));
     await flushEffects();
-    await click(button("편집"));
+    await click(button("fixed@example.com 초대 내용 편집"));
     await flushEffects();
-    assert.equal(input("name@company.com").disabled, true);
+    assert.equal(input("초대할 팀원의 이메일을 입력해주세요.").disabled, true);
     await click(button("변경 저장"));
     await flushEffects();
 
@@ -156,10 +157,14 @@ test("editing keeps email immutable and resend/cancel use the current optimistic
 
     await click(button("재발송"));
     await flushEffects();
+    assert.equal(calls.some(({ url }) => url.endsWith("/resend")), false);
+    await click(lastButton("재발송"));
+    await flushEffects();
     const resend = calls.find(({ url }) => url.endsWith("/resend"));
     assert.deepEqual(JSON.parse(resend.init.body), { expectedVersion: 3 });
 
-    await click(lastButton("취소"));
+    await click(button("초대취소"));
+    await click(button("초대 취소하기"));
     await flushEffects();
     const cancel = calls.find(({ init }) => init.method === "DELETE");
     assert.equal(new URL(cancel.url).searchParams.get("expectedVersion"), "3");
@@ -170,7 +175,7 @@ test("editing keeps email immutable and resend/cancel use the current optimistic
   }
 });
 
-test("representative selection removes manual position and permission inputs before sending", async () => {
+test("representative selection shows read-only administrator permissions and omits manual position fields", async () => {
   resetDom();
   const calls = [];
   const originalFetch = globalThis.fetch;
@@ -183,13 +188,15 @@ test("representative selection removes manual position and permission inputs bef
       companyId: 7,
     }))));
     await flushEffects();
-    await click(button("팀원 초대하기"));
-    await setInput(input("초대할 팀원 이름"), "공동 대표");
-    await setInput(input("name@company.com"), "owner@example.com");
+    await click(button("새 팀원 초대하기"));
+    await setInput(input("초대할 팀원명을 입력해주세요."), "공동 대표");
+    await setInput(input("초대할 팀원의 이메일을 입력해주세요."), "owner@example.com");
     await click(button("대표자"));
     const dialog = document.querySelector("[role='dialog']");
-    assert.match(dialog.textContent, /관리자 전체 권한이 자동/);
-    assert.doesNotMatch(dialog.textContent, /기본 역할/);
+    assert.match(dialog.textContent, /대표자는 모든 권한을 제한 없이/);
+    assert.equal(dialog.querySelector("select"), null);
+    assert.equal(anyButton("관리자").disabled, true);
+    assert.equal(anyButton("관리자").getAttribute("aria-pressed"), "true");
     await click(lastButton("팀원 초대하기"));
     await flushEffects();
 
@@ -221,16 +228,14 @@ test("invite-only actor may choose an existing position but cannot propose or ed
       companyId: 7,
     }))));
     await flushEffects();
-    await click(button("팀원 초대하기"));
-    assert.equal(anyButton("기존 직급").disabled, false);
-    assert.equal(anyButton("새 직급").disabled, true);
+    await click(button("새 팀원 초대하기"));
+    assert.equal(document.querySelector("option[value=new]").disabled, true);
     assert.equal(document.querySelector("select[aria-label='초대 직급']").disabled, false);
-    await click(lastButton("취소"));
+    await click(button("닫기"));
 
-    await click(button("편집"));
+    await click(button("fixed@example.com 초대 내용 편집"));
     await flushEffects();
-    assert.equal(anyButton("기존 직급").disabled, true);
-    assert.equal(anyButton("새 직급").disabled, true);
+    assert.equal(document.querySelector("option[value=new]").disabled, true);
     assert.equal(document.querySelector("select[aria-label='초대 직급']").disabled, true);
   } finally {
     await act(async () => root.unmount());
@@ -251,10 +256,13 @@ test("expired invitation permits only resend", async () => {
       companyId: 7,
     }))));
     await flushEffects();
-    assert.equal(anyButton("편집").disabled, true);
-    assert.equal(anyButton("취소").disabled, true);
+    assert.equal(anyButton("fixed@example.com 초대 내용 편집").disabled, true);
+    assert.equal(anyButton("초대취소").disabled, true);
     assert.equal(anyButton("재발송").disabled, false);
     await click(button("재발송"));
+    await flushEffects();
+    assert.equal(calls.some(({ url }) => url.endsWith("/resend")), false);
+    await click(lastButton("재발송"));
     await flushEffects();
     const resend = calls.find(({ url }) => url.endsWith("/resend"));
     assert.deepEqual(JSON.parse(resend.init.body), { expectedVersion: 3 });
@@ -353,20 +361,20 @@ function resetDom() {
 }
 
 function button(label) {
-  const found = [...document.querySelectorAll("button")].find((element) => element.textContent.trim() === label && !element.disabled);
+  const found = [...document.querySelectorAll("button")].find((element) => (element.textContent.trim() === label || element.getAttribute("aria-label") === label) && !element.disabled);
   assert.ok(found, `enabled button ${label}`);
   return found;
 }
 
 function anyButton(label) {
-  const found = [...document.querySelectorAll("button")].find((element) => element.textContent.trim() === label);
+  const found = [...document.querySelectorAll("button")].find((element) => (element.textContent.trim() === label || element.getAttribute("aria-label") === label));
   assert.ok(found, `button ${label}`);
   return found;
 }
 
 function lastButton(label) {
   const found = [...document.querySelectorAll("button")]
-    .filter((element) => element.textContent.trim() === label && !element.disabled)
+    .filter((element) => (element.textContent.trim() === label || element.getAttribute("aria-label") === label) && !element.disabled)
     .at(-1);
   assert.ok(found, `enabled button ${label}`);
   return found;
@@ -400,3 +408,5 @@ async function flushEffects(rounds = 8) {
     await act(async () => new Promise((resolve) => setImmediate(resolve)));
   }
 }
+
+async function selectPosition(value) { await act(async () => { const select = document.querySelector("select[aria-label=\"초대 직급\"]"); select.value = value; select.dispatchEvent(new window.Event("change", { bubbles: true })); }); }

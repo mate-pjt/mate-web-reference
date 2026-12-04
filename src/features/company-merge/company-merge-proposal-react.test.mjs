@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -28,10 +29,12 @@ before(async () => {
   ({ createRoot } = await import("react-dom/client"));
   vite = await createServer({
     root: PROJECT_ROOT,
+    cacheDir: path.join(tmpdir(), "mate-merge-tests", "company-merge-proposal-react.test.mjs"),
     appType: "custom",
     logLevel: "silent",
     resolve: {
       alias: [
+        { find: "@/components/ui/figma-image", replacement: "virtual:mate-test:image" },
         { find: "@/components/ui/button", replacement: "virtual:mate-test:button" },
         { find: "@", replacement: path.join(PROJECT_ROOT, "src") },
       ],
@@ -41,9 +44,11 @@ before(async () => {
       name: "mate-correction-step-mocks",
       enforce: "pre",
       resolveId(source) {
+        if (source === "virtual:mate-test:image") return "\0mate-test:image";
         return source === "virtual:mate-test:button" ? "\0mate-test:button" : null;
       },
       load(id) {
+        if (id === "\0mate-test:image") return `import React from "react"; export default function Image({ unoptimized, priority, ...props }) { return React.createElement("img", props); }`;
         if (id !== "\0mate-test:button") return null;
         return `
           import React from "react";
@@ -80,8 +85,7 @@ async function mount(component, props, run) {
 }
 function button(text) { return [...document.querySelectorAll("button")].find((node) => node.textContent === text); }
 async function click(node) { await act(async () => node.click()); }
-async function input(value) {
-  const node = document.querySelector("textarea");
+async function input(value, node = document.querySelector("textarea")) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(node, value);
     node.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
@@ -169,4 +173,77 @@ test("opening history remains visible but pending finalization guidance only app
       assert.equal(document.body.textContent.includes("구성원별 결정과 최종화가 필요합니다."), status === "REVIEW_PENDING");
     });
   }
+});
+
+test("source request accepts an optional message and changes to the server review state without a fake cancel", async () => {
+  const requests = [];
+  const mergeCase = { ...pendingCase, proposal: null, actions: { ...pendingCase.actions, canRequest: true } };
+  const props = { mergeCase, operation: null, onRequest: (message) => requests.push(message) };
+  await mount(SourceStatus, props, async (root) => {
+    assert.match(document.querySelector("h1").textContent, /기존 팀원과 실적 정보 통합을 요청할까요/);
+    assert.equal(document.querySelector("textarea").maxLength, 1000);
+    await click(button("통합 요청하기"));
+    assert.deepEqual(requests, [null]);
+    await input("  기존 실적도 확인해 주세요.  ");
+    await click(button("통합 요청하기"));
+    assert.deepEqual(requests, [null, "기존 실적도 확인해 주세요."]);
+
+    await act(async () => root.render(React.createElement(SourceStatus, {
+      ...props,
+      mergeCase: {
+        ...mergeCase, reviewRequested: true, requestMessage: requests[1],
+        reviewOpening: { origin: "SOURCE_REQUEST", openedAt: "2026-09-08T00:00:00Z" },
+        actions: { ...mergeCase.actions, canRequest: false },
+      },
+    })));
+    assert.match(document.querySelector("h1").textContent, /확인을 기다리고 있어요/);
+    assert.match(document.body.textContent, /기존 실적도 확인해 주세요/);
+    assert.match(document.body.textContent, /새 인증 회사/);
+    assert.equal(button("통합 요청하기"), undefined);
+    assert.equal(button("요청 취소하기"), undefined);
+    assert.equal(document.querySelector("#company-merge-request-message"), null);
+  });
+});
+
+test("source request never enables submission without explicit capability or while another command is pending", async () => {
+  for (const [canRequest, operation] of [[false, null], [null, null], [undefined, null], [true, "request"], [true, "inquiry"]]) {
+    const requests = [];
+    await mount(SourceStatus, {
+      mergeCase: { ...pendingCase, proposal: null, actions: { ...pendingCase.actions, canRequest } },
+      operation, onRequest: (...args) => requests.push(args),
+    }, async () => {
+      const submit = button(operation === "request" ? "요청 중..." : "통합 요청하기");
+      assert.equal(submit.disabled, true);
+      assert.equal(document.querySelector("#company-merge-request-message").disabled, true);
+      await click(submit);
+      assert.deepEqual(requests, []);
+    });
+  }
+});
+
+test("source inquiry opens from the design link and retains the attempt after a failed submission", async () => {
+  const inquiries = [];
+  const mergeCase = { ...pendingCase, proposal: null, actions: { ...pendingCase.actions, canRequest: true, canSubmitInquiry: true } };
+  await mount(SourceStatus, {
+    mergeCase, operation: null, onRequest() {},
+    onInquiry: async (...args) => { inquiries.push(args); return inquiries.length > 1; },
+  }, async () => {
+    assert.equal(document.querySelector("#company-merge-inquiry"), null);
+    await click(button("메이트에 문의하기"));
+    const message = document.querySelector("#company-merge-inquiry textarea");
+    assert.ok(message);
+    await input("  기존 실적 확인 부탁드립니다.  ", message);
+    await click(button("문의 접수"));
+    assert.equal(message.value, "  기존 실적 확인 부탁드립니다.  ");
+    assert.equal(inquiries[0][0], "기존 실적 확인 부탁드립니다.");
+    assert.equal(typeof inquiries[0][1], "string");
+    await click(button("문의 접수"));
+    assert.deepEqual(inquiries[1], inquiries[0]);
+    assert.equal(message.value, "");
+    assert.match(document.body.textContent, /문의가 접수됐습니다/);
+  });
+  await mount(SourceStatus, {
+    mergeCase: { ...mergeCase, actions: { ...mergeCase.actions, canSubmitInquiry: null } },
+    operation: null,
+  }, async () => assert.equal(button("메이트에 문의하기").disabled, true));
 });

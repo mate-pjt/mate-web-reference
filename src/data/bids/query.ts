@@ -43,6 +43,8 @@ export function serializePublicBidListQuery(
   appendOptional(params, "amountType", query.amountType);
   appendOptionalNumber(params, "amountMin", query.amountMin);
   appendOptionalNumber(params, "amountMax", query.amountMax);
+  appendOptionalNumber(params, "successfulBidAmountMin", query.successfulBidAmountMin);
+  appendOptionalNumber(params, "successfulBidAmountMax", query.successfulBidAmountMax);
 
   return params;
 }
@@ -90,6 +92,10 @@ function validateQuery(query: PublicBidListQuery) {
   }
   validateAmount("amountMin", query.amountMin);
   validateAmount("amountMax", query.amountMax);
+  validateAmount("successfulBidAmountMin", query.successfulBidAmountMin);
+  validateAmount("successfulBidAmountMax", query.successfulBidAmountMax);
+  if (query.view !== "RESULT" && (query.successfulBidAmountMin !== undefined || query.successfulBidAmountMax !== undefined)) throw new TypeError("successful bid amount requires RESULT");
+  if (query.successfulBidAmountMin !== undefined && query.successfulBidAmountMax !== undefined && query.successfulBidAmountMin > query.successfulBidAmountMax) throw new TypeError("successfulBidAmountMin cannot be greater than successfulBidAmountMax");
   if (
     query.amountMin !== undefined &&
     query.amountMax !== undefined &&

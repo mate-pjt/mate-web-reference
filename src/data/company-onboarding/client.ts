@@ -1,3 +1,6 @@
+import { previewAwareFetch } from "../reference-preview/live-transport.ts";
+import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
+import { readLosslessJson } from "../shared/lossless-json.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 
 import type {
@@ -39,7 +42,7 @@ async function request<T>(
   init?: RequestInit,
   requireData = true,
 ): Promise<T> {
-  const response = await fetch(apiUrl(path), {
+  const response = await authenticatedFetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",
@@ -49,7 +52,7 @@ async function request<T>(
       ...init?.headers,
     },
   });
-  const body = (await response.json()) as CommonResponse<T>;
+  const body = (await readLosslessJson(response)) as CommonResponse<T>;
 
   if (!response.ok || !body.isSuccess || (requireData && body.data === undefined)) {
     throw new CompanyOnboardingApiError(response.status, body.code);
@@ -97,7 +100,7 @@ export async function uploadCompanyDocumentObject(
   upload: CreateCompanyDocumentResponse["upload"],
   file: File,
 ): Promise<void> {
-  const response = await fetch(upload.url, {
+  const response = await previewAwareFetch(upload.url, {
     method: upload.method,
     headers: upload.headers,
     credentials: "omit",

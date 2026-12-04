@@ -1,4 +1,5 @@
 import { PendingAwareBackLink } from "./pending-aware-back-link";
+import { CompanyEntryBoundary } from "./company-entry-boundary";
 
 export function CompanyOnboardingShell({
   backHref,
@@ -16,9 +17,9 @@ export function CompanyOnboardingShell({
   readonly wide?: boolean;
 }) {
   return (
-    <section
-      className={`w-full rounded-2xl border border-grayscale-100 bg-white p-8 shadow-[var(--shadow-floating)] ${
-        wide ? "max-w-[760px]" : "max-w-[640px]"
+    <CompanyEntryBoundary><section
+      className={`w-full rounded-[20px] bg-white p-6 pr-[22px] [[data-company-entry=signup]_&]:shadow-[inset_0_0_0_1px_var(--color-grayscale-200)] xl:[[data-company-entry=signup]_&:has([data-membership-screen])]:-translate-x-7 [&:has([data-document-processing])>header]:hidden [&:has([data-document-processing])>a]:hidden [&:has([data-document-processing])>div:last-child]:mt-0! [&:has([data-document-processing])]:bg-transparent! [&:has([data-document-processing])]:shadow-none! [&:has([data-document-processing])]:p-0! [&:has([data-registration-complete])>header]:hidden [&:has([data-registration-complete])>a]:hidden [&:has([data-registration-complete])>div:last-child]:mt-0! [&:has([data-onboarding-step-title])>header]:hidden [&:has([data-membership-status])>a]:hidden [&:has([data-membership-status])>div:last-child]:mt-0! [&_[data-membership-status]_[data-onboarding-step-title]]:text-xl! [&_[data-membership-status]_[data-onboarding-step-title]]:leading-7! [[data-company-entry=my]_&:has([data-membership-screen])>header]:mt-8 [[data-company-entry=my]_&:has([data-company-choice])>header]:mt-8 [&:has([data-onboarding-step-title])>div:last-child]:mt-6 [&:has([data-onboarding-step-back])>a]:hidden [&:has([data-onboarding-step-back])>div:last-child]:mt-0! [&_[data-onboarding-step-title]]:text-xl [&_[data-onboarding-step-title]]:leading-7 [[data-company-entry=my]_&:has([data-membership-status])]:max-w-[592px]! [[data-company-entry=my]_&:has([data-membership-status=rejected])]:translate-x-[10px] [[data-company-entry=my]_&]:rounded-none [[data-company-entry=my]_&]:p-0 [[data-company-entry=my]_&_[data-onboarding-step-title]]:text-2xl [[data-company-entry=my]_&_[data-onboarding-step-title]]:leading-[34px] ${
+        wide ? "max-w-[692px] [[data-company-entry=my]_&]:max-w-[594px]" : "max-w-[640px] [[data-company-entry=my]_&]:max-w-[594px]"
       }`}
     >
       {backHref ? (
@@ -28,13 +29,13 @@ export function CompanyOnboardingShell({
         />
       ) : null}
       <header className={backHref ? "mt-6" : ""}>
-        <h1 className="whitespace-pre-line type-heading-5 text-grayscale-900">{title}</h1>
+        <h1 className="whitespace-pre-line text-xl font-bold leading-7 text-grayscale-900 [[data-company-entry=my]_&]:text-2xl [[data-company-entry=my]_&]:leading-[34px]">{title}</h1>
         {description ? (
-          <p className="mt-3 whitespace-pre-line type-body-8 text-grayscale-600">{description}</p>
+          <p className="mt-3 whitespace-pre-line text-base font-medium leading-[22px] text-grayscale-600">{description}</p>
         ) : null}
       </header>
-      <div className="mt-8">{children}</div>
-    </section>
+      <div className="mt-6">{children}</div>
+    </section></CompanyEntryBoundary>
   );
 }
 

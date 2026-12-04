@@ -19,6 +19,9 @@ const virtualModules = {
   "@/components/icons": `
     import React from "react";
     export function DownArrowIcon() { return React.createElement("span", null, "⌄"); }
+    export function CheckIcon() { return null; }
+    export function InfoIcon() { return null; }
+    export function ResetIcon() { return null; }
   `,
   "@/components/ui/input": `
     import React from "react";
@@ -32,12 +35,15 @@ const virtualModules = {
   `,
   "@/components/ui/select": `
     import React from "react";
-    export function Select({ placeholder }) {
-      return React.createElement("button", { type: "button" }, placeholder);
+    export function Select({ placeholder, options = [], onValueChange }) {
+      return React.createElement("div", null, placeholder, options.map(option => React.createElement("button", { key: option.value, type: "button", onClick: () => onValueChange?.(option.value) }, option.label)));
     }
   `,
+  "@/components/ui/figma-image": 'import React from "react";export default function Image(props){return React.createElement("img",props);}',
+  "@/components/ui/date-field": 'import React from "react";export function DateField({label,value,onChange}){return React.createElement("input",{type:"date","aria-label":label,value,onInput:e=>onChange(e.target.value)});}',
   "@/data/bids/browser-reader": `
     export async function searchBidIndustries() { return []; }
+    export async function loadBidIndustryCategories() { return [{code:"BUILD",name:"건설",displayMode:"VISIBLE",sortOrder:1,industryCount:2}]; }
   `,
   "@/data/bids/api-client": `
     export class BidApiError extends Error {}
@@ -94,6 +100,22 @@ after(async () => {
   dom?.window.close();
 });
 
+test("RESULT final-award range applies separately from the saved personal filter", async () => {
+  resetDom();
+  const calls = [];
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), view: "RESULT", onSave: async () => { throw new Error("must not save personal filter"); },
+      onSaveResultAmount: async (min, max) => { calls.push([min, max]); return true; },
+    })));
+    await click(button("낙찰금액"));
+    await click(button("~ 1억 원 미만"));
+    await click(button("저장"));
+    assert.deepEqual(calls, [[null, 99_999_999]]);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("bid types toggle as a multi selection and a failed save keeps its draft open", async () => {
   resetDom();
   const saved = [];
@@ -129,6 +151,27 @@ test("bid types toggle as a multi selection and a failed save keeps its draft op
   }
 });
 
+test("default construction hides filter reset and additional conditions restore it", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const defaults = props();
+  let resets = 0;
+  const render = async (filter) => act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...defaults, filter, onResetAll: async () => { resets++; },
+  })));
+  try {
+    await render({ ...defaults.filter, bidTypes: ["CONSTRUCTION"] });
+    assert.equal(optionalButton("필터 초기화"), undefined);
+    await render({ ...defaults.filter, bidTypes: ["CONSTRUCTION"], amountMax: 100_000_000 });
+    await click(button("필터 초기화"));
+    assert.equal(resets, 1);
+    await render({ ...defaults.filter, bidTypes: ["GOODS"] });
+    assert.ok(optionalButton("필터 초기화"));
+    await render(defaults.filter);
+    assert.equal(optionalButton("필터 초기화"), undefined);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("closing-soon hides the period control for its fixed three-day window", () => {
   resetDom();
   const root = createRoot(document.getElementById("root"));
@@ -158,16 +201,95 @@ test("amount presets preserve the other draft fields", async () => {
     }))));
 
     await click(button("금액"));
-    await click(button("1~5억"));
+    await click(button("1억 원 ~ 5억 원"));
     await click(button("저장"));
 
     assert.deepEqual(saved.bidTypes, ["GOODS"]);
-    assert.equal(saved.amountType, "BASE_PRICE");
+    assert.equal(saved.amountType, "ESTIMATED_PRICE");
     assert.equal(saved.amountMin, 100_000_000);
     assert.equal(saved.amountMax, 499_999_999);
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+test("invalid guest amount range stays open with an explanation before onSave or URL work", async () => {
+  resetDom();
+  let saves = 0;
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), persistsPersonalFilter: false,
+      filter: { ...props().filter, amountType: "BASE_PRICE", amountMin: 200, amountMax: 100 },
+      onSave: async () => { saves++; return true; },
+    })));
+    await click(button("기초금액 · 200 ~ 100원"));
+    await click(button("적용"));
+    assert.equal(saves, 0);
+    assert.match(document.querySelector('[role="alert"]').textContent, /최소 금액은 최대 금액보다/);
+    assert.ok(button("적용"));
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("a rejected save shows retry guidance without an unhandled rejection", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, { ...props(), onSave: async () => { throw Error("offline"); } })));
+    await click(button("금액")); await click(button("1억 원 ~ 5억 원")); await click(button("저장"));
+    assert.match(document.querySelector('[role="alert"]').textContent, /조건을 적용하지 못했어요/);
+    assert.ok(button("저장"));
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("unchanged filters cannot save and reverting a selection disables save again", async () => {
+  resetDom();
+  let saves = 0;
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter: { ...props().filter, bidTypes: ["CONSTRUCTION"] },
+      onSave: async () => { saves++; return true; },
+    })));
+    await click(button("계약방법"));
+    assert.equal(button("저장").disabled, true);
+    assert.equal(button("초기화").disabled, true);
+    await click(button("저장"));
+    assert.equal(saves, 0);
+    await click(button("일반경쟁"));
+    assert.equal(button("저장").disabled, false);
+    await click(button("일반경쟁"));
+    assert.equal(button("저장").disabled, true);
+    await click(button("제한경쟁"));
+    await click(button("저장"));
+    assert.equal(saves, 1);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("date and amount presets save the displayed default or explicitly selected basis", async () => {
+  resetDom();
+  const saved = [];
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), onSave: async draft => { saved.push(draft); return true; },
+    })));
+    await click(button("기간")); await click(button("1개월"));
+    assert.match(button("1개월").className, /border-primary-300/);
+    const endDate = document.querySelector('[aria-label="기간 종료일"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(endDate, "2099-01-01");
+      endDate.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    assert.doesNotMatch(button("1개월").className, /border-primary-300/);
+    await click(button("1개월")); await click(button("저장"));
+    assert.equal(saved[0].dateType, "BID_BEGIN");
+    assert.ok(saved[0].dateFrom < saved[0].dateTo);
+    await click(button("금액")); await click(button("기초금액"));
+    await click(button("1억 원 ~ 5억 원")); await click(button("저장"));
+    assert.equal(saved[1].amountType, "BASE_PRICE");
+    assert.equal(saved[1].amountMax, 499_999_999);
+  } finally { await act(async () => root.unmount()); }
 });
 
 function props() {
@@ -218,3 +340,56 @@ async function click(target) {
     await Promise.resolve();
   });
 }
+
+test("industry category selection fetches actual category options even without a keyword", async () => {
+  resetDom();
+  const calls = [];
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, { ...props(), industrySearch: async (...args) => { calls.push(args); return [{ code: "001", name: "실제 업종" }]; } })));
+    await click(button("업종"));
+    const select = document.querySelector('[aria-label="업종 대분류"]');
+    assert.match(select.textContent, /건설/);
+    await act(async () => { select.value = "BUILD"; select.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    assert.equal(calls.at(-1)[0], ""); assert.equal(calls.at(-1)[2], "BUILD");
+    assert.match(document.body.textContent, /실제 업종/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("saved industry names and short date labels retain the original codes and ISO dates when saving", async () => {
+  resetDom();
+  let saved;
+  const calls = [];
+  const filter = { ...props().filter, industryCodes: ["4991"], dateType: "BID_BEGIN", dateFrom: "2026-01-01", dateTo: "2026-02-01", amountType: "BASE_PRICE", amountMax: 100_000_000 };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter,
+      industrySearch: async (query) => { calls.push(query); return [{ code: "4991", name: "금속창호 · 지붕건축물 조립" }]; },
+      onSave: async draft => { saved = draft; return true; },
+    })));
+    assert.deepEqual(calls, [""], "resolve codes using the supported unfiltered metadata request");
+    assert.ok(button("금속창호 · 지붕건축물 조립"));
+    assert.ok(button("기초금액 1억 원 이하"));
+    await click(button("입찰개시일 · 26.01.01 ~ 26.02.01"));
+    assert.deepEqual([...document.querySelectorAll('input[type="date"]')].map(input => input.value), ["2026-01-01", "2026-02-01"]);
+    await click(button("입찰마감"));
+    await click(button("저장"));
+    assert.deepEqual(saved, { ...filter, dateType: "BID_CLOSE" });
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("unavailable industry metadata keeps the selected code and exact inclusive amount bound", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter: { ...props().filter, industryCodes: ["4991"], amountType: "BASE_PRICE", amountMin: 0, amountMax: 99_999_999 },
+      industrySearch: async () => { throw Error("metadata unavailable"); },
+    })));
+    assert.ok(button("업종 4991"));
+    assert.ok(button("기초금액 99,999,999원 이하"));
+    assert.equal(optionalButton("기초금액 1억 원 이하"), undefined);
+  } finally { await act(async () => root.unmount()); }
+});

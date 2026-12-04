@@ -141,6 +141,7 @@ export type PublicBidListRow = {
     readonly plannedOpenAt: string | null;
     readonly actualOpenAt: string | null;
     readonly winnerName: string | null;
+    readonly openingFirstPlace?: { readonly companyName: string | null; readonly bidRate: number | null } | null;
     readonly successfulBidAmount: number | null;
     readonly successfulBidRate: number | null;
     readonly participantCount: number | null;

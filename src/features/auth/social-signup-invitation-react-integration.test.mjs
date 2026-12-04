@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -14,8 +16,14 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 let dom;
 let vite;
 let SocialSignupClient;
+let GoogleAuthPanel;
+let cacheDir;
 
 const virtualModules = {
+  "next/image": `
+    import React from "react";
+    export default function Image({ unoptimized, priority, ...props }) { return React.createElement("img", props); }
+  `,
   "next/navigation": `
     export function useRouter() { return globalThis.__MATE_SIGNUP_ROUTER__; }
   `,
@@ -38,11 +46,15 @@ const virtualModules = {
     }
   `,
   "@/data/auth/client": `
-    export class AuthApiError extends Error {}
-    export function beginGoogleAuthentication() {}
-    export function getCurrentSocialSignup() { return Promise.resolve(globalThis.__MATE_SIGNUP_CONTEXT__); }
-    export function completeSocialSignup(command) {
+    export class AuthApiError extends Error { constructor(status, code) { super(code); this.status=status; this.code=code; } }
+    export function beginGoogleAuthentication(returnTo) { globalThis.__MATE_SIGNUP_RESTART__ = returnTo; }
+    export function getCurrentSocialSignup(flowId) { globalThis.__MATE_SIGNUP_READ_FLOW__ = flowId; return Promise.resolve(globalThis.__MATE_SIGNUP_CONTEXT__); }
+    export function completeSocialSignup(flowId, command) {
+      globalThis.__MATE_SIGNUP_WRITE_COUNT__++;
+      globalThis.__MATE_SIGNUP_WRITE_FLOW__ = flowId;
       globalThis.__MATE_SIGNUP_COMMAND__ = command;
+      if (globalThis.__MATE_SIGNUP_COMPLETE_OVERRIDE__) return globalThis.__MATE_SIGNUP_COMPLETE_OVERRIDE__(flowId, command);
+      if (globalThis.__MATE_SIGNUP_REJECTION__) { const failure = globalThis.__MATE_SIGNUP_REJECTION__; delete globalThis.__MATE_SIGNUP_REJECTION__; return Promise.reject(new AuthApiError(failure.status, failure.code)); }
       return Promise.resolve(globalThis.__MATE_SIGNUP_AUTHENTICATION__);
     }
   `,
@@ -65,7 +77,9 @@ before(async () => {
     MouseEvent: { configurable: true, value: dom.window.MouseEvent },
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true, writable: true },
   });
+  cacheDir = await mkdtemp(path.join(tmpdir(), "mate-signup-test-"));
   vite = await createServer({
+    cacheDir,
     root: PROJECT_ROOT,
     appType: "custom",
     logLevel: "silent",
@@ -93,11 +107,13 @@ before(async () => {
     }],
   });
   ({ SocialSignupClient } = await vite.ssrLoadModule("/src/features/auth/social-signup-client.tsx"));
+  ({ GoogleAuthPanel } = await vite.ssrLoadModule("/src/features/auth/google-auth-panel.tsx"));
 });
 
 after(async () => {
   await vite?.close();
   dom?.window.close();
+  if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
 });
 
 test("new Google account resumes the fixed invitation handoff immediately after signup", async () => {
@@ -106,36 +122,64 @@ test("new Google account resumes the fixed invitation handoff immediately after 
   try {
     act(() => flushSync(() => root.render(React.createElement(SocialSignupClient, {
       returnTo: "/auth/company/invitations",
+      flowId: "00000000-0000-4000-8000-000000000123",
     }))));
     await flushEffects();
     await click(button("필수 약관에 모두 동의"));
-    await click(button("Mate 시작하기"));
+    await click(button("메이트 시작하기"));
     await flushEffects();
 
     assert.deepEqual(routes, ["/auth/company/invitations"]);
+    assert.equal(globalThis.__MATE_SIGNUP_READ_FLOW__, "00000000-0000-4000-8000-000000000123");
+    assert.equal(globalThis.__MATE_SIGNUP_WRITE_FLOW__, globalThis.__MATE_SIGNUP_READ_FLOW__);
     assert.equal(globalThis.__MATE_ACCEPTED_AUTH__, globalThis.__MATE_SIGNUP_AUTHENTICATION__);
-    assert.equal(document.body.textContent.includes("Mate 가입 완료"), false);
+    assert.equal(document.body.textContent.includes("메이트를 어떻게 시작할까요"), false);
   } finally {
     await act(async () => root.unmount());
   }
 });
 
-test("ordinary signup still shows the existing completion choices", async () => {
+test("explicit live fixture login never starts external Google OAuth", async () => {
+  setupGlobals();
+  window.history.replaceState(null, "", "/preview/live/auth");
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(GoogleAuthPanel, { returnTo: "/bids" })));
+    await click(button("Google로 로그인"));
+    assert.equal(globalThis.__MATE_SIGNUP_RESTART__, undefined);
+    assert.match(document.body.textContent, /Google 인증을 요청하지 않아요/);
+    assert.ok(document.querySelector('a[href="/preview/live/auth/signup"]'));
+  } finally {
+    await act(async () => root.unmount());
+    window.history.replaceState(null, "", "/auth/signup");
+  }
+});
+
+test("ordinary signup replaces the consumed flow with the stable company choices and never resubmits on rerender", async () => {
   const routes = setupGlobals();
   const root = createRoot(document.getElementById("root"));
   try {
     act(() => flushSync(() => root.render(React.createElement(SocialSignupClient, {
       returnTo: "/bids",
+      flowId: "00000000-0000-4000-8000-000000000123",
     }))));
     await flushEffects();
     await click(button("필수 약관에 모두 동의"));
-    await click(button("Mate 시작하기"));
+    await click(button("메이트 시작하기"));
     await flushEffects();
 
-    assert.deepEqual(routes, []);
-    assert.match(document.body.textContent, /Mate 가입 완료/);
+    assert.deepEqual(routes, ["/auth/company"]);
+    assert.match(document.body.textContent, /메이트를 어떻게 시작할까요/);
     assert.match(document.body.textContent, /기존 회사 찾기/);
     assert.match(document.body.textContent, /회사 등록/);
+    assert.equal(document.querySelector('a[href="/auth/company/register"]')?.textContent.includes("우리 회사 등록하기"), true);
+    assert.equal(document.querySelector('a[href="/bids"]')?.textContent.includes("메이트 시작하기"), true);
+    assert.equal(document.querySelector('img[src="/icon/figma/original-company.png"]')?.getAttribute("width"), "64");
+    await act(async()=>root.render(React.createElement(SocialSignupClient,{returnTo:"/bids",flowId:"00000000-0000-4000-8000-000000000123"})));
+    await flushEffects();
+    assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__,1);
+    assert.equal(document.querySelector("form"),null);
+    assert.deepEqual(routes,["/auth/company"]);
   } finally {
     await act(async () => root.unmount());
   }
@@ -144,9 +188,11 @@ test("ordinary signup still shows the existing completion choices", async () => 
 function setupGlobals() {
   document.body.innerHTML = "<div id='root'></div>";
   const routes = [];
+  globalThis.__MATE_SIGNUP_WRITE_COUNT__ = 0;
   globalThis.__MATE_SIGNUP_ROUTER__ = { replace: (path) => routes.push(path) };
   globalThis.__MATE_SIGNUP_CONTEXT__ = {
     verifiedEmail: "new@example.com",
+    expiresAt: new Date(Date.now() + 600_000).toISOString(),
     suggestedName: "신규 사용자",
     requiredAgreements: [
       { code: "TERMS_OF_SERVICE", version: "v1", title: "서비스 이용약관" },
@@ -158,6 +204,9 @@ function setupGlobals() {
     account: { id: 1, displayName: "신규 사용자", email: "new@example.com" },
     companyContext: null,
   };
+  delete globalThis.__MATE_SIGNUP_COMPLETE_OVERRIDE__;
+  delete globalThis.__MATE_SIGNUP_REJECTION__;
+  delete globalThis.__MATE_SIGNUP_RESTART__;
   delete globalThis.__MATE_ACCEPTED_AUTH__;
   delete globalThis.__MATE_SIGNUP_COMMAND__;
   return routes;
@@ -181,3 +230,77 @@ async function flushEffects(rounds = 8) {
     await act(async () => new Promise((resolve) => setImmediate(resolve)));
   }
 }
+test("agreement mismatch reloads versions, preserves profile, and requires fresh consent", async () => {
+  setupGlobals();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/bids", flowId: "00000000-0000-4000-8000-000000000123" })));
+    await flushEffects();
+    await click(button("필수 약관에 모두 동의"));
+    globalThis.__MATE_SIGNUP_CONTEXT__ = { ...globalThis.__MATE_SIGNUP_CONTEXT__, requiredAgreements: globalThis.__MATE_SIGNUP_CONTEXT__.requiredAgreements.map(agreement => ({ ...agreement, version: "v2" })) };
+    globalThis.__MATE_SIGNUP_REJECTION__ = { status: 409, code: "SOCIAL_SIGNUP_AGREEMENT_MISMATCH" };
+    await click(button("메이트 시작하기"));
+    await flushEffects();
+    assert.match(document.body.textContent, /최신 약관을 확인하고 다시 동의/);
+    assert.match(document.body.textContent, /v2/);
+    assert.equal(button("필수 약관에 모두 동의").textContent, "선택 안 됨");
+    assert.equal(document.querySelector('input[placeholder="이름을 입력해 주세요"]').value, "신규 사용자");
+    await click(button("필수 약관에 모두 동의"));
+    await click(button("메이트 시작하기"));
+    assert.equal(globalThis.__MATE_SIGNUP_COMMAND__.agreementAcceptances[0].version, "v2");
+    assert.match(document.body.textContent, /메이트를 어떻게 시작할까요/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("expired signup stops retries and restarts Google with the original invitation destination", async () => {
+  setupGlobals();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/auth/company/invitations", flowId: "00000000-0000-4000-8000-000000000123" })));
+    await flushEffects();
+    await click(button("필수 약관에 모두 동의"));
+    globalThis.__MATE_SIGNUP_REJECTION__ = { status: 410, code: "SOCIAL_SIGNUP_EXPIRED" };
+    await click(button("메이트 시작하기"));
+    assert.match(document.body.textContent, /회원가입을 이어갈 수 없어요/);
+    assert.equal([...document.querySelectorAll("button")].some(el => el.textContent === "메이트 시작하기"), false);
+    await click(button("Google 로그인 다시 시작"));
+    assert.equal(globalThis.__MATE_SIGNUP_RESTART__, "/auth/company/invitations");
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("a late signup completion cannot authenticate or navigate after its flow is replaced", async () => {
+  const routes = setupGlobals();
+  let finish;
+  globalThis.__MATE_SIGNUP_COMPLETE_OVERRIDE__ = () => new Promise(resolve => { finish = resolve; });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/auth/company/invitations", flowId: "00000000-0000-4000-8000-000000000123" })));
+    await flushEffects();
+    await click(button("필수 약관에 모두 동의"));
+    await click(button("메이트 시작하기"));
+    globalThis.__MATE_SIGNUP_CONTEXT__ = { ...globalThis.__MATE_SIGNUP_CONTEXT__, verifiedEmail: "next@example.com", suggestedName: "다음 사용자" };
+    await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/bids", flowId: "00000000-0000-4000-8000-000000000456" })));
+    await flushEffects();
+    await act(async () => finish(globalThis.__MATE_SIGNUP_AUTHENTICATION__));
+    assert.equal(globalThis.__MATE_ACCEPTED_AUTH__, undefined);
+    assert.deepEqual(routes, []);
+    assert.equal(document.querySelector('input[placeholder="이름을 입력해 주세요"]').value, "다음 사용자");
+    assert.equal(button("필수 약관에 모두 동의").textContent, "선택 안 됨");
+    assert.doesNotMatch(document.body.textContent, /메이트를 어떻게 시작할까요/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("a signup response arriving after unmount cannot accept authentication or navigate", async () => {
+  const routes = setupGlobals();
+  let finish;
+  globalThis.__MATE_SIGNUP_COMPLETE_OVERRIDE__ = () => new Promise(resolve => { finish = resolve; });
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/auth/company/invitations", flowId: "00000000-0000-4000-8000-000000000123" })));
+  await flushEffects();
+  await click(button("필수 약관에 모두 동의"));
+  await click(button("메이트 시작하기"));
+  await act(async () => root.unmount());
+  await act(async () => finish(globalThis.__MATE_SIGNUP_AUTHENTICATION__));
+  assert.equal(globalThis.__MATE_ACCEPTED_AUTH__, undefined);
+  assert.deepEqual(routes, []);
+});

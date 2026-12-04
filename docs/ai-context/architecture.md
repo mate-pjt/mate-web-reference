@@ -221,3 +221,8 @@ See `docs/ai-context/data-access.md` for the implementation and future API integ
 
 - TODO: Confirm intended feature folder conventions before creating files under `src/features`.
 - TODO: Confirm the final deployment host and production `NEXT_PUBLIC_SITE_URL` policy without reading actual environment values.
+
+
+## 2026-10-19 API 복구 경계
+
+실제 로그인 상태는 `AuthSessionProvider`가 소유하며, 이전 문서의 localStorage mock 인증은 현재 일반 화면의 인증 계약이 아니다. 보호 API는 `authenticated-fetch.ts`에서 계정 수명 확인과 한 번의 access token 복구를 공유한다. 미리보기 `/preview` fixture는 실제 API 성공 근거로 사용하지 않는다. 자세한 정책은 `data-access.md`의 2026-10-19 계약과 `work/api-remediation-2026-10-19/` 검증 기록에 있다.

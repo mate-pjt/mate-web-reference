@@ -1,0 +1,142 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActionButton } from "@/components/ui/reference-controls";
+import { FigmaToast } from "@/components/ui/figma-page";
+import { CompanyProfileScreen, type ProfileDraft, type ProfileScreenData } from "./company-profile-screen";
+import { CompanyProfileRefreshLoading } from "./company-profile-dialogs";
+import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
+import * as api from "@/data/company-profile/client";
+import { enrichmentMessage } from "@/data/company-profile/enrichment";
+import { CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
+import { useRouter } from "@/lib/fixture-aware-router";
+import type { ProfileProposal, CompanyProfileEnrichmentRunResponse } from "@/data/company-profile/api-types";
+
+export function CompanyProfileController({ view = "dashboard" }: { view?: "dashboard" | "detail" | "edit" }) {
+  const router = useRouter();
+  const { accessToken, companyId, hasPermission } = useCompanyTeamSession();
+  const [data, setData] = useState<ProfileScreenData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const mutationLock = useRef(false);
+  const lastDecisionReadPartial = useRef(false);
+  const [run, setRun] = useState<CompanyProfileEnrichmentRunResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const [toast, setToast] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [formRevision, setFormRevision] = useState(0);
+  const canEdit = hasPermission("COMPANY_INFORMATION_EDIT");
+  const canReview = hasPermission("COMPANY_INFORMATION_CHANGE_REVIEW");
+  const fetchProfile = useCallback(async () => {
+    const results = await Promise.allSettled([
+      api.getCompanyBasicProfile(accessToken, companyId),
+      api.getCompanyConstructionCapabilities(accessToken, companyId),
+      api.getCompanyPublicCertifications(accessToken, companyId),
+      api.getCompanyBidNoticePreference(accessToken, companyId),
+      canReview ? api.getCompanyProfileChangeProposals(accessToken, companyId) : Promise.resolve({ items: [] }),
+    ]);
+    if (results[0].status === "rejected") throw results[0].reason;
+    const data: ProfileScreenData = { basic: results[0].value, capabilities: results[1].status === "fulfilled" ? results[1].value : null,
+      certifications: results[2].status === "fulfilled" ? results[2].value : null,
+      preference: results[3].status === "fulfilled" ? results[3].value.preferredBidNoticeAmountRange : null,
+      proposals: results[4].status === "fulfilled" ? results[4].value.items : [],
+    };
+    return { data, partial: results.some(r => r.status === "rejected"), proposalsFailed: results[4].status === "rejected" };
+  }, [accessToken, companyId, canReview]);
+  function applySnapshot(snapshot: Awaited<ReturnType<typeof fetchProfile>>) {
+    setData(current => snapshot.proposalsFailed && current ? { ...snapshot.data, proposals: current.proposals } : snapshot.data);
+    if (!snapshot.partial) setFormRevision(v => v + 1);
+  }
+  async function load() { const snapshot = await fetchProfile(); applySnapshot(snapshot); return snapshot.partial; }
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => {
+    let active = true;
+    void fetchProfile().then(snapshot => { if (!active) return; setData(snapshot.data); if (snapshot.partial) setMessage("일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요."); }).catch(() => { if (active) setMessage("회사 정보를 불러오지 못했어요."); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [fetchProfile]);
+  async function save(draft: ProfileDraft) {
+    if (!data || !canEdit || mutationLock.current) return;
+    mutationLock.current = true;
+    setBusy(true); setMessage("");
+    // Apply acknowledged responses one by one so a later failure cannot cause stale-version retries.
+    let current = data;
+    let savedCount = 0;
+    try {
+      if (draft.telephoneNumber !== (current.basic.telephoneNumber ?? "")) {
+        const contact = await api.updateCompanyContactInformation(accessToken, companyId, draft.telephoneNumber.trim() || null);
+        current = { ...current, basic: { ...current.basic, ...contact } }; setData(current); savedCount++;
+      }
+      for (const industry of current.capabilities?.industries ?? []) {
+        for (const item of industry.assessments) {
+          const value = draft.assessments[item.assessmentId];
+          if (!value || value.amountKrw === String(item.amountKrw) && value.assessmentYear === item.assessmentYear && value.representativeLicense === item.representativeLicense) continue;
+          const updated = await api.updateCompanyCapability(accessToken, companyId, item.assessmentId, value, item.version);
+          current = { ...current, capabilities: { ...current.capabilities!, industries: current.capabilities!.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === item.assessmentId ? updated : a) })) } }; setData(current); savedCount++;
+        }
+      }
+      for (const item of current.certifications?.items ?? []) {
+        const before = item.status === "UNKNOWN" ? null : item.status === "YES";
+        if (!(item.type in draft.certifications) || draft.certifications[item.type] === before) continue;
+        const updated = await api.updateCompanyCertification(accessToken, companyId, item.type, draft.certifications[item.type], item.version);
+        current = { ...current, certifications: { items: current.certifications!.items.map(c => c.type === item.type ? updated : c) } }; setData(current); savedCount++;
+      }
+      if (draft.preference && draft.preference !== current.preference) {
+        const updated = await api.updateCompanyBidPreference(accessToken, companyId, draft.preference);
+        current = { ...current, preference: updated.preferredBidNoticeAmountRange }; setData(current); savedCount++;
+      }
+      setMessage(savedCount ? "회사 정보 변경사항을 저장했어요." : "서버에 저장할 변경사항이 없어요.");
+      if (view === "edit") router.replace("/my/company");
+    } catch (error) {
+      setMessage(`${savedCount ? `${savedCount}개 항목은 저장했어요. 나머지 ` : ""}변경사항을 저장하지 못했어요.${error instanceof api.CompanyProfileApiError && error.status === 409 ? " 다른 사용자가 변경한 정보가 있어요. 다시 불러온 뒤 수정해 주세요." : " 입력값과 권한을 확인한 뒤 다시 시도해 주세요."}`);
+    } finally { mutationLock.current = false; setBusy(false); }
+  }
+  async function refresh() {
+    if (mutationLock.current) return;
+    mutationLock.current = true; setBusy(true); setRefreshing(true); setToast(""); setMessage("");
+    try {
+      let current = run && ["PENDING", "RUNNING"].includes(run.status) ? await api.getCompanyProfileEnrichmentRun(accessToken, companyId, run.id) : await api.createCompanyProfileEnrichmentRun(accessToken, companyId, crypto.randomUUID());
+      setRun(current);
+      for (let attempt = 0; attempt < 30 && ["PENDING", "RUNNING"].includes(current.status); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        current = await api.getCompanyProfileEnrichmentRun(accessToken, companyId, current.id); setRun(current);
+      }
+      const snapshot = await fetchProfile(); applySnapshot(snapshot);
+      const pending = !snapshot.proposalsFailed && snapshot.data.proposals.some(proposal => proposal.items.some(item => item.status === "PENDING"));
+      if (current.status === "COMPLETED" && pending && canReview) setUpdatesOpen(true);
+      setMessage(`${enrichmentMessage(current)}${snapshot.partial ? " 일부 회사 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요." : ""}`);
+    } catch { setMessage("최근 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요."); }
+    finally { mutationLock.current = false; setBusy(false); setRefreshing(false); }
+  }
+  async function decide(proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT") {
+    if (mutationLock.current) return;
+    mutationLock.current = true; setBusy(true); setToast("");
+    try {
+      const acknowledged = await api.decideCompanyProfileProposal(accessToken, companyId, proposal.proposalId, proposal.items.filter(i => ids.includes(i.itemId)).map(i => ({ itemId: i.itemId, expectedVersion: i.version, decision })));
+      setData(current => current ? { ...current, proposals: current.proposals.map(item => item.proposalId === acknowledged.proposal.proposalId ? acknowledged.proposal : item) } : current);
+      // A read failure after an acknowledged write must not invite resubmitting that write.
+      let partial = true;
+      try { partial = await load(); } catch { /* Keep the acknowledged proposal and offer a read-only retry. */ }
+      lastDecisionReadPartial.current = partial;
+      setMessage(partial ? "결정은 저장했지만 일부 최신 정보를 불러오지 못했어요." : "");
+    } catch (cause) {
+      if (cause instanceof api.CompanyProfileApiError && cause.status === 409) {
+        // Keep the server's newest proposal even if the subsequent list read fails.
+        const conflict = cause.data as { proposal?: ProfileProposal; conflictReason?: string } | undefined;
+        if (conflict?.proposal) setData(current => current ? { ...current, proposals: current.proposals.map(p => p.proposalId === conflict.proposal!.proposalId ? conflict.proposal! : p) } : current);
+        try { await load(); } catch { setMessage("최신 제안 목록을 불러오지 못했어요. 다시 불러오기를 눌러 주세요."); }
+        throw new Error("다른 사용자가 정보를 변경했어요. 최신 값을 확인한 뒤 항목을 다시 선택해 주세요.");
+      }
+      throw cause;
+    } finally { mutationLock.current = false; setBusy(false); }
+  }
+  if (refreshing) return <CompanyProfileRefreshLoading unverified={data?.basic.verificationStatus !== "VERIFIED"} />;
+  if (loading) return <p role="status" className="py-20 text-center text-grayscale-600">회사 정보를 불러오고 있어요.</p>;
+  if (!data) return <div className="py-20 text-center"><p role="alert" className="mb-5">{message}</p><ActionButton onClick={() => { setLoading(true); void load().catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton></div>;
+  if (view === "edit" && !canEdit) return <p className="py-20 text-center">회사 정보를 수정할 권한이 없어요.</p>;
+  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={save} onRefresh={refresh} onDecide={decide} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "edit" && canEdit && <CompanyCapabilityManager data={data} onChanged={load} />}{view === "detail" && <CompanyProcurementPerformance />}{message.includes("불러오") || message.includes("다시 불러온") ? <ActionButton className="mt-4" tone="secondary" onClick={() => { setLoading(true); void load().then(partial => setMessage(partial ? "일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요." : "")).catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton> : null}</>;
+}

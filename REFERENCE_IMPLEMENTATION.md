@@ -1,4 +1,39 @@
+> **2026-10-20 완료 판정 정정:** 이전 Figma 302개 대조는 `/preview/frames/**` 전용 화면의 기록입니다. 실제 API 화면에는 별도 UI와 차이가 남아 있어 전체 완료·남은 필수 검증 없음 판정을 철회했습니다. 현재 상태와 남은 작업은 `FIGMA_REVALIDATION.md`를 따릅니다.
+
 # Mate Web Reference
+
+## 2026-10-22 알림 삭제 후속
+
+- 실제 `/alarms`의 기존 편집/선택/삭제/완료 버튼에 `POST /api/v1/me/notification-deletions`를 연결했다. SELECTED는 최대1,000개씩, ALL은 미로딩 알림까지 계정 전체를 처리한다.
+- 삭제 뒤 기존에 불러온 깊이까지 처음부터 재조회해 offset 이동을 보충한다. 늦은 목록/읽음/다른 계정 응답을 폐기하고 헤더·열린 팝오버를 재동기화한다. 부분 실패의 선택과 재시도는 유지한다.
+- MAT-254 Backend worktree의 V130+앱과 합성 계정·격리 PostgreSQL로 실제 HTTP/브라우저를 검증했다. 공유·배포 Backend는 변경하지 않았다. 적용 전 실제 계정 경로의 삭제 성공은 주장하지 않는다.
+- 일반 `/preview/live/**`는 기존처럼 목 API만 쓴다. 검증 전용 `state=backend-e2e-<port>`만 명시적으로 localhost의 일회용 테스트 서버를 호출하며 실제 토큰·쿠키를 전달하지 않는다. 이 모드의 안내문도 실제 Backend임을 표시한다.
+- 디자인 변경 없음. [구현·검증·실행 기록](work/notification-deletion-2026-10-22/verification.md), [브라우저 증거](work/notification-deletion-2026-10-22/browser-proof.json).
+
+## 2026-10-22 프론트 기능 3건 후속
+
+- 회사 변경 제안은 기존 `beforeValue/afterValue`의 평가액·평가연도·대표면허를 필드별로 표시한다. 결정 요청의 itemId/expectedVersion 계약은 유지한다.
+- 회사 직접 편집은 모든 기존 PATCH 성공 후 `/my/company`로 replace한다. 부분 실패는 이동하지 않고 입력·성공한 응답을 보존하며 재시도에서 성공한 항목을 제외한다. 변경이 없으면 쓰기 없이 복귀한다.
+- 일반 가입 성공 후 `/auth/company`로 replace해 소비된 signup URL을 복귀/새로고침 대상으로 남기지 않는다. 초대 가입은 기존 고정 handoff로 이동한다.
+- 관련 60개 테스트·타입·lint와 실제 컴포넌트의 격리 목 브라우저 검증 완료. Backend 제품 변경·실제 DB/OAuth 검증과 구분한다. [증거와 범위](work/functional-fixes-2026-10-22/verification.json), [남은 기능 분류](FUNCTIONAL_REMAINING.md).
+
+## 2026-10-20 실제 화면 재검증
+
+최신 상태는 [FIGMA_REVALIDATION.md](FIGMA_REVALIDATION.md)를 따른다. 사용자가 요청한 목 데이터는 `/preview/live/**`에서 실제 화면 컴포넌트와 API 클라이언트를 재사용하며, 실제 서버로 전달하지 않는다. FAQ 2개·소식 4개는 실제 경로에서 원본 대조와 UI 동작을 확인했다. FAQ/소식의 문구·게시물은 Figma 기준 참고 콘텐츠이며, 실시간 메일 등 Backend 기능이나 운영 게시 완료를 뜻하지 않는다. 의견 창은 로컬 초안만 보관한다.
+
+알림 팝업5개와 설정·관리16개도 대조를 진행했다. 목 화면에서 읽음 실패/재시도, 이메일 입력·인증·재전송·수신 주소 변경과 맞춤메일 설정을 조작했다. 알림 삭제·회원탈퇴·상세/야간 수신은 여전히 실제 API 미지원이다. `popover-verification.json`과 `settings-verification.json`에 실제 컴포넌트 검증, 전용 preview, 원본 자체의 차이를 따로 남겼으며 전체 완료 수를 올리지 않았다.
+
+공고 알림7개는 최신 Figma와 실제 목/preview를 재대조했다. 기존 구독 DELETE API의6건 해제, 부분 실패1건 유지·재시도, 다음 페이지 오류 시20건 보존 후24건 이어 읽기를 확인했다. 폰트·문구·카드·아이콘·팝업 배치를 수정했으며 `bid-alerts-verification.json`에 범위와 차이를 기록했다. `/my/alerts`의 구독 해제와 API 없는 `/alarms` 알림 삭제는 서로 다른 기능이다.
+
+## 2026-10-19 기존 API 활용 수정 — 현재 판정
+
+현재 상태는 [API_REMEDIATION.md](API_REMEDIATION.md), 별도 작업은 [BACKEND_WORK_REMAINING.md](BACKEND_WORK_REMAINING.md)를 우선한다. [API_PAGE_AUDIT.md](API_PAGE_AUDIT.md)는 수정 전 44개 감사 항목의 근거다. 아래 이전 단계 기록은 당시 상태이며 최신 완료 판정이 아니다.
+
+- 기존 API로 처리 가능한 프론트 연결·데이터 형식·오류 처리·계정 격리를 수정했다. 수정 ID와 검증 근거를 전수 기록한다.
+- 번호 등록은 업종 ID를 전달해 첫 수기 실적을 저장하고 인증은 독립적으로 저장한다. 서류 등록의 첫 실적 저장은 업종 ID 응답 계약이 남는다.
+- 변경제안은 Backend의 `size=2` 제한에 맞춰 순회하고, 409 최신 제안과 부분 실패를 처리한다.
+- 실제 화면은 지원하지 않는 기능을 미리 안내한다. Figma 비교용 `/preview` 데이터는 API 성공 근거가 아니다.
+- 실제 브라우저·서버 E2E는 기존 접근 차단으로 미실행이다. 원본 `mate-frontend`와 Backend 제품 코드는 수정하지 않았다.
 
 ## 목적
 
@@ -45,17 +80,17 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 ### 화면 route와 진입
 
 - `/auth`: 로그인과 가입을 구분하지 않는 `Google로 계속하기` 진입점이다. Naver 버튼은 보이지만 비활성이다.
-- `/auth/callback`: Backend가 기존 Google 회원을 인증한 뒤 보내는 route다. 일반 refresh bootstrap을 건너뛰고 OAuth session completion cookie를 표준 refresh cookie로 승격한 뒤 access token을 메모리에 보관하고 내부 `returnTo`로 이동한다.
-- `/auth/signup`: Backend가 신규 Google subject를 확인한 뒤 보내는 route다. 가입 거래 cookie로 프로필·약관을 조회하고 최종 확인 전에는 Account를 만들지 않는다.
+- `/auth/callback`: Backend가 기존 Google 회원을 인증한 뒤 보내는 route다. 일반 refresh bootstrap을 건너뛰고 URL의 flowId와 기존 시도 쿠키로 로그인 완료 API를 호출해 표준 refresh cookie를 받은 뒤 access token을 메모리에 보관하고 내부 `returnTo`로 이동한다.
+- `/auth/signup`: Backend가 신규 Google subject를 확인한 뒤 보내는 route다. URL의 flowId와 기존 시도 쿠키로 프로필·약관을 조회하고 최종 확인 전에는 Account를 만들지 않는다.
 - auth route에서는 일반 `SiteHeader`를 숨기고 원본 기획의 로고·닫기·중앙 카드 shell을 사용한다.
 
 ### Backend API
 
-- `GET /api/v1/auth/oauth/google/authorizations?returnTo=...`: 브라우저 전체 이동으로 OAuth를 시작한다.
-- `POST /api/v1/auth/oauth/google/session-completions`: callback에서 credentials를 포함해 호출하고 completion cookie를 표준 refresh cookie와 JSON `AuthenticationResponse`로 교환한다.
+- `GET /api/v1/auth/oauth/google/authorizations?returnTo=...&returnOrigin=...`: 현재 window.location.origin을 returnOrigin에 넣고 브라우저 전체 이동으로 OAuth를 시작한다.
+- `POST /api/v1/auth/oauth/google/session-completions?flowId=...`: callback URL의 flowId와 credentials를 포함해 호출한다. Backend는 같은 시도의 쿠키를 검증하고 표준 refresh cookie와 JSON `AuthenticationResponse`를 발급한 뒤 시도 쿠키를 삭제한다.
 - `POST /api/v1/auth/token/refresh`: 일반 페이지의 session bootstrap에서만 사용한다. callback은 이 endpoint를 호출하지 않는다.
-- `GET /api/v1/auth/social-signups/current`: `verifiedEmail`, `suggestedName`, `profileImageUrl`, `expiresAt`, 현재 필수 약관의 `code`·`version`·`title`을 조회한다. `expiresAt`은 현재 화면에 표시하지 않지만 DTO 계약으로 보존한다.
-- `POST /api/v1/auth/social-signups`: 필수 `name`, 선택 `birthDate`·`mobilePhone`, `agreementAcceptances[{code,version}]`를 보내 Account·identity·agreement·BrowserSession을 생성한다.
+- `GET /api/v1/auth/social-signups/current?flowId=...`: `verifiedEmail`, `suggestedName`, `profileImageUrl`, `expiresAt`, 현재 필수 약관의 `code`·`version`·`title`을 조회한다. `expiresAt`은 현재 화면에 표시하지 않지만 DTO 계약으로 보존한다.
+- `POST /api/v1/auth/social-signups?flowId=...`: 필수 `name`, 선택 `birthDate`·`mobilePhone`, `agreementAcceptances[{code,version}]`를 보내 Account·identity·agreement·BrowserSession을 생성한다.
 - 모든 fetch는 Backend origin으로 직접 요청하며 `credentials: include`, `cache: no-store`를 사용한다. access token은 메모리에만 있고 URL·localStorage에 저장하지 않는다.
 
 ### 상태와 경계
@@ -63,6 +98,9 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - 일반 session refresh 소유자는 `AuthSessionProvider` 하나다. React 개발 모드의 중복 effect도 module-level bootstrap promise로 한 번만 실행한다.
 - refresh, logout, social signup 완료, OAuth session completion의 실제 cookie mutation fetch는 `mate.browser-session-cookie-mutation` 동일 origin exclusive Web Lock 안에서 시작한다. 여러 탭이 동시에 요청해도 앞 응답의 `Set-Cookie` 반영 후 다음 요청이 시작된다. Web Locks 미지원 브라우저는 현재 탭 안에서 Promise queue로 직렬화하지만 탭 간 보호는 제공하지 못한다.
 - `/auth/callback`과 `/auth/signup`은 일반 refresh bootstrap을 실행하지 않는다. callback은 completion 응답을, signup은 가입 완료 응답을 provider에 직접 반영한다.
+- callback/signup은 단일 소문자 표준 UUID flowId가 없으면 API를 호출하지 않고 Google 로그인 재시작을 안내한다. 중복 query도 거절한다.
+- callback 완료 요청은 해당 component의 flowId별 Promise를 공유해 React Strict Mode의 중복 effect를 막는다. 다른 flow의 응답은 재사용하지 않는다. 완료 응답 유실·실패 시 일회용 요청을 다시 보내지 않고 Google 로그인부터 다시 시작한다.
+- Origin 헤더와 HttpOnly 시도 쿠키는 브라우저가 전송한다. 프론트는 쿠키 원문을 읽거나 별도 가입 토큰을 만들지 않는다.
 - OAuth/signup stable `error` query는 사용자용 문구로 제한해서 표시하며 provider 상세 오류를 그대로 노출하지 않는다.
 - signup context loading·만료·재사용·조회 실패, 필수 이름·필수 약관 누락, submit 중복 방지와 실패 후 재시작 상태를 제공한다.
 - 가입 완료 뒤 `바로 시작`만 `/bids`로 동작한다. `기존 회사 찾기`, `회사 등록`은 후속 회사 기능이므로 `준비 중` 상태로 비활성이고 가짜 route를 만들지 않는다.
@@ -70,8 +108,8 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 ### 환경과 남은 확인
 
 - `NEXT_PUBLIC_MATE_API_BASE_URL`은 공개 Backend origin 설정이며 local 기본값은 `http://localhost:8080`이다. secret을 넣지 않는다.
-- Backend Google 구현 완료 후 signup context/finalize DTO와 stable error code를 다시 대조한다. Web은 추측 fallback field를 지원하지 않는다.
-- localhost Web과 Backend가 다른 port이므로 Backend CORS는 Web origin과 credentials를 허용해야 한다.
+- MAT-234 Backend의 필수 returnOrigin·flowId와 시도 쿠키 재사용 계약을 반영했다. 새 Backend가 실행되는 환경에서 실제 Google 왕복을 검증해야 한다. 예전 flowId 없는 callback과 호환하지 않는다.
+- 개발 실행은 docs/local-https.md의 같은 HTTPS 사이트 구성을 사용한다. Backend CORS와 허용 복귀 origin에는 프론트의 정확한 origin이 있어야 한다.
 
 ### Focused test
 
@@ -79,6 +117,16 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - `pnpm test`: 실제 refresh/logout/signup completion/OAuth completion 네 API가 공통 lock을 획득하고, signup과 OAuth completion의 동시 fetch가 직렬화되는지 검증한다.
 - `pnpm test`: callback과 signup route가 일반 refresh bootstrap 대상이 아님을 검증한다.
 - `pnpm test`: 내부 `returnTo`의 query/hash 보존과 외부 URL, protocol-relative URL, backslash, control character 거부를 검증한다.
+
+### 2026-09-28 MAT-234 연동 확인
+
+- 로그인 시작 returnOrigin, 완료·가입 조회·가입 완료 flowId, credentials 전송을 반영했다.
+- 관련 Node/React 테스트 17건, TypeScript noEmit, 변경 파일 ESLint와 diff 검사 통과.
+- 로컬 HTTPS 브라우저에서 로그인 화면과 flowId 누락 callback/signup의 재시작 안내를 확인했다.
+- 실제 로그인 버튼 실행은 flowId 없는 `/auth/callback?returnTo=/bids`로 돌아와 새 계약과 맞지 않았다.
+  문서상 개발 API의 공개 명세·쿠키 없는 검증 요청은 403이므로 배포 버전을 확정하지 않았다.
+- 최신 Backend 실행 대상 확인 전까지 실제 Google 왕복과 로그인·신규 가입 성공은 미검증이다.
+  Backend 배포·DB 마이그레이션·환경 파일 변경은 하지 않았다.
 
 ## 사용자 알림 실시간 재동기화 (MAT-180)
 
@@ -255,3 +303,193 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - MAT-214 독립 리뷰 보완: 일반 직급인 본인의 대표자 지정+권한 변경 결합은 지원 endpoint가 없어 HTTP 쓰기 전에 입력을 보존하고 안내한다. 기존 대표자의 일반 직급+권한 축소 결합과 단독 자기 지정/권한 축소는 유지한다. 생성 응답 재시도의 `REUSED`도 반환된 실제 요청 상태를 표시하며 APPLIED이면 팀원·회사 context를 재조회하고 상세 처리 내역 링크를 유지한다. 결정·취소 재시도 identity는 최신 조회 snapshot과 분리해 resource ID/key/version/action을 보존한다. mutation 전에 시작된 조회 응답을 무효화하고, 이후 snapshot 삭제나 빈 대기 목록에도 독립 재시도 버튼을 유지한다. 독립 회귀 테스트 16/16, 기존 관련 React 테스트 8/8, TypeScript·변경 파일 ESLint 통과.
 
 - 최종 검증: 실제 Backend 브라우저 E2E 최초 9건과 리뷰 보완 회귀 4건 PASS, 독립 전체 테스트 211/211 및 focused 16/16 PASS, TypeScript·ESLint PASS. 독립 최종 리뷰 PASS, 미해결 지적 0건. 총괄의 저장된 권한/초안 구분 브라우저 점검도 PASS. 팀원 헤더의 현재 역할은 편집 중인 선택이 아닌 조회된 실제 `member.permissions`에서 계산한다.
+
+## Figma 전체 카테고리 참고 화면 (2026-10-19)
+
+### 실행과 화면 진입
+
+- `pnpm dev:https` 실행 후 `https://local.mate-bid.com:3000/preview`에서 00~13 카테고리로 진입한다. 인증서와 origin 구성은 `docs/local-https.md`를 따른다. HTTP localhost의 다른 포트는 API의 CORS/쿠키 계약과 다르므로 실제 API 검증 주소로 사용하지 않는다.
+- `/preview/**`는 로그인 없이 기획 화면의 정상·편집·모달·빈 상태를 조작하는 경로다. 하단에 `가상 데이터 · 실제 저장 없음`을 표시하며 회사 등록, 초대 메일, 회사 통합, 계정 탈퇴 등 실제 mutation을 호출하지 않는다. 새로고침하면 예시 상태가 초기화된다.
+- 각 카드의 `API 연결 화면`은 실제 인증 및 권한 guard와 기존 Backend client를 사용한다. 조회 실패 시 예시 데이터로 대체하지 않는다. FAQ와 소식은 별도 API가 없는 정적 참고 화면이다.
+- 공통 마이페이지 틀, 회사 정보·실적 편집, 등록 단계, 공고 상세, 공고 알림, 설정, 서류 카드와 모달을 재사용한다. Backend가 제공하지 않는 값과 화면 동작은 아래 범위를 따른다.
+
+| 카테고리 | 기획 확인 경로 | 실제 API 연결 및 상태 |
+| --- | --- | --- |
+| 00 메인 | `/preview/home` | `/`의 공개 공고 카드는 실제 목록 조회. CTA는 가입·공고 탐색으로 이동 |
+| 01 입찰공고 리스트 | `/preview/bids` | `/bids`의 공개 목록·검색·필터·개인 필터 저장/import/reset 유지. 미리보기는 전체·마감·개찰·맞춤과 빈 검색 결과 제공 |
+| 02 입찰공고 상세 | `/preview/bids/1` | `/bids/{id}` 기본/분류/품목/금액/결과/첨부/관련공고 조회 유지. 참여업체 페이지, 순위, 낙찰업체 상세와 개인 공고 알림 연결. 정정 비교·자연어 자격 예시는 미리보기에서 제공 |
+| 03 나의 회사 등록 | `/preview/auth/company` | 번호 조회·서류 업로드/OCR·회사 등록·소속 신청 유지. 직접 입력한 실적·인증의 등록 후 저장 연결 추가. 미리보기 상단에서 실패·거절·초대·처리 중 상태 선택 가능 |
+| 04 회사 정보·최근 업데이트 | `/preview/my`, `/preview/my/company/edit` | `/my`, `/my/company`, `/my/company/edit`: 기본/시공능력/인증/선호금액 조회, 연락처·실적·인증·선호금액 저장, 최신정보 수집 및 변경 제안 수락/거절 |
+| 05 서류함 | `/preview/my/documents` | `/my/documents`: 카드 목록, 상세/버전, 원본 보기·다운로드·교체·삭제 연결. 10월21일 실제 컴포넌트+목 응답의 PDF 저장·원본 해시 일치와 교체/삭제 실패 재시도 확인. 독립 신규 서류 추가와 문서명 변경은 미리보기만 저장. 실제 서버 저장소 E2E는 별도 미검증 |
+| 06 함께하는 팀원 | `/preview/my/team` | `/my/team`: 실제 팀원·초대·합류 신청·직급·권한 및 동의 요청 계약 유지. 미리보기에서 초대 대기/재전송/취소·팀원 편집·신청 승인/거절 제공 |
+| 07 나의 회사 통합 | `/preview/my/company-merge` | 기존 merge case API와 3단계 검토 유지. 실제 요청/대기·문의·검토창 보정. 승인/거절 실패 시 창과 입력을 유지하고 성공 후 닫음. 대표자→팀원 변경은 직급 선택 후 승인. 33개 관련 테스트 통과, 수정 후 브라우저 재촬영 대기. 요청 취소 API는 없음 |
+| 08 공고 알림 | `/preview/my/alerts` | `/my/alerts`: 분류별 목록, 개별 등록/해제, 선택 해제 연결. 전체 탭은 서버의 네 분류를 합쳐 중복 제거하며 부분 실패는 재조회. 미리보기 상세 알림과 목록은 같은 로컬 상태 사용 |
+| 09 설정과 관리 | `/preview/my/settings` | `/my/settings/**`: 기존 수신 이메일 인증, 맞춤공고 이메일 GET/PATCH, 실제 로그아웃 연결. 계정 탈퇴·상세/야간 수신 설정·정책 예시는 미리보기 또는 명시적 미연결 안내 |
+| 10 알림 | `/preview/alarms` | `/alarms`: 실제 목록/읽음/미읽음 수/실시간 갱신 유지. 헤더 최근 알림 팝오버와 공고 알림 내부 이동 추가. 선택/계정 전체 삭제는 MAT-254 계약에 연결하고 격리 Backend 검증 완료. 공유 Backend 반영은 별도 |
+| 11 자주 묻는 질문 | `/qna` | 질문 펼치기, 알림 설정 이동, 의견 작성 모달. 의견 제출 API가 없어 외부 전송하지 않음 |
+| 12 메이트 소식 | `/news` | 전체/업데이트/공지 필터와 `/news/{articleId}` 상세. 게시물 API 없이 Figma 예시 소식 2건을 표시하는 참고 구현. 원본에 없는 안내 배너는 제거했으며 실제 게시 콘텐츠는 별도 확정 필요 |
+| 13 가입 | `/preview/auth/signup` | `/auth`의 기존 Google OAuth·callback·signup 계약 유지. 미리보기는 로그인→프로필/약관→회사 등록/둘러보기 및 초대 계정 불일치 상태 제공 |
+
+### 이번에 연결한 API와 사용 필드
+
+- 회사 정보: `GET /api/v1/companies/{companyId}`, `/construction-capability-assessments`, `/public-certifications`, `/bid-notice-preferences`, `/profile-change-proposals?page=0&size=2`(마지막 페이지까지 조회). 대표 실적은 응답의 `representativeAssessmentId`를 사용하며 여러 업종 실적을 합산하지 않는다.
+- 회사 편집: `PATCH /contact-information`, `PATCH /construction-capability-assessments/{assessmentId}`, `POST /construction-capability-assessments`, `PATCH /public-certifications/{type}`, `PATCH /bid-notice-preferences`. 실적과 인증은 최신 `expectedVersion`을 전송한다. 각 성공 응답의 version을 갱신하고 후속 실패는 부분 저장 사실을 표시한다. 409는 최신값 재조회 후 다시 확인하도록 안내한다.
+- 최신 정보: `POST /profile-enrichment-runs` 및 `GET /profile-enrichment-runs/{runId}` polling. 변경 제안 `POST /profile-change-proposals/{proposalId}/decisions`는 항목의 `itemId`, `expectedVersion`, `ACCEPT/REJECT`를 전송하고 `conflictReason`이 있으면 성공으로 표시하지 않는다.
+- 공고 알림: `GET /api/v1/me/bid-notice-alerts?category=GENERAL|CORRECTED|CLOSED|RESULT_COMPLETED&page=0&size=20`, `GET/PUT/DELETE /api/v1/me/bid-notice-alerts/{bidNoticeId}`. 날짜·분류·상태는 응답을 사용한다. 목록 해제 실패는 해당 알림을 남기고 재시도한다.
+- 수신 설정: `GET/PATCH /api/v1/me/matched-bid-notice-email-settings`의 `enabled`. 아직 조회하지 못한 상태에서는 저장할 수 없다. 기존 대체 이메일 OTP 계약은 유지한다.
+- 서류: 목록/상세/버전 API와 `POST /api/v1/company-documents/{documentId}/versions/{versionId}/access-tickets`의 `PREVIEW`/`DOWNLOAD`, 기존 교체용 업로드 세션·전송·완료 API, `DELETE /api/v1/company-documents/{documentId}`를 사용한다. 교체 시 동일 업로드 시도 키와 완료된 단계를 보존한다.
+- PDF/이미지는 허용된 CORS 파일 응답을 읽는다. PDF는 지연 로딩되는 `pdfjs-dist`로 페이지 이동·확대/축소와 함께 canvas에 표시한다. API 서버의 iframe 제한을 바꾸지 않는다. blob URL과 PDF worker는 화면 종료 시 정리한다. HTML/SVG 등 허용하지 않은 형식은 실행하지 않는다.
+- 최근 알림 팝오버는 `GET /api/v1/me/notifications`와 `PATCH /notifications/{id}/read`를 사용한다. 서버 actionPath는 내부 경로와 resource identity를 검증한 뒤 이동한다.
+
+### 등록 중 직접 입력한 실적·인증 저장
+
+1. 기존 회사 등록 요청에는 기존 DTO 필드만 보낸다. 직접 입력값을 등록 API의 알 수 없는 필드로 넣지 않는다.
+2. 등록 성공에서 받은 `companyId`로 최신 시공능력과 인증을 읽고, 등록 중 선택한 업종의 대표/단일 실적을 찾아 변경한다. 생성 분기는 `industry.assessments.length === 0`을 전제로 하지만 현재 Backend는 기존 실적만 업종별로 묶어 반환하므로 이 분기에 필요한 빈 업종을 주지 않는다. 외부 실적 없는 신규 회사는 저장 오류가 남으며, 이후 인증 저장도 중단된다. 2026-10-19 감사에서 확인한 미완료 항목이다.
+3. 입력하지 않은 `UNKNOWN`/null을 임의의 `false`로 바꾸지 않는다. 금액은 문자열로 전달하고 비교는 정규화하여 선행 0 때문에 같은 실적을 중복 생성하지 않는다.
+4. 실적→인증 순으로 저장하며 완료 전에는 등록 완료 화면의 다음 이동 버튼을 노출하지 않는다. 일부 실패 시 회사 재등록 없이 최신값을 다시 읽고 남은 변경만 재시도한다. React StrictMode의 effect probe나 access token 갱신으로 같은 저장을 추가 실행하지 않는다.
+5. 이 재시도 초안은 현재 화면 메모리에 있다. 브라우저 새로고침·이탈 이후까지 초안을 보관하는 영속 복구는 포함하지 않는다. 이미 저장된 회사/실적은 회사 정보 화면에서 확인할 수 있다.
+
+### Backend가 없는 동작의 처리
+
+- 회사 사진, 업종/주소/설립 연월 편집 중 API 계약이 없는 항목은 실제 저장 성공으로 표시하지 않는다. 미리보기에서는 로컬 화면 상태에 반영한다.
+- 회사 서류함의 독립 신규 추가·문서명 편집, 계정 탈퇴, 알림 삭제, 상세/야간 알림 설정, 의견 전송, 소식 게시물 관리는 실제 API를 임의 생성하지 않는다. 기획 UI는 미리보기에서 조작할 수 있다.
+- 가입 기획의 추가 프로필 입력값을 현재 signup DTO에 임의 추가하지 않는다. 기존 OAuth와 초대 인계의 보안 경계를 유지한다.
+- 실제 회사 등록·초대·통합·삭제·탈퇴를 화면 검증 목적으로 실행하지 않았다. 인증 계정의 실제 mutation E2E는 별도 검증이 필요하다.
+
+### 검증 기록
+
+- 전체 Node/React 테스트 226개 통과 (`--test-concurrency=4`). 기존 팀원 상세 테스트는 새 카드 레이아웃에 맞추되, 저장 전 역할 유지와 변경 후 최신 version으로 다음 요청을 보내는 검증을 유지했다.
+- 등록 후 실적·인증 저장, 일부 실패 후 재시도, 대표 업종 식별, 선행 0, StrictMode 중복 저장 방지, 공고 알림 HTTP 계약 회귀 테스트를 추가했다.
+- 14개 카테고리 주요 화면을 데스크톱 브라우저에서 열어 이미지 누락과 페이지 전체 가로 넘침을 확인했다. 검색 빈 결과→초기화, 공고 알림, 개찰 업체 상세, 가입→회사 등록→직접 실적 42억 반영, 서류 삭제→빈 상태, 팀원 가상 초대→대기, 통합 3단계→2명 이전 완료, 이메일 가상 인증, 알림 전체 삭제→빈 상태를 확인했다.
+- 실제 HTTPS 공개 API에서는 `KDB AI 거버넌스 수립 컨설팅` 목록/상세와 첨부 3건 조회, PDF 4페이지 문서의 표시·2페이지 이동·125% 확대를 확인했다. 백엔드 데이터가 없는 품목/개찰 결과는 실제 빈/미제공 상태를 유지한다.
+- 최종 PDF.js 추가 후에도 전체 226/226, TypeScript `--noEmit`, 전체 ESLint, `next build` 모두 통과했다. 브라우저는 PDF 페이지 렌더링·페이지 전환·확대와 FAQ 펼치기를 추가 확인했다.
+
+
+## Figma 전체 프레임 대조 (2026-10-19, 과거 preview 한정 기록)
+
+> 아래 수치와 완료 표현은 당시 기록이며 현재 전체 프론트의 검증 상태가 아닙니다. 수정 후 실제 API 화면 재촬영·동작 검증은 미완료입니다.
+
+- 대상은 Figma 기획 페이지 `05.v0.1.1` (`1988:57312`)의 00~13 카테고리다. 같은 URL의 모달·오류·편집·빈 상태도 각각 원본 프레임 ID로 센다.
+- 원본 302개, 개별 상태 구현 302개, 원본/브라우저 화면 대조 302개. `/preview/frames/{node-id}`로 각 상태를 직접 열 수 있다.
+- 1920×1080 기준으로 전체 화면을 촬영하고 긴 원본은 전체 높이를 비교했다. 수정된 공통 컴포넌트는 영향을 받는 상태를 다시 촬영했다. 깨진 이미지 0건.
+- 폰트 크기·굵기·색상·줄높이, 문구/띄어쓰기, SVG/PNG 아이콘, 버튼 폭과 높이, 파일 행, 배너, 경로 표시, 테이블과 권한 패널을 수정했다. Figma의 화면별 표기 차이를 임의로 통일하지 않았다. 예를 들어 결과 요약의 `165,000,000억 원`은 원본 표기를 기획 미리보기에 그대로 보존하며, 실제 API 금액 변환 규칙을 바꾸지 않는다.
+- 캡처 비교는 ICC 색상 프로파일을 sRGB로 통일한다. 색상 프로파일과 안티앨리어싱, 숨긴 Figma 변형, 텍스트 상자와 글자 자체의 경계 차이는 실제 누락이나 레이아웃 차이와 구분한다.
+- Tailwind가 캡처/진단 파일을 소스로 읽지 않도록 검색 범위를 `src`로 제한했다. 이미지도 초기 캡처/화면에 필요한 경우 즉시 로드한다.
+
+| 카테고리 | 원본 | 개별 상태 구현 | 화면별 대조 |
+| --- | ---: | ---: | ---: |
+| 00_메인 | 2 | 2 | 2 |
+| 01_입찰공고리스트 | 40 | 40 | 40 |
+| 02_입찰공고상세 | 42 | 42 | 42 |
+| 03_마이페이지(나의회사정보) | 32 | 32 | 32 |
+| 04_마이페이지(최근업데이트) | 25 | 25 | 25 |
+| 05_마이페이지(서류함) | 26 | 26 | 26 |
+| 06_마이페이지(함께하는 팀원) | 24 | 24 | 24 |
+| 07_마이페이지(나의회사 통합) | 23 | 23 | 23 |
+| 08_마이페이지(공고알림) | 7 | 7 | 7 |
+| 09_마이페이지(설정과 관리) | 16 | 16 | 16 |
+| 10_알림 | 11 | 11 | 11 |
+| 11_자주묻는질문 | 2 | 2 | 2 |
+| 12_공지사항 | 4 | 4 | 4 |
+| 13_가입 | 48 | 48 | 48 |
+| 합계 | 302 | 302 | 302 |
+
+- 최종 반복 대조: 텍스트 13,171건의 크기·굵기·문구·줄높이 차이 0건, 자간 13,739건의 차이 0건, 깨진 이미지 0건. 확인된 시각 차이는 수정했고, 자동 후보는 숨긴 변형·마스크·opacity·목록 들여쓰기를 원본 PNG로 판독했다.
+- 공통 아이콘 30종과 서류·팀원·축하·빈 알림·소셜 로고를 Figma 원본에서 직접 내보냈다. `src/data/reference-preview/figma-asset-sources.json`에 출처 노드를 기록했다.
+- 픽셀 파일의 바이트 동일성을 디자인 대조 결과로 혼동하지 않는다. `pixelIdenticalCertified`는 `false`다. 당시의 “미해결 시각 차이0건” 판정은 철회했으며 현재 남은 차이는 `FIGMA_REVALIDATION.md`와 개별 검증 기록을 따른다.
+- 원본과 구현 PNG/JPEG, DOM 좌표, 비교 시트, 속성 대조와 검사 로그는 `work/fidelity/`에 있다. 최신 판독과 범위는 `work/fidelity/FINAL_AUDIT.md`와 `reviewed-candidates-goal-final.json`을 참고한다.
+- 최신 전체 Node/React 테스트 226/226 통과. TypeScript·전체 ESLint·production build도 통과했고 `work/fidelity/*-goal-final.log`에 기록했다.
+- 마지막 이메일 지우기 버튼의 표시·위치는 실제 브라우저 캡처로 대조했다. X 클릭 후 입력값 초기화·인증번호 보내기 비활성화 동작은 2026-10-19 사용자 직접 확인으로 검증을 마쳤다. 이 단일 버튼 확인으로 전체 실제 API 화면의 필수 검증을 완료한 것은 아니다.
+- 기존 Backend 연결 계약을 유지했다. 기획 미리보기 조작을 실제 Backend 저장 성공으로 집계하지 않는다. 실제 인증 계정의 등록·통합·삭제·탈퇴 변경 E2E는 이번 시각 대조 범위에 포함하지 않았다.
+
+
+## 실제 컴포넌트 목 API 검증 (2026-10-20)
+
+- 진입: `/preview/live`. 대표 시나리오와 지원하는 실제 경로를 목록으로 제공한다. 정적 Figma 프레임 카탈로그 `/preview/frames/**`와 별도다.
+- 실제 화면 컴포넌트·클라이언트·DTO mapper를 재사용하고 `/preview/live/**` 안에서만 HTTP 응답을 메모리 fixture로 처리한다. 모르는 endpoint는501이며 실제 서버로 넘기지 않는다.
+- 화면 왼쪽 아래에서 요청 기록, 실시간 갱신 재현, 목 상태 초기화를 사용할 수 있다. 새로고침으로 메모리 상태가 초기화된다. 이메일 확인용 목 OTP는1234다.
+- 회사 등록, 실적/인증 별도PATCH, 팀원 승인·초대 재발송·직급 변경, 회사 통합, 알림 pagination/read retry, 이메일 변경, PDF 미리보기를 브라우저로 확인했다. 실제 서버 저장·발송 검증과 구분한다.
+- 실제 지원하지 않는 알림 삭제와 수신 정책은 목 성공으로 위장하지 않는다. 최신 비교 결과·남은 차이는 `FIGMA_REVALIDATION.md`와 `work/figma-revalidation-2026-10-20/mock-browser-validation.json`을 참조한다.
+
+## 2026-10-21 팀원 재대조 인수인계
+
+24개 팀원 원본·preview와 관련 실제 목 상태를 다시 비교했다. 표 정렬·빈 신청 배치·상세 간격·경로 문구·입력 X를 수정했으며, 실제 목 로그아웃은 `/preview/live/home`을 유지한다. 직급 삭제는 `ReferenceDialog` 확인 후 기존 DELETE에 `expectedVersion`을 보내고, 버전 충돌이면 최신 목록을 다시 받은 뒤 재확인한다. 관련38개 테스트와 타입·lint 통과. 이후 목 브라우저에서 삭제 취소/성공과 expectedVersion2 DELETE200·행 제거까지 확인했다. CP004/CP005 브라우저 재현은 남아 있다.
+
+현재 집계는 부분 대조296개, 참고 UI 확인6개, 미착수0개이며 실제 서버 화면 전체 완료0개다. 가입48개와 홈2개 대조도 반영했다. 미착수0개는 전체 수정·동작 검증 완료를 뜻하지 않는다. 회사 정보25개·회사 통합23개·입찰 목록40개·입찰 상세42개 원본/preview 대조와 실제 컴포넌트의 목 저장·재조회, 팀원 직급 삭제의 목 취소·성공 동작을 추가 확인했다. 이 수치와 [입찰 상세 검증 기록](work/figma-revalidation-2026-10-20/detail-current-verification.json), [입찰 목록 검증 기록](work/figma-revalidation-2026-10-20/bid-list-current-verification.json), [회사 정보 검증 기록](work/figma-revalidation-2026-10-20/company-profile-verification.json), [팀원 검증 기록](work/figma-revalidation-2026-10-20/team-verification.json)이 위 과거 preview 완료 주장보다 우선한다. 프레임별 근거와 남은 차이는 [재검증 문서](FIGMA_REVALIDATION.md)를 따른다.
+
+## 2026-10-21 회사 통합 재대조 인수인계
+
+23개 preview 원본 비교와 실제 컴포넌트의 목 요청·개별 승인/거절·회사 정보 제외·공동대표 동의·최종화·전체 거절을 확인했다. 비활성 버튼/최종 탭 투명도, 권한 창 그림자, 원본별 문의·페이지 표시·거절 요약을 수정했다. 67개 선택 텍스트의 크기/굵기 일치와 시작점0.5px 이내를 확인했으며 전체 픽셀 일치 판정은 아니다. 관련33개 테스트와 최종 타입·lint 검사 통과. 상세 범위와 Backend/기획 차이는 [회사 통합 재검증](work/figma-revalidation-2026-10-20/merge-current-verification.json)을 따른다.
+
+## 2026-10-21 입찰 상세 재대조 인수인계
+
+42개 preview 원본 대조와 실제 컴포넌트의 목 알림 설정/해제·금액 단위 전환·물품/참여업체 펼치기·낙찰업체 정보 표시를 확인했다. 상세 상단과 관련 공고 카드, 물품 6열 표, 정정 이력창을 수정했다. 제공된 수량/단가만 안전 범위 내에서 합계를 계산한다. 원본과 API의 의미가 다른 계약방법·사업금액·공고일·1순위/최종 낙찰업체는 임의로 바꿔 채우지 않는다. 과거 공고 본문과 공고 첨부 다운로드의 실제 연결·서버 검증은 남아 있다. 관련25개 테스트와 타입·lint 검사 통과. [입찰 상세 재검증](work/figma-revalidation-2026-10-20/detail-current-verification.json)에 확인 범위와 남은 차이를 기록했다.
+
+
+## 2026-10-21 회사 등록·찾기 재대조 인수인계
+
+32개 원본/preview 본문을 부분 대조하고 실제 시작 카드·회사 검색·신청·대기·거절 화면을 수정했다. 소속 신청의 대표자/기존 직급ID/신규 직급명 계약을 유지하며, 신청context API의 이름·이메일을 대기 화면에서도 조회한다. 새 목 시나리오 `onboarding-pending`, `onboarding-rejected`로 재조회·재검색을 확인했다. 관련32개 테스트·타입·lint 통과. 취소 후 회사 미등록 화면 연결과 실제 등록 중간/완료 상태 재대조, 최초 실적 업종ID 계약 등은 [회사 등록 재검증](work/figma-revalidation-2026-10-20/registration-current-verification.json)에 남겼다. 목 성공과 실제 서버 검증을 구분한다.
+
+최신 Backend 소스 재확인에서 누락된 `PENDING_INVITATION_EXISTS` 응답을 추가했다. 기존 초대가 있으면 초대 이메일 확인 안내를 보여주고 중복 신청을 보내지 않는다. 알 수 없는 새 상태의 빈 안내도 방지했다. 목 브라우저에서 안내/검색 결과 복귀와GET-only 요청 기록을 확인했다.
+
+## 2026-10-21 가입·홈 재대조 인수인계
+
+가입48개 preview 본문을 대조하고 실제 약관 선택·초대 확인/완료/계정 불일치·소속 대기 UI를 수정했다. 목 가입·초대 수락/거절·이동과 관련23개 테스트, 타입·lint를 확인했다. 약관 전문/주소와 네이버 API, 실제 가입 완료 뒤로가기와 등록 중간/완료 상태 대조는 남는다. [가입 기록](work/figma-revalidation-2026-10-20/signup-current-verification.json)을 따른다.
+
+홈2개는 전체 높이를 비교했다. 원본 일러스트3개를 수정 없이 교체하고, 버튼·배지·카드 간격과 누락된 상단 버튼을 수정했다. 실제 홈은 기존 API가 준 공고 중 최대9개를 표시하며 임의의 예시를 보충하지 않는다. 목9개/빈 상태·로그인별 CTA와 실제 서버1개 카드의 상세 이동, 관련14개 테스트와 타입·lint를 확인했다. [홈 기록](work/figma-revalidation-2026-10-20/home-current-verification.json)은 실제 서버 검증 범위와 서브픽셀·반응형 등 남은 차이를 구분한다.
+
+
+## 2026-10-21 회사 등록 중간 단계와 완료 화면
+
+실제 등록 컴포넌트9개 상태를 원본과 비교했다. `CompanyRegistrationStep`은 my에서 내부621px 스크롤과 y873 하단 버튼을 유지하고, signup에서는 내용 높이에 맞춘 카드를 사용한다. `CompanyRegistrationComplete`의 my 신규 등록 화면은 직접 입력값 저장이 끝나야 완료·이동을 표시한다. 기존 전환/충돌 안내는 유지한다. 번호 등록 목POST→평가액/인증PATCH→마이페이지 재조회와 관련32개 테스트·타입·lint를 확인했다. 최종 대표자·직급·희망 금액은 뒤로가기 후에도 유지되도록 수정하고 목 브라우저에서 확인했다. 가입 사용자 이름과 서류 등록의 전체 예외는 남는다. 가입 완료 전환은 아래 후속 검증 기록을 따른다. [상세 근거와 차이](work/figma-revalidation-2026-10-20/registration-steps-verification.json)를 다음 작업의 기준으로 사용한다.
+
+### 서류 등록 화면 재검증 (2026-10-21)
+
+`CompanyDocumentRegistration`의 첨부/오류/대기를 원본 등록 UI에 맞췄다. `CompanyRegistrationStep`의 `back` 슬롯은 `PendingAwareBackLink`를 유지하며 서류 대기 중 우회 이동 정책을 보존한다. my 업로드만 본문620px, 다른 등록 단계621px이다. 파일형식/크기 오류는 `ReferenceDialog`에서 처리하고 업로드 상태·세션·멱등 재시도 흐름은 유지한다.
+
+GET `/api/v1/company-documents/{documentId}`의 `extractedFields`에는 Backend 계약대로 회사명과 사업장 주소가 포함된다. OCR 단계는 스캔 문구, 이후 확인 단계는 실제 회사명으로 표시한다. 서류/공개정보의 출처는 기본정보 카드의 설명에 유지한다. `/preview/live`에 `onboarding-document-ocr`, `onboarding-document-verification`을 추가해 실제 컴포넌트의 대기를 재현한다.
+
+[서류 등록 검증 기록](work/figma-revalidation-2026-10-20/registration-document-verification.json)에 13개 실제 상태·6개 preview,39개 테스트,데이터 차이와 미검증 범위를 기록했다. 서류 등록 후 최초 평가액의 업종ID,실제 서버 업로드/OCR/등록 및 전체 예외는 별도 남은 작업이다. 가입 완료 목적지는 아래 후속 검증에서 확인했다.
+
+
+### 2026-10-21 팀원 실제 상세·인원 후속 보정
+
+`TeamSectionTabs`는 조회 권한이 있을 때 기존 members API를 page0/size1로 조회해 totalElements를 표시한다. 계정·회사·토큰이 달라진 이전 응답은 버리며 오류를0명으로 표시하지 않는다. `MemberPermissionPreviewConnected fullPage`는 기존 상세 응답으로 이름 경로까지 렌더해 중복 상세 요청을 만들지 않는다. 직급 저장은 편집 후 하단에 나타나고 권한 저장/동의 요청/대표자 본인 강등의 기존 계약을 유지한다. 알려진 권한은 Figma 순서로 표시하되 코드·미지의 권한을 보존한다. 일반 상세의 기본/펼침 좌표와 조회전용 제어, 목 API 권한/직급 저장·목록 반영 및32개 회귀 테스트를 확인했다. [근거와 남은 차이](work/figma-revalidation-2026-10-20/team-detail-current-verification.json).
+
+### 2026-10-21 신청 취소 후 이동·직급 삭제 오류 확인
+
+`CompanyMembershipApplicationClient`는 `entry=my`에서 기존 버전 포함 DELETE가 성공한 뒤 전역 toast와 `/my` 이동을 실행한다. 가입 진입의 검색 복귀와 실패 시 대기 화면은 유지한다. `GET /company-membership-requests/me`는 가장 최근 종료 이력도 주므로 CANCELED만 검색 초기 상태로 처리한다. 미등록 My는 기존 `CompanyOnboardingNavigation`의 로그아웃을 재사용한다. 공통 toast의 Pretendard·줄 높이·배경색·수평 중앙 정렬을 수정했다.
+
+`team-position-conflict`는 직급 삭제 CP005→최신 이름/버전 재조회→재확인→새 버전 삭제를 재현하며 사용 중 직급 CP004도 확인했다. 동일 fixture handler의 요청 로그는 페이지 이동 후에도 유지되고, 이전 세션 지연 응답은 새 세션 로그에 섞이지 않는다. 실제 컴포넌트의 목 브라우저 흐름·46개 테스트·타입·lint 근거를 [후속 보고서](work/figma-revalidation-2026-10-20/cancel-position-current-verification.json)에 남겼다. 이 근거가 이전의 취소 후 이동·CP004/CP005 브라우저 미검증 기록을 대체한다. 실제 서버 변경 및 전체 화면 완전 일치는 계속 미검증이다.
+
+초대 생성·재발송·취소도 목 브라우저에서 다시 실행하고 화면 이동 뒤 전체 요청 로그를 확보했다. 빈 신청 상태의 불필요한 목록 grid를 렌더링하지 않아24px 추가 여백과 스크롤을 제거했고, 초대 버튼 줄 높이를22px로 맞췄다. 초대 통합 테스트5개와 최종 캡처는 [초대 후속 보고서](work/figma-revalidation-2026-10-20/team-invitation-log-verification.json)를 따른다. 실제 메일 전송을 실행한 결과가 아니다.
+
+
+### 2026-10-21 가입 완료·회사 인증 갱신 후 저장 순서
+
+`CompanyRegistrationComplete`는 등록 결과의 companyId와 현재 인증 companyContext가 같고 부모의 갱신 요청이 끝났을 때만 `RegistrationManualSave`를 실행한다. 번호/서류 등록 부모에서 갱신 실패 시 조기 리다이렉트를 제거해 등록 결과·직접 입력 draft를 보존하고 재확인 버튼을 제공한다. 수동 저장 실패의 기존 재시도를 유지하며 신규 가입 진입은 저장 완료 후 한 번 `/bids`로 이동한다. `entry=my`는 완료 화면과 `/my` 버튼을 유지한다. 인증 만료로 상위 화면 자체가 해제되는 모든 복구를 보장하는 변경은 아니다.
+
+`showOnboardingWelcome`는 회사 없이 시작과 신규 가입 회사 등록 완료에서 공통으로 사용한다. Pretendard18/700, 원본 축하 아이콘32px, bottom44px·5초 표시다. 일반 toast 기본 아이콘/위치는 유지한다. 목 브라우저4개 성공 경로와 오류·재시도를 포함한19개 회귀 테스트, 타입/lint를 [후속 기록](work/figma-revalidation-2026-10-20/signup-finish-current-verification.json)에 남겼다. 실제 Backend 저장·신규 서류의 최초 평가액 업종ID 문제·가입 완료 뒤로가기 정책은 별도 남는다.
+
+
+### 2026-10-21 실제 공고 필터 표시 및 요청 취소 후 재연결
+
+`BidFilterToolbar`는 선택된 industryCodes가 있을 때 기존 `searchBidIndustries("", signal)`로 전체 active 메타데이터를 읽어 이름을 표시한다. Backend keyword는 이름 검색이므로 코드 검색어로 오용하지 않는다. 조회 실패/미제공 코드는 보존하며 필터 저장을 수행하지 않는다. 날짜·상한/하한 칩은 표시만 바꾸고 실제 필터 값을 유지한다. 공고 경로의 메뉴 공백, 기본 필터 text box와 구분선도 Figma에 맞췄다.
+
+`createBidsFixtureHandler`는 runtime의 현재 회사 소속을 callback으로 읽어 canImportCompany를 응답한다. 가입 전 회사 없음→미인증 신규 등록→소속 제거 때 조건이 갱신되며, 회사 인증 여부로 가져오기를 차단하지 않는다. 이는 현재 Backend `PersonalBidNoticeFilterService.currentCompanySource` 계약을 따른 목 수정이다.
+
+`PersonalBidFilterController.applyCommitted`는 query가 같아도 loading 상태의 요청이 abort되거나 사라졌으면 다시 조회한다. 살아 있는 동일 요청은 합치고, 폐기된 이전 응답은 기존 revision 검사로 무시한다. 개발 StrictMode의 effect cleanup→재연결 및 URL 직접 진입에서 관찰한 무한 대기를 수정했다. [검증 보고서](work/figma-revalidation-2026-10-20/bid-toolbar-current-verification.json)에 실패 재현 로그,브라우저 요청,선택 좌표와43개 테스트를 기록했다. 실제 Backend 저장과 모든 표시/오류 조합은 별도 미검증이다.
+
+
+### 2026-10-21 실제 공고 상세의 빈 섹션과 금액 단위
+
+`BidDetailItemSection`은 시공능력 조회 성공의 빈 limits를 별도 카드로 만들지 않는다. 구매품목은 status=NO_ROWS, 수집 SUCCEEDED/CURRENT, items·totalElements·summary.itemCount 모두0일 때만 숨긴다. 수집 오류나 미확인 상태를 정상 빈 데이터로 취급하지 않는다. 용역 목 응답도 NO_ROWS로 수정했다. 제한값이 있는 응답과 재시도는 유지하며 Backend 계약 변경은 없다.
+
+품목 단가 범위와 `단가(원)`/`합계(원)` 열은 `formatNumber`를 사용해 원 단위를 고정한다. `BidMoneyAmount`는 전체 금액 표시 전환에 사용한다. 수량·단가 미제공이나 안전 범위를 넘는 합계는 기존대로 대시다. 공사·용역·물품의 기본 인증 상태를 최신 Figma와 비교했고,23개 회귀 테스트·타입/lint 결과와 나머지 차이를 [검증 기록](work/figma-revalidation-2026-10-20/detail-actual-current-verification.json)에 남겼다. 전체42개 상세 상태·실제 서버·반응형까지 완료한 변경은 아니다.
+
+
+### 2026-10-21 상세 알림과 원본 데이터 본문 검증
+
+`BidDeadlineCountdown`를 실제 상세와 기획 미리보기에서 공유하고, 실제 타이머는 hydration 다음 첫 tick에 바로 계산한다. 알림 설정 dialog의 토글·글머리표·아이콘을 원본에 맞췄다. `company-unverified-inactive`처럼 복합 목 상태도 회사 미인증을 보존한다. 설정/해제·취소·실패·키보드 닫기의 목 브라우저 증거는 [알림 후속 기록](work/figma-revalidation-2026-10-20/detail-alert-current-verification.json)에 있다.
+
+`/preview/live/bids/{1|3|4}?state=detail-source-inactive`는 실제 `BidDetailView`에 Figma 기본 상세 예시값을 기존 DTO로 주입한다. 용역/물품의 원 단위 표시는 화면에서 직접 전환했다. 일반 목 및 실제 서버 응답은 유지한다. 자격 본문·담당부서·계약체결형태처럼 없는 필드를 추가하지 않는다. 실제 결정방법의 부가 설명 누락을 수정하고 나라장터 설명 간격·담당자 색상을 보정했다. [45개 테스트 및 본문 비교 기록](work/figma-revalidation-2026-10-20/detail-source-current-verification.json)에 선택 영역의 일치와 남은 차이를 구분했다.

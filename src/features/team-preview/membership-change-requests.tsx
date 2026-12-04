@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import type { CompanyPermissionDefinitionResponse, MembershipChangeRequest, MembershipChangePage, MembershipChangeStatus } from "@/data/company-team/api-types";

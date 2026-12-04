@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -88,7 +88,7 @@ export function TeamMembershipRequestList({
   return (
     <div>
       <div>
-        <h1 className="type-heading-5 text-grayscale-900">소속 신청</h1>
+        <h2 className="text-lg font-bold leading-[25px] text-grayscale-900">합류 신청</h2>
         <p className="mt-2 type-body-8 text-grayscale-600">
           신청자가 요청한 대표자 여부와 직급을 확인한 뒤 승인 내용을 확정할 수 있어요.
         </p>

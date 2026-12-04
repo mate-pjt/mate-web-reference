@@ -50,6 +50,8 @@ export type PresentedPublicBidListRow = {
   readonly estimatedPrice: string;
   readonly resultOpenAt: string;
   readonly winnerName: string;
+  readonly firstPlaceName: string;
+  readonly firstPlaceBidRate: string;
   readonly successfulBidRate: string;
   readonly successfulBidAmount: string;
 };
@@ -79,6 +81,8 @@ export function presentPublicBidListRow(
     estimatedPrice: formatAmount(row.estimatedPrice),
     resultOpenAt: formatDateTime(resultOpenAt),
     winnerName: result?.winnerName ?? presentResultStatus(result?.status),
+    firstPlaceName: result?.openingFirstPlace?.companyName ?? "-",
+    firstPlaceBidRate: result?.openingFirstPlace?.bidRate == null ? "-" : `${numberFormatter.format(result.openingFirstPlace.bidRate)}%`,
     successfulBidRate: result?.successfulBidRate === null ||
         result?.successfulBidRate === undefined
       ? "-"
@@ -103,7 +107,7 @@ export function publicBidViewCopy(view: PublicBidListView): {
     return {
       title: "개찰 발표 입찰공고",
       description: "발표된 개찰·낙찰 결과를 최신 개찰일 순으로 확인해 보세요.",
-      searchPlaceholder: "공고명, 공고번호, 발주기관으로 찾기",
+      searchPlaceholder: "공고명, 공고번호, 업체명으로 찾기",
     };
   }
   return {

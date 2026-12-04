@@ -248,7 +248,7 @@ test("same-path account change blocks real business access and back-link on the 
     return {
       ok: false,
       status: 404,
-      json: async () => ({ isSuccess: false, code: "ACCOUNT_BUSINESS_CONNECTION_NOT_FOUND" }),
+      text: async () => JSON.stringify({ isSuccess: false, code: "ACCOUNT_BUSINESS_CONNECTION_NOT_FOUND" }),
     };
   };
   const root = createRoot(document.getElementById("root"));

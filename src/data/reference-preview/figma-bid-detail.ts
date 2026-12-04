@@ -1,0 +1,28 @@
+import { findFigmaFrame } from "./figma-coverage";
+
+const alertBefore = ["2191:11467", "2196:17727", "2196:22237"];
+const alertOn = ["2192:69778", "2196:18016", "2196:22526"];
+const receiving = ["2192:70364", "2196:18305", "2196:22815"];
+const receivingDialog = ["2281:86851", "2281:87140", "2281:87429"];
+const releaseDialog = ["2282:26779", "2282:27068", "2282:27357"];
+const released = ["2194:15952", "2196:18593", "2196:23103"];
+export function detailFrameState(id: string) {
+  const name = findFigmaFrame(id)?.name ?? "";
+  const goods = name.includes("물품");
+  const result = ["2205:19427", "2220:18627", "2220:21529", "2220:20052", "2220:20393", "2220:22083"].includes(id);
+  const corrected = ["2201:18876", "2208:20632", "2210:18751", "2210:20332", "2210:20928", "2210:20628", "2220:21529", "2220:22083"].includes(id);
+  const expanded = ["2181:69810", "2196:17440", "2196:21950"].includes(id);
+  return { goods, result, corrected, expanded, service: name.includes("(용역)"),
+    signedOut: name.includes("로그인전") || result || corrected,
+    unverified: name.includes("미인증"),
+    compactMoney: !result && (goods || expanded || id === "2196:17153" || [...alertBefore, ...alertOn, ...receiving, ...receivingDialog, ...releaseDialog, ...released].includes(id)),
+    active: [...receiving, ...receivingDialog, ...releaseDialog].includes(id),
+    toggle: [...alertOn, ...receivingDialog].includes(id),
+    alertModal: [...alertBefore, ...alertOn, ...receivingDialog, ...releaseDialog].includes(id),
+    historyModal: ["2208:20632", "2210:20928"].includes(id),
+    historical: ["2210:18751", "2210:20628"].includes(id),
+    expandedResult: ["2220:18627", "2220:20393"].includes(id),
+    releasing: releaseDialog.includes(id),
+    toast: receiving.includes(id) ? "공고 알림을 설정했어요!" : released.includes(id) ? "공고 알림을 해제했어요!" : "",
+  };
+}

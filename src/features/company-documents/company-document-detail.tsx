@@ -1,7 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { FigmaToast } from "@/components/ui/figma-page";
+import { FilePreview } from "@/components/ui/file-preview";
+import { ResetIcon } from "@/components/icons";
+import { retryCompanyDocumentOcr, retryBusinessRegistrationVerification } from "@/data/company-onboarding/client";
+import { ActionButton } from "@/components/ui/reference-controls";
+import { DocumentActions } from "./document-actions";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type {
@@ -19,24 +24,30 @@ import { useCompanyTeamSession } from "@/features/team-preview/company-team-acce
 import {
   companyDocumentStatusClass,
   companyDocumentStatusLabel,
-  companyDocumentTypeLabel,
   formatCompanyDocumentDateTime,
   formatCompanyDocumentSize,
 } from "./company-document-presentation";
-import { VersionRole } from "./company-document-box";
 
 type LoadStatus = "loading" | "ready" | "forbidden" | "not-found" | "error";
 
-export function CompanyDocumentDetail({ documentId }: { readonly documentId: string }) {
+export function CompanyDocumentDetail({ documentId, initialReplace = false }: { readonly documentId: string; readonly initialReplace?: boolean }) {
   const { accessToken } = useCompanyTeamSession();
   const [document, setDocument] = useState<CompanyDocumentProcessingResponse | null>(null);
   const [versions, setVersions] = useState<readonly CompanyDocumentVersionResponse[]>([]);
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [openingVersionId, setOpeningVersionId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ scope: string; url: string } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [processingError, setProcessingError] = useState("");
+  const [uploaded, setUploaded] = useState(false);
+  const retryIntent = useRef<{ versionId: string; status: string; key: string } | null>(null);
+  const retryLock = useRef(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewScope = `${documentId}:${document?.versionId ?? ""}`;
+  const previewUrl = preview?.scope === previewScope ? preview.url : null;
 
   const load = useCallback(async () => {
-    setStatus("loading");
+    setStatus(current => current === "ready" ? current : "loading");
     try {
       const [nextDocument, nextVersions] = await Promise.all([
         getCompanyDocument(accessToken, documentId),
@@ -51,6 +62,16 @@ export function CompanyDocumentDetail({ documentId }: { readonly documentId: str
       setStatus(documentLoadErrorStatus(cause));
     }
   }, [accessToken, documentId]);
+
+  useEffect(() => {
+    if (!document?.versionId) return;
+    let active = true;
+    const scope = `${documentId}:${document.versionId}`;
+    void issueCompanyDocumentPreviewTicket(accessToken, documentId, document.versionId)
+      .then(ticket => { if (active) { setPreview({ scope, url: ticket.url }); setPreviewError(null); } })
+      .catch(() => { if (active) setPreviewError("서류 미리보기를 열지 못했어요. 원본 보기 버튼으로 다시 시도해 주세요."); });
+    return () => { active = false; };
+  }, [accessToken, documentId, document?.versionId]);
 
   useEffect(() => {
     let active = true;
@@ -73,21 +94,38 @@ export function CompanyDocumentDetail({ documentId }: { readonly documentId: str
     };
   }, [accessToken, documentId]);
 
+  const processing = document && ["OCR_PENDING", "OCR_PROCESSING", "OCR_RETRY_WAIT", "OCR_SUCCEEDED", "VERIFICATION_PENDING"].includes(document.status);
+  useEffect(() => {
+    if (!processing) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void Promise.all([getCompanyDocument(accessToken, documentId), getCompanyDocumentVersions(accessToken, documentId)]).then(([next, history]) => { if (active) { setDocument(next); setVersions(history); setProcessingError(""); } }).catch(() => { if (active) setProcessingError("처리 상태를 확인하지 못했어요. 상태 새로고침을 눌러 주세요."); });
+    }, 3000);
+    return () => { active = false; clearTimeout(timer); };
+  }, [accessToken, documentId, document?.updatedAt, document?.status, processing, document]);
+  async function retryProcessing() {
+    if (!document?.canRetry || retryLock.current) return;
+    if (document.status !== "OCR_FAILED" && document.status !== "VERIFICATION_FAILED") return;
+    if (document.retryExpiresAt && Date.parse(document.retryExpiresAt) <= Date.now()) { setProcessingError("재시도 기한이 지났어요. 새 서류 교체가 가능한지 최신 상태를 확인해 주세요."); return; }
+    if (retryIntent.current?.versionId !== document.versionId || retryIntent.current.status !== document.status) retryIntent.current = { versionId: document.versionId, status: document.status, key: crypto.randomUUID() };
+    retryLock.current = true; setRetrying(true); setProcessingError("");
+    try {
+      const action = document.status === "OCR_FAILED" ? retryCompanyDocumentOcr : retryBusinessRegistrationVerification;
+      await action(accessToken, retryIntent.current.key, documentId, document.versionId);
+      retryIntent.current = null; await load();
+    } catch { setProcessingError("재시도 결과를 확인하지 못했어요. 같은 요청으로 재시도하거나 상태를 새로 확인해 주세요."); }
+    finally { retryLock.current = false; setRetrying(false); }
+  }
+
   async function openOriginal(versionId: string) {
     if (openingVersionId) return;
-    const previewWindow = window.open("about:blank", "_blank");
-    if (previewWindow) {
-      previewWindow.opener = null;
-      previewWindow.document.title = "원본을 불러오고 있어요";
-    }
+    const scope = previewScope;
     setOpeningVersionId(versionId);
     setPreviewError(null);
     try {
       const ticket = await issueCompanyDocumentPreviewTicket(accessToken, documentId, versionId);
-      if (previewWindow) previewWindow.location.replace(ticket.url);
-      else window.location.assign(ticket.url);
+      setPreview({ scope, url: ticket.url });
     } catch (cause) {
-      previewWindow?.close();
       setPreviewError(
         cause instanceof CompanyDocumentsApiError && cause.status === 403
           ? "이 문서 원본을 볼 권한이 없어요."
@@ -106,128 +144,41 @@ export function CompanyDocumentDetail({ documentId }: { readonly documentId: str
   }
   if (!document) return <StatePanel label="문서를 찾을 수 없어요." />;
 
-  return (
-    <div className="w-full">
-      <Link className="type-body-7 text-grayscale-500 hover:text-grayscale-800" href="/my/documents">← 회사 서류함</Link>
-      <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="type-caption-1 text-primary-400">{companyDocumentTypeLabel(document.documentType)}</p>
-          <h1 className="mt-3 type-heading-5 text-grayscale-900">{document.filename ?? "회사 문서"}</h1>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className={`inline-flex rounded-full px-2.5 py-1 type-caption-2 ${companyDocumentStatusClass(document.status)}`}>
-              {companyDocumentStatusLabel(document.status)}
-            </span>
-            <VersionRole current={document.current} />
-            <span className="type-caption-3 text-grayscale-500">표시 버전 {document.versionNumber}</span>
+  return <div className="w-full">
+    {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
+    <section className="rounded-[20px] bg-white p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-[14px] break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={() => { setUploaded(true); void load(); }} /></div>
+      <dl className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["업로드일", formatCompanyDocumentDateTime(document.uploadedAt)], ["최종수정", formatCompanyDocumentDateTime(document.modifiedAt ?? document.updatedAt)], ["파일크기", formatCompanyDocumentSize(document.sizeBytes)], ["업로드한 사람", document.uploaderDisplayName ?? "알 수 없음"]].map(([label, value]) => <div key={label} className="rounded-xl bg-grayscale-50 p-4"><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-5 text-base font-semibold leading-[22px]">{value}</dd></div>)}</dl>
+    </section>
+    {previewError && <p aria-live="polite" className="mt-4 rounded-lg bg-danger-surface px-4 py-3 text-sm text-danger">{previewError}</p>}
+    <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,720fr)_minmax(280px,364fr)]">
+      <section className="min-h-[944px] min-w-0 rounded-[20px] bg-white p-6">{previewUrl ? <FilePreview title="회사 서류 미리보기" url={previewUrl} className="h-[773px]" variant="company-document" /> : <><h2 className="flex h-9 items-center text-lg font-bold leading-[25px]">미리보기</h2><div className="mt-6 flex h-[773px] items-center justify-center rounded-2xl bg-grayscale-50 p-8 text-center text-sm text-grayscale-500">{previewError ? "다운로드하여 서류를 확인하거나 상태 새로고침으로 다시 시도해 주세요." : "서류 미리보기를 준비하고 있어요."}</div></>}</section>
+      <aside className="space-y-4">
+        <section className="rounded-[20px] bg-white p-6">
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <h2 className="text-lg font-bold leading-[25px]">서류정보</h2>
+            {document.status !== "VERIFIED" && <button type="button" aria-label="상태 새로고침" title="상태 새로고침" disabled={retrying} onClick={() => void load()} className="flex size-6 items-center justify-center rounded text-grayscale-500 hover:bg-grayscale-50 hover:text-primary-400 disabled:opacity-40">
+              <ResetIcon aria-hidden className="size-4" />
+            </button>}
           </div>
-        </div>
-        <Button
-          disabled={openingVersionId !== null}
-          onClick={() => void openOriginal(document.versionId)}
-          size="sm"
-          variant="secondary"
-        >
-          {openingVersionId === document.versionId ? "원본 여는 중" : "표시 버전 원본 보기"}
-        </Button>
-      </div>
-
-      {previewError ? <p aria-live="polite" className="mt-5 rounded-lg bg-danger-surface px-4 py-3 type-body-8 text-danger">{previewError}</p> : null}
-
-      <section className="mt-8 rounded-2xl border border-grayscale-100 bg-white p-8">
-        <h2 className="type-heading-9 text-grayscale-900">문서 상세</h2>
-        <div className="mt-6 grid gap-x-12 gap-y-6 md:grid-cols-2">
-          <Information label="문서 종류" value={companyDocumentTypeLabel(document.documentType)} />
-          <Information label="파일 형식" value={document.contentType ?? "미제공"} />
-          <Information label="파일 크기" value={formatCompanyDocumentSize(document.sizeBytes)} />
-          <Information label="페이지 수" value={document.pageCount === null ? "확인 전" : `${document.pageCount}페이지`} />
-          <Information label="업로더" value={document.uploaderDisplayName ?? "알 수 없음"} />
-          <Information label="업로드 시각" value={formatCompanyDocumentDateTime(document.uploadedAt)} />
-          <Information label="변경 시각" value={formatCompanyDocumentDateTime(document.modifiedAt ?? document.updatedAt)} />
-          <Information label="유효 기간" value={validityLabel(document.validFrom, document.validUntil)} />
-        </div>
-      </section>
-
-      <section className="mt-8">
-        <div className="mb-4 flex items-end justify-between gap-4">
-          <div>
-            <h2 className="type-heading-9 text-grayscale-900">버전 이력</h2>
-            <p className="mt-2 type-body-8 text-grayscale-500">각 버전의 상태를 확인하고 해당 원본을 열 수 있습니다.</p>
-          </div>
-          <span className="type-caption-2 text-grayscale-500">{versions.length}개 버전</span>
-        </div>
-        {versions.length === 0 ? (
-          <StatePanel label="표시할 버전 이력이 없어요." />
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-grayscale-100 bg-white">
-            <table className="w-full min-w-[900px] table-fixed text-left">
-              <thead className="bg-grayscale-50 text-grayscale-500">
-                <tr className="type-caption-1">
-                  <th className="w-[230px] px-5 py-4">버전·파일</th>
-                  <th className="w-[135px] px-4 py-4">상태</th>
-                  <th className="w-[150px] px-4 py-4">파일 정보</th>
-                  <th className="w-[125px] px-4 py-4">업로더</th>
-                  <th className="w-[180px] px-4 py-4">변경 시각</th>
-                  <th className="w-[105px] px-4 py-4"><span className="sr-only">원본 보기</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-grayscale-100">
-                {versions.map((version) => (
-                  <tr className="align-top type-body-8 text-grayscale-700" key={version.versionId}>
-                    <td className="px-5 py-5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="type-body-6 text-grayscale-900">버전 {version.versionNumber}</span>
-                        <HistoryVersionRole current={version.current} status={version.status} />
-                      </div>
-                      <p className="mt-1 truncate type-caption-3 text-grayscale-500" title={version.filename}>{version.filename}</p>
-                    </td>
-                    <td className="px-4 py-5">
-                      <span className={`inline-flex rounded-full px-2.5 py-1 type-caption-2 ${companyDocumentStatusClass(version.status)}`}>
-                        {companyDocumentStatusLabel(version.status)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-5">
-                      <p>{formatCompanyDocumentSize(version.sizeBytes)}</p>
-                      <p className="mt-1 type-caption-3 text-grayscale-500">{version.pageCount === null ? "페이지 확인 전" : `${version.pageCount}페이지`}</p>
-                    </td>
-                    <td className="px-4 py-5">{version.uploaderDisplayName ?? "알 수 없음"}</td>
-                    <td className="px-4 py-5">{formatCompanyDocumentDateTime(version.modifiedAt)}</td>
-                    <td className="px-4 py-5 text-right">
-                      <Button
-                        disabled={openingVersionId !== null}
-                        onClick={() => void openOriginal(version.versionId)}
-                        size="xs"
-                        variant="tertiary"
-                      >
-                        {openingVersionId === version.versionId ? "여는 중" : "원본 보기"}
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          <dl className="space-y-4"><Information label="파일형식" value={document.contentType === "application/pdf" ? "PDF 문서" : document.contentType ?? "미제공"} /><Information label="페이지수" value={document.pageCount === null ? "확인 전" : `${document.pageCount} 페이지`} /><Information label="유효기간" value={validityLabel(document.validFrom, document.validUntil)} /></dl>
+          {(document.canRetry && ["OCR_FAILED", "VERIFICATION_FAILED"].includes(document.status) || processing || processingError) && <div className="mt-4 space-y-3 border-t border-grayscale-100 pt-4 text-sm">
+            {document.canRetry && ["OCR_FAILED", "VERIFICATION_FAILED"].includes(document.status) && <ActionButton disabled={retrying} onClick={() => void retryProcessing()}>{retrying ? "재시도 요청 중…" : document.status === "OCR_FAILED" ? "문서 인식 재시도" : "사업자 검증 재시도"}</ActionButton>}
+            {processing && <p role="status">문서를 처리하고 있어요. 상태를 자동으로 확인합니다.</p>}
+            {processingError && <p role="alert">{processingError}</p>}
+          </div>}
+        </section>
+        <section className="min-h-[324px] rounded-[20px] bg-white p-6"><h2 className="mb-6 text-lg font-bold leading-[25px]">버전기록</h2>{versions.length ? <ol className="space-y-4">{versions.map(version => <li key={version.versionId} className="relative pl-[22px] before:absolute before:left-1 before:top-2 before:size-1.5 before:rounded-full before:bg-primary-400"><button type="button" disabled={openingVersionId !== null} onClick={() => void openOriginal(version.versionId)} title={`${version.filename} · ${version.uploaderDisplayName ?? "업로더 미제공"}`} className="text-left text-base font-semibold leading-[22px] text-grayscale-900">v{version.versionNumber} {version.current ? "(현재)" : `· ${companyDocumentStatusLabel(version.status)}`}</button><p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">{formatCompanyDocumentDateTime(version.modifiedAt)}</p></li>)}</ol> : <p className="text-sm text-grayscale-500">표시할 버전 이력이 없어요.</p>}</section>
+        <section className="min-h-[321px] rounded-[20px] bg-white p-6"><h2 className="mb-6 text-lg font-bold leading-[25px]">최근활동</h2><p className="text-sm text-grayscale-500">최근활동 기록은 아직 제공되지 않아요.</p></section>
+      </aside>
     </div>
-  );
+  </div>;
 }
-
-function Information({ label, value }: { readonly label: string; readonly value: string }) {
-  return <div><p className="type-caption-1 text-grayscale-400">{label}</p><p className="mt-2 type-body-6 text-grayscale-800">{value}</p></div>;
-}
+function Information({ label, value }: { readonly label: string; readonly value: string }) { return <div><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 text-base font-semibold leading-[22px]">{value}</dd></div>; }
 
 function validityLabel(validFrom: string | null, validUntil: string | null): string {
   if (!validFrom && !validUntil) return "미제공";
   return `${validFrom ?? "시작일 미제공"} ~ ${validUntil ?? "종료일 미제공"}`;
-}
-
-function HistoryVersionRole({
-  current,
-  status,
-}: Pick<CompanyDocumentVersionResponse, "current" | "status">) {
-  if (current) return <VersionRole current />;
-  if (status !== "REPLACED") return <VersionRole current={false} />;
-  return <span className="inline-flex rounded-full bg-grayscale-100 px-2.5 py-1 type-caption-2 text-grayscale-600">이전 버전</span>;
 }
 
 function documentLoadErrorStatus(cause: unknown): LoadStatus {

@@ -19,6 +19,7 @@ This is the v0.1 AI harness workflow for feature work in Mate.
 
 ### Completed
 
+- 2026-10-19: 기존 API로 가능한 테스트 프론트 수정 Goal 완료. 감사 44개 중 수정29·제한 명시 후 수정2·BE 필요10·콘텐츠/접수 필요3. 전체 301개 테스트, lint, tsc, production build 통과. [현재 결과](../../API_REMEDIATION.md), [잔여 작업](../../BACKEND_WORK_REMAINING.md). 실제 서버/브라우저 E2E는 기존 origin 차단으로 미실행이며 제품 전체 완료를 뜻하지 않는다.
 - AI harness v0.1 baseline is accepted as the Mate team baseline for AI-assisted feature work.
 - 2026-06-25: Ran a Figma-driven shared UI task (`SelectBox` / `SelectMenu`) through `$feature-workflow` -> verifier -> `$ai-review`; `pnpm lint` and `pnpm build` passed.
 - 2026-06-26: Clarified that Review Gate may run the read-only verifier subagent without separate user confirmation when verifier is required.
@@ -39,6 +40,7 @@ This is the v0.1 AI harness workflow for feature work in Mate.
 
 ### Next
 
+- 다음 제품 작업은 [Backend·콘텐츠·운영 작업표](../../BACKEND_WORK_REMAINING.md)의 계약과 사용자 제공 콘텐츠를 기준으로 정한다.
 - TODO: Continue using `$feature-workflow` for the next scoped feature and refine the harness only when a concrete gap appears.
 
 ## Status Update Rules
@@ -101,7 +103,7 @@ pnpm build-storybook
 
 Use `pnpm dev` only when interactive/browser verification is needed. Use `pnpm start` only after a successful build when serving the production app is relevant.
 
-Do not invent `pnpm test`, `pnpm type-check`, or `pnpm format`; those scripts do not exist as of 2026-06-25.
+2026-10-19 기준 `pnpm test`는 실제 package.json에 존재하며 73개 테스트 파일을 실행한다. `pnpm type-check`와 `pnpm format`은 여전히 임의로 만들지 않는다. 타입 검사는 설치된 TypeScript CLI를 직접 실행한다.
 
 ## Failure Loop
 

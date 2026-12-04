@@ -59,6 +59,17 @@ function row(overrides = {}) {
   };
 }
 
+test("first place remains distinct from the final award and handles missing values", () => {
+  const shown = presentPublicBidListRow(row({ resultSummary: { ...row().resultSummary, openingFirstPlace: { companyName: "1순위 회사", bidRate: 88.1 } } }), "/bids");
+  assert.equal(shown.firstPlaceName, "1순위 회사");
+  assert.equal(shown.firstPlaceBidRate, "88.1%");
+  assert.equal(shown.winnerName, "낙찰 회사");
+  assert.equal(shown.successfulBidAmount, "712,345원");
+  const missing = presentPublicBidListRow(row({ resultSummary: { ...row().resultSummary, openingFirstPlace: null } }), "/bids");
+  assert.equal(missing.firstPlaceName, "-");
+  assert.equal(missing.firstPlaceBidRate, "-");
+});
+
 test("RESULT opening date uses actual, planned, and notice date in that order", () => {
   assert.equal(
     presentPublicBidListRow(row(), "/bids?view=RESULT").resultOpenAt,

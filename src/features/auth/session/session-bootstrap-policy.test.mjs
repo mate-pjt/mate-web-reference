@@ -8,4 +8,8 @@ test("callback and signup routes skip the ordinary refresh bootstrap", () => {
   assert.equal(shouldBootstrapBrowserSession("/auth/signup"), false);
   assert.equal(shouldBootstrapBrowserSession("/auth"), true);
   assert.equal(shouldBootstrapBrowserSession("/bids"), true);
+  assert.equal(shouldBootstrapBrowserSession("/preview"), false);
+  assert.equal(shouldBootstrapBrowserSession("/preview/my/team"), false);
+  assert.equal(shouldBootstrapBrowserSession("/preview/auth/signup"), false);
+  assert.equal(shouldBootstrapBrowserSession("/preview-other"), true);
 });

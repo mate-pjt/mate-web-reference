@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
 
 import { ButtonIcon } from "./button-icon";
 import { getButtonClassName, type ButtonStyleProps } from "./button-styles";

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
+import { StrokeLeftArrowIcon } from "@/components/icons";
 
 import { hasAccountOwnedPendingCompanyDocument } from "@/data/company-onboarding/pending-document-route-guard";
 import { COMPANY_DOCUMENT_BROWSER_STATE_CHANGED_EVENT } from "@/data/company-onboarding/document-session";
@@ -52,8 +53,8 @@ export function PendingAwareBackLink({
   );
   if (hidden) return null;
   return (
-    <Link className="type-body-8 text-grayscale-600 hover:text-grayscale-800" href={href}>
-      ← 뒤로가기
+    <Link className="flex h-[22px] items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600 hover:text-grayscale-800" href={href}>
+      <StrokeLeftArrowIcon aria-hidden className="size-4" />뒤로가기
     </Link>
   );
 }

@@ -1,9 +1,9 @@
 import "server-only";
 
 import type { QnaReader } from "./contracts";
-import { mockQnaReader } from "./mock-reader";
+import { liveQnaReader } from "./live-reader";
 
-const qnaReader: QnaReader = mockQnaReader;
+const qnaReader: QnaReader = liveQnaReader;
 
 export function getQnaItems() {
   return qnaReader.getQnaItems();

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useRouter } from "@/lib/fixture-aware-router";
 
 import { ButtonLink } from "@/components/ui/button";
 import {
@@ -39,7 +40,7 @@ export function PendingDocumentRouteGuard({ children }: { readonly children: Rea
       guardCompanyOnboardingRouteEntry({
         accountId: authentication.account.id,
         storage: window.sessionStorage,
-        targetPath: pathname,
+        targetPath: pathname.replace(/^\/preview\/live(?=\/|$)/, "") || "/",
         onAllow: () => setChecked({ scope, state: "ALLOW" }),
         onRedirect: (path) => {
           setChecked({ scope, state: "REDIRECTING" });

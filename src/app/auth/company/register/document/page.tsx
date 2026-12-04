@@ -11,8 +11,7 @@ export default function CompanyDocumentRegistrationPage() {
     <CompanyOnboardingShell
       backHref="/auth/company/register"
       hideBackWhenDocumentPending
-      title={"사업자등록증명 한 장으로\n회사 정보를 불러올게요"}
-      wide
+      title={"사업자등록증명서 한 장만 올리면\n회사 정보와 실적까지 한 번에 채워줘요!"}
     >
       <CompanyDocumentRegistrationAccess />
     </CompanyOnboardingShell>

@@ -1,6 +1,8 @@
 "use client";
 
 import { CheckboxSquare } from "@/components/ui/checkbox";
+import { TeamPermissionGroup, TeamRoleChoices, teamRoleChoiceClass } from "./team-permission-presentation";
+import { permissionPresentationGroups } from "./permission-presentation";
 import type {
   CompanyPermissionDefinitionResponse,
   CompanyPermissionPreset,
@@ -27,6 +29,11 @@ export function CompanyPermissionSelector({
   exactPermissionCodes,
   onExactPermissionChange,
   readOnlyMessage = "권한 관리 권한이 없어 뷰어 기본 권한만 승인할 수 있어요.",
+  roleLabel = "부여할 역할",
+  expanded = false,
+  expandedGroupSpacing = false,
+  readOnlyMessageHidden = false,
+  allSelectedSummary = "모두 선택했어요!",
 }: {
   readonly canManagePermissions: boolean;
   readonly definitions: CompanyPermissionDefinitionResponse;
@@ -38,6 +45,11 @@ export function CompanyPermissionSelector({
   ) => void;
   readonly preset: CompanyPermissionPreset;
   readonly readOnlyMessage?: string;
+  readonly roleLabel?: string;
+  readonly expanded?: boolean;
+  readonly expandedGroupSpacing?: boolean;
+  readonly readOnlyMessageHidden?: boolean;
+  readonly allSelectedSummary?: string;
   /** Member editing supports every backend-valid subset, unlike invitation preset minimums. */
   readonly exactPermissionCodes?: ReadonlySet<string>;
   readonly onExactPermissionChange?: (codes: ReadonlySet<string>) => void;
@@ -71,17 +83,11 @@ export function CompanyPermissionSelector({
 
   return (
     <div>
-      <div>
-        <span className="mb-2 block type-body-7 text-grayscale-600">기본 역할</span>
-        <div className="grid grid-cols-3 gap-2">
+      <TeamRoleChoices label={roleLabel}>
           {definitions.presets.map((definition) => (
             <button
               aria-pressed={preset === definition.role}
-              className={`h-12 rounded-lg border type-body-6 ${
-                preset === definition.role
-                  ? "border-primary bg-primary-100 text-primary-700"
-                  : "border-grayscale-200 text-grayscale-600"
-              }`}
+              className={teamRoleChoiceClass(preset === definition.role)}
               disabled={disabled || (definition.role !== "VIEWER" && !canManagePermissions)}
               key={definition.role}
               onClick={() => changePreset(definition.role)}
@@ -90,19 +96,17 @@ export function CompanyPermissionSelector({
               {presetLabels[definition.role]}
             </button>
           ))}
-        </div>
-      </div>
+      </TeamRoleChoices>
 
-      <div className="mt-6 space-y-5">
-        {definitions.categories.map((category) => (
-          <section className="rounded-xl border border-grayscale-200 p-5" key={category.code}>
-            <h3 className="type-body-2 text-grayscale-800">{category.name}</h3>
-            <div className="mt-4 grid grid-cols-2 gap-3">
+      <div className={`mt-4 flex flex-col gap-2 ${expandedGroupSpacing ? "has-[[aria-expanded=true]]:gap-6" : ""}`}>
+        {permissionPresentationGroups(definitions.categories).map((category) => {
+          const selectedCount = category.permissions.filter(permission => minimumCodes.has(permission.code) || normalizedExtra.has(permission.code)).length;
+          return <TeamPermissionGroup key={category.code} title={category.name} expanded={expanded} summary={selectedCount === category.permissions.length && selectedCount > 0 ? allSelectedSummary : `${selectedCount}개의 권한을 선택했어요!`}>
               {category.permissions.map((permission) => {
                 const minimum = minimumCodes.has(permission.code);
                 const checked = minimum || normalizedExtra.has(permission.code);
                 return (
-                  <div className="flex items-start gap-3 rounded-lg bg-grayscale-50 px-4 py-3" key={permission.code}>
+                  <div className="flex min-h-[78px] items-start gap-3 rounded-lg bg-white p-4" key={permission.code}>
                     <CheckboxSquare
                       ariaLabel={permission.name}
                       checked={checked}
@@ -110,20 +114,19 @@ export function CompanyPermissionSelector({
                       onCheckedChange={(nextChecked) => toggleExtra(permission.code, nextChecked)}
                     />
                     <div>
-                      <p className="type-body-7 text-grayscale-700">{permission.name}</p>
-                      <p className="mt-1 type-caption-3 text-grayscale-500">
-                        {minimum ? "선택한 역할의 기본 권한 · " : ""}{permission.description}
+                      <p className="text-base font-bold leading-[22px] text-grayscale-800">{permission.name}</p>
+                      <p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">
+                        {minimum ? "선택한 역할의 기본 권한, " : ""}{permission.description}
                       </p>
                     </div>
                   </div>
                 );
               })}
-            </div>
-          </section>
-        ))}
+          </TeamPermissionGroup>;
+        })}
       </div>
       {!canManagePermissions ? (
-        <p className="mt-3 type-body-8 text-grayscale-500">
+        <p className={readOnlyMessageHidden ? "sr-only" : "mt-3 type-body-8 text-grayscale-500"}>
           {readOnlyMessage}
         </p>
       ) : null}

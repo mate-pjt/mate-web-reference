@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 
-import { Button, ButtonLink } from "@/components/ui/button";
+import Image from "@/components/ui/figma-image";
+import { Button } from "@/components/ui/button";
+import { CompanyRegistrationStep } from "./company-registration-step";
 import { TextInput } from "@/components/ui/input";
 import type {
   CompanyRegistrationSelection,
@@ -13,20 +15,29 @@ import {
   preferredBidNoticeAmountOptions,
 } from "@/data/company-onboarding/company-registration-selection";
 
+export type CompanyRegistrationOptionsDraft = {
+  readonly representative: boolean | null;
+  readonly positionName: string;
+  readonly preferredRange: PreferredBidNoticeAmountRange | null;
+};
+
 export function CompanyRegistrationOptions({
+  draft,
+  onDraftChange,
   error,
   onBack,
   onSubmit,
   submitting,
 }: {
+  readonly draft: CompanyRegistrationOptionsDraft;
+  readonly onDraftChange: (draft: CompanyRegistrationOptionsDraft) => void;
+  readonly browseHref?: string;
   readonly error?: string | null;
   readonly onBack: () => void;
   readonly onSubmit: (selection: CompanyRegistrationSelection) => void;
   readonly submitting: boolean;
 }) {
-  const [representative, setRepresentative] = useState<boolean | null>(null);
-  const [positionName, setPositionName] = useState("");
-  const [preferredRange, setPreferredRange] = useState<PreferredBidNoticeAmountRange | null>(null);
+  const { representative, positionName, preferredRange } = draft;
   const [validationVisible, setValidationVisible] = useState(false);
 
   const selection = buildCompanyRegistrationSelection({
@@ -36,20 +47,37 @@ export function CompanyRegistrationOptions({
   });
 
   return (
-    <div>
-      <h2 className="type-heading-7 text-grayscale-900">회사 등록을 마무리할게요</h2>
-      <p className="mt-3 type-body-8 text-grayscale-600">
-        첫 구성원은 선택한 직급과 관계없이 관리자 권한으로 등록됩니다.
-      </p>
+    <CompanyRegistrationStep onBack={onBack} disabled={submitting} title={<>몇 가지만 확인할까요?<br />이제 마지막이에요!</>} actions={
+      <div>
+        <Button
+          className="h-16 w-full rounded-2xl"
+          title="첫 구성원은 선택한 직급과 관계없이 관리자 권한으로 등록됩니다."
+          disabled={submitting}
+          onClick={() => {
+            if (!selection) {
+              setValidationVisible(true);
+              return;
+            }
+            onSubmit(selection);
+          }}
+          size="lg"
+        >
+          {submitting ? "등록 중..." : <><span className="[[data-company-entry=my]_&]:hidden">메이트 시작하기</span><span className="hidden [[data-company-entry=my]_&]:inline">회사 등록하기</span></>}
+        </Button>
+      </div>
+    }>
+      <div className="flex items-center gap-1 rounded-xl bg-grayscale-50 p-6 text-sm font-semibold leading-5 text-grayscale-800">
+        <Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />
+        주로 참여하시는 입찰공고 금액을 알려주세요!
+      </div>
 
-      <fieldset className="mt-7">
-        <legend className="type-body-2 text-grayscale-800">대표자인가요?</legend>
-        <div className="mt-3 grid grid-cols-2 gap-3">
+      <fieldset className="mt-6" disabled={submitting}>
+        <legend className="text-lg font-bold leading-[25px] text-grayscale-800">대표자이신가요?</legend>
+        <div className="mt-3 grid grid-cols-2 gap-2">
           <ChoiceButton
             label="네, 대표자예요"
             onClick={() => {
-              setRepresentative(true);
-              setPositionName("");
+              onDraftChange({ ...draft, representative: true, positionName: "" });
               setValidationVisible(false);
             }}
             selected={representative === true}
@@ -57,7 +85,7 @@ export function CompanyRegistrationOptions({
           <ChoiceButton
             label="아니요"
             onClick={() => {
-              setRepresentative(false);
+              onDraftChange({ ...draft, representative: false });
               setValidationVisible(false);
             }}
             selected={representative === false}
@@ -66,29 +94,29 @@ export function CompanyRegistrationOptions({
       </fieldset>
 
       {representative === false ? (
-        <label className="mt-5 block">
-          <span className="mb-2 block type-body-7 text-grayscale-800">회사 직급</span>
+        <label className="mt-4 block">
+          <span className="mb-2 block text-base font-medium leading-[22px] text-grayscale-800">직급</span>
           <TextInput
-            className="w-full"
+            className="h-12 w-full text-base font-medium leading-[22px]"
             onValueChange={(value) => {
-              setPositionName(value);
+              onDraftChange({ ...draft, positionName: value });
               setValidationVisible(false);
             }}
-            placeholder="예: 사원, 대리, 이사"
+            placeholder="예) 사원, 주임, 대리"
             value={positionName}
           />
         </label>
       ) : null}
 
-      <fieldset className="mt-7">
-        <legend className="type-body-2 text-grayscale-800">희망하는 입찰공고 금액대가 있나요?</legend>
-        <div className="mt-3 grid grid-cols-2 gap-3">
+      <fieldset className="mt-6" disabled={submitting}>
+        <legend className="text-lg font-bold leading-[25px] text-grayscale-800">희망하는 입찰공고 금액대가 있나요?</legend>
+        <div className="mt-3 grid grid-cols-2 gap-2">
           {preferredBidNoticeAmountOptions.map((option) => (
             <ChoiceButton
               key={option.value}
-              label={option.label}
+              label={option.value === "BELOW_100_MILLION" ? "~ 1억 원 미만" : option.value === "ANY" ? "상관없어요!" : option.label}
               onClick={() => {
-                setPreferredRange(option.value);
+                onDraftChange({ ...draft, preferredRange: option.value });
                 setValidationVisible(false);
               }}
               selected={preferredRange === option.value}
@@ -104,26 +132,8 @@ export function CompanyRegistrationOptions({
       ) : null}
       {error ? <p className="mt-4 type-body-8 text-danger" role="alert">{error}</p> : null}
 
-      <div className="mt-7 grid grid-cols-2 gap-3">
-        <Button disabled={submitting} onClick={onBack} size="lg" variant="secondary">이전</Button>
-        <Button
-          disabled={submitting}
-          onClick={() => {
-            if (!selection) {
-              setValidationVisible(true);
-              return;
-            }
-            onSubmit(selection);
-          }}
-          size="lg"
-        >
-          {submitting ? "등록 중..." : "메이트 시작하기"}
-        </Button>
-      </div>
-      <ButtonLink className="mt-3 w-full" href="/bids" size="lg" variant="text_gray">
-        회사 등록 없이 입찰공고 둘러보기
-      </ButtonLink>
-    </div>
+
+    </CompanyRegistrationStep>
   );
 }
 
@@ -139,10 +149,10 @@ function ChoiceButton({
   return (
     <button
       aria-pressed={selected}
-      className={`min-h-12 rounded-xl border px-4 py-3 type-body-7 transition-colors ${
+      className={`min-h-12 rounded-xl border px-4 py-3 text-base font-semibold leading-[22px] transition-colors ${
         selected
-          ? "border-primary-400 bg-primary-100 text-primary-700"
-          : "border-grayscale-200 bg-white text-grayscale-700 hover:border-primary-300"
+          ? "border-primary-400 bg-white text-primary-400"
+          : "border-grayscale-200 bg-white text-grayscale-800 hover:border-primary-300"
       }`}
       onClick={onClick}
       type="button"

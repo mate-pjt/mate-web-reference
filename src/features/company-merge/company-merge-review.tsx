@@ -2,6 +2,9 @@
 
 import { useMemo, useState } from "react";
 
+import Image from "@/components/ui/figma-image";
+import { CheckIcon, StrokeRightArrowIcon } from "@/components/icons";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { Button } from "@/components/ui/button";
 import { CheckboxSquare } from "@/components/ui/checkbox";
 import type {
@@ -37,6 +40,7 @@ export function CompanyMergeReview({
   onFinalize,
   onRejectCase,
   operation,
+  operationError,
   positions,
 }: {
   readonly definitions: CompanyPermissionDefinitionResponse;
@@ -47,20 +51,25 @@ export function CompanyMergeReview({
     membershipId: number,
     decision: "APPROVE" | "REJECT",
     draft: CompanyMergeMemberDraftRequest | null,
-  ) => void;
+  ) => Promise<boolean>;
   readonly onDecideMembers: (
     selector: MemberSelector,
     decision: "APPROVE" | "REJECT",
     draft: CompanyMergeMemberDraftRequest | null,
-  ) => void;
+  ) => Promise<boolean>;
   readonly onFinalize: () => void;
   readonly onRejectCase: (reason: string) => void;
   readonly operation: string | null;
+  readonly operationError?: string | null;
   readonly positions: readonly CompanyPositionResponse[];
 }) {
+  const [step, setStep] = useState(0);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
   const [sourcePositionId, setSourcePositionId] = useState<number | null>(null);
   const [editorTarget, setEditorTarget] = useState<EditorTarget | null>(null);
+  const [editorAttempted, setEditorAttempted] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
   const pendingMembers = mergeCase.members.filter((member) => member.decision === "PENDING");
   const selectedMembers = mergeCase.members.filter((member) => selectedIds.has(member.sourceMembershipId));
@@ -68,6 +77,26 @@ export function CompanyMergeReview({
   const positionMembers = mergeCase.members.filter((member) => member.sourcePositionId === sourcePositionId);
   const reviewOpen = mergeCase.status === "REVIEW_PENDING" && isCompanyMergeReviewOpen(mergeCase);
   const disabled = operation !== null || mergeCase.actions.canReview !== true || !reviewOpen;
+  const editorMembers = editorTarget
+    ? mergeCase.members.filter(member => editorTarget.selector.kind === "POSITION"
+      ? member.sourcePositionId === editorTarget.selector.positionId
+      : editorTarget.selector.membershipIds.includes(member.sourceMembershipId))
+    : [];
+
+  function openEditor(target: EditorTarget) {
+    setEditorAttempted(false);
+    setEditorTarget(target);
+  }
+
+  async function decideEditor(decision: "APPROVE" | "REJECT", draft: CompanyMergeMemberDraftRequest | null) {
+    if (!editorTarget || disabled || editorMembers.length === 0) return;
+    const target = editorTarget;
+    setEditorAttempted(true);
+    const succeeded = target.selector.kind === "MEMBERS" && target.members.length === 1
+      ? await onDecideMember(target.members[0].sourceMembershipId, decision, draft)
+      : await onDecideMembers(target.selector, decision, draft);
+    if (succeeded) setEditorTarget(current => current === target ? null : current);
+  }
 
   function decideSelection(decision: "APPROVE" | "REJECT", draft: CompanyMergeMemberDraftRequest | null = null) {
     if (selectedMembers.length === 0) return;
@@ -85,7 +114,7 @@ export function CompanyMergeReview({
 
   return (
     <div>
-      <CaseHeading mergeCase={mergeCase} />
+      <CaseHeading mergeCase={mergeCase} review />
 
       {mergeCase.status === "FINALIZED" ? (
         <StatePanel label={`회사 합치기가 완료됐습니다. ${mergeCase.finalizedMemberCount ?? 0}명이 이전됐어요.`} />
@@ -101,22 +130,35 @@ export function CompanyMergeReview({
         <StatePanel label={`${mergeCase.sourceCompanyName}에서 합치기 요청을 보내면 구성원 검토를 시작할 수 있습니다.`} />
       ) : (
         <>
-          {mergeCase.requestMessage ? (
-            <section className="mt-8 rounded-xl bg-grayscale-50 p-5">
-              <p className="type-caption-3 text-grayscale-500">기존 회사에서 남긴 메시지</p>
-              <p className="mt-2 whitespace-pre-wrap type-body-7 text-grayscale-700">{mergeCase.requestMessage}</p>
-            </section>
-          ) : null}
-
-          <section className="mt-8">
-            <div className="flex items-end justify-between gap-6">
-              <div>
-                <h2 className="type-heading-7 text-grayscale-900">기존 구성원 검토</h2>
-                <p className="mt-2 type-body-8 text-grayscale-600">모든 구성원을 승인하거나 거절해야 최종 합칠 수 있습니다.</p>
-              </div>
-              <span className="type-body-8 text-grayscale-500">대기 {pendingMembers.length}명</span>
+          <nav aria-label="회사 통합 검토 단계" className="mt-8 flex flex-wrap gap-2">
+            {["기존 팀원", "회사 정보", "회사 통합"].map((label, index) => {
+              const complete = index === 0 ? pendingMembers.length === 0 : index === 1 ? mergeCase.manualSettingsDecision !== "PENDING" : mergeCase.actions.canFinalize === true;
+              return <button type="button" key={label} aria-current={step === index ? "step" : undefined} onClick={() => setStep(index)} className={`flex h-12 w-[228px] items-center gap-2 rounded-xl px-[18px] text-lg font-bold leading-[25px] ${step === index ? "bg-grayscale-800 text-white" : "bg-grayscale-50 text-grayscale-800"} ${index === 2 && step !== 2 ? "opacity-40" : ""}`}>
+                <Image src={index === 0 ? "/icon/figma/society.png" : index === 1 ? "/icon/24dp/company.svg" : `/icon/figma/flag-${step === 2 ? "active" : "idle"}.png`} width={24} height={24} alt="" />
+                {label}
+                {complete ? <span className="ml-auto flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-primary-300"><CheckIcon className="size-4" />검토완료</span> : null}
+              </button>;
+            })}
+          </nav>
+          <section className="mt-6" hidden={step !== 0}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] table-fixed border-separate border-spacing-0 text-left text-base font-medium leading-[22px] text-grayscale-800">
+                <colgroup>{[120, 160, 280, 160, 160, 300].map((width, index) => <col key={index} style={{ width: `${width / 11.8}%` }} />)}</colgroup>
+                <thead><tr className="h-[46px] text-grayscale-600">{["상태", "이름", "이메일", "기존 직급", "부여할 권한", "작업"].map((label, index) => <th key={label} className={`${index === 1 || index === 5 ? "px-4" : "px-1.5"} font-semibold ${index >= 3 ? "text-right" : ""}`}>{label}</th>)}</tr></thead>
+                <tbody>{mergeCase.members.map((member, index) => <tr key={member.sourceMembershipId} className={`h-[60px] [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg ${index % 2 === 0 ? "[&>td]:bg-grayscale-50" : ""}`}>
+                  <td className="px-1.5"><span className={`inline-flex h-7 w-16 items-center justify-center rounded-md text-sm font-semibold ${member.decision === "APPROVED" ? "bg-primary-50 text-primary-400" : member.decision === "REJECTED" ? "bg-[#fef3f3] text-[#ee2f3f]" : "bg-grayscale-50"}`}>{decisionLabel(member.decision)}</span></td>
+                  <td className="px-4"><div className="flex items-center gap-2">{bulkOpen ? <CheckboxSquare ariaLabel={`${member.displayName} 선택`} checked={selectedIds.has(member.sourceMembershipId)} disabled={disabled} onCheckedChange={(checked) => setSelectedIds(current => toggleId(current, member.sourceMembershipId, checked))} /> : null}{member.displayName}</div></td>
+                  <td className="px-1.5 text-grayscale-500" title="통합 검토 응답에 이메일이 포함되어 있지 않습니다.">제공되지 않음</td>
+                  <td className="px-1.5 text-right">{member.sourcePositionName}</td>
+                  <td className="px-1.5 text-right">{approvalSummary(member)}</td>
+                  <td className="px-4 text-right"><button type="button" aria-label={`${member.displayName} ${member.decision === "PENDING" ? "검토" : "수정"}`} className={`h-[38px] w-[74px] rounded-lg font-semibold disabled:opacity-50 ${member.decision === "PENDING" ? "bg-primary-400 text-white" : "bg-primary-50 text-primary-400"}`} disabled={disabled} onClick={() => openEditor({ members: [member], selector: { kind: "MEMBERS", membershipIds: [member.sourceMembershipId] } })}>{member.decision === "PENDING" ? "검토" : "수정"}</button></td>
+                </tr>)}</tbody>
+              </table>
+              {mergeCase.members.length === 0 ? <p className="py-10 text-center text-base text-grayscale-600">검토할 팀원이 없습니다.</p> : null}
             </div>
-
+            {pendingMembers.length === 0 ? <NextBanner title="팀원 검토가 끝났어요!" description="다음으로 이동해 회사 정보를 검토해보세요." button="다음으로 이동하기" onClick={() => setStep(1)} /> : null}
+            <details className="mt-6 text-sm text-grayscale-600" open={bulkOpen} onToggle={event => setBulkOpen(event.currentTarget.open)}>
+              <summary className="w-fit cursor-pointer font-semibold">팀원 일괄 검토 · 대기 {pendingMembers.length}명</summary>
             <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-xl bg-grayscale-50 p-4">
               <select
                 aria-label="기존 회사 직급"
@@ -148,7 +190,7 @@ export function CompanyMergeReview({
                 </Button>
                 <Button
                   disabled={disabled || positionMembers.length === 0}
-                  onClick={() => setEditorTarget({
+                  onClick={() => openEditor({
                     members: positionMembers,
                     selector: { kind: "POSITION", positionId: sourcePositionId! },
                   })}
@@ -158,74 +200,6 @@ export function CompanyMergeReview({
                   편집 후 승인
                 </Button>
               </div>
-            </div>
-
-            <div className="mt-4 overflow-x-auto rounded-xl border border-grayscale-200">
-              <table className="w-full min-w-[920px] text-left">
-                <thead className="bg-grayscale-50 type-body-7 text-grayscale-500">
-                  <tr>
-                    <th className="w-14 px-4 py-4">선택</th>
-                    <th className="px-4 py-4">이름</th>
-                    <th className="px-4 py-4">기존 직급</th>
-                    <th className="px-4 py-4">검토 상태</th>
-                    <th className="px-4 py-4">승인 내용</th>
-                    <th className="px-4 py-4">작업</th>
-                  </tr>
-                </thead>
-                <tbody className="type-body-8 text-grayscale-700">
-                  {mergeCase.members.map((member) => {
-                    return (
-                      <tr key={member.sourceMembershipId}>
-                        <td className="border-t border-grayscale-100 px-4 py-4">
-                          <CheckboxSquare
-                            ariaLabel={`${member.displayName} 선택`}
-                            checked={selectedIds.has(member.sourceMembershipId)}
-                            disabled={disabled}
-                            onCheckedChange={(checked) => setSelectedIds((current) => toggleId(current, member.sourceMembershipId, checked))}
-                          />
-                        </td>
-                        <td className="border-t border-grayscale-100 px-4 py-4 type-body-6 text-grayscale-800">{member.displayName}</td>
-                        <td className="border-t border-grayscale-100 px-4 py-4">
-                          {member.sourcePositionName}
-                          {isRepresentative(member) ? <span className="ml-2 rounded-full bg-primary-100 px-2 py-1 type-caption-2 text-primary-700">대표자</span> : null}
-                        </td>
-                        <td className="border-t border-grayscale-100 px-4 py-4">{decisionLabel(member.decision)}</td>
-                        <td className="border-t border-grayscale-100 px-4 py-4">{approvalSummary(member)}</td>
-                        <td className="border-t border-grayscale-100 px-4 py-4">
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              disabled={disabled || isRepresentative(member)}
-                              onClick={() => onDecideMember(member.sourceMembershipId, "APPROVE", defaultDraft(member))}
-                              size="sm"
-                            >
-                              {isRepresentative(member) ? "편집 필요" : "빠른 승인"}
-                            </Button>
-                            <Button
-                              disabled={disabled || !canEditApproval([member], mergeCase)}
-                              onClick={() => setEditorTarget({
-                                members: [member],
-                                selector: { kind: "MEMBERS", membershipIds: [member.sourceMembershipId] },
-                              })}
-                              size="sm"
-                              variant="secondary"
-                            >
-                              편집 후 승인
-                            </Button>
-                            <Button
-                              disabled={disabled}
-                              onClick={() => onDecideMember(member.sourceMembershipId, "REJECT", null)}
-                              size="sm"
-                              variant="secondary"
-                            >
-                              거절
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-4 rounded-xl bg-grayscale-50 p-4">
@@ -250,7 +224,7 @@ export function CompanyMergeReview({
                     !sameSourcePosition(selectedMembers) ||
                     !canEditApproval(selectedMembers, mergeCase)
                   }
-                  onClick={() => setEditorTarget({
+                  onClick={() => openEditor({
                     members: selectedMembers,
                     selector: { kind: "MEMBERS", membershipIds: selectedMembers.map((member) => member.sourceMembershipId) },
                   })}
@@ -270,31 +244,27 @@ export function CompanyMergeReview({
               </div>
             </div>
 
-            {editorTarget ? (
-              <CompanyMergeMemberApprovalEditor
-                actions={mergeCase.actions}
-                definitions={definitions}
-                key={`${mergeCase.revision}:${editorTarget.members.map((member) => member.sourceMembershipId).join(",")}`}
-                members={editorTarget.members}
-                onCancel={() => setEditorTarget(null)}
-                onSubmit={(draft) => {
-                  onDecideMembers(editorTarget.selector, "APPROVE", draft);
-                  setEditorTarget(null);
-                }}
-                operation={operation}
-                positions={positions}
-              />
-            ) : null}
+            </details>
+            {editorTarget ? <CompanyMergeMemberApprovalEditor
+              actions={mergeCase.actions} definitions={definitions}
+              key={`${mergeCase.revision}:${editorTarget.members.map(member => member.sourceMembershipId).join(",")}`}
+              members={editorMembers} onCancel={() => setEditorTarget(null)}
+              onReject={() => void decideEditor("REJECT", null)}
+              onSubmit={draft => void decideEditor("APPROVE", draft)}
+              operation={operation} operationError={editorAttempted ? operationError : null} positions={positions}
+            /> : null}
           </section>
 
+          <div hidden={step !== 1}>
           {mergeCase.manualSettings ? (
             <ManualSettingsCard
               disabled={operation !== null || mergeCase.actions.canDecideManualSettings !== true}
               mergeCase={mergeCase}
               onDecide={onDecideManualSettings}
               operation={operation}
+              onNext={() => setStep(2)}
             />
-          ) : null}
+          ) : <NextBanner title="검토할 회사 정보가 없어요." description="마지막 단계에서 팀원 검토 결과를 확인해 주세요." button="마지막 단계로 이동하기" onClick={() => setStep(2)} />}
 
           <RepresentativeApprovalCard
             mergeCase={mergeCase}
@@ -302,85 +272,70 @@ export function CompanyMergeReview({
             operation={operation}
           />
 
-          <section className="mt-8 grid grid-cols-[minmax(0,1fr)_320px] gap-6">
-            <div className="rounded-xl border border-grayscale-200 p-6">
-              <h2 className="type-heading-7 text-grayscale-900">최종 합치기</h2>
-              <p className="mt-2 type-body-8 text-grayscale-600">구성원, 수동 설정과 대표자 승인 조건을 모두 확인한 뒤 한 번에 반영합니다.</p>
-              <Button
-                className="mt-6"
-                disabled={operation !== null || mergeCase.actions.canFinalize !== true}
-                onClick={onFinalize}
-                size="lg"
-              >
-                {operation === "finalize" ? "합치는 중..." : "검토 결과대로 최종 합치기"}
-              </Button>
-              {mergeCase.actions.canFinalize !== true ? (
-                <p className="mt-3 type-body-8 text-grayscale-500">대기 중인 구성원·수동 설정·대표자 승인 조건을 먼저 완료해 주세요.</p>
-              ) : null}
-            </div>
-            <div className="rounded-xl border border-grayscale-200 p-6">
-              <h2 className="type-heading-7 text-grayscale-900">전체 요청 거절</h2>
-              <textarea
-                className="mt-4 min-h-28 w-full resize-y rounded-lg border border-grayscale-200 p-3 type-body-8 text-grayscale-700 outline-none focus:border-primary"
-                disabled={operation !== null || mergeCase.actions.canReject !== true}
-                maxLength={500}
-                onChange={(event) => setRejectionReason(event.target.value)}
-                placeholder="기존 회사에 전달할 거절 사유"
-                value={rejectionReason}
-              />
-              <p className="mt-1 text-right type-caption-3 text-grayscale-500">{rejectionReason.length}/500</p>
-              <Button
-                className="mt-3 w-full"
-                disabled={operation !== null || mergeCase.actions.canReject !== true || !rejectionReason.trim()}
-                onClick={() => onRejectCase(rejectionReason.trim())}
-                variant="danger"
-              >
-                {operation === "reject-case" ? "거절 중..." : "회사 합치기 거절"}
-              </Button>
-              {mergeCase.actions.canReject !== true ? (
-                <p className="mt-3 type-body-8 text-grayscale-500">현재 검토 유형이나 상태에서는 전체 요청을 거절할 수 없습니다.</p>
-              ) : null}
-            </div>
+          </div>
+          <section hidden={step !== 2} className="mx-auto mt-[137px] max-w-[540px] text-center [hidden]:hidden">
+            <Image src="/icon/24dp/check_circle.svg" width={80} height={80} alt="" className="mx-auto" />
+            <h2 className="mt-4 text-xl font-bold leading-7">{mergeCase.actions.canFinalize === true ? "검토가 완료되었어요. 하나로 통합할까요?" : "통합 전 검토 결과를 확인해 주세요."}</h2>
+            <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">팀원 권한 설정과 회사 정보 검토 결과가 적용돼요!</p>
+            <dl className="mt-6 space-y-4 rounded-xl bg-grayscale-50 p-4 text-left">
+              {[
+                ["회사명", mergeCase.verifiedCompanyName],
+                ["함께할 팀원", mergeCase.members.filter(member => member.decision === "APPROVED").map(member => `${member.displayName}(${member.targetRepresentative ? "대표" : member.targetPositionName ?? "직급 미정"})`).join(", ") || "함께할 팀원 없음"],
+                ["가져올 회사 정보", manualSettingsSummary(mergeCase)],
+              ].map(([label, value]) => <div className="flex items-center justify-between gap-4" key={label}><dt className="shrink-0 text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="text-right text-base font-semibold leading-[22px]">{value}</dd></div>)}
+            </dl>
+            {mergeCase.actions.canFinalize !== true ? <p className="mt-4 text-sm text-grayscale-600">대기 중인 구성원·회사 정보·대표자 승인 조건을 먼저 완료해 주세요.</p> : null}
+            <button type="button" className="mt-[50px] h-12 w-full rounded-xl bg-primary-400 text-base font-semibold text-white disabled:bg-[#adcdfb]" disabled={operation !== null || mergeCase.actions.canFinalize !== true} onClick={onFinalize}>{operation === "finalize" ? "통합 중..." : "검토 결과대로 통합하기"}</button>
+            <button type="button" className="mt-4 h-10 text-base font-semibold text-grayscale-600 underline disabled:opacity-50" disabled={operation !== null || mergeCase.actions.canReject !== true} onClick={() => setRejectOpen(true)}>통합 요청 거절하기</button>
+            {mergeCase.actions.canReject !== true ? <p className="mt-2 text-sm text-grayscale-500">현재 검토 유형이나 상태에서는 전체 요청을 거절할 수 없습니다.</p> : null}
           </section>
+          {rejectOpen ? <ReferenceDialog variant="notice" icon="no" title="회사 통합 요청을 거절할까요?" onClose={() => { if (operation === null) setRejectOpen(false); }} footer={<>
+            <button type="button" className="bg-[#ffebee] text-[#ee2f3f] disabled:opacity-40" disabled={operation !== null || mergeCase.actions.canReject !== true || !rejectionReason.trim()} onClick={() => onRejectCase(rejectionReason.trim())}>{operation === "reject-case" ? "거절 중..." : "거절하기"}</button>
+            <button type="button" className="bg-primary-400 text-white disabled:bg-[#adcdfb]" disabled={operation !== null} onClick={() => setRejectOpen(false)}>닫기</button>
+          </>}>
+            <p>회사에게 거절 사유가 함께 전달돼요.<br />거절 이후의 처리는 회사 통합 정책을 따라요.</p>
+            <label className="mt-[30px] block text-left text-base font-semibold leading-[22px] text-grayscale-800">잠시만요! 어떤 사유로 거절하시나요?
+              <span className="relative mt-2 block"><textarea aria-label="통합 거절 사유" disabled={operation !== null} className="block h-[150px] w-full resize-none rounded-lg border border-grayscale-200 p-3 pr-10 text-base font-medium leading-[22px] outline-none placeholder:text-base placeholder:text-grayscale-500" maxLength={150} onChange={event => setRejectionReason(event.target.value)} placeholder="회사에게 전달할 거절 사유를 적어주세요." value={rejectionReason} />
+                {rejectionReason ? <button type="button" aria-label="거절 사유 지우기" disabled={operation !== null} className="absolute right-3 top-3 size-5" onClick={() => setRejectionReason("")}><Image src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" /></button> : null}
+              </span>
+            </label><p className="mt-4 text-right text-sm font-medium leading-5 text-grayscale-600">{rejectionReason.length}/150</p>
+            {operationError ? <p role="alert" className="mt-3 text-left text-sm text-danger">{operationError}</p> : null}
+          </ReferenceDialog> : null}
+          {mergeCase.requestMessage ? <details className="mt-6 text-sm text-grayscale-600"><summary className="w-fit cursor-pointer font-semibold">기존 회사에서 남긴 메시지</summary><p className="mt-2 whitespace-pre-wrap">{mergeCase.requestMessage}</p></details> : null}
         </>
       )}
     </div>
   );
 }
 
-function ManualSettingsCard({
-  disabled,
-  mergeCase,
-  onDecide,
-  operation,
-}: {
+function ManualSettingsCard({ disabled, mergeCase, onDecide, operation, onNext }: {
   readonly disabled: boolean;
   readonly mergeCase: CompanyMergeCaseResponse;
   readonly onDecide: (decision: "TRANSFER" | "SKIP") => void;
   readonly operation: string | null;
+  readonly onNext: () => void;
 }) {
   const settings = mergeCase.manualSettings!;
-  return (
-    <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
-      <h2 className="type-heading-7 text-grayscale-900">직접 설정한 회사 정보</h2>
-      <div className="mt-5 grid grid-cols-4 gap-3">
-        <SettingCount label="확인 업종" value={settings.userConfirmedIndustryCount} />
-        <SettingCount label="시공능력" value={settings.manualCapabilityCount} />
-        <SettingCount label="공공 인증" value={settings.manualCertificationCount} />
-        <SettingCount label="공고 선호" value={settings.hasBidNoticePreference ? "있음" : "없음"} />
-      </div>
-      <p className="mt-4 type-body-8 text-grayscale-600">현재 결정: {manualDecisionLabel(mergeCase.manualSettingsDecision)}</p>
-      <div className="mt-5 flex gap-3">
-        <Button disabled={disabled} onClick={() => onDecide("TRANSFER")} size="sm">
-          {operation === "manual-settings" ? "반영 중..." : "인증 회사로 가져오기"}
-        </Button>
-        <Button disabled={disabled} onClick={() => onDecide("SKIP")} size="sm" variant="secondary">가져오지 않기</Button>
-      </div>
-      {mergeCase.actions.canDecideManualSettings !== true ? (
-        <p className="mt-3 type-body-8 text-grayscale-500">회사 정보 편집 권한이 있는 검토자가 결정해야 합니다.</p>
-      ) : null}
-    </section>
-  );
+  const [changingDecision, setChangingDecision] = useState(false);
+  const decided = mergeCase.manualSettingsDecision !== "PENDING";
+  const choose = (decision: "TRANSFER" | "SKIP") => { onDecide(decision); setChangingDecision(false); };
+  return <section className="mt-6">
+    <div className="flex h-7 items-center justify-between"><h2 className="text-lg font-semibold leading-[25px] text-grayscale-800">회사 정보 요약</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold ${mergeCase.manualSettingsDecision === "TRANSFER" ? "bg-primary-50 text-primary-400" : "bg-grayscale-50 text-grayscale-800"}`}>{manualDecisionLabel(mergeCase.manualSettingsDecision)}</span></div>
+    <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+      <SettingCount label="확인업종" value={settings.userConfirmedIndustryCount} unit="개 업종 등록됨" />
+      <SettingCount label="시공능력" value={settings.manualCapabilityCount} unit="건 보유 중" />
+      <SettingCount label="공공인증" value={settings.manualCertificationCount} unit="건 확인완료" />
+      <SettingCount label="공고선호" value={settings.hasBidNoticePreference ? "설정됨" : "없음"} />
+    </div>
+    <div className="mt-6 flex justify-end gap-2">
+      {!decided || changingDecision ? <>
+        <button type="button" className="h-12 w-[180px] rounded-xl bg-grayscale-50 text-lg font-bold leading-[25px] text-grayscale-600 disabled:opacity-50" disabled={disabled} onClick={() => choose("SKIP")}>가져오지 않기</button>
+        <button type="button" className="h-12 w-[180px] rounded-xl bg-primary-400 text-lg font-bold leading-[25px] text-white disabled:bg-[#adcdfb]" disabled={disabled} onClick={() => choose("TRANSFER")}>{operation === "manual-settings" ? "반영 중..." : "인증 회사로 가져오기"}</button>
+      </> : <button type="button" className="h-12 w-[180px] rounded-xl bg-grayscale-50 text-lg font-bold leading-[25px] text-grayscale-600 disabled:opacity-50" disabled={disabled} onClick={() => setChangingDecision(true)}>결정 변경하기</button>}
+    </div>
+    {mergeCase.actions.canDecideManualSettings !== true ? <p className="mt-3 text-sm text-grayscale-500">회사 정보 편집 권한이 있는 검토자가 결정해야 합니다.</p> : null}
+    {decided ? <NextBanner title="회사 정보 검토가 끝났어요!" description="마지막 단계로 이동하여 통합을 최종 마무리해주세요." button="마지막 단계로 이동하기" onClick={onNext} /> : null}
+  </section>;
 }
 
 function RepresentativeApprovalCard({
@@ -472,7 +427,7 @@ function decisionLabel(decision: string): string {
 }
 
 function approvalSummary(member: CompanyMergeMemberDecisionResponse): string {
-  if (member.decision !== "APPROVED") return member.decision === "REJECTED" ? "소속 없음" : "아직 정하지 않음";
+  if (member.decision !== "APPROVED") return member.decision === "REJECTED" ? "권한 미부여" : "직급·권한 설정 필요";
   if (member.targetRepresentative) return "대표자 · 관리자";
   return `${member.targetPositionName ?? "직급 미정"} · ${roleLabel(member.permissionPreset)}`;
 }
@@ -484,19 +439,29 @@ function roleLabel(role: string | null): string {
 }
 
 function manualDecisionLabel(decision: string): string {
-  if (decision === "TRANSFER") return "가져오기";
+  if (decision === "TRANSFER") return "가져오기 선택됨";
   if (decision === "SKIP") return "가져오지 않기";
   if (decision === "NOT_APPLICABLE") return "검토 대상 없음";
-  return "결정 대기";
+  return "검토대기";
 }
 
-function SettingCount({ label, value }: { readonly label: string; readonly value: number | string }) {
-  return (
-    <div className="rounded-lg bg-grayscale-50 px-4 py-4">
-      <p className="type-caption-3 text-grayscale-500">{label}</p>
-      <p className="mt-1 type-heading-7 text-grayscale-800">{value}</p>
-    </div>
-  );
+function SettingCount({ label, value, unit }: { readonly label: string; readonly value: number | string; readonly unit?: string }) {
+  return <div className="rounded-xl bg-grayscale-50 p-4"><p className="text-base font-semibold leading-[22px] text-grayscale-600">{label}</p><p className="mt-5"><strong className="text-[26px] font-bold leading-9">{value}</strong>{unit ? <span className="ml-1 text-sm font-medium text-grayscale-600">{unit}</span> : null}</p></div>;
+}
+
+function manualSettingsSummary(mergeCase: CompanyMergeCaseResponse): string {
+  if (mergeCase.manualSettingsDecision === "PENDING") return "회사 정보 검토 대기";
+  if (mergeCase.manualSettingsDecision !== "TRANSFER" || !mergeCase.manualSettings) return "가져올 회사정보 없음";
+  const settings = mergeCase.manualSettings;
+  return `업종${settings.userConfirmedIndustryCount}개, 시공능력 ${settings.manualCapabilityCount}건, 공공인증 ${settings.manualCertificationCount}건, 공고선호 ${settings.hasBidNoticePreference ? "있음" : "없음"}`;
+}
+
+function NextBanner({ title, description, button, onClick }: { readonly title: string; readonly description: string; readonly button: string; readonly onClick: () => void }) {
+  return <div className="mt-[50px] flex min-h-[96px] flex-wrap items-center gap-4 rounded-2xl bg-primary-1000 p-6 text-white">
+    <Image src="/icon/24dp/check_circle.svg" width={32} height={32} alt="" />
+    <div><h2 className="text-lg font-bold leading-[25px]">{title}</h2><p className="text-base font-medium leading-[22px] text-grayscale-500">{description}</p></div>
+    <button type="button" className="ml-auto flex h-12 items-center gap-1 rounded-xl bg-primary-400 px-[18px] text-base font-semibold leading-[22px]" onClick={onClick}>{button}<StrokeRightArrowIcon className="size-5" /></button>
+  </div>;
 }
 
 function StatePanel({ label }: { readonly label: string }) {

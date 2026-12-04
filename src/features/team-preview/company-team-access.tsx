@@ -1,9 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { ButtonLink } from "@/components/ui/button";
 import { getCurrentCompanyPermissions } from "@/data/company-team/client";
+import Image from "@/components/ui/figma-image";
+import { CompanyOnboardingNavigation } from "@/features/company-onboarding/company-onboarding-navigation";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
 export type CompanyTeamSession = {
@@ -17,7 +19,13 @@ export type CompanyTeamSession = {
 
 const CompanyTeamContext = createContext<CompanyTeamSession | null>(null);
 
-export function CompanyTeamAccess({
+export function CompanyTeamAccess({ children, returnTo = "/my/team" }: { readonly children: React.ReactNode; readonly returnTo?: string }) {
+  const { authentication } = useAuthSession();
+  const scope = `${authentication?.account.id ?? "anonymous"}:${authentication?.companyContext?.companyId ?? "none"}`;
+  return <CompanyTeamAccessInner key={scope} returnTo={returnTo}>{children}</CompanyTeamAccessInner>;
+}
+
+function CompanyTeamAccessInner({
   children,
   returnTo = "/my/team",
 }: {
@@ -31,14 +39,19 @@ export function CompanyTeamAccess({
   const [permissionStatus, setPermissionStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [permissionCompanyId, setPermissionCompanyId] = useState<number | null>(null);
 
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
   const loadPermissions = useCallback(async () => {
     if (!accessToken || companyId === null) return;
     try {
       const result = await getCurrentCompanyPermissions(accessToken, companyId);
+      if (!mounted.current) return;
       setPermissionCodes(result.permissionCodes);
       setPermissionStatus("ready");
       setPermissionCompanyId(companyId);
     } catch {
+      if (!mounted.current) return;
       setPermissionCodes([]);
       setPermissionStatus("error");
       setPermissionCompanyId(companyId);
@@ -75,11 +88,7 @@ export function CompanyTeamAccess({
     );
   }
   if (!authentication.companyContext) {
-    return (
-      <CenteredState label="먼저 회사를 등록하거나 기존 회사에 소속을 신청해 주세요.">
-        <ButtonLink href="/auth/company" size="lg">회사 연결하기</ButtonLink>
-      </CenteredState>
-    );
+    return <CompanyOnboardingNavigation><div className="flex min-h-[calc(100dvh-116px)] items-center justify-center"><div className="w-[369px] max-w-full text-center"><Image src="/icon/figma/search-company.png" width={80} height={80} alt="" className="mx-auto" /><h1 className="mt-4 text-xl font-bold leading-7">우리 회사에 딱 맞는 입찰공고,<br />놓치지 않도록 챙겨드릴게요!</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 등록부터 통합까지<br />바로 시작해보세요.</p><ButtonLink className="mt-[50px] h-12! text-base! font-semibold! leading-[22px]!" href="/auth/company?entry=my" size="lg">우리 회사 등록 · 통합하기</ButtonLink></div></div></CompanyOnboardingNavigation>;
   }
   if (permissionCompanyId !== companyId || permissionStatus === "idle" || permissionStatus === "loading") {
     return <CenteredState label="회사 권한을 확인하고 있어요." loading />;
@@ -109,10 +118,12 @@ export function CompanyTeamAccess({
         companyId: authentication.companyContext.companyId,
         permissionCodes,
         refreshContext: async () => {
+          if (!mounted.current) return;
           const updated = await refreshAuthentication();
+          if (!mounted.current || updated.account.id !== authentication.account.id) return;
           if (updated.companyContext?.companyId === companyId) {
             const result = await getCurrentCompanyPermissions(updated.accessToken, companyId!);
-            setPermissionCodes(result.permissionCodes);
+            if (mounted.current) setPermissionCodes(result.permissionCodes);
           }
         },
         hasPermission: (permissionCode) => permissionCodes.includes(permissionCode),

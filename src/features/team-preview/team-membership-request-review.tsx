@@ -1,8 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/fixture-link";
 import { useCallback, useEffect, useState } from "react";
 
+import { formatCompanyDate } from "@/data/shared/company-date";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { Button } from "@/components/ui/button";
 import type { ApproveCompanyMembershipRequest, CompanyMembershipRequestReviewResponse, RejectCompanyMembershipRequest } from "@/data/company-membership/review-api-types";
 import {
@@ -23,7 +25,8 @@ type ReviewDependencies = {
   readonly request: CompanyMembershipRequestReviewResponse;
 };
 
-export function TeamMembershipRequestReviewConnected({ requestId }: { readonly requestId: number }) {
+type ReviewPresentation = { readonly presentation?: "page" | "dialog"; readonly onClose?: () => void; readonly onProcessed?: (status: "APPROVED" | "REJECTED") => void };
+export function TeamMembershipRequestReviewConnected({ requestId, ...presentation }: { readonly requestId: number } & ReviewPresentation) {
   const session = useCompanyTeamSession();
   return (
     <TeamMembershipRequestReview
@@ -32,6 +35,7 @@ export function TeamMembershipRequestReviewConnected({ requestId }: { readonly r
       companyId={session.companyId}
       key={`${session.accountId}:${session.companyId}:${requestId}`}
       requestId={requestId}
+      {...presentation}
     />
   );
 }
@@ -41,12 +45,15 @@ export function TeamMembershipRequestReview({
   accountId,
   companyId,
   requestId,
+  presentation = "page",
+  onClose,
+  onProcessed,
 }: {
   readonly accessToken: string;
   readonly accountId: number;
   readonly companyId: number;
   readonly requestId: number;
-}) {
+} & ReviewPresentation) {
   const scope = `${accountId}:${companyId}:${requestId}`;
   const [dependencies, setDependencies] = useState<ReviewDependencies | null>(null);
   const [loadedScope, setLoadedScope] = useState("");
@@ -100,6 +107,7 @@ export function TeamMembershipRequestReview({
     try {
       const request = await approveCompanyMembershipRequest(accessToken, companyId, requestId, command);
       setDependencies((current) => current ? { ...current, request } : current);
+      if (request.status === "APPROVED") onProcessed?.("APPROVED");
     } catch (cause) {
       setOperationError(reviewOperationErrorMessage(cause));
       if (cause instanceof CompanyMembershipReviewApiError && cause.status === 409) {
@@ -117,6 +125,7 @@ export function TeamMembershipRequestReview({
     try {
       const request = await rejectCompanyMembershipRequest(accessToken, companyId, requestId, command);
       setDependencies((current) => current ? { ...current, request } : current);
+      if (request.status === "REJECTED") onProcessed?.("REJECTED");
     } catch (cause) {
       setOperationError(reviewOperationErrorMessage(cause));
       if (cause instanceof CompanyMembershipReviewApiError && cause.status === 409) {
@@ -127,24 +136,32 @@ export function TeamMembershipRequestReview({
     }
   }
 
-  if (loadedScope !== scope) return <StatePanel label="소속 신청 상세를 불러오고 있어요." loading />;
+  const wrapState = (children: React.ReactNode) => presentation === "dialog" ? <ReferenceDialog variant="form" wide title={"팀원으로 함께할지\n결정해주세요!"} onClose={() => onClose?.()}>{children}</ReferenceDialog> : children;
+  if (loadedScope !== scope) return wrapState(<StatePanel label="소속 신청 상세를 불러오고 있어요." loading />);
   if (loadError) {
-    return (
+    return wrapState(
       <StatePanel label={loadError}>
         <Button onClick={() => void load()} size="sm">다시 불러오기</Button>
       </StatePanel>
     );
   }
-  if (!dependencies) return <StatePanel label="소속 신청 상세를 불러오지 못했습니다." />;
+  if (!dependencies) return wrapState(<StatePanel label="소속 신청 상세를 불러오지 못했습니다." />);
 
   const { request } = dependencies;
   if (request.status !== "PENDING") {
-    return (
+    return wrapState(
       <StatePanel label={request.status === "APPROVED" ? "소속 신청을 승인했습니다." : "소속 신청을 거절했습니다."}>
         <Link className="type-body-7 text-primary-700" href="/my/team/requests">소속 신청 목록으로 돌아가기</Link>
       </StatePanel>
     );
   }
+
+  const summary = <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-2xl bg-grayscale-50 p-4">
+    <Information label="이름" value={request.accountName ?? "이름 미제공"} /><Information label="Google확인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
+    <Information label="신청유형" value={request.requestedRepresentative ? "대표자" : "팀원"} /><Information label="신청직급" value={request.requestedRepresentative ? "대표자 자동 적용" : request.requestedPositionName ?? request.proposedPositionName ?? "미입력"} />
+    <Information label="메시지" value={request.message ?? "메시지 없음"} /><Information label="신청일" value={formatDateTime(request.createdAt)} />
+  </dl>;
+  if (presentation === "dialog") return <TeamMembershipRequestReviewForm definitions={dependencies.definitions} key={`${request.requestId}:${request.version}`} onApprove={command => void approve(command)} onReject={command => void reject(command)} operation={operation} positions={dependencies.positions} request={request} presentation="dialog" onClose={onClose} summary={summary} operationError={operationError} />;
 
   return (
     <div>
@@ -221,17 +238,14 @@ function reviewOperationErrorMessage(error: unknown): string {
 function Information({ className = "", label, value }: { readonly className?: string; readonly label: string; readonly value: string }) {
   return (
     <div className={className}>
-      <dt className="type-body-8 text-grayscale-500">{label}</dt>
-      <dd className="mt-1 whitespace-pre-wrap type-body-6 text-grayscale-800">{value}</dd>
+      <dt className="text-sm font-medium leading-5 text-grayscale-500">{label}</dt>
+      <dd className="mt-1 break-words whitespace-pre-wrap text-base font-semibold leading-[22px] text-grayscale-800">{value}</dd>
     </div>
   );
 }
 
 function formatDateTime(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return formatCompanyDate(value).split("-").join(".");
 }
 
 function StatePanel({ children, label, loading = false }: { readonly children?: React.ReactNode; readonly label: string; readonly loading?: boolean }) {

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/lib/fixture-aware-router";
 
 import { Button, ButtonLink } from "@/components/ui/button";
+import Image from "@/components/ui/figma-image";
 import { CompanyMergeApiError, getCurrentCompanyMergeCase } from "@/data/company-merge/client";
 
 import { CompanyMergeAccess } from "./company-merge-access";
@@ -74,7 +75,12 @@ function CurrentCompanyMergeCase({
       </StatePanel>
     );
   }
-  if (empty) return <StatePanel label="현재 진행 중인 회사 합치기 또는 구성원 재검토가 없습니다." />;
+  if (empty) return <div className="min-h-[calc(100dvh-116px)] pt-[380px] text-center">
+    <div className="mx-auto w-[369px] max-w-full"><Image src="/icon/figma/no-result.png" width={80} height={80} alt="" className="mx-auto" />
+      <h1 className="mt-4 text-xl font-bold leading-7 text-grayscale-900">아직 들어온 통합 요청이 없어요!</h1>
+      <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">다른 회사에서 통합을 요청하면<br />이곳에서 바로 확인하고 검토할 수 있어요.</p>
+    </div>
+  </div>;
   return <StatePanel label="회사 합치기 화면으로 이동하고 있어요." loading />;
 }
 

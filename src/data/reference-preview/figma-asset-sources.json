@@ -1,0 +1,302 @@
+{
+  "fileKey": "oYB47fPvsm9OXZ01LjGtJe",
+  "scale": 3,
+  "icons": [
+    {
+      "src": "/icon/24dp/career.svg",
+      "frame": "3137:53069",
+      "node": "I3224:57060;2274:86390",
+      "name": "icon / 24dp / career_",
+      "width": 24,
+      "distance": 1.90625,
+      "export": "/icon/figma/original-career.png"
+    },
+    {
+      "src": "/icon/24dp/check_circle.svg",
+      "frame": "3162:51941",
+      "node": "3162:51945",
+      "name": "icon / 24dp / check_circle_",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-check_circle.png"
+    },
+    {
+      "src": "/icon/24dp/exclamation.svg",
+      "frame": "3135:75757",
+      "node": "I3135:75781;2194:13851",
+      "name": "icon / 24dp / exclamation_",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-exclamation.png"
+    },
+    {
+      "src": "/icon/24dp/important.svg",
+      "frame": "2302:26429",
+      "node": "2302:26867",
+      "name": "icon / 24dp / important_",
+      "width": 32,
+      "distance": 0.015625,
+      "export": "/icon/figma/original-important.png"
+    },
+    {
+      "src": "/icon/24dp/company.svg",
+      "frame": "3162:51281",
+      "node": "3162:51294",
+      "name": "icon / 24dp / company_",
+      "width": 80,
+      "distance": 0.0,
+      "export": "/icon/figma/original-company.png"
+    },
+    {
+      "src": "/icon/24dp/ceo.svg",
+      "frame": "3137:54779",
+      "node": "I3137:54804;2231:84150;2068:60464",
+      "name": "icon / 24dp / ceo_",
+      "width": 60,
+      "distance": 0,
+      "export": "/icon/figma/original-ceo.png"
+    },
+    {
+      "src": "/icon/24dp/clock_pri.svg",
+      "frame": "2281:86851",
+      "node": "3210:113805",
+      "name": "icon / 24dp / clock_pri",
+      "width": 24,
+      "distance": 0,
+      "export": "/icon/figma/original-clock_pri.png"
+    },
+    {
+      "src": "/icon/24dp/calendar_alarm.svg",
+      "frame": "2281:86851",
+      "node": "3210:113799",
+      "name": "icon / 24dp / calender_alarm",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-calendar_alarm.png"
+    },
+    {
+      "src": "/icon/24dp/fix.svg",
+      "frame": "2293:85613",
+      "node": "I2293:85634;2275:25433",
+      "name": "icon / 24dp / fix",
+      "width": 24,
+      "distance": 0.015625,
+      "export": "/icon/figma/original-fix.png"
+    },
+    {
+      "src": "/icon/24dp/siren.svg",
+      "frame": "2293:85613",
+      "node": "I2293:85634;2274:86390",
+      "name": "icon / 24dp / siren_",
+      "width": 24,
+      "distance": 0.015625,
+      "export": "/icon/figma/original-siren.png"
+    },
+    {
+      "src": "/icon/24dp/gold_trophy.svg",
+      "frame": "2205:19427",
+      "node": "2220:18528",
+      "name": "icon / 24dp / gold_trophy_",
+      "width": 32,
+      "distance": 2,
+      "export": "/icon/figma/original-gold_trophy.png"
+    },
+    {
+      "src": "/icon/24dp/silver_trophy.svg",
+      "frame": "2205:19427",
+      "node": "2220:18522",
+      "name": "icon / 24dp / silver_trophy_",
+      "width": 32,
+      "distance": 0,
+      "export": "/icon/figma/original-silver_trophy.png"
+    },
+    {
+      "src": "/icon/24dp/bronze_trophy.svg",
+      "frame": "2205:19427",
+      "node": "2220:18536",
+      "name": "icon / 24dp / bronze_trophy_",
+      "width": 32,
+      "distance": 0,
+      "export": "/icon/figma/original-bronze_trophy.png"
+    },
+    {
+      "src": "/icon/24dp/crane.svg",
+      "frame": "2110:13903",
+      "node": "I2110:14571;2068:60655",
+      "name": "icon / 24dp / crane_",
+      "width": 24,
+      "distance": 0,
+      "export": "/icon/figma/original-crane.png"
+    },
+    {
+      "src": "/icon/24dp/service.svg",
+      "frame": "2110:13903",
+      "node": "I2110:14571;2070:60737",
+      "name": "icon / 24dp / service_",
+      "width": 24,
+      "distance": 0,
+      "export": "/icon/figma/original-service.png"
+    },
+    {
+      "src": "/icon/24dp/purchase.svg",
+      "frame": "2110:13903",
+      "node": "I2110:14571;2070:60757",
+      "name": "icon / 24dp / purchase_",
+      "width": 24,
+      "distance": 0,
+      "export": "/icon/figma/original-purchase.png"
+    },
+    {
+      "src": "/icon/24dp/bid_ing.svg",
+      "frame": "2304:88975",
+      "node": "2304:89004",
+      "name": "icon / 24dp / bid_ing",
+      "width": 32,
+      "distance": 0.40625,
+      "export": "/icon/figma/original-bid_ing.png"
+    },
+    {
+      "src": "/icon/24dp/write.svg",
+      "frame": "3135:72134",
+      "node": "I3135:72295;2194:13851",
+      "name": "icon / 24dp / write_",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-write.png"
+    },
+    {
+      "src": "/icon/24dp/lock.svg",
+      "frame": "2210:20332",
+      "node": "3210:112213",
+      "name": "icon / 24dp / lock",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-lock.png"
+    },
+    {
+      "src": "/icon/24dp/alarm_color.svg",
+      "frame": "2196:18016",
+      "node": "3210:112849",
+      "name": "icon / 24dp / alarm_color_",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-alarm_color.png"
+    },
+    {
+      "src": "/icon/24dp/warning.svg",
+      "frame": "3135:76377",
+      "node": "I3191:56210;2194:13851",
+      "name": "icon / 24dp / warining_",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-warning.png"
+    },
+    {
+      "src": "/icon/24dp/mate.svg",
+      "frame": "3140:120851",
+      "node": "3140:120888",
+      "name": "icon / 24dp / mate_",
+      "width": 64,
+      "distance": 0,
+      "export": "/icon/figma/original-mate.png"
+    },
+    {
+      "src": "/icon/24dp/search_color.svg",
+      "frame": "3162:51281",
+      "node": "3162:51303",
+      "name": "icon / 24dp / search_color_",
+      "width": 80,
+      "distance": 0.0,
+      "export": "/icon/figma/original-search_color.png"
+    },
+    {
+      "src": "/icon/24dp/no.svg",
+      "frame": "3137:60152",
+      "node": "I3137:60426;3077:128673",
+      "name": "icon / 24dp / no",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-no.png"
+    },
+    {
+      "src": "/icon/24dp/setting.svg",
+      "frame": "2855:113245",
+      "node": "I2855:113324;2855:111013",
+      "name": "icon / 24dp / setting_",
+      "width": 24,
+      "distance": 0.0,
+      "export": "/icon/figma/original-setting.png"
+    },
+    {
+      "src": "/icon/24dp/bid_all.svg",
+      "frame": "2293:85613",
+      "node": "I2293:85634;2274:85836",
+      "name": "icon / 24dp / bid_all",
+      "width": 24,
+      "distance": 0.015625,
+      "export": "/icon/figma/original-bid_all.png"
+    },
+    {
+      "src": "/icon/24dp/alarm_none_cancel.svg",
+      "frame": "2293:25410",
+      "node": "I2293:25850;2194:13851",
+      "name": "icon / 24dp / alarmnone_cancle",
+      "width": 80,
+      "distance": 0,
+      "export": "/icon/figma/original-alarm_none_cancel.png"
+    },
+    {
+      "src": "/icon/24dp/question_note.svg",
+      "frame": "2293:26421",
+      "node": "2293:26879",
+      "name": "icon / 24dp / question_note_",
+      "width": 80,
+      "distance": 0.5,
+      "export": "/icon/figma/original-question_note.png"
+    },
+    {
+      "src": "/icon/24dp/question.svg",
+      "frame": "2314:31201",
+      "node": "2314:89993",
+      "name": "icon / 24dp / question",
+      "width": 32,
+      "distance": 0.015625,
+      "export": "/icon/figma/original-question.png"
+    },
+    {
+      "src": "/icon/24dp/heart_color.svg",
+      "frame": "3139:53395",
+      "node": "I3139:53402;2194:16456",
+      "name": "icon / 24dp / heart_color_",
+      "width": 32,
+      "distance": 0.765625,
+      "export": "/icon/figma/original-heart_color.png"
+    }
+  ],
+  "additionalExports": [
+    {
+      "export": "/icon/figma/documents.png",
+      "node": "3140:122605"
+    },
+    {
+      "export": "/icon/figma/team-person.png",
+      "node": "I3224:58016;2275:25433"
+    },
+    {
+      "export": "/icon/figma/confetti-toast.png",
+      "node": "I3140:121425;2194:16456"
+    },
+    {
+      "export": "/icon/figma/notification-empty.png",
+      "node": "I2855:111304;2855:110854"
+    },
+    {
+      "export": "/icon/figma/social-naver.png",
+      "node": "2936:44440"
+    },
+    {
+      "export": "/icon/figma/social-google.png",
+      "node": "2939:44461"
+    }
+  ]
+}

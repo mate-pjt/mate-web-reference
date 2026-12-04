@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -28,10 +29,13 @@ before(async () => {
   ({ createRoot } = await import("react-dom/client"));
   vite = await createServer({
     root: PROJECT_ROOT,
+    cacheDir: path.join(tmpdir(), "mate-merge-tests", "company-merge-case-react.test.mjs"),
     appType: "custom",
     logLevel: "silent",
     resolve: {
       alias: [
+        { find: "next/image", replacement: "virtual:mate-test:image" },
+        { find: "@/components/ui/figma-image", replacement: "virtual:mate-test:image" },
         { find: "./company-merge-access", replacement: "virtual:mate-test:access" },
         { find: "@/components/ui/button", replacement: "virtual:mate-test:button" },
         { find: "@", replacement: path.join(PROJECT_ROOT, "src") },
@@ -42,9 +46,11 @@ before(async () => {
       name: "mate-correction-step-mocks",
       enforce: "pre",
       resolveId(source) {
+        if (source === "virtual:mate-test:image") return "\0mate-test:image";
         return source === "virtual:mate-test:button" ? "\0mate-test:button" : source === "virtual:mate-test:access" ? "\0mate-test:access" : null;
       },
       load(id) {
+        if (id === "\0mate-test:image") return `import React from "react"; export default function Image({ unoptimized, priority, ...props }) { return React.createElement("img", props); }`;
         if (id === "\0mate-test:access") return "export function CompanyMergeAccess() { return null; }";
         if (id !== "\0mate-test:button") return null;
         return `
@@ -131,6 +137,47 @@ test("duplicate source response is sent once and stale revision refresh closes e
   });
 });
 
+test("source request keeps its message after failure and only shows review after the request API succeeds", async () => {
+  const source = {
+    ...closed, proposal: null, requestMessage: null,
+    actions: { ...closed.actions, canRequest: true, canReview: null, canAppeal: null, canSubmitInquiry: null },
+  };
+  const posts = [];
+  await mount(async (url, init) => {
+    const pathname = new URL(url).pathname;
+    if (init?.method !== "POST") {
+      assert.ok(pathname.endsWith("/companies/10/merge-cases/3"));
+      return success(source);
+    }
+    const body = JSON.parse(init.body);
+    posts.push({ pathname, body });
+    if (posts.length === 1) return failure(503, "SERVICE_UNAVAILABLE");
+    return success({
+      ...source, revision: 5, reviewRequested: true, requestMessage: body.message,
+      reviewOpening: { origin: "SOURCE_REQUEST", openedAt: "2026-09-08T00:00:00Z" },
+      actions: { ...source.actions, canRequest: false },
+    });
+  }, 10, async () => {
+    const message = document.querySelector("#company-merge-request-message");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(message, "기존 실적을 확인해 주세요.");
+      message.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await click(button("통합 요청하기"));
+    assert.match(document.body.textContent, /작업을 처리하지 못했습니다/);
+    assert.equal(message.value, "기존 실적을 확인해 주세요.");
+    assert.doesNotMatch(document.querySelector("h1").textContent, /확인을 기다리고/);
+    await click(button("통합 요청하기"));
+    assert.equal(posts.length, 2);
+    assert.ok(posts[0].pathname.endsWith("/companies/10/merge-cases/3/request"));
+    assert.deepEqual(posts[0].body, { expectedRevision: 4, message: "기존 실적을 확인해 주세요." });
+    assert.deepEqual(posts[1], posts[0]);
+    assert.match(document.querySelector("h1").textContent, /확인을 기다리고/);
+    assert.equal(button("통합 요청하기"), undefined);
+    assert.equal(button("요청 취소하기"), undefined);
+  });
+});
+
 test("revoked membership hides stale actions after failed authorization refresh and allows retry", async () => {
   const source = { ...closed, actions: { ...closed.actions, canRequest: false, canReview: null, canRespondToProposal: true, canAppeal: null, canSubmitInquiry: null } };
   let revoked = false;
@@ -188,5 +235,247 @@ test("lost appeal retry preserves key; replay of an old rejection cannot claim p
     assert.match(document.body.textContent, /이의제기가 접수됐어요/);
     assert.match(document.body.textContent, /확인이 끝날 때까지 기존 회사는 정리되지 않습니다/);
     assert.equal(button("이의제기 접수"), undefined);
+  });
+});
+
+const reviewMember = {
+  sourceMembershipId: 7, sourceAccountId: 42, displayName: "김대표",
+  sourcePositionId: 1, sourcePositionType: "REPRESENTATIVE", sourcePositionName: "대표자",
+  sourcePermissions: [], decision: "PENDING", targetRepresentative: null,
+  targetPositionId: null, targetPositionName: null, permissionPreset: null, extraPermissions: [],
+};
+const reviewCase = {
+  ...opened, requestMessage: null, members: [reviewMember],
+  manualSettingsDecision: "PENDING",
+  manualSettings: { userConfirmedIndustryCount: 2, manualCapabilityCount: 2, manualCertificationCount: 1, hasBidNoticePreference: true },
+  actions: { ...opened.actions, canEditPosition: true, canManagePermissions: true, canAssignRepresentative: true,
+    canDecideManualSettings: true, canApproveRepresentatives: true, canReject: true, canFinalize: false, representativeApprovalState: "NOT_REQUIRED" },
+};
+const definitions = { catalogVersion: "v1", categories: [], presets: [
+  { role: "VIEWER", permissionCodes: [] }, { role: "AGENT", permissionCodes: ["EDIT"] }, { role: "ADMIN", permissionCodes: ["EDIT", "MANAGE"] },
+] };
+const positions = [{ id: 2, name: "사원", type: "CUSTOM", system: false }];
+function reviewResponse(url, state) {
+  const pathname = new URL(url).pathname;
+  return success(pathname.endsWith("/positions") ? positions : pathname.endsWith("/merge-cases/3") ? state : definitions);
+}
+function tab(label) { return [...document.querySelectorAll("nav button")].find(node => node.textContent.startsWith(label)); }
+
+test("member review keeps explicit representative choice and sends the canonical ADMIN draft once", async () => {
+  let state = reviewCase;
+  const posts = [];
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    posts.push({ path: new URL(url).pathname, body: JSON.parse(init.body) });
+    state = { ...state, revision: 6, members: [{ ...reviewMember, decision: "APPROVED", targetRepresentative: true, permissionPreset: "ADMIN" }] };
+    return success(state);
+  }, 20, async () => {
+    assert.deepEqual([...document.querySelectorAll("th")].map(node => node.textContent), ["상태", "이름", "이메일", "기존 직급", "부여할 권한", "작업"]);
+    assert.match(document.body.textContent, /제공되지 않음/);
+    await click(document.querySelector('button[aria-label="김대표 검토"]'));
+    assert.match(document.querySelector('[role="dialog"]').textContent, /김대표 님의/);
+    assert.equal(button("승인하기").disabled, true);
+    await click(button("대표자"));
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+    assert.equal(button("관리자").disabled, true);
+    await click(button("승인하기"));
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].path, "/api/v1/companies/20/merge-cases/3/members/7/decision");
+    assert.deepEqual(posts[0].body, { expectedRevision: 5, decision: "APPROVE", draft: {
+      representative: true, targetPositionId: null, targetPositionName: null, permissionPreset: "ADMIN", extraPermissionCodes: [],
+    } });
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.match(document.body.textContent, /대표자 · 관리자/);
+  });
+});
+
+async function fillInput(node, value) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(node, value);
+    node.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
+test("member approval keeps the editor and draft during a pending request and after a failed response", async () => {
+  let state = reviewCase;
+  let finish;
+  const posts = [];
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    const body = JSON.parse(init.body);
+    posts.push(body);
+    if (posts.length === 1) return new Promise(resolve => { finish = resolve; });
+    state = { ...state, revision: 6, members: [{
+      ...reviewMember, decision: "APPROVED", targetRepresentative: false,
+      targetPositionName: body.draft.targetPositionName, permissionPreset: body.draft.permissionPreset,
+    }] };
+    return success(state);
+  }, 20, async () => {
+    await click(document.querySelector('button[aria-label="김대표 검토"]'));
+    await click(button("팀원"));
+    assert.equal(button("승인하기").disabled, true);
+    const position = document.querySelector('select[aria-label="통합 팀원 직급"]');
+    assert.equal(position.value, "");
+    await act(async () => {
+      position.value = "new";
+      position.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    assert.equal(button("승인하기").disabled, true);
+    await fillInput(document.querySelector('input[aria-label="새 직급 이름"]'), "검토전용");
+    await click(button("대리인"));
+    await click(button("승인하기"));
+    assert.ok(document.querySelector('[role="dialog"]'));
+    assert.equal(button("승인 중...").disabled, true);
+    await click(document.querySelector('[role="dialog"] button[aria-label="닫기"]'));
+    assert.ok(document.querySelector('[role="dialog"]'));
+    await act(async () => finish(failure(503, "SERVICE_UNAVAILABLE")));
+    assert.match(document.querySelector('[role="dialog"] [role="alert"]').textContent, /다시 시도/);
+    assert.equal(document.querySelector('input[aria-label="새 직급 이름"]').value, "검토전용");
+    assert.equal(button("대리인").getAttribute("aria-pressed"), "true");
+    await click(button("승인하기"));
+    assert.deepEqual(posts, [posts[0], posts[0]]);
+    assert.deepEqual(posts[0], { expectedRevision: 5, decision: "APPROVE", draft: {
+      representative: false, targetPositionId: null, targetPositionName: "검토전용",
+      permissionPreset: "AGENT", extraPermissionCodes: [],
+    } });
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.match(document.body.textContent, /검토전용 · 대리인/);
+  });
+});
+
+test("member rejection only closes after success and submits a null approval draft", async () => {
+  let state = reviewCase;
+  const posts = [];
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    posts.push(JSON.parse(init.body));
+    if (posts.length === 1) return failure(503, "SERVICE_UNAVAILABLE");
+    state = { ...state, revision: 6, members: [{ ...reviewMember, decision: "REJECTED" }] };
+    return success(state);
+  }, 20, async () => {
+    await click(document.querySelector('button[aria-label="김대표 검토"]'));
+    await click(button("거절하기"));
+    assert.ok(document.querySelector('[role="dialog"] [role="alert"]'));
+    await click(button("거절하기"));
+    assert.deepEqual(posts, [
+      { expectedRevision: 5, decision: "REJECT", draft: null },
+      { expectedRevision: 5, decision: "REJECT", draft: null },
+    ]);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(document.querySelector("tbody tr td").textContent, "거절");
+  });
+});
+
+test("member revision conflict refreshes editor data and revoked review permission does not trap the dialog", async () => {
+  let state = reviewCase;
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    state = {
+      ...state, revision: 6,
+      members: [{ ...reviewMember, displayName: "최신 팀원", sourcePositionType: "CUSTOM", sourcePositionName: "대리" }],
+      actions: { ...state.actions, canReview: false, canEditPosition: false, canManagePermissions: false },
+    };
+    return failure(409, "COMPANY_MERGE_REVISION_CONFLICT");
+  }, 20, async () => {
+    await click(document.querySelector('button[aria-label="김대표 검토"]'));
+    await click(button("대표자"));
+    await click(button("승인하기"));
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.match(dialog.textContent, /최신 팀원 님의/);
+    assert.match(dialog.querySelector('[role="alert"]').textContent, /다른 사용자가 먼저 변경/);
+    assert.equal(document.querySelector('input[aria-label="새 직급 이름"]').value, "대리");
+    assert.equal(button("승인하기").disabled, true);
+    await click(dialog.querySelector('button[aria-label="닫기"]'));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  });
+});
+
+test("position bulk approval also retains its editor after failure and sends the position selector on retry", async () => {
+  const sourceMembers = [7, 8].map((id) => ({
+    ...reviewMember, sourceMembershipId: id, displayName: `팀원${id}`,
+    sourcePositionId: 2, sourcePositionType: "CUSTOM", sourcePositionName: "사원",
+  }));
+  let state = { ...reviewCase, members: sourceMembers };
+  const posts = [];
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    const body = JSON.parse(init.body);
+    posts.push({ path: new URL(url).pathname, body });
+    if (posts.length === 1) return failure(503, "SERVICE_UNAVAILABLE");
+    state = { ...state, revision: 6, members: sourceMembers.map(member => ({
+      ...member, decision: "APPROVED", targetRepresentative: false, targetPositionId: 2,
+      targetPositionName: "사원", permissionPreset: "AGENT",
+    })) };
+    return success(state);
+  }, 20, async () => {
+    await click([...document.querySelectorAll("summary")].find(node => node.textContent.startsWith("팀원 일괄 검토")));
+    const select = document.querySelector('select[aria-label="기존 회사 직급"]');
+    await act(async () => {
+      select.value = "2";
+      select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("편집 후 승인"));
+    await click(button("대리인"));
+    await click(button("승인하기"));
+    assert.ok(document.querySelector('[role="dialog"] [role="alert"]'));
+    assert.equal(button("대리인").getAttribute("aria-pressed"), "true");
+    await click(button("승인하기"));
+    assert.deepEqual(posts, [posts[0], posts[0]]);
+    assert.equal(posts[0].path, "/api/v1/companies/20/merge-cases/3/members/decision");
+    assert.deepEqual(posts[0].body, {
+      expectedRevision: 5, sourcePositionId: 2, sourceMembershipIds: [], decision: "APPROVE",
+      draft: { representative: false, targetPositionId: 2, targetPositionName: null, permissionPreset: "AGENT", extraPermissionCodes: [] },
+    });
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(document.querySelectorAll("tbody tr").length, 2);
+    assert.ok([...document.querySelectorAll("tbody tr")].every(row => row.textContent.includes("사원 · 대리인")));
+  });
+});
+
+test("company information decisions retain the selected tab and finalization still requires server capability", async () => {
+  let state = { ...reviewCase, members: [{ ...reviewMember, decision: "REJECTED" }] };
+  const posts = [];
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    posts.push(JSON.parse(init.body));
+    state = { ...state, revision: state.revision + 1, manualSettingsDecision: "SKIP" };
+    return success(state);
+  }, 20, async () => {
+    await click(tab("회사 정보"));
+    await click(button("가져오지 않기"));
+    assert.equal(tab("회사 정보").getAttribute("aria-current"), "step");
+    assert.ok(button("결정 변경하기"));
+    assert.deepEqual(posts[0], { expectedRevision: 5, decision: "SKIP" });
+    await click(tab("회사 통합"));
+    assert.match(document.body.textContent, /함께할 팀원 없음/);
+    assert.match(document.body.textContent, /가져올 회사정보 없음/);
+    assert.equal(button("검토 결과대로 통합하기").disabled, true);
+    assert.equal(posts.length, 1);
+  });
+});
+
+test("reject dialog requires a reason and keeps conflict error visible without inventing success", async () => {
+  let state = reviewCase;
+  const posts = [];
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    posts.push(JSON.parse(init.body));
+    state = { ...state, revision: 6, actions: { ...state.actions, canReject: false } };
+    return failure(409, "COMPANY_MERGE_REVISION_CONFLICT");
+  }, 20, async () => {
+    await click(tab("회사 통합"));
+    await click(button("통합 요청 거절하기"));
+    assert.equal(button("거절하기").disabled, true);
+    const reason = document.querySelector('textarea[aria-label="통합 거절 사유"]');
+    assert.equal(reason.maxLength, 150);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(reason, "다른 회사의 통합 요청입니다.");
+      reason.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await click(button("거절하기"));
+    assert.deepEqual(posts, [{ expectedRevision: 5, reason: "다른 회사의 통합 요청입니다." }]);
+    assert.ok(document.querySelector('[role="dialog"] [role="alert"]'));
+    assert.equal(button("거절하기").disabled, true);
+    assert.equal(reason.value, "다른 회사의 통합 요청입니다.");
   });
 });

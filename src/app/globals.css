@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../");
 
 :root {
   --basic-white: #ffffff;
@@ -12,8 +12,8 @@
   --grayscale-500: #adb5bd;
   --grayscale-600: #868e96;
   --grayscale-700: #495057;
-  --grayscale-800: #343a40;
-  --grayscale-900: #212529;
+  --grayscale-800: #2e3338;
+  --grayscale-900: #222529;
   --grayscale-dark-hover: #7c7f83;
 
   --primary-100: #f6faff;
@@ -93,6 +93,7 @@
   --color-grayscale-900: var(--grayscale-900);
   --color-grayscale-dark-hover: var(--grayscale-dark-hover);
   --color-primary-100: var(--primary-100);
+  --color-primary-50: var(--primary-100);
   --color-primary-200: var(--primary-200);
   --color-primary-300: var(--primary-300);
   --color-primary-400: var(--primary-400);
@@ -360,3 +361,29 @@
     letter-spacing: var(--letter-spacing-default);
   }
 }
+
+/* Two accessible range inputs share one amount track. */
+.bid-range { appearance: none; background: transparent; pointer-events: none; }
+.bid-range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border: 1px solid #e9ecef; border-radius: 50%; background: white; box-shadow: 0 1px 6px #00000010; pointer-events: auto; cursor: ew-resize; }
+.bid-range::-moz-range-thumb { width: 16px; height: 16px; border: 1px solid #e9ecef; border-radius: 50%; background: white; pointer-events: auto; cursor: ew-resize; }
+
+/* Keep the reference canvas width stable when a page or accordion grows. */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+
+.figma-auth-background { background: radial-gradient(ellipse 1452px 817px at 50% 1080px, #bfd8fc 0%, #f2f7ff 50%, #eaf3fe 100%); background-size: 100% 1080px; background-repeat: no-repeat; }
+.figma-auth-background[data-figma-onboarding] { background-position: center -56px; }
+
+/* Keep the Figma checkbox appearance when the permission is read-only. */
+.figma-permission-checkbox { appearance: none; border: 1px solid #e1e5ea; border-radius: 4px; background: white; }
+.figma-permission-checkbox:checked { border-color: #3182f6; background: #3182f6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='m5 10 3.5 3.5L15 7' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat; }
+
+.figma-bid-reference-highlight thead { color: rgb(255 128 0 / 30%); }
+.figma-bid-reference-highlight tbody tr:first-child td:is(:nth-child(1),:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(9)),
+.figma-bid-reference-highlight tbody tr:nth-child(2) td:is(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(8),:nth-child(9),:nth-child(10)),
+.figma-bid-reference-highlight tbody tr:nth-child(3) td:first-child { color: rgb(255 128 0 / 30%); }
+.figma-bid-reference-highlight tbody tr:first-child td:is(:nth-child(1),:nth-child(2)) a,
+.figma-bid-reference-highlight tbody tr:nth-child(2) td:is(:nth-child(2),:nth-child(10)) a,
+.figma-bid-reference-highlight tbody tr:nth-child(3) td:first-child a { color: inherit; }
+
+.figma-bid-reference-highlight nav[aria-label="페이지네이션"] :is(button:not(:has(svg)),span) { color: rgb(255 128 0 / 30%); }

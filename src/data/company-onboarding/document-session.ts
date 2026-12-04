@@ -39,6 +39,22 @@ export const COMPANY_DOCUMENT_BROWSER_STATE_CHANGED_EVENT =
   "mate:company-document-browser-state-changed";
 
 type SessionStorage = Pick<Storage, "getItem" | "removeItem" | "setItem">;
+const fixtureSessions = new Map<string, Map<string, string>>();
+
+/** Explicit preview sessions must never read, overwrite, or remove a real pending upload. */
+function isolatedStorage(storage: SessionStorage): SessionStorage {
+  if (typeof window === "undefined" || !/^\/preview\/live(?:\/|$)/.test(window.location.pathname)) return storage;
+  if (storage !== window.sessionStorage) return storage;
+  const scope = new URLSearchParams(window.location.search).get("state") ?? "default";
+  let values = fixtureSessions.get(scope);
+  if (!values) { values = new Map(); fixtureSessions.set(scope, values); }
+  const memory = values;
+  return {
+    getItem: key => memory.get(key) ?? null,
+    setItem: (key, value) => { memory.set(key, value); },
+    removeItem: key => { memory.delete(key); },
+  };
+}
 
 /** 파일명을 포함한 멱등 metadata를 원문 없이 비교하기 위한 탭 로컬 digest다. */
 export async function digestCompanyDocumentMetadata(
@@ -80,7 +96,7 @@ export function saveCompanyDocumentBrowserState(
   storage: SessionStorage,
   state: CompanyDocumentBrowserState,
 ): void {
-  storage.setItem(STORAGE_KEY, JSON.stringify(state));
+  isolatedStorage(storage).setItem(STORAGE_KEY, JSON.stringify(state));
   notifyBrowserStateChanged(storage);
 }
 
@@ -88,25 +104,26 @@ export function loadCompanyDocumentBrowserState(
   storage: SessionStorage,
   currentAccountId: number,
 ): CompanyDocumentBrowserState | null {
-  const serialized = storage.getItem(STORAGE_KEY);
+  const isolated = isolatedStorage(storage);
+  const serialized = isolated.getItem(STORAGE_KEY);
   if (!serialized) return null;
   try {
     const value = JSON.parse(serialized) as Partial<CompanyDocumentBrowserState>;
     if (!isValidState(value) || value.ownerAccountId !== currentAccountId) {
-      storage.removeItem(STORAGE_KEY);
+      isolated.removeItem(STORAGE_KEY);
       notifyBrowserStateChanged(storage);
       return null;
     }
     return value;
   } catch {
-    storage.removeItem(STORAGE_KEY);
+    isolated.removeItem(STORAGE_KEY);
     notifyBrowserStateChanged(storage);
     return null;
   }
 }
 
 export function clearCompanyDocumentBrowserState(storage: SessionStorage): void {
-  storage.removeItem(STORAGE_KEY);
+  isolatedStorage(storage).removeItem(STORAGE_KEY);
   notifyBrowserStateChanged(storage);
 }
 

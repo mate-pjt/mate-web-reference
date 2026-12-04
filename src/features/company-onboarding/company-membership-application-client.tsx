@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, ButtonLink } from "@/components/ui/button";
-import { SearchInput } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { FigmaToast } from "@/components/ui/figma-page";
+import { TextInput } from "@/components/ui/input";
+import { showToast } from "@/components/ui/toast";
+import { useRouter } from "@/lib/fixture-aware-router";
 import type {
   CompanyMembershipApplicationContextResponse,
   CompanyMembershipCompanySummaryResponse,
@@ -24,7 +27,7 @@ import {
 import { CompanyMembershipApplicationForm } from "./company-membership-application-form";
 import { CompanyMembershipRequestStatus } from "./company-membership-request-status";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
-import { CompanySearchResults } from "./company-search-results";
+import { CompanySearchEmpty, CompanySearchResults } from "./company-search-results";
 
 const SEARCH_PAGE_SIZE = 5;
 
@@ -45,6 +48,7 @@ export function CompanyMembershipApplicationClient({
 }: {
   readonly accessToken: string;
 }) {
+  const router = useRouter();
   const searchSequenceRef = useRef(0);
   const [bootState, setBootState] = useState<BootState>("LOADING");
   const [currentRequest, setCurrentRequest] = useState<CompanyMembershipRequestResponse | null>(null);
@@ -61,11 +65,28 @@ export function CompanyMembershipApplicationClient({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [requestAccount, setRequestAccount] = useState<Pick<CompanyMembershipApplicationContextResponse, "accountName" | "googleVerifiedEmail"> | null>(null);
+  const [notice, setNotice] = useState("");
+  const requestedCompanyId = currentRequest?.company.companyId;
+  useEffect(() => {
+    if (!requestedCompanyId) return;
+    let active = true;
+    void getCompanyMembershipApplicationContext(accessToken, requestedCompanyId).then(value => {
+      if (active) setRequestAccount({ accountName: value.accountName, googleVerifiedEmail: value.googleVerifiedEmail });
+    }).catch(() => { if (active) setRequestAccount(null); });
+    return () => { active = false; };
+  }, [accessToken, requestedCompanyId]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const loadCurrentRequest = useCallback(async () => {
     setBootState("LOADING");
     try {
-      setCurrentRequest(await getMyCompanyMembershipRequest(accessToken));
+      const request = await getMyCompanyMembershipRequest(accessToken);
+      setCurrentRequest(request.status === "CANCELED" ? null : request);
       setBootState("READY");
     } catch (caught) {
       if (caught instanceof CompanyMembershipApiError && caught.status === 404) {
@@ -82,7 +103,9 @@ export function CompanyMembershipApplicationClient({
     void getMyCompanyMembershipRequest(accessToken)
       .then((request) => {
         if (!active) return;
-        setCurrentRequest(request);
+        // The query also returns the latest completed request. A canceled request
+        // must not insert an extra status screen when starting another application.
+        setCurrentRequest(request.status === "CANCELED" ? null : request);
         setBootState("READY");
       })
       .catch((caught) => {
@@ -152,6 +175,7 @@ export function CompanyMembershipApplicationClient({
     setSubmitError(null);
     try {
       setCurrentRequest(await createCompanyMembershipRequest(accessToken, command));
+      setNotice("관리자에게 통합 요청을 보냈어요!");
       setContext(null);
       setSearchPage(null);
     } catch (caught) {
@@ -172,6 +196,13 @@ export function CompanyMembershipApplicationClient({
         currentRequest.version,
       );
       setCurrentRequest(null);
+      setRequestAccount(null);
+      if (new URLSearchParams(window.location.search).get("entry") === "my") {
+        showToast("성공적으로 통합 요청을 취소했어요!", { duration: 5000 });
+        router.replace("/my");
+        return;
+      }
+      setNotice("성공적으로 통합 요청을 취소했어요!");
       setQueryInput("");
       setSubmittedQuery("");
       setSearchPage(null);
@@ -194,13 +225,14 @@ export function CompanyMembershipApplicationClient({
   }
   if (currentRequest) {
     return (
-      <CompanyMembershipRequestStatus
+      <><CompanyMembershipRequestStatus
+        account={requestAccount}
         cancelling={cancelling}
         error={cancelError}
         onCancel={() => void cancelApplication()}
         onStartAgain={() => setCurrentRequest(null)}
         request={currentRequest}
-      />
+      />{notice && <FigmaToast>{notice}</FigmaToast>}</>
     );
   }
   if (context) {
@@ -228,21 +260,22 @@ export function CompanyMembershipApplicationClient({
   }
 
   return (
-    <div>
-      <form className="flex gap-3" onSubmit={submitSearch}>
-        <SearchInput
+    <div data-membership-screen="search">
+      {notice && <FigmaToast>{notice}</FigmaToast>}
+      <form className="flex gap-2" onSubmit={submitSearch}>
+        <TextInput
           aria-label="회사명 또는 사업자등록번호"
-          className="h-12 flex-1"
+          className="h-12! min-w-0 flex-1 [&_input]:text-base [&_input]:font-medium"
+          clearable={false}
           onValueChange={(value) => {
             setQueryInput(value);
             setQueryError(null);
           }}
-          placeholder="회사명 또는 사업자등록번호"
+          placeholder="회사명 또는 사업자등록번호 10자리"
           value={queryInput}
-          variant="default"
         />
-        <Button disabled={searching} size="lg" type="submit">
-          {searching ? "검색 중..." : "검색"}
+        <Button className="h-12 w-[106px] shrink-0 rounded-xl text-base font-semibold" disabled={searching || !queryInput.trim()} size="lg" type="submit">
+          {searching ? "조회 중..." : "조회하기"}
         </Button>
       </form>
       {queryError ? <p className="mt-3 type-body-8 text-danger" role="alert">{queryError}</p> : null}
@@ -270,13 +303,7 @@ export function CompanyMembershipApplicationClient({
         />
       ) : null}
       {!searchPage && !searching && !searchError ? (
-        <div className="mt-8 rounded-2xl bg-grayscale-50 p-6 text-center">
-          <p className="type-body-2 text-grayscale-800">찾는 회사가 아직 Mate에 없나요?</p>
-          <p className="mt-2 type-body-8 text-grayscale-600">직접 신규 회사 등록을 시작할 수 있어요.</p>
-          <ButtonLink className="mt-5" href="/auth/company/register" size="lg">
-            회사 등록하기
-          </ButtonLink>
-        </div>
+        <CompanySearchEmpty />
       ) : null}
     </div>
   );
@@ -315,5 +342,6 @@ function availabilityMessage(
     GOOGLE_VERIFIED_EMAIL_REQUIRED: "Google 확인 이메일이 필요해요. 다시 로그인해 주세요.",
     ACTIVE_MEMBERSHIP_EXISTS: "이미 소속된 회사가 있어 새 소속을 신청할 수 없어요.",
     PENDING_REQUEST_EXISTS: "이미 승인 대기 중인 소속 신청이 있어요.",
-  }[availability];
+    PENDING_INVITATION_EXISTS: "이 회사에서 보낸 초대가 있어요. 초대 이메일을 확인해 주세요.",
+  }[availability] ?? "현재는 소속 신청을 진행할 수 없어요. 잠시 후 다시 확인해 주세요.";
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  deleteMyNotifications,
   getMyNotificationUnreadCount,
   getMyNotifications,
   markMyNotificationRead,
@@ -69,3 +70,14 @@ function notification(notificationId, readAt) {
     readAt,
   };
 }
+
+
+test("deletion client sends selected or account ALL body to the authenticated no-store endpoint", async () => {
+  const calls = [];
+  await withFetchMock(async (url, init) => { calls.push({ url, init }); return success({ deletedCount: 2, unreadCount: 3 }); }, async () => {
+    assert.deepEqual(await deleteMyNotifications("mate-token", { scope: "SELECTED", notificationIds: [11, 12] }), { deletedCount: 2, unreadCount: 3 });
+    await deleteMyNotifications("mate-token", { scope: "ALL" });
+  });
+  assert.deepEqual(calls.map(call => JSON.parse(call.init.body)), [{ scope: "SELECTED", notificationIds: [11, 12] }, { scope: "ALL" }]);
+  assert.ok(calls.every(({ url, init }) => new URL(url).pathname === "/api/v1/me/notification-deletions" && init.method === "POST" && init.cache === "no-store" && init.credentials === "include" && new Headers(init.headers).get("Content-Type") === "application/json" && new Headers(init.headers).get("Authorization") === "Bearer mate-token"));
+});

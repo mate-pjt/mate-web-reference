@@ -83,7 +83,7 @@ export const mockQnaItems = [
     },
   },
   {
-    question: "알림을 카카오톡이나 문자(SMS)로도 받아볼 수 있나요?",
+    question: " 알림을 카카오톡이나 문자(SMS)로도 받아볼 수 있나요?",
     answer: {
       paragraphs: [
         [

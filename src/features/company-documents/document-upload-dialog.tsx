@@ -1,0 +1,74 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { ActionButton } from "@/components/ui/reference-controls";
+import { RegistrationUpload } from "@/features/reference-preview/figma-company-steps";
+import { OnboardingButton } from "@/features/reference-preview/figma-onboarding-ui";
+import { CompanyOnboardingApiError } from "@/data/company-onboarding/client";
+import { formatCompanyDocumentSize } from "./company-document-presentation";
+
+export function DocumentUploadDialog({ onClose, onUpload, onRestart }: {
+  onRestart?: () => Promise<void>;
+  onClose: () => void;
+  onUpload: (file: File) => Promise<void>;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  const [invalidFile, setInvalidFile] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+
+  function select(next: File) {
+    if (lock.current) return;
+    if (!["application/pdf", "image/png", "image/jpeg"].includes(next.type)
+      || next.size > 10 * 1024 * 1024 || next.size === 0) {
+      setFile(null);
+      setInvalidFile(true);
+      return;
+    }
+    setFile(next);
+    setError("");
+  }
+
+  async function upload() {
+    if (!file || lock.current || onRestart) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await onUpload(file);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof CompanyOnboardingApiError && cause.code === "COMPANY_DOCUMENT_UPLOAD_FAILED"
+        ? "파일을 업로드하지 못했어요. 같은 파일로 다시 시도해 주세요."
+        : cause instanceof Error ? cause.message : "업로드하지 못했어요. 다시 시도해 주세요.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  if (invalidFile) return <ReferenceDialog variant="notice" icon="warning" title="올릴 수 없는 파일이에요!" onClose={() => setInvalidFile(false)}
+    footer={<><OnboardingButton secondary onClick={onClose}>닫기</OnboardingButton><OnboardingButton onClick={() => setInvalidFile(false)}>다시 업로드하기</OnboardingButton></>}>
+    사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 10MB 이하로 올려주세요!
+  </ReferenceDialog>;
+
+  return <ReferenceDialog title="" variant="form" wide onClose={() => { if (!lock.current) onClose(); }}
+    footer={<><OnboardingButton secondary disabled={busy} onClick={onClose}>닫기</OnboardingButton><OnboardingButton disabled={!file || busy || Boolean(onRestart)} onClick={() => void upload()}>{busy ? "업로드 중…" : "업로드하기"}</OnboardingButton></>}>
+    <RegistrationUpload dialog filename={file?.name ?? ""} fileSize={file ? formatCompanyDocumentSize(file.size).replace(" ", "") : ""} disabled={busy}
+      onFile={select} onRemove={() => { setFile(null); setError(""); }} />
+    {onRestart && <ActionButton className="mt-4" disabled={busy} tone="secondary" onClick={async () => {
+      if (lock.current) return;
+      lock.current = true;
+      setBusy(true);
+      try {
+        await onRestart();
+        setError("최신 문서 상태를 확인했어요. 선택한 파일로 업로드하기를 다시 눌러 주세요.");
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "문서 상태를 확인하지 못했어요.");
+      } finally { lock.current = false; setBusy(false); }
+    }}>상태 확인 후 새 업로드 시작</ActionButton>}
+    {error && <p role="alert" className="mt-4 text-danger">{error}</p>}
+  </ReferenceDialog>;
+}

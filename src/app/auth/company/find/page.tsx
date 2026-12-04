@@ -10,9 +10,7 @@ export default function FindCompanyPage() {
   return (
     <CompanyOnboardingShell
       backHref="/auth/company"
-      description="회사명이나 사업자등록번호로 이미 등록된 회사를 찾고 소속을 신청할 수 있어요."
-      title="소속된 회사를 찾아볼까요?"
-      wide
+      title={"이미 등록된 회사가 있다면\n통합 요청해볼까요?"}
     >
       <CompanyMembershipApplicationAccess />
     </CompanyOnboardingShell>
