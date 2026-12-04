@@ -210,3 +210,12 @@ test("bid-alert faults preserve failed rows and pages until the retry succeeds",
   assert.equal((await request(pages, "GET", `${endpoint}?category=GENERAL&page=1&size=20`)).status, 503);
   assert.equal((await request(pages, "GET", `${endpoint}?category=GENERAL&page=1&size=20`)).data.content.length, 4);
 });
+
+test("correction-round fixture keeps the backend contract for single and corrected notices", async () => {
+  const single = (await request(createBidsFixtureHandler("default"), "GET", "/api/v1/bid-notices/1/correction-rounds")).data;
+  assert.equal(single.items.length, 1);
+  assert.equal(single.items[0].current, true);
+  const corrected = detailMapper.mapBidNoticeCorrectionRoundListResponse((await request(createBidsFixtureHandler("corrected"), "GET", "/api/v1/bid-notices/36/correction-rounds")).data);
+  assert.deepEqual(corrected.items.map(item => [item.bidNoticeId, item.bidNtceOrd, item.current]), [[36, "002", true], [1, "001", false], [2, "000", false]]);
+  assert.equal((await request(createBidsFixtureHandler("corrected-section-error"), "GET", "/api/v1/bid-notices/1/correction-rounds")).status, 503);
+});
