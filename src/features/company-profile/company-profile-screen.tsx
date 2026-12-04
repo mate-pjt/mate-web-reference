@@ -52,11 +52,13 @@ export function profileDraft(data: ProfileScreenData): ProfileDraft {
     preference: data.preference,
   };
 }
-export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete }: {
+export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete }: {
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
   presentationLabels?: { refresh?: string; preferredAmount?: string; spacedCertifications?: boolean; certificationTitles?: Record<string, string> };
   canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
   banner?: "refresh" | "verify"; onEditRequest?: () => void; onPhoto?: (photo: string) => void;
+  /** 편집 화면에서 고른 프로필 사진을 서버에 올리고, 사진 옆에 보여 줄 결과 문장을 돌려준다. */
+  onUploadPhoto?: (file: File) => Promise<string>;
   onSave?: (draft: ProfileDraft) => Promise<void>; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
   onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
   updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
@@ -73,13 +75,13 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   // The representative is selected by the server. Never add unrelated industry amounts together.
   const representative = assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
   const pending = data.proposals.filter(p => p.items.some(i => i.status === "PENDING"));
-  if (view === "edit") return <ProfileEditor data={data} busy={busy} preview={preview} message={message} onSave={onSave} onSearchIndustries={onSearchIndustries} />;
+  if (view === "edit") return <ProfileEditor data={data} busy={busy} preview={preview} message={message} onSave={onSave} onSearchIndustries={onSearchIndustries} onUploadPhoto={onUploadPhoto} />;
   return <>
     {view === "dashboard" ? <div className="mb-8 [&_h1]:leading-[45px] [&_header>p]:leading-[25px]"><FigmaPageHeading title={<>{basic.companyName} 사장님!<br />메이트에 오신 것을 환영해요!</>} description="우리 회사에 딱! 맞는 공고와 실시간 알림을 받아보세요." /></div> : <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>}
     {banner && <Link href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 text-lg font-bold leading-[25px] text-white"><Image loading="eager" src={`/icon/24dp/${banner === "verify" ? "documents" : "important"}.svg`} width={32} height={32} alt="" /><span>{banner === "verify" ? "사업자등록증을 첨부하여 인증받으면, 우리 회사 맞춤 입찰공고를 실시간으로 받을 수 있어요!" : "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해보세요!"}</span><span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc]">{banner === "verify" ? "첨부하러가기" : "최신 정보 불러오기"}<RightArrowIcon className="size-4" /></span></Link>}
     <div className={`flex flex-wrap items-center justify-between gap-5 ${view === "dashboard" ? "px-2" : ""}`}>
 
-      <CompanyIdentity profile={basic} photo={data.presentation?.photo} detail={view === "detail"} onPhoto={onPhoto} />
+      <CompanyIdentity profile={basic} photo={data.presentation?.photo ?? basic.profilePhotoUrl} detail={view === "detail"} onPhoto={onPhoto} />
       <div className="flex flex-wrap gap-2">
         {view === "dashboard" ? <><Link href={`${prefix}/my/documents`} className="rounded-lg bg-primary-100 px-4 py-2 text-base font-semibold leading-[22px] text-primary-400">서류함</Link><Link href={`${prefix}/my/company`} className="rounded-lg bg-primary-400 px-4 py-2 text-base font-semibold leading-[22px] text-white">회사 정보 관리</Link></> : <>
           {canEdit ? <button disabled={busy} className="h-12 rounded-xl bg-primary-100 px-[18px] text-base font-semibold text-primary-400 disabled:opacity-50" onClick={() => onEditRequest ? onEditRequest() : setEditConfirmationOpen(true)}>직접 편집</button> : null}
@@ -87,7 +89,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
         </>}
       </div>
     </div>
-    {view === "detail" && !preview && !onPhoto ? <p className="mt-3 text-sm text-grayscale-500">회사 프로필 사진 변경은 준비 중이에요.</p> : null}
+    {view === "detail" && !preview && !onPhoto ? <p className="mt-3 text-sm text-grayscale-500">프로필 사진은 직접 편집에서 바꿀 수 있어요.</p> : null}
     {message ? <p role="status" className="mt-5 rounded-lg bg-primary-100 p-4 text-sm text-grayscale-700">{message}</p> : null}
     {pending.length && canReview ? <button className="mt-6 flex w-full items-center justify-between rounded-xl bg-primary-100 p-4 text-left text-sm text-primary-500" onClick={() => setUpdatesOpen(true)}>새로 확인된 회사 정보가 있어요. 업데이트할 정보를 선택해 주세요.<span className="flex items-center gap-1">확인하기<RightArrowIcon className="size-4" /></span></button> : null}
     <dl className="mt-5 grid grid-cols-2 gap-4 p-6 md:grid-cols-3">
@@ -111,9 +113,10 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   </>;
 }
 
-function CompanyIdentity({ profile, photo, detail = false, onPhoto }: { profile: CompanyBasicProfileResponse; photo?: string | null; detail?: boolean; onPhoto?: (photo: string) => void }) {
+/** onPhotoFile이 있으면 고른 파일을 서버 업로드로 넘기고, 없고 onPhoto만 있으면(미리보기) 화면 안에서만 바꾼다. */
+function CompanyIdentity({ profile, photo, detail = false, onPhoto, onPhotoFile, photoBusy = false }: { profile: CompanyBasicProfileResponse; photo?: string | null; detail?: boolean; onPhoto?: (photo: string) => void; onPhotoFile?: (file: File) => void; photoBusy?: boolean }) {
   const verified = profile.verificationStatus === "VERIFIED";
-  return <div className={`flex items-center ${detail ? "gap-6" : "gap-5"}`}><div className={`grid size-20 shrink-0 place-items-center rounded-full ${verified ? "bg-grayscale-50" : "bg-grayscale-300"}`}>{photo ? <div role="img" aria-label="회사 프로필" className="size-20 rounded-full bg-cover bg-center" style={{ backgroundImage: `url(${photo})` }} /> : <Image unoptimized loading="eager" src={verified ? "/icon/24dp/ceo.svg" : "/icon/figma/company-unverified.png"} width={verified ? 60 : 80} height={verified ? 60 : 80} alt="회사 프로필" />}</div><div><div className={`flex gap-2 ${detail ? "items-center" : "flex-col items-start"}`}><h2 className="text-2xl font-bold leading-[34px] text-grayscale-900">{profile.companyName}</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold leading-5 ${verified ? "bg-[#eeffeb] text-[#24c304]" : "bg-grayscale-50 text-grayscale-800"}`}>{verified ? "인증" : "인증필요"}</span></div>{detail && <div className="mt-2 flex items-center gap-2">{onPhoto ? <label className="flex h-8 w-32 cursor-pointer items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium text-grayscale-800">프로필 사진 업로드<input aria-label="회사 프로필 사진" type="file" accept="image/png,image/jpeg" className="sr-only" onChange={e => { const file = e.target.files?.[0]; if (!file || !["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024) return; const reader = new FileReader(); reader.onload = () => onPhoto?.(String(reader.result)); reader.readAsDataURL(file); }} /></label> : <button type="button" disabled title="사진 저장 기능은 준비 중이에요." className="flex h-8 w-32 items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium text-grayscale-500">프로필 사진 업로드</button>}<span className="text-sm font-medium text-grayscale-500">JPG, PNG 파일 (최대 5MB)</span></div>}</div></div>;
+  return <div className={`flex items-center ${detail ? "gap-6" : "gap-5"}`}><div className={`grid size-20 shrink-0 place-items-center rounded-full ${verified ? "bg-grayscale-50" : "bg-grayscale-300"}`}>{photo ? <div role="img" aria-label="회사 프로필" className="size-20 rounded-full bg-cover bg-center" style={{ backgroundImage: `url("${photo}")` }} /> : <Image unoptimized loading="eager" src={verified ? "/icon/24dp/ceo.svg" : "/icon/figma/company-unverified.png"} width={verified ? 60 : 80} height={verified ? 60 : 80} alt="회사 프로필" />}</div><div><div className={`flex gap-2 ${detail ? "items-center" : "flex-col items-start"}`}><h2 className="text-2xl font-bold leading-[34px] text-grayscale-900">{profile.companyName}</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold leading-5 ${verified ? "bg-[#eeffeb] text-[#24c304]" : "bg-grayscale-50 text-grayscale-800"}`}>{verified ? "인증" : "인증필요"}</span></div>{detail && <div className="mt-2 flex items-center gap-2">{onPhoto || onPhotoFile ? <label className={`flex h-8 w-32 items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium ${photoBusy ? "cursor-wait text-grayscale-500" : "cursor-pointer text-grayscale-800"}`}>{photoBusy ? "사진 올리는 중…" : "프로필 사진 업로드"}<input aria-label="회사 프로필 사진" type="file" accept="image/png,image/jpeg" className="sr-only" disabled={photoBusy} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file && onPhotoFile) { onPhotoFile(file); return; } if (!file || !["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024) return; const reader = new FileReader(); reader.onload = () => onPhoto?.(String(reader.result)); reader.readAsDataURL(file); }} /></label> : <button type="button" disabled title="사진 저장 기능은 준비 중이에요." className="flex h-8 w-32 items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium text-grayscale-500">프로필 사진 업로드</button>}<span className="text-sm font-medium text-grayscale-500">JPG, PNG 파일 (최대 5MB)</span></div>}</div></div>;
 }
 function Info({ label, value }: { label: string; value: string | null | undefined }) {
   return <div><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 text-base font-semibold leading-[22px]">{value || "아직 등록되지 않았어요"}</dd></div>;
@@ -123,10 +126,11 @@ function Metric({ icon, title, value, tall = false, amount = false }: { icon: st
   return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}</div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">{eokValue ? <span className="inline-flex gap-0.5"><span>{eokValue[1]}</span><span>{eokValue[2]}</span></span> : value}</p></div>;
 }
 
-function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries }: { data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onSave?: (draft: ProfileDraft) => Promise<void>; onSearchIndustries?: IndustrySearch }) {
+function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto }: { data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onSave?: (draft: ProfileDraft) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string> }) {
   const [basicInformation, setBasicInformation] = useState(() => basicInformationDraft(data.basic));
   const [draft, setDraft] = useState(() => { const d = profileDraft(data); return preview ? { ...d, telephoneNumber: "042-365-3371", assessments: Object.fromEntries(Object.entries(d.assessments).map(([id, a]) => [id, { ...a, amountKrw: "120000000" }])) } : d; });
   const [photo, setPhoto] = useState<string | null>(data.presentation?.photo ?? null);
+  const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [city, setCity] = useState(data.presentation?.address?.split(" ")[0] ?? "대전광역시"), [district, setDistrict] = useState(data.presentation?.address?.split(" ")[1] ?? "대덕구");
   const [year, setYear] = useState(data.presentation?.year ?? String(data.basic.establishedYear ?? ""));
   const [month, setMonth] = useState(data.presentation?.month ?? "");
@@ -138,8 +142,11 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const assessmentEntries = Object.entries(draft.assessments);
   return <form className="text-grayscale-800 [&_input]:text-base [&_input]:font-medium" onSubmit={async e => { e.preventDefault(); await onSave?.({ ...draft, presentation: { photo, industries, address: `${city} ${district}`, year, month }, basicInformation: preview ? undefined : basicInformation }); if (localChanged && !preview) setLocalNotice("사진·주력업종·주소·설립일 변경은 이 화면에서만 적용돼요. 해당 항목의 서버 저장 기능은 준비 중이에요."); }}>
     <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>
-    {!preview && <p className="mb-5 rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">프로필 사진의 직접 변경은 아직 지원하지 않아요. 주력업종·주소·개업일·전화번호·실적·인증·희망 금액을 저장할 수 있어요.</p>}
-    <CompanyIdentity profile={data.basic} photo={photo} detail onPhoto={preview ? next => { setPhoto(next); setLocalChanged(true); } : undefined} />
+    {!preview && <p className="mb-5 rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">프로필 사진은 고르는 즉시 저장돼요. 주력업종·주소·개업일·전화번호·실적·인증·희망 금액은 저장하기를 눌러 저장해요.</p>}
+    <CompanyIdentity profile={data.basic} photo={preview ? photo : data.basic.profilePhotoUrl ?? null} detail photoBusy={photoBusy}
+      onPhoto={preview ? next => { setPhoto(next); setLocalChanged(true); } : undefined}
+      onPhotoFile={!preview && onUploadPhoto ? file => { setPhotoBusy(true); setPhotoMessage(""); void onUploadPhoto(file).then(setPhotoMessage).finally(() => setPhotoBusy(false)); } : undefined} />
+    {photoMessage ? <p role="status" aria-label="프로필 사진 상태" className="mt-3 text-sm font-medium text-grayscale-700">{photoMessage}</p> : null}
     <div className="mt-6 space-y-4">
       <EditorField label="회사명"><input className={fieldClass} value={preview ? "파인엠이이에스" : data.basic.companyName.replace("(주)", "")} disabled /></EditorField>
       <EditorField label="사업자등록번호"><input className={fieldClass} value={formatBusinessNumber(data.basic.businessNumber)} disabled /></EditorField>
