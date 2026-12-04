@@ -66,7 +66,10 @@ function CorrectionRoundDialog({ items, returnTo, onClose }: { readonly items: r
         <button className="bg-grayscale-50 text-grayscale-600" onClick={onClose} type="button">닫기</button>
         <ActionButton
           disabled={selected === current}
-          onClick={() => router.push(`/bids/${selected}?${new URLSearchParams({ returnTo }).toString()}`)}
+          onClick={() => {
+            onClose();
+            router.push(`/bids/${selected}?${new URLSearchParams({ returnTo }).toString()}`);
+          }}
         >
           입찰공고 확인하기
         </ActionButton>
