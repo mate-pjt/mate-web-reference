@@ -92,3 +92,13 @@ test("already verified registration errors move both document handlers to the jo
   assert.equal(source.match(/caught\.code === "COMPANY_ALREADY_VERIFIED"/g)?.length, 2);
   assert.equal(source.match(/setPhase\("already-verified"\)/g)?.length, 2);
 });
+
+test("등록 요청에 함께 보낸 직접 입력 값이 거절되면 회사를 등록하지 않았다고 안내한다", () => {
+  for (const [status, code, expected] of [
+    [404, "COMPANY_PROFILE_MANUAL_INDUSTRY_NOT_FOUND", /업종을 찾지 못해 회사를 등록하지 않았어요/],
+    [400, "COMPANY_PROFILE_MANUAL_INVALID_CAPABILITY", /시공능력평가 값이 올바르지 않아/],
+    [409, "COMPANY_PROFILE_MANUAL_CAPABILITY_DUPLICATE", /이미 있어 회사를 등록하지 않았어요/],
+  ]) {
+    assert.match(getCompanyRegistrationErrorMessage(new CompanyOnboardingApiError(status, code)), expected);
+  }
+});

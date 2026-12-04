@@ -52,7 +52,7 @@ import {
 } from "./company-registration-flow";
 import { CompanyRegistrationComplete } from "./company-registration-complete";
 import { RegistrationManualSave } from "./company-manual-performance";
-import type { RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
+import { splitRegistrationManualProfile, type RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
 import { getCompanyRegistrationErrorMessage } from "./company-registration-error-message";
 
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -350,7 +350,9 @@ export function CompanyDocumentRegistrationClient({
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
-    setManualPerformance(selection.manualPerformance ?? null);
+    // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것과 충돌 선택 등록은 등록 뒤 따로 저장한다.
+    const { manualProfile, afterRegistration } = splitRegistrationManualProfile(selection.manualPerformance ?? null, proposal.companyProfile, { conflictChosen: Boolean(selection.conflictChoice) });
+    setManualPerformance(afterRegistration);
     const {
       businessNumberCorrectionChoice,
       conflictChoice,
@@ -381,6 +383,7 @@ export function CompanyDocumentRegistrationClient({
         ...(positionName ? { positionName } : {}),
         ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
         ...(conflictChoice ? { conflictChoice } : {}),
+        ...(manualProfile ? { manualProfile } : {}),
       };
       const payload = JSON.stringify(request);
       const previousAttempt = registrationAttemptRef.current;

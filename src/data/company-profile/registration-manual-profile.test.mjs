@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { saveRegistrationManualProfile } from "./registration-manual-profile.ts";
+import { saveRegistrationManualProfile, splitRegistrationManualProfile } from "./registration-manual-profile.ts";
 
 const draft = { amountKrw: "4200000000", assessmentYear: 2025, representativeLicense: true, primaryIndustryCode: "4991", certifications: { WOMEN_OWNED: true, DISABLED_OWNED: null } };
 function server(t, { failCertificate = false, ambiguous = false, empty = false } = {}) {
@@ -93,4 +93,33 @@ test("actual empty response without a backend industry ID reports capability blo
   await assert.rejects(saveRegistrationManualProfile("test-token", 42, draft), /업종/);
   assert.equal(calls.filter(c => c.method === "POST").length, 0);
   assert.equal(calls.filter(c => c.path.endsWith("WOMEN_OWNED") && c.method === "PATCH").length, 1);
+});
+
+const unknownFact = { status: "UNKNOWN", source: null, sourceSnapshotDate: null };
+const lookupFailed = { capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null }, certifications: { WOMEN_OWNED: unknownFact, DISABLED_OWNED: unknownFact, SOCIAL_ENTERPRISE: unknownFact } };
+const lookupFound = { ...lookupFailed, capability: { ...lookupFailed.capability, amountKrw: "3400000000", source: "G2B" } };
+const resolvedIndustry = { industryId: 8, code: "4991", name: "지붕판금" };
+
+test("조회가 비어 직접 입력한 평가액과 바뀐 인증만 등록 요청에 싣고 등록 뒤 저장할 값은 남기지 않는다", () => {
+  const split = splitRegistrationManualProfile({ ...draft, amountKrw: "004200000000", resolvedIndustry, certifications: { WOMEN_OWNED: true, DISABLED_OWNED: null, SOCIAL_ENTERPRISE: false } }, lookupFailed);
+  assert.deepEqual(split.manualProfile, {
+    constructionCapability: { industryId: 8, assessmentSubjectName: "지붕판금", amountKrw: "4200000000", assessmentYear: 2025, representativeLicense: true },
+    publicCertifications: { WOMEN_OWNED: true, SOCIAL_ENTERPRISE: false },
+  });
+  assert.equal(split.afterRegistration, null);
+});
+test("조회된 평가액을 고친 값과 같은 번호 충돌 등록은 등록 요청에 싣지 않고 등록 뒤 별도 API로 남긴다", () => {
+  const edited = { ...draft, resolvedIndustry };
+  assert.deepEqual(splitRegistrationManualProfile(edited, lookupFound), { afterRegistration: edited });
+  assert.deepEqual(splitRegistrationManualProfile(edited, lookupFailed, { conflictChosen: true }), { afterRegistration: edited });
+  assert.deepEqual(splitRegistrationManualProfile(null, lookupFailed), { afterRegistration: null });
+});
+test("업종 ID를 모르는 평가액은 등록 뒤 저장 경로에 남기고 인증만 등록 요청에 싣는다", () => {
+  const split = splitRegistrationManualProfile({ ...draft, resolvedIndustry: null }, lookupFailed);
+  assert.deepEqual(split.manualProfile, { publicCertifications: { WOMEN_OWNED: true } });
+  assert.deepEqual(split.afterRegistration, { ...draft, resolvedIndustry: null, certifications: {} });
+});
+test("조회 값과 같은 인증만 있고 평가액이 없으면 등록 요청에 수기 블록을 넣지 않는다", () => {
+  const split = splitRegistrationManualProfile({ ...draft, amountKrw: "", certifications: { WOMEN_OWNED: null, DISABLED_OWNED: null } }, lookupFailed);
+  assert.deepEqual(split, { afterRegistration: null });
 });

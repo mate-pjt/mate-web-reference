@@ -183,11 +183,29 @@ export type CurrentCompanyRegistrationRequest = {
   readonly primaryIndustryCode: string;
   readonly conflictChoice?: CompanyRegistrationConflictChoice;
   readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
+  readonly manualProfile?: CompanyRegistrationManualProfileRequest;
 } & CompanyRegistrationSelection;
 
 export type UnverifiedCompanyRegistrationRequest = {
   readonly connectionId: string;
+  readonly manualProfile?: CompanyRegistrationManualProfileRequest;
 } & CompanyRegistrationSelection;
+
+/**
+ * 공개 실적 조회가 비어 직접 입력한 값이다. 회사 등록 요청에 함께 보내면 서버가 회사 생성과 같은 transaction에서 저장한다.
+ * 하나라도 저장하지 못하면 회사도 만들어지지 않는다(400 값 오류, 404 업종 없음, 409 중복).
+ */
+export type CompanyRegistrationManualProfileRequest = {
+  readonly constructionCapability?: {
+    readonly industryId: number;
+    readonly assessmentSubjectName: string;
+    readonly amountKrw: string;
+    readonly assessmentYear: number | null;
+    readonly representativeLicense: boolean | null;
+  };
+  /** true=YES, false=NO, null=UNKNOWN. 넣은 종류만 저장한다. */
+  readonly publicCertifications?: Partial<Record<CompanyCertificationType, boolean | null>>;
+};
 
 export type CompanyRegistrationResult = {
   readonly companyId: number;
