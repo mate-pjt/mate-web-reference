@@ -29,6 +29,8 @@ export type CompanyMergeCaseResponse = {
   readonly proposalResponse?: { readonly decision: "ACCEPT" | "DECLINE"; readonly respondedAt: string; readonly reason: string | null } | null;
   readonly reviewOpening?: { readonly openedAt: string; readonly origin: "SOURCE_REQUEST" | "SOURCE_ACCEPTED" | "TARGET_PROPOSAL_TIMEOUT" | "IN_PLACE_REGISTRATION" | "ADMIN_REVIEW_REQUIRED" } | null;
   readonly rejectionOrigin?: "SOURCE_PROPOSAL_DECLINED" | "TARGET_REVIEW_REJECTED" | null;
+  /** 인증 회사 검토자가 통합 요청 전체를 거절한 사유. 원본 회사 조회이고 TARGET_REVIEW_REJECTED일 때만 값이 온다. */
+  readonly rejectionReason?: string | null;
   readonly requestMessage: string | null;
   readonly manualSettingsDecision: CompanyMergeManualSettingsDecision;
   readonly decisionDueAt: string | null;

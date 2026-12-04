@@ -69,12 +69,18 @@ export function CompanyMergeSourceStatus({
             : "확인이 끝날 때까지 기존 회사는 정리되지 않습니다."}
         />
       ) : mergeCase.status === "REJECTED" ? (
-        <StateCard
-          title={mergeCase.rejectionOrigin === "SOURCE_PROPOSAL_DECLINED" ? "회사 합치기 제안을 거절했어요" : "회사 합치기 요청이 거절됐어요"}
-          description={mergeCase.appealDueAt
-            ? `${formatDateTime(mergeCase.appealDueAt)}까지 이의제기할 수 있습니다. 거절 후 3일 내 접수하면 정리가 보류되고 운영자가 심사하며, 이의제기가 없으면 정리가 진행됩니다.`
-            : "이의제기 가능 기한이 끝나면 기존 회사 정리가 시작됩니다."}
-        />
+        <>
+          <StateCard
+            title={mergeCase.rejectionOrigin === "SOURCE_PROPOSAL_DECLINED" ? "회사 합치기 제안을 거절했어요" : "회사 합치기 요청이 거절됐어요"}
+            description={mergeCase.appealDueAt
+              ? `${formatDateTime(mergeCase.appealDueAt)}까지 이의제기할 수 있습니다. 거절 후 3일 내 접수하면 정리가 보류되고 운영자가 심사하며, 이의제기가 없으면 정리가 진행됩니다.`
+              : "이의제기 가능 기한이 끝나면 기존 회사 정리가 시작됩니다."}
+          />
+          {/* GET /api/v1/companies/{companyId}/merge-cases/{caseId} 응답의 rejectionReason. 검토자 거절(TARGET_REVIEW_REJECTED)일 때만 표시한다. */}
+          {mergeCase.rejectionOrigin === "TARGET_REVIEW_REJECTED" && mergeCase.rejectionReason ? (
+            <Information label={`${mergeCase.verifiedCompanyName}의 거절 사유`} value={mergeCase.rejectionReason} />
+          ) : null}
+        </>
       ) : isCompanyMergeReviewOpen(mergeCase) ? (
         <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
           <div className="flex items-center justify-between gap-4">

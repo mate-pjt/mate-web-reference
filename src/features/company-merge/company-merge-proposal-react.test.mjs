@@ -153,6 +153,20 @@ test("source decline displays reason and appeal hold without claiming target rej
   });
 });
 
+test("target reviewer rejection shows its reason to the source company only for TARGET_REVIEW_REJECTED", async () => {
+  const rejected = { ...pendingCase, status: "REJECTED", rejectionOrigin: "TARGET_REVIEW_REJECTED", rejectionReason: "구성원 명단 확인 불가", appealDueAt: "2026-09-11T00:00:00Z", actions: { canRequest: false, canAppeal: true, canSubmitInquiry: null } };
+  await mount(SourceStatus, { mergeCase: rejected, operation: null }, async () => {
+    assert.match(document.body.textContent, /회사 합치기 요청이 거절됐어요/);
+    assert.match(document.body.textContent, /거절 사유구성원 명단 확인 불가/);
+  });
+  await mount(SourceStatus, { mergeCase: { ...rejected, rejectionReason: null }, operation: null }, async () => {
+    assert.doesNotMatch(document.body.textContent, /거절 사유/);
+  });
+  await mount(SourceStatus, { mergeCase: { ...rejected, rejectionOrigin: "SOURCE_PROPOSAL_DECLINED" }, operation: null }, async () => {
+    assert.doesNotMatch(document.body.textContent, /구성원 명단 확인 불가/);
+  });
+});
+
 test("explicit external reuse mode never promises existing company or member retention", async () => {
   for (const [reuseMode, expected] of [["PROPOSE_MERGE", /기존 회사에 합치기 제안/], ["VERIFY_CURRENT_COMPANY", /회사 ID와 기존 구성원을 유지/], [undefined, /기존 회사를 이어서 사용/]]) {
     await mount(ChoiceStep, { conflict: { reuseMode, existingCompanyName: "회사", allowedChoices: ["REUSE_EXISTING"] } }, async () => {
