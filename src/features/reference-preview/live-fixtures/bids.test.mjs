@@ -211,6 +211,21 @@ test("bid-alert faults preserve failed rows and pages until the retry succeeds",
   assert.equal((await request(pages, "GET", `${endpoint}?category=GENERAL&page=1&size=20`)).data.content.length, 4);
 });
 
+test("bulk alert release fixture follows the backend contract and keeps rows when the first request fails", async () => {
+  const endpoint = "/api/v1/me/bid-notice-alert-releases";
+  const handler = createBidsFixtureHandler("bid-alerts-default");
+  const selected = await request(handler, "POST", endpoint, { scope: "SELECTED", bidNoticeIds: [1, 2, 99] });
+  assert.equal(selected.data.releasedCount, 2); assert.equal(selected.data.counts.total, 4);
+  assert.equal((await request(handler, "POST", endpoint, { scope: "SELECTED", bidNoticeIds: Array.from({ length: 1001 }, (_, i) => i + 1) })).status, 400);
+  assert.equal((await request(handler, "POST", endpoint, { scope: "ALL", bidNoticeIds: [1] })).status, 400);
+  const all = await request(handler, "POST", endpoint, { scope: "ALL" });
+  assert.equal(all.data.releasedCount, 4); assert.equal(all.data.counts.total, 0);
+  const failing = createBidsFixtureHandler("bid-alerts-release-error");
+  assert.equal((await request(failing, "POST", endpoint, { scope: "ALL" })).status, 503);
+  assert.equal((await request(failing, "GET", "/api/v1/me/bid-notice-alerts?category=GENERAL")).data.counts.total, 6);
+  assert.equal((await request(failing, "POST", endpoint, { scope: "ALL" })).data.releasedCount, 6);
+});
+
 test("correction-round fixture keeps the backend contract for single and corrected notices", async () => {
   const single = (await request(createBidsFixtureHandler("default"), "GET", "/api/v1/bid-notices/1/correction-rounds")).data;
   assert.equal(single.items.length, 1);
