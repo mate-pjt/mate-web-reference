@@ -51,9 +51,10 @@ export default function RootLayout({
       className={pretendard.variable}
     >
       <body className="flex min-h-dvh flex-col bg-background text-foreground antialiased">
+        {/* 로그인 정보를 쓰지 않으므로 인증 범위가 바뀌어도 다시 마운트되지 않게 인증 제공자 밖에 둔다. */}
+        <AppVersionNotice />
         <AuthSessionProvider>
           <NotificationRealtimeProvider>
-            <AppVersionNotice />
             <SiteHeader />
             <main className="flex min-h-0 flex-1 flex-col">{children}</main>
             <ToastViewport />

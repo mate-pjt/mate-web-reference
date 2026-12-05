@@ -1,4 +1,5 @@
 import type { CommonResponse } from "../auth/api-types.ts";
+import { previewAwareFetch } from "../reference-preview/live-transport.ts";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
 const VERSION_FORMAT = /^[0-9]{1,9}(\.[0-9]{1,9}){0,2}$/;
@@ -56,7 +57,7 @@ function versionOrNull(value: unknown): string | null {
  */
 export async function getWebAppVersion(): Promise<WebAppVersion> {
   const baseUrl = (process.env.NEXT_PUBLIC_MATE_API_BASE_URL ?? DEFAULT_API_BASE_URL).replace(/\/$/, "");
-  const response = await fetch(`${baseUrl}/api/v1/app-versions/web`, { cache: "no-store", headers: { Accept: "application/json" } });
+  const response = await previewAwareFetch(`${baseUrl}/api/v1/app-versions/web`, { cache: "no-store", headers: { Accept: "application/json" } });
   const body = (await response.json()) as CommonResponse<Record<string, unknown>>;
   if (!response.ok || !body.isSuccess || !body.data) throw new Error(body.code ?? `APP_VERSION_HTTP_${response.status}`);
   return { latestVersion: versionOrNull(body.data.latestVersion), minimumVersion: versionOrNull(body.data.minimumVersion) };
