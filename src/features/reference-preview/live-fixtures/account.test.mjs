@@ -70,3 +70,12 @@ test("signup fixture exercises stale agreement recovery and rejects a consumed f
   assert.equal((await request(handler, "POST", submitPath, profile)).status, 410);
   assert.equal((await request(handler, "GET", currentPath)).status, 410);
 });
+
+test("account fixtures answer the night alert setting with the real GET/PATCH contract", async () => {
+  const handler = createAccountFixtureHandler("default");
+  const path = "/api/v1/me/notification-settings";
+  assert.equal((await request(handler, "GET", path)).data.nightAlertsEnabled, false);
+  assert.equal((await request(handler, "PATCH", path, { nightAlertsEnabled: "yes" })).code, "C001");
+  assert.equal((await request(handler, "PATCH", path, { nightAlertsEnabled: true })).data.nightAlertsEnabled, true);
+  assert.equal((await request(handler, "GET", path)).data.nightAlertsEnabled, true);
+});
