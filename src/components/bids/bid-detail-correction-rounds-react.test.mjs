@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test, { before, after } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { createServer } from "vite";
+
+let dom, vite, CorrectionRounds, correctionRoundLabel;
+const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const mocks = {
+  "@/lib/fixture-aware-router": 'export function useRouter(){return {push(href){globalThis.__roundTest.pushed.push(href);},replace(){},refresh(){},back(){}};}',
+  "@/components/ui/figma-image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
+  "@/components/icons": 'export function RightArrowIcon(){return null;}',
+  "@/components/ui/reference-controls": 'import React from "react"; export function ActionButton({children,tone,...p}){return React.createElement("button",p,children);}',
+  "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog"},title,children,footer);}',
+  "@/data/bids/detail-reader": 'export function loadBidNoticeCorrectionRounds(...args){return globalThis.__roundTest.load(...args);}',
+};
+const sectionsMocks = ["./bid-detail-money", "./bid-collection-status", "./bid-result-panel", "@/components/ui/file-download-link", "@/components/ui/file-preview", "./bid-office-preview", "@/components/ui/pagination", "@/components/ui/fixture-link"];
+for (const name of sectionsMocks) mocks[name] = "export default function Stub(){return null;} export const BidMoneyAmount=Stub, BidCollectionStatus=Stub, collectionStatusText=()=>null, BidResultPanel=Stub, FileDownloadLink=Stub, FilePreview=Stub, BidOfficePreview=Stub, Pagination=Stub;";
+mocks["@/components/icons"] += " export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;}";
+
+before(async () => {
+  dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/bids/12" });
+  Object.defineProperties(globalThis, { window: { configurable: true, value: dom.window }, document: { configurable: true, value: dom.window.document }, HTMLElement: { configurable: true, value: dom.window.HTMLElement }, MouseEvent: { configurable: true, value: dom.window.MouseEvent }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true } });
+  const virtual = id => "virtual:round-test:" + id;
+  vite = await createServer({ root: rootPath, appType: "custom", logLevel: "silent", resolve: { alias: [...Object.keys(mocks).map(find => ({ find, replacement: virtual(find) })), { find: "@", replacement: path.join(rootPath, "src") }] }, server: { middlewareMode: true }, plugins: [{ name: "round-tests", enforce: "pre", resolveId(id) { if (id.startsWith("virtual:round-test:")) return "\0" + id; }, load(id) { if (id.startsWith("\0virtual:round-test:")) return mocks[id.slice("\0virtual:round-test:".length)]; } }] });
+  ({ BidDetailCorrectionRounds: CorrectionRounds, correctionRoundLabel } = await vite.ssrLoadModule("/src/components/bids/bid-detail-correction-rounds.tsx"));
+});
+after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__roundTest; });
+
+const round = (bidNoticeId, bidNtceOrd, current, changedAt = null) => ({ bidNoticeId, bidNtceNo: "R26BK00000285", bidNtceOrd, noticeChangedAt: changedAt, changeReason: null, noticePublishedAt: "2026-08-10T09:00:00+09:00", current });
+async function mount(props) { const host = document.createElement("div"); document.body.replaceChildren(host); const root = createRoot(host); await act(async () => { root.render(React.createElement(CorrectionRounds, props)); }); return root; }
+async function settle(fn = () => {}) { await act(async () => { await fn(); await Promise.resolve(); }); }
+const button = text => { const found = [...document.querySelectorAll("button")].find(b => b.textContent === text); assert.ok(found, `button ${text}`); return found; };
+const click = element => settle(() => element.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+
+test("labels keep the leading-zero source order and treat 000 as the first notice", () => {
+  assert.equal(correctionRoundLabel("000"), "최초 입찰공고");
+  assert.equal(correctionRoundLabel("002"), "2차 정정 입찰공고");
+  assert.equal(correctionRoundLabel("A1"), "A1차 입찰공고");
+});
+
+test("several public rounds show the count and open another round's detail from the dialog", async () => {
+  globalThis.__roundTest = { pushed: [], load: async id => { assert.equal(id, 12); return { items: [round(12, "002", true, "2026-08-12T10:00:00+09:00"), round(11, "001", false, "2026-08-11T14:30:00+09:00"), round(10, "000", false)] }; } };
+  const root = await mount({ bidNoticeId: 12, returnTo: "/bids?view=ALL" });
+  try {
+    assert.match(document.body.textContent, /이 입찰공고, 2번이나 바뀌었어요!/);
+    await click(button("이전 공고 확인하기"));
+    const rows = [...document.querySelectorAll('[role="dialog"] label')].map(label => label.textContent);
+    assert.deepEqual(rows, ["2차 정정 입찰공고현재 보는 공고2026.08.12", "1차 정정 입찰공고2026.08.11", "최초 입찰공고2026.08.10"]);
+    assert.equal(button("입찰공고 확인하기").disabled, true);
+    await settle(() => document.querySelectorAll('input[type="radio"]')[2].click());
+    await click(button("입찰공고 확인하기"));
+    assert.deepEqual(globalThis.__roundTest.pushed, ["/bids/10?returnTo=%2Fbids%3Fview%3DALL"]);
+  } finally { await settle(() => root.unmount()); }
+});
+
+test("a single round renders nothing and a failure offers retry", async () => {
+  globalThis.__roundTest = { pushed: [], load: async () => ({ items: [round(12, "000", true)] }) };
+  let root = await mount({ bidNoticeId: 12, returnTo: "/bids" });
+  assert.equal(document.body.textContent, "");
+  await settle(() => root.unmount());
+
+  let failing = true;
+  globalThis.__roundTest = { pushed: [], load: async () => { if (failing) throw new Error("offline"); return { items: [round(12, "001", true), round(10, "000", false)] }; } };
+  root = await mount({ bidNoticeId: 12, returnTo: "/bids" });
+  try {
+    assert.match(document.body.textContent, /정정 이력을 불러오지 못했어요/);
+    failing = false;
+    await click(button("다시 시도"));
+    assert.match(document.body.textContent, /1번이나 바뀌었어요/);
+  } finally { await settle(() => root.unmount()); }
+});

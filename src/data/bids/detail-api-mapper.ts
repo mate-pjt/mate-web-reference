@@ -3,6 +3,7 @@ import type {
   BidAttachmentListApiResponse,
   BidBaseAmountSectionApiResponse,
   BidConstructionCapabilityApiResponse,
+  BidNoticeCorrectionRoundListApiResponse,
   BidPurchaseItemSectionApiResponse,
   BidResultSectionApiResponse,
   PublicBidDetailApiResponse,
@@ -63,6 +64,17 @@ export function mapBidResultSectionResponse(input: unknown): BidResultSectionApi
   readArray(payload, "results");
   readArray(payload, "classificationStates");
   return payload as unknown as BidResultSectionApiResponse;
+}
+
+export function mapBidNoticeCorrectionRoundListResponse(input: unknown): BidNoticeCorrectionRoundListApiResponse {
+  const payload = readRecord(input, "bid notice correction rounds");
+  for (const item of readArray(payload, "items")) {
+    const round = readRecord(item, "bid notice correction round");
+    readPositiveInteger(round, "bidNoticeId");
+    if (typeof round.bidNtceOrd !== "string") throw new BidApiMappingError("bidNtceOrd must be a string");
+    if (typeof round.current !== "boolean") throw new BidApiMappingError("current must be a boolean");
+  }
+  return payload as unknown as BidNoticeCorrectionRoundListApiResponse;
 }
 
 export function mapRelatedBidNoticeResponse(input: unknown): RelatedBidNoticeApiResponse {
