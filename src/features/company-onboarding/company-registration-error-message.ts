@@ -19,6 +19,8 @@ export function getCompanyRegistrationErrorMessage(caught: unknown): string {
   if (caught.code === "CM005") {
     return "사업자등록증명을 관리할 권한이 없어요. 회사 관리자에게 권한을 요청한 뒤 다시 확인해 주세요.";
   }
+  const manualMessage = getManualProfileRegistrationErrorMessage(caught);
+  if (manualMessage) return manualMessage;
   if (caught.code && correctionErrorMessages[caught.code]) {
     return correctionErrorMessages[caught.code];
   }
@@ -32,4 +34,21 @@ export function getCompanyRegistrationErrorMessage(caught: unknown): string {
     return "사업자등록증명 확인 정보가 오래됐거나 등록 조건을 충족하지 못했어요.";
   }
   return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
+}
+
+const manualProfileErrorMessages: Readonly<Record<string, string>> = {
+  COMPANY_PROFILE_MANUAL_INVALID_CAPABILITY:
+    "직접 입력한 시공능력평가 값이 올바르지 않아 회사를 등록하지 않았어요. 이전 단계에서 입력값을 확인해 주세요.",
+  COMPANY_PROFILE_MANUAL_INVALID_CERTIFICATION:
+    "직접 입력한 인증 값이 올바르지 않아 회사를 등록하지 않았어요. 이전 단계에서 입력값을 확인해 주세요.",
+  COMPANY_PROFILE_MANUAL_INDUSTRY_NOT_FOUND:
+    "직접 입력한 실적의 업종을 찾지 못해 회사를 등록하지 않았어요. 이전 단계에서 업종을 다시 선택해 주세요.",
+  COMPANY_PROFILE_MANUAL_CAPABILITY_DUPLICATE:
+    "같은 업종의 시공능력평가가 이미 있어 회사를 등록하지 않았어요. 입력값을 확인해 주세요.",
+};
+
+/** 등록 요청에 함께 보낸 직접 입력 값이 거절되면 회사도 만들어지지 않았다는 안내를 돌려준다. 해당 오류가 아니면 null이다. */
+export function getManualProfileRegistrationErrorMessage(caught: unknown): string | null {
+  if (!(caught instanceof CompanyOnboardingApiError) || !caught.code) return null;
+  return manualProfileErrorMessages[caught.code] ?? null;
 }
