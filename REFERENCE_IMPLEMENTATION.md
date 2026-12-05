@@ -323,7 +323,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 | 05 서류함 | `/preview/my/documents` | `/my/documents`: 카드 목록, 상세/버전, 원본 보기·다운로드·교체·삭제 연결. 10월21일 실제 컴포넌트+목 응답의 PDF 저장·원본 해시 일치와 교체/삭제 실패 재시도 확인. 독립 신규 서류 추가와 문서명 변경은 미리보기만 저장. 실제 서버 저장소 E2E는 별도 미검증 |
 | 06 함께하는 팀원 | `/preview/my/team` | `/my/team`: 실제 팀원·초대·합류 신청·직급·권한 및 동의 요청 계약 유지. 미리보기에서 초대 대기/재전송/취소·팀원 편집·신청 승인/거절 제공 |
 | 07 나의 회사 통합 | `/preview/my/company-merge` | 기존 merge case API와 3단계 검토 유지. 실제 요청/대기·문의·검토창 보정. 승인/거절 실패 시 창과 입력을 유지하고 성공 후 닫음. 대표자→팀원 변경은 직급 선택 후 승인. 33개 관련 테스트 통과, 수정 후 브라우저 재촬영 대기. 요청 취소 API는 없음 |
-| 08 공고 알림 | `/preview/my/alerts` | `/my/alerts`: 분류별 목록, 개별 등록/해제, 선택 해제 연결. 전체 탭은 서버의 네 분류를 합쳐 중복 제거하며 부분 실패는 재조회. 미리보기 상세 알림과 목록은 같은 로컬 상태 사용 |
+| 08 공고 알림 | `/preview/my/alerts` | `/my/alerts`: 분류별 목록, 개별 등록/해제, 편집 모드의 선택 해제·전체 해제(일괄 해제 API 한 번). 전체 탭은 서버의 네 분류를 합쳐 중복 제거하고, 해제 뒤 배지는 응답 counts로 바로 바꾼다. 미리보기 상세 알림과 목록은 같은 로컬 상태 사용 |
 | 09 설정과 관리 | `/preview/my/settings` | `/my/settings/**`: 기존 수신 이메일 인증, 맞춤공고 이메일 GET/PATCH, 실제 로그아웃 연결. 계정 탈퇴·상세/야간 수신 설정·정책 예시는 미리보기 또는 명시적 미연결 안내 |
 | 10 알림 | `/preview/alarms` | `/alarms`: 실제 목록/읽음/미읽음 수/실시간 갱신 유지. 헤더 최근 알림 팝오버와 공고 알림 내부 이동 추가. 선택/계정 전체 삭제는 MAT-254 계약에 연결하고 격리 Backend 검증 완료. 공유 Backend 반영은 별도 |
 | 11 자주 묻는 질문 | `/qna` | 질문 펼치기, 알림 설정 이동, 의견 작성 모달. 의견 제출 API가 없어 외부 전송하지 않음 |
@@ -335,7 +335,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - 회사 정보: `GET /api/v1/companies/{companyId}`, `/construction-capability-assessments`, `/public-certifications`, `/bid-notice-preferences`, `/profile-change-proposals?page=0&size=2`(마지막 페이지까지 조회). 대표 실적은 응답의 `representativeAssessmentId`를 사용하며 여러 업종 실적을 합산하지 않는다.
 - 회사 편집: `PATCH /contact-information`, `PATCH /construction-capability-assessments/{assessmentId}`, `POST /construction-capability-assessments`, `PATCH /public-certifications/{type}`, `PATCH /bid-notice-preferences`. 실적과 인증은 최신 `expectedVersion`을 전송한다. 각 성공 응답의 version을 갱신하고 후속 실패는 부분 저장 사실을 표시한다. 409는 최신값 재조회 후 다시 확인하도록 안내한다.
 - 최신 정보: `POST /profile-enrichment-runs` 및 `GET /profile-enrichment-runs/{runId}` polling. 변경 제안 `POST /profile-change-proposals/{proposalId}/decisions`는 항목의 `itemId`, `expectedVersion`, `ACCEPT/REJECT`를 전송하고 `conflictReason`이 있으면 성공으로 표시하지 않는다.
-- 공고 알림: `GET /api/v1/me/bid-notice-alerts?category=GENERAL|CORRECTED|CLOSED|RESULT_COMPLETED&page=0&size=20`, `GET/PUT/DELETE /api/v1/me/bid-notice-alerts/{bidNoticeId}`. 날짜·분류·상태는 응답을 사용한다. 목록 해제 실패는 해당 알림을 남기고 재시도한다.
+- 공고 알림: `GET /api/v1/me/bid-notice-alerts?category=GENERAL|CORRECTED|CLOSED|RESULT_COMPLETED&page=0&size=20`, `GET/PUT/DELETE /api/v1/me/bid-notice-alerts/{bidNoticeId}`, `POST /api/v1/me/bid-notice-alert-releases`(`{"scope":"SELECTED","bidNoticeIds":[...]}` 1~1,000개 또는 `{"scope":"ALL"}`, 응답 `releasedCount`·`counts`). 날짜·분류·상태는 응답을 사용한다. 목록 해제가 실패하면(400은 1,000개 초과 안내) 카드를 그대로 두고 확인 창에서 다시 시도한다.
 - 수신 설정: `GET/PATCH /api/v1/me/matched-bid-notice-email-settings`의 `enabled`. 아직 조회하지 못한 상태에서는 저장할 수 없다. 기존 대체 이메일 OTP 계약은 유지한다.
 - 서류: 목록/상세/버전 API와 `POST /api/v1/company-documents/{documentId}/versions/{versionId}/access-tickets`의 `PREVIEW`/`DOWNLOAD`, 기존 교체용 업로드 세션·전송·완료 API, `DELETE /api/v1/company-documents/{documentId}`를 사용한다. 교체 시 동일 업로드 시도 키와 완료된 단계를 보존한다.
 - PDF/이미지는 허용된 CORS 파일 응답을 읽는다. PDF는 지연 로딩되는 `pdfjs-dist`로 페이지 이동·확대/축소와 함께 canvas에 표시한다. API 서버의 iframe 제한을 바꾸지 않는다. blob URL과 PDF worker는 화면 종료 시 정리한다. HTML/SVG 등 허용하지 않은 형식은 실행하지 않는다.
