@@ -1,5 +1,5 @@
 import type { BidNoticeListApiResponse, BidNoticeSummaryApiResponse, PersonalBidNoticeFilterApiResponse, SavePersonalBidNoticeFilterApiRequest } from "@/data/bids/api-types";
-import type { BidBaseAmountSectionApiResponse, BidPurchaseItemSectionApiResponse, BidResultSectionApiResponse } from "@/data/bids/detail-api-types";
+import type { BidBaseAmountSectionApiResponse, BidNoticeCorrectionRoundListApiResponse, BidPurchaseItemSectionApiResponse, BidResultSectionApiResponse } from "@/data/bids/detail-api-types";
 import type { AlertCategory, BidAlert } from "@/data/bid-alerts/client";
 import { mapPublicBidListResponse } from "@/data/bids/api-mapper";
 import { mapPersonalBidNoticeFilterResponse } from "@/data/bids/api-mapper";
@@ -102,6 +102,19 @@ function mockBidDetail(scenario: string, id: number) {
   return { ...source, schedule: mockSchedule, header: { ...source.header, status: has(scenario, "corrected") ? "MODIFIED" as const : "NORMAL" as const, noticeChangedAt: mockSchedule.noticePublishedAt, changeReason: has(scenario, "corrected") ? source.header.changeReason : null } };
 }
 
+/** corrected 시나리오는 현재 공고를 2차 정정으로 두고 이웃 목 공고를 1차 정정·최초 차수로 보여 준다. 그 밖에는 현재 차수 하나뿐이다. */
+function correctionRounds(scenario: string, detail: ReturnType<typeof mockBidDetail>): BidNoticeCorrectionRoundListApiResponse {
+  const round = (bidNoticeId: number, bidNtceOrd: string, day: number, current: boolean) => ({
+    bidNoticeId, bidNtceNo: detail.sourceKey.bidNtceNo, bidNtceOrd,
+    noticeChangedAt: bidNtceOrd === "000" ? null : `2026-10-${day}T09:00:00+09:00`,
+    changeReason: bidNtceOrd === "000" ? null : "개찰일시 변경",
+    noticePublishedAt: `2026-10-${day}T09:00:00+09:00`, current,
+  });
+  if (!has(scenario, "corrected")) return { items: [round(detail.id, detail.sourceKey.bidNtceOrd, 20, true)] };
+  const neighbor = (offset: number) => ((detail.id - 1 + offset) % 36) + 1;
+  return { items: [round(detail.id, "002", 20, true), round(neighbor(1), "001", 18, false), round(neighbor(2), "000", 15, false)] };
+}
+
 export function createBidsFixtureData(scenario = "default", noticeId?: number) {
   const resultView = has(scenario, "result");
   const params = new URLSearchParams(resultView ? "view=RESULT" : has(scenario, "closing") ? "view=CLOSING_SOON" : "");
@@ -199,8 +212,9 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
     const source = mockBidDetail(scenario, id);
     const detail = source;
     if (!suffix) return ok(detail);
-    if (has(scenario, "section-error") && ["base-amounts", "purchase-items", "bid-results", "related-notices"].includes(suffix)) return fail(503, "SERVICE_UNAVAILABLE", "목 세부정보 조회 실패");
+    if (has(scenario, "section-error") && ["base-amounts", "purchase-items", "bid-results", "related-notices", "correction-rounds"].includes(suffix)) return fail(503, "SERVICE_UNAVAILABLE", "목 세부정보 조회 실패");
     if (suffix === "attachments") return has(scenario, "attachment-list-error") ? fail(503, "SERVICE_UNAVAILABLE", "목 첨부 목록 조회 실패") : ok({ bidNoticeId: id, attachments: has(scenario, "detail-source") ? [1, 2, 3].map(attachmentId => ({ attachmentId, fileOrder: attachmentId, fileName: BID_ATTACHMENT_FIXTURE_NAME, previewType: "HWPX" })) : [] });
+    if (suffix === "correction-rounds") return ok(correctionRounds(scenario, detail));
     if (suffix === "construction-capability-limits") return ok({ bidNoticeId: id, limits: [] });
     if (suffix === "base-amounts") return ok({
       bidNoticeId: id, businessType: source.header.bidType, scope: "NOTICE", requestedBidClsfcNo: null,
