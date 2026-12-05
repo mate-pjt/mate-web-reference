@@ -16,17 +16,25 @@ export type RegistrationManualProfileSplit = {
 };
 
 /**
+ * 등록 선택이 새 회사가 아니라 기존 회사에 저장되는지 판단한다.
+ * 같은 번호 회사 충돌 선택과 미인증 회사 번호 정정은 모두 기존 회사를 인증 회사로 바꾸므로, 수기 값이 기존 값과 겹칠 수 있다.
+ */
+export function registersIntoExistingCompany(selection: { readonly conflictChoice?: unknown; readonly businessNumberCorrectionChoice?: unknown }): boolean {
+  return Boolean(selection.conflictChoice) || Boolean(selection.businessNumberCorrectionChoice);
+}
+
+/**
  * 직접 입력한 값을 등록 요청에 함께 보낼 부분과 등록 뒤 별도 API로 저장할 부분으로 나눈다.
  * 공개 실적 조회에서 시공능력평가액을 찾지 못해 직접 입력한 값이면 등록 요청에 싣는다. 인증은 조회 값과 다른 종류만 싣는다.
- * 조회된 실적을 고친 값, 같은 번호 회사 충돌을 고른 등록(기존 회사에 이미 값이 있을 수 있음)은 기존처럼 등록 뒤 별도 API로 고친다.
+ * 조회된 실적을 고친 값, 기존 회사로 등록하는 선택(같은 번호 회사 충돌·미인증 회사 번호 정정: 기존 회사에 이미 값이 있을 수 있음)은 기존처럼 등록 뒤 별도 API로 고친다.
  * 업종 ID를 모르는 평가액은 등록 요청에 실을 수 없으므로 등록 뒤 저장 경로에 남겨 기존 안내를 그대로 보여 준다.
  */
 export function splitRegistrationManualProfile(
   draft: RegistrationManualProfile | null,
   profile: Pick<CompanyRegistrationProfileResponse, "capability" | "certifications">,
-  { conflictChosen = false }: { readonly conflictChosen?: boolean } = {},
+  { existingCompany = false }: { readonly existingCompany?: boolean } = {},
 ): RegistrationManualProfileSplit {
-  if (!draft || profile.capability.amountKrw !== null || conflictChosen) return { afterRegistration: draft };
+  if (!draft || profile.capability.amountKrw !== null || existingCompany) return { afterRegistration: draft };
   const industry = draft.resolvedIndustry;
   const capabilityReady = draft.amountKrw !== "" && /^\d{1,20}$/.test(draft.amountKrw) && !!industry
     && industry.code === draft.primaryIndustryCode && Number.isSafeInteger(industry.industryId) && industry.industryId > 0;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { saveRegistrationManualProfile, splitRegistrationManualProfile } from "./registration-manual-profile.ts";
+import { registersIntoExistingCompany, saveRegistrationManualProfile, splitRegistrationManualProfile } from "./registration-manual-profile.ts";
 
 const draft = { amountKrw: "4200000000", assessmentYear: 2025, representativeLicense: true, primaryIndustryCode: "4991", certifications: { WOMEN_OWNED: true, DISABLED_OWNED: null } };
 function server(t, { failCertificate = false, ambiguous = false, empty = false } = {}) {
@@ -111,8 +111,16 @@ test("조회가 비어 직접 입력한 평가액과 바뀐 인증만 등록 요
 test("조회된 평가액을 고친 값과 같은 번호 충돌 등록은 등록 요청에 싣지 않고 등록 뒤 별도 API로 남긴다", () => {
   const edited = { ...draft, resolvedIndustry };
   assert.deepEqual(splitRegistrationManualProfile(edited, lookupFound), { afterRegistration: edited });
-  assert.deepEqual(splitRegistrationManualProfile(edited, lookupFailed, { conflictChosen: true }), { afterRegistration: edited });
+  assert.deepEqual(splitRegistrationManualProfile(edited, lookupFailed, { existingCompany: true }), { afterRegistration: edited });
   assert.deepEqual(splitRegistrationManualProfile(null, lookupFailed), { afterRegistration: null });
+});
+test("같은 번호 충돌 선택과 미인증 회사 번호 정정은 기존 회사 등록으로 보고 수기 값을 등록 뒤 저장 경로에 남긴다", () => {
+  assert.equal(registersIntoExistingCompany({}), false);
+  assert.equal(registersIntoExistingCompany({ conflictChoice: "REUSE_EXISTING" }), true);
+  assert.equal(registersIntoExistingCompany({ businessNumberCorrectionChoice: "CORRECT_CURRENT_UNVERIFIED" }), true);
+  const edited = { ...draft, resolvedIndustry };
+  const split = splitRegistrationManualProfile(edited, lookupFailed, { existingCompany: registersIntoExistingCompany({ businessNumberCorrectionChoice: "CORRECT_CURRENT_UNVERIFIED" }) });
+  assert.deepEqual(split, { afterRegistration: edited });
 });
 test("업종 ID를 모르는 평가액은 등록 뒤 저장 경로에 남기고 인증만 등록 요청에 싣는다", () => {
   const split = splitRegistrationManualProfile({ ...draft, resolvedIndustry: null }, lookupFailed);
