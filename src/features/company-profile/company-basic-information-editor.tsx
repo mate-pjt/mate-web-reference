@@ -81,9 +81,9 @@ function OpeningDatePicker({ draft, onChange }: { readonly draft: BasicInformati
   // 연·월을 바꿔 없는 날짜가 되면 일을 비워 다시 고르게 한다.
   const keepDay = (year: string, month: string) => Number(draft.openingDay) <= daysInMonth(year, month) ? draft.openingDay : "";
   return <div className={`grid gap-2 ${clearable ? "grid-cols-[1fr_1fr_1fr_auto]" : "grid-cols-3"}`}>
-    <Select ariaLabel="개업 연도" placeholder="연도" className={selectClass} boxClassName="w-full" value={draft.openingYear} options={years.map(v => ({ value: v, label: `${v}년` }))} onValueChange={v => onChange({ ...draft, openingYear: v, openingDay: keepDay(v, draft.openingMonth) })} />
-    <Select ariaLabel="개업 월" placeholder="월" className={selectClass} boxClassName="w-full" value={draft.openingMonth} options={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}월` }))} onValueChange={v => onChange({ ...draft, openingMonth: v, openingDay: keepDay(draft.openingYear, v) })} />
-    <Select ariaLabel="개업 일" placeholder="일" className={selectClass} boxClassName="w-full" value={draft.openingDay} options={Array.from({ length: lastDay }, (_, i) => ({ value: String(i + 1), label: `${i + 1}일` }))} onValueChange={v => onChange({ ...draft, openingDay: v })} />
+    <Select ariaLabel="개업 연도" placeholder="연도" className={selectClass} boxClassName="w-full" menuClassName="max-h-64 w-full overflow-y-auto" value={draft.openingYear} options={years.map(v => ({ value: v, label: `${v}년` }))} onValueChange={v => onChange({ ...draft, openingYear: v, openingDay: keepDay(v, draft.openingMonth) })} />
+    <Select ariaLabel="개업 월" placeholder="월" className={selectClass} boxClassName="w-full" menuClassName="max-h-64 w-full overflow-y-auto" value={draft.openingMonth} options={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}월` }))} onValueChange={v => onChange({ ...draft, openingMonth: v, openingDay: keepDay(draft.openingYear, v) })} />
+    <Select ariaLabel="개업 일" placeholder="일" className={selectClass} boxClassName="w-full" menuClassName="max-h-64 w-full overflow-y-auto" value={draft.openingDay} options={Array.from({ length: lastDay }, (_, i) => ({ value: String(i + 1), label: `${i + 1}일` }))} onValueChange={v => onChange({ ...draft, openingDay: v })} />
     {clearable ? <ActionButton tone="secondary" className="h-12" onClick={() => onChange({ ...draft, openingYear: "", openingMonth: "", openingDay: "" })}>비우기</ActionButton> : null}
   </div>;
 }
