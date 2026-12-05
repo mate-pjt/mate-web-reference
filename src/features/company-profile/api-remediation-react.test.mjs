@@ -91,8 +91,40 @@ test("saving an unchanged company returns to detail without a write",async t=>{
 });
 test("live editor uses actual address and disables unsupported changes, preview keeps photo input",async t=>{
  const root=await mounted(t,React.createElement(Screen,{data:data(),view:"edit"}));
- assert.equal(document.querySelector('input[aria-label="기본 주소"]').value,"부산광역시 해운대구");assert.equal(document.querySelector('input[aria-label="상세 주소"]').value,"테스트로 3");assert.doesNotMatch(document.body.textContent,/대전광역시/);assert.equal(document.querySelector('input[type="file"]'),null);assert.match(document.body.textContent,/직접 변경은 아직 지원하지/);assert.ok([...document.querySelectorAll("input[disabled]")].some(input=>input.value==="123-45-67890"));
+ assert.equal(document.querySelector('input[aria-label="기본 주소"]').value,"부산광역시 해운대구");assert.equal(document.querySelector('input[aria-label="상세 주소"]').value,"테스트로 3");assert.doesNotMatch(document.body.textContent,/대전광역시/);assert.equal(document.querySelector('input[type="file"]'),null);assert.match(document.body.textContent,/프로필 사진은 고르는 즉시 저장돼요/);assert.ok([...document.querySelectorAll("input[disabled]")].some(input=>input.value==="123-45-67890"));
  await act(async()=>root.render(React.createElement(Screen,{data:data(),view:"edit",preview:true})));assert.ok(document.querySelector('input[type="file"]'));
+});
+function photoServer(t,confirm){const calls=[];profileServer(t);const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{const u=new URL(url);if(u.pathname.endsWith("/profile-photo/upload-sessions")){calls.push("session");return ok({uploadId:"40000000-0000-0000-0000-000000000281",upload:{method:"PUT",url:"https://objects.example.test/upload-token",headers:{"Content-Type":"image/png"},expiresAt:"2026-12-05T10:10:00+09:00"}});}if(u.hostname==="objects.example.test"){calls.push("storage");return new Response(null,{status:200});}if(u.pathname.endsWith("/profile-photo")){calls.push("confirm");return confirm();}return read(url,init);});return calls;}
+async function choosePhoto(file){const input=document.querySelector('input[aria-label="회사 프로필 사진"]');Object.defineProperty(input,"files",{value:[file],configurable:true});await act(async()=>input.dispatchEvent(new window.Event("change",{bubbles:true})));for(let i=0;i<5;i++)await settle();}
+const photoFile=(type="image/png",size=4)=>new File([new Uint8Array(size)],"logo.png",{type});
+test("edit view uploads the photo immediately and shows the new photo from the confirmed profile",async t=>{
+ const calls=photoServer(t,()=>ok({...basic(),profilePhotoUrl:"https://objects.example.test/new-photo"}));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await choosePhoto(photoFile());
+ assert.deepEqual(calls,["session","storage","confirm"]);
+ assert.match(document.querySelector('[role="img"][aria-label="회사 프로필"]').style.backgroundImage,/new-photo/);
+ assert.match(document.querySelector('[aria-label="프로필 사진 상태"]').textContent,/프로필 사진을 바꿨어요/);
+});
+test("save button stays disabled while the photo is uploading",async t=>{
+ let finish;photoServer(t,()=>new Promise(resolve=>{finish=()=>resolve(ok({...basic(),profilePhotoUrl:"https://objects.example.test/new-photo"}));}));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await choosePhoto(photoFile());
+ const saveButton=()=>[...document.querySelectorAll('button[type="submit"]')].find(b=>b.textContent.includes("저장"));
+ assert.equal(saveButton().disabled,true);
+ await act(async()=>finish());for(let i=0;i<5;i++)await settle();
+ assert.equal(saveButton().disabled,false);
+});
+test("wrong type, too large or rejected photo keeps the previous photo and explains why",async t=>{
+ for(const [file,confirm,expected,expectedCalls] of [
+  [photoFile("image/gif"),null,/JPG 또는 PNG 파일만/,[]],
+  [photoFile("image/png",5*1024*1024+1),null,/5MB 이하 파일만/,[]],
+  [photoFile(),()=>Response.json({isSuccess:false,code:"COMPANY_PROFILE_PHOTO_TOO_LARGE",message:"합성"},{status:413}),/5MB 이하 파일만/,["session","storage","confirm"]],
+ ]){
+  await t.test(String(expected),async t=>{
+   const calls=photoServer(t,confirm);
+   await mounted(t,React.createElement(Controller,{view:"edit"}));await choosePhoto(file);
+   assert.deepEqual(calls,expectedCalls);assert.equal(document.querySelector('[role="img"][aria-label="회사 프로필"]'),null);
+   assert.match(document.querySelector('[aria-label="프로필 사진 상태"]').textContent,expected);
+  });
+ }
 });
 async function pick(label,option){await click(document.querySelector(`button[aria-label="${label}"]`));await click([...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.trim()===option));}
 function basicInformationServer(t,respond){const writes=[];profileServer(t);const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{const u=new URL(url);if(u.pathname==="/api/v1/industries")return ok({items:[{industryId:9,code:"1440",name:"토공사업",classificationCode:null,classificationName:null,categoryCodes:[]}],totalCount:1});if(u.pathname.endsWith("/basic-information")){const body=JSON.parse(init.body);writes.push({method:init.method,body});return respond(body);}if(init.method&&init.method!=="GET")writes.push({method:init.method,path:u.pathname});return read(url,init);});return writes;}
