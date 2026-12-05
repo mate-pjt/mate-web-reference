@@ -8,7 +8,7 @@ test("목록은 분류와 커서를 쿼리로 보내고 카드에 쓸 필드만 
   const urls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     urls.push(new URL(url));
-    assert.equal(options.credentials, undefined);
+    assert.equal(options.credentials, "omit");
     return ok({ items: [{ id: 7, category: "NOTICE", title: "공지", summary: "요약", publishedAt: "2026-12-03T16:30:00Z" }], nextCursor: { publishedAt: "2026-12-03T16:30:00Z", id: 7 } });
   });
   const first = await getNewsPage(undefined, null);

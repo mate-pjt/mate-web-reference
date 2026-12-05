@@ -27,7 +27,7 @@ export class NewsApiError extends Error {
 
 async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   const baseUrl = process.env.NEXT_PUBLIC_MATE_API_BASE_URL ?? DEFAULT_API_BASE_URL;
-  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/api/v1/news${path}`, { signal, cache: "no-store", headers: { Accept: "application/json" } });
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/api/v1/news${path}`, { signal, cache: "no-store", credentials: "omit", headers: { Accept: "application/json" } });
   const body = await readLosslessJson<CommonResponse<T>>(response).catch(() => undefined);
   if (!response.ok || !body?.isSuccess || body.data === undefined) throw new NewsApiError(response.status, body?.code);
   return body.data;
@@ -50,6 +50,7 @@ export async function getNewsPage(category: NewsCategory | undefined, cursor: Ne
 /**
  * 발행 중인 글만 돌려준다. 임시저장·게시 중단·없는 글은 404(NEWS002)다.
  * body는 CommonMark 원문이지만 이번 범위는 텍스트만 보여 주므로 빈 줄 기준 문단으로만 나누고 HTML·마크다운은 해석하지 않는다.
+ * 문단 안의 한 줄 줄바꿈은 그대로 두고 화면(`whitespace-pre-line`)에서 줄을 바꿔 보여 준다.
  */
 export async function getNewsArticle(id: string, signal?: AbortSignal): Promise<NewsArticle> {
   const article = await request<NewsDetailResponse>(`/${encodeURIComponent(id)}`, signal);
