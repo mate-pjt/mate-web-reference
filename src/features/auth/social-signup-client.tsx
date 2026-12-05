@@ -17,15 +17,16 @@ import type {
 } from "@/data/auth/api-types";
 import {
   AuthApiError,
-  beginGoogleAuthentication,
+  beginSocialAuthentication,
   completeSocialSignup,
   getCurrentSocialSignup,
+  type SocialAuthProvider,
 } from "@/data/auth/client";
 import {
   COMPANY_INVITATION_HANDOFF_PATH,
   resolvePostAuthPath,
 } from "@/lib/auth-redirect";
-import { getAuthErrorMessage } from "./auth-error-message";
+import { getAuthErrorMessage, socialProviderLabel } from "./auth-error-message";
 import { localDate, normalizeSignupPhone, signupExpired, signupInputError } from "./signup-validation";
 import { useAuthSession } from "./session/auth-session-provider";
 
@@ -33,6 +34,8 @@ type SocialSignupClientProps = {
   readonly returnTo: string;
   readonly flowId?: string;
   readonly errorCode?: string;
+  /** 가입 주소의 공급자. 다시 시작할 때 같은 공급자 로그인으로 보낸다. */
+  readonly provider?: SocialAuthProvider;
 };
 
 const AGREEMENT_LABELS: Readonly<Record<string, string>> = {
@@ -75,7 +78,9 @@ function SocialSignupAttempt({
   flowId,
   returnTo,
   errorCode,
+  provider = "google",
 }: SocialSignupClientProps) {
+  const label = socialProviderLabel(provider);
   const router = useRouter();
   const { acceptAuthentication } = useAuthSession();
   const attemptRef = useRef({ active: false, generation: 0, flowId });
@@ -88,9 +93,9 @@ function SocialSignupAttempt({
   const [context, setContext] = useState<SocialSignupContextResponse | null>(null);
   const [loadingError, setLoadingError] = useState<string | null>(
     errorCode
-      ? getAuthErrorMessage(errorCode)
+      ? getAuthErrorMessage(errorCode, provider)
       : !flowId
-        ? "가입 시도를 확인할 수 없어요. Google 로그인을 다시 시작해 주세요."
+        ? `가입 시도를 확인할 수 없어요. ${label} 로그인을 다시 시작해 주세요.`
         : null,
   );
   const [name, setName] = useState("");
@@ -248,7 +253,8 @@ function SocialSignupAttempt({
     return (
       <SignupStateCard
         description={loadingError}
-        onRestart={() => beginGoogleAuthentication(returnTo)}
+        onRestart={() => beginSocialAuthentication(provider, returnTo)}
+        restartLabel={`${label} 로그인 다시 시작`}
         title="회원가입을 이어갈 수 없어요"
       />
     );
@@ -257,7 +263,7 @@ function SocialSignupAttempt({
   if (!context) {
     return (
       <SignupStateCard
-        description="Google에서 확인한 가입 정보를 불러오고 있어요."
+        description={`${label}에서 확인한 가입 정보를 불러오고 있어요.`}
         loading
         title="회원가입 준비 중"
       />
@@ -409,11 +415,13 @@ function SignupStateCard({
   description,
   loading = false,
   onRestart,
+  restartLabel = "Google 로그인 다시 시작",
 }: {
   readonly title: string;
   readonly description: string;
   readonly loading?: boolean;
   readonly onRestart?: () => void;
+  readonly restartLabel?: string;
 }) {
   return (
     <section className="w-full max-w-[440px] rounded-2xl border border-grayscale-100 bg-white p-8 text-center shadow-[var(--shadow-floating)]">
@@ -423,7 +431,7 @@ function SignupStateCard({
       <h1 className="type-heading-5 text-grayscale-900">{title}</h1>
       <p className="mt-3 type-body-8 text-grayscale-600">{description}</p>
       {onRestart ? (
-        <Button className="mt-7" onClick={onRestart} size="lg">Google 로그인 다시 시작</Button>
+        <Button className="mt-7" onClick={onRestart} size="lg">{restartLabel}</Button>
       ) : null}
     </section>
   );

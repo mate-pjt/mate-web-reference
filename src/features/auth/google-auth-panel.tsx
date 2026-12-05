@@ -5,7 +5,7 @@ import { useState } from "react";
 import Link from "@/components/ui/fixture-link";
 import { isLiveFixturePath } from "@/data/reference-preview/live-transport";
 
-import { beginGoogleAuthentication } from "@/data/auth/client";
+import { beginSocialAuthentication, type SocialAuthProvider } from "@/data/auth/client";
 import { getAuthErrorMessage } from "./auth-error-message";
 
 type GoogleAuthPanelProps = {
@@ -14,16 +14,16 @@ type GoogleAuthPanelProps = {
 };
 
 export function GoogleAuthPanel({ returnTo, errorCode }: GoogleAuthPanelProps) {
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<SocialAuthProvider | null>(null);
   const [fixtureNotice, setFixtureNotice] = useState(false);
 
-  function startGoogle(): void {
+  function start(provider: SocialAuthProvider): void {
     if (isLiveFixturePath(window.location.pathname)) {
       setFixtureNotice(true);
       return;
     }
-    setLeaving(true);
-    beginGoogleAuthentication(returnTo);
+    setLeaving(provider);
+    beginSocialAuthentication(provider, returnTo);
   }
 
   return (
@@ -43,26 +43,23 @@ export function GoogleAuthPanel({ returnTo, errorCode }: GoogleAuthPanelProps) {
       <div>
         <button
           className="flex h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-grayscale-200 bg-white text-base font-bold leading-[22px] text-grayscale-800 hover:bg-grayscale-50 disabled:cursor-wait disabled:opacity-60"
-          disabled={leaving}
-          onClick={startGoogle}
+          disabled={leaving !== null}
+          onClick={() => start("google")}
           type="button"
         >
           <Image alt="" aria-hidden height={20} src="/icon/figma/social-google.png" width={20} />
-          {leaving ? "Google로 이동 중..." : "Google로 로그인"}
+          {leaving === "google" ? "Google로 이동 중..." : "Google로 로그인"}
         </button>
 
         <button
-          aria-describedby="naver-coming-soon"
-          className="mt-[10px] flex h-14 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-provider-naver pr-[13px] text-base font-bold leading-[22px] text-white opacity-40"
-          disabled
+          className="mt-[10px] flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-provider-naver pr-[13px] text-base font-bold leading-[22px] text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+          disabled={leaving !== null}
+          onClick={() => start("naver")}
           type="button"
         >
           <Image alt="" aria-hidden height={18} src="/icon/figma/social-naver.png" width={18} />
-          네이버 로그인
+          {leaving === "naver" ? "네이버로 이동 중..." : "네이버로 시작하기"}
         </button>
-        <p className="mt-2 text-center text-xs leading-[17px] text-grayscale-500" id="naver-coming-soon">
-          네이버 로그인은 준비 중이에요.
-        </p>
       </div>
       {fixtureNotice ? <p role="status" className="mt-4 text-sm leading-5 text-grayscale-600">목 데이터 화면에서는 Google 인증을 요청하지 않아요. <Link className="text-primary-500 underline" href="/preview/live/auth/signup">회원가입 목 화면</Link>에서 다음 단계를 확인할 수 있어요.</p> : null}
 
