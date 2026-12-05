@@ -8,6 +8,7 @@ const FLOW_ID = "00000000-0000-4000-8000-000000000123";
 const SETTINGS = "/api/v1/me/notification-email-settings";
 const VERIFICATIONS = "/api/v1/me/notification-email-verifications";
 const MATCHED = "/api/v1/me/matched-bid-notice-email-settings";
+const NOTIFICATION_SETTINGS = "/api/v1/me/notification-settings";
 const SIGNUP = "/api/v1/auth/social-signups";
 
 /** Isolated visual/interaction fixtures. No network, storage, real mail, or missing-API success. */
@@ -15,6 +16,7 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
   let alternateEmail = scenario === "email-alternate" ? "alternate@example.com" : null;
   let recipientType: NotificationEmailSettingResponse["recipientType"] = alternateEmail ? "ALTERNATE_EMAIL" : "SIGNUP_EMAIL";
   let matched = scenario !== "matched-off";
+  let nightAlertsEnabled = false;
   let verification: (NotificationEmailVerificationResponse & { email: string; failedAttempts: number }) | null = null;
   let verificationSequence = 0;
   let failedOnce = false;
@@ -40,7 +42,7 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
   };
   return async (url, init) => {
     const method = (init.method ?? "GET").toUpperCase();
-    if (![SETTINGS, VERIFICATIONS, MATCHED, SIGNUP, `${SIGNUP}/current`].includes(url.pathname) && !url.pathname.startsWith(`${VERIFICATIONS}/`)) return null;
+    if (![SETTINGS, VERIFICATIONS, MATCHED, NOTIFICATION_SETTINGS, SIGNUP, `${SIGNUP}/current`].includes(url.pathname) && !url.pathname.startsWith(`${VERIFICATIONS}/`)) return null;
     let body: Record<string, unknown> = {};
     if (init.body !== undefined && init.body !== null) {
       if (typeof init.body !== "string") return error(400, "C001", "JSON 요청 본문이 필요합니다.");
@@ -69,6 +71,14 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
       if (scenario === "matched-save-error") return error(503, "FIXTURE_ERROR", "설정 저장 실패를 재현합니다.");
       matched = body.enabled;
       return success({ enabled: matched });
+    }
+    // 야간 수신 동의 스위치가 /preview/live에서도 실제 계약(GET/PATCH, nightAlertsEnabled)대로 동작하게 한다.
+    if (url.pathname === NOTIFICATION_SETTINGS) {
+      if (method === "GET") return success({ detailAlertsEnabled: true, nightAlertsEnabled });
+      if (method !== "PATCH") return null;
+      if (typeof body.nightAlertsEnabled !== "boolean") return error(400, "C001", "야간 수신 여부가 필요합니다.");
+      nightAlertsEnabled = body.nightAlertsEnabled;
+      return success({ detailAlertsEnabled: true, nightAlertsEnabled });
     }
     if (url.pathname === VERIFICATIONS && method === "POST") {
       if (typeof body.email !== "string" || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) return error(400, "C001", "이메일 주소가 올바르지 않습니다.");

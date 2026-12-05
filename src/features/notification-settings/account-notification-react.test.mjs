@@ -21,7 +21,7 @@ const mocks = {
   "@/components/ui/checkbox": 'import React from "react"; export function CheckboxSquare({ariaLabel,checked,disabled,onCheckedChange,role}) {return React.createElement("button",{"aria-label":ariaLabel,"aria-checked":checked,role,disabled,type:"button",onClick:()=>onCheckedChange(!checked)},ariaLabel);}',
   "@/components/ui/popup": 'import React from "react"; export function BasicPopup({title}) {return React.createElement("p",null,title);} export function EmailVerificationPopup({step,email,code,busy,onEmailChange,onCodeChange,onAction,primaryDisabled,error}) {return React.createElement("section",{"aria-label":step==="email"?"이메일 입력":"인증번호 입력"},React.createElement("input",{"aria-label":step==="email"?"이메일":"인증번호",value:step==="email"?email:code,onInput:e=>(step==="email"?onEmailChange:onCodeChange)(e.currentTarget.value)}),React.createElement("button",{type:"button",disabled:busy||primaryDisabled,onClick:onAction},"인증 진행"),error);}',
   "@/data/notifications/client": 'export function getMyNotifications(...args) {return globalThis.accountTest.list(...args);} export function markMyNotificationRead(...args) {return globalThis.accountTest.read(...args);}',
-  "@/data/bid-alerts/client": 'export function getMatchedEmailSetting(...args) {return globalThis.accountTest.getMatched(...args);} export function setMatchedEmailSetting(...args) {return globalThis.accountTest.setMatched(...args);}',
+  "@/data/bid-alerts/client": 'export function getMatchedEmailSetting(...args) {return globalThis.accountTest.getMatched(...args);} export function setMatchedEmailSetting(...args) {return globalThis.accountTest.setMatched(...args);} export function getNotificationSetting(...args) {return globalThis.accountTest.getSetting(...args);} export function setNightAlertsEnabled(...args) {return globalThis.accountTest.setNight(...args);}',
   "@/data/notification-email-settings/client": 'export class NotificationEmailApiError extends Error {} export function getNotificationEmailSetting(...args) {return globalThis.accountTest.getEmails(...args);} export function changeNotificationEmailRecipient(...args) {return globalThis.accountTest.setEmail(...args);} export function startNotificationEmailVerification(...args) {return globalThis.accountTest.startVerification(...args);} export function resendNotificationEmailVerification(...args) {return globalThis.accountTest.resendVerification(...args);} export function confirmNotificationEmailVerification(...args) {return globalThis.accountTest.confirmVerification(...args);}',
 };
 
@@ -66,6 +66,9 @@ function setup() {
     setEmail: async token => ({ ...settings(token), recipientType: "ALTERNATE_EMAIL" }),
     getMatched: async () => ({ enabled: false }),
     setMatched: async (_token, enabled) => ({ enabled }),
+    nightCalls: [],
+    getSetting: async () => ({ detailAlertsEnabled: true, nightAlertsEnabled: false }),
+    setNight: async (token, enabled) => { state.nightCalls.push([token, enabled]); return { detailAlertsEnabled: true, nightAlertsEnabled: enabled }; },
     startVerification: async () => ({ verificationId: "id", expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAvailableAt: new Date(Date.now() + 60_000).toISOString() }),
   };
   globalThis.accountTest = state;
@@ -173,7 +176,7 @@ test("verified alternate email closes its dialog and shows success only after th
   } finally { await act(async () => root.unmount()); }
 });
 
-test("matched email GET and PATCH are account scoped and unavailable live toggles stay disabled", async () => {
+test("matched email GET and PATCH are account scoped and the unavailable detail toggle stays disabled", async () => {
   const state = setup(), getPending = deferred(), setPending = deferred();
   state.getMatched = token => token === "A" ? getPending.promise : Promise.resolve({ enabled: false });
   const root = createRoot(document.getElementById("root"));
@@ -183,7 +186,6 @@ test("matched email GET and PATCH are account scoped and unavailable live toggle
     await act(async () => getPending.resolve({ enabled: true })); await flush();
     assert.equal(button("나에게 맞는 입찰공고 알림").getAttribute("aria-checked"), "false");
     assert.equal(button("입찰공고 상세 알림").disabled, true);
-    assert.equal(button("실시간 알림 야간 수신 동의").disabled, true);
     assert.match(document.body.textContent, /오전 8시 30분/);
     state.setMatched = () => setPending.promise;
     await click(button("나에게 맞는 입찰공고 알림"));
@@ -192,6 +194,59 @@ test("matched email GET and PATCH are account scoped and unavailable live toggle
     await act(async () => setPending.resolve({ enabled: true })); await flush();
     assert.equal(button("나에게 맞는 입찰공고 알림").getAttribute("aria-checked"), "false");
     assert.doesNotMatch(document.body.textContent, /수신 설정을 저장했어요/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("night alert toggle shows the saved value, saves through the API and reports the result", async () => {
+  const state = setup();
+  state.getSetting = async () => ({ detailAlertsEnabled: true, nightAlertsEnabled: true });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences);
+    const night = () => button("실시간 알림 야간 수신 동의");
+    assert.equal(night().disabled, false);
+    assert.equal(night().getAttribute("aria-checked"), "true");
+    assert.match(document.body.textContent, /마감 알림은 시간에 맞춰 바로/);
+    await click(night()); await flush();
+    assert.deepEqual(state.nightCalls, [["A", false]]);
+    assert.equal(night().getAttribute("aria-checked"), "false");
+    assert.match(document.body.textContent, /야간 수신 동의를 해제했어요/);
+    await click(night()); await flush();
+    assert.deepEqual(state.nightCalls, [["A", false], ["A", true]]);
+    assert.equal(night().getAttribute("aria-checked"), "true");
+    assert.match(document.body.textContent, /미뤄 둔 알림도 지금 알림 목록/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("night alert save failure keeps the previous value and shows an error", async () => {
+  const state = setup();
+  state.setNight = async () => { throw new Error("ALERT_HTTP_500"); };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences);
+    const night = () => button("실시간 알림 야간 수신 동의");
+    assert.equal(night().getAttribute("aria-checked"), "false");
+    await click(night()); await flush();
+    assert.equal(night().getAttribute("aria-checked"), "false");
+    assert.match(document.body.textContent, /야간 수신 설정을 저장하지 못했어요/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("night alert load failure disables the toggle until retry succeeds", async () => {
+  const state = setup();
+  let fail = true;
+  state.getSetting = async () => { if (fail) throw new Error("ALERT_HTTP_500"); return { detailAlertsEnabled: true, nightAlertsEnabled: true }; };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences);
+    const night = () => button("실시간 알림 야간 수신 동의");
+    assert.equal(night().disabled, true);
+    assert.match(document.body.textContent, /야간 수신 설정을 불러오지 못했어요/);
+    fail = false;
+    await click(button("야간 설정 다시 시도")); await flush();
+    assert.equal(night().disabled, false);
+    assert.equal(night().getAttribute("aria-checked"), "true");
+    assert.doesNotMatch(document.body.textContent, /불러오지 못했어요/);
   } finally { await act(async () => root.unmount()); }
 });
 
