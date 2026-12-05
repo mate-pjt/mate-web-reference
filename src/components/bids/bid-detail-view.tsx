@@ -11,6 +11,7 @@ import { PageTopButton } from "@/components/ui/figma-page";
 import { BidAlertSidebar } from "./bid-alert-sidebar";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 
+import { BidDetailCorrectionRounds } from "./bid-detail-correction-rounds";
 import { BidDetailCard, BidDetailInfoGrid } from "./bid-detail-layout";
 import {
   bidStatusLabels,
@@ -105,6 +106,7 @@ export function BidDetailView({
               </div>
             </section>
 
+            {!preview ? <BidDetailCorrectionRounds bidNoticeId={detail.id} returnTo={returnTo} /> : null}
             {!preview ? <BidDetailResults bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
             <BidDetailCard title="기본정보">
               <BidDetailInfoGrid
@@ -190,7 +192,7 @@ export function BidDetailView({
             />}
 
             <BidDetailCard title="데이터 수집안내">
-              {!preview ? <><BidCollectionStatus state={detail.amount.baseAmountCollectionState} label="기초금액" /><BidCollectionStatus state={detail.eligibility.licenseLimitCollectionState} label="업종" /><BidCollectionStatus state={detail.eligibility.participationRegionCollectionState} label="지역" /><p className="mb-4 text-sm text-grayscale-600">세부 자격사항, 정정 이력, 현장설명일과 담당부서는 원본 공고에서 확인해 주세요.</p></> : null}
+              {!preview ? <><BidCollectionStatus state={detail.amount.baseAmountCollectionState} label="기초금액" /><BidCollectionStatus state={detail.eligibility.licenseLimitCollectionState} label="업종" /><BidCollectionStatus state={detail.eligibility.participationRegionCollectionState} label="지역" /><p className="mb-4 text-sm text-grayscale-600">세부 자격사항, 현장설명일과 담당부서는 원본 공고에서 확인해 주세요.</p></> : null}
               <BidDetailInfoGrid
                 items={[
                   { label: "기준일", value: formatDate(detail.header.noticeChangedAt ?? detail.schedule.noticePublishedAt) },
