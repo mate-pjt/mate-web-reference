@@ -104,6 +104,14 @@ test("edit view uploads the photo immediately and shows the new photo from the c
  assert.match(document.querySelector('[role="img"][aria-label="회사 프로필"]').style.backgroundImage,/new-photo/);
  assert.match(document.querySelector('[aria-label="프로필 사진 상태"]').textContent,/프로필 사진을 바꿨어요/);
 });
+test("save button stays disabled while the photo is uploading",async t=>{
+ let finish;photoServer(t,()=>new Promise(resolve=>{finish=()=>resolve(ok({...basic(),profilePhotoUrl:"https://objects.example.test/new-photo"}));}));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await choosePhoto(photoFile());
+ const saveButton=()=>[...document.querySelectorAll('button[type="submit"]')].find(b=>b.textContent.includes("저장"));
+ assert.equal(saveButton().disabled,true);
+ await act(async()=>finish());for(let i=0;i<5;i++)await settle();
+ assert.equal(saveButton().disabled,false);
+});
 test("wrong type, too large or rejected photo keeps the previous photo and explains why",async t=>{
  for(const [file,confirm,expected,expectedCalls] of [
   [photoFile("image/gif"),null,/JPG 또는 PNG 파일만/,[]],
