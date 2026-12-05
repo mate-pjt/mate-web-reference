@@ -2,6 +2,7 @@ import {
   mapBidAttachmentListResponse,
   mapBidBaseAmountSectionResponse,
   mapBidConstructionCapabilityResponse,
+  mapBidNoticeCorrectionRoundListResponse,
   mapBidPurchaseItemSectionResponse,
   mapBidResultSectionResponse,
   mapPublicBidDetailResponse,
@@ -89,6 +90,12 @@ export async function loadRelatedBidNotices(
       `/api/v1/bid-notices/${bidNoticeId}/related-notices?${params.toString()}`,
       { signal },
     ),
+  );
+}
+
+export async function loadBidNoticeCorrectionRounds(bidNoticeId: number, signal?: AbortSignal) {
+  return mapBidNoticeCorrectionRoundListResponse(
+    await fetchBidApiData(`/api/v1/bid-notices/${bidNoticeId}/correction-rounds`, { signal }),
   );
 }
 

@@ -273,6 +273,20 @@ type BidResultParticipantApiResponse = {
   readonly resultRemark: string | null;
 };
 
+/** `GET /api/v1/bid-notices/{id}/correction-rounds`: 같은 원본 공고번호의 공개 정정 차수(최신 차수 먼저, 현재 차수 포함). */
+export type BidNoticeCorrectionRoundListApiResponse = {
+  readonly items: readonly {
+    readonly bidNoticeId: number;
+    readonly bidNtceNo: string;
+    /** 앞자리 0을 보존한 차수 문자열("000"이 최초 공고). 숫자로 바꾸지 않는다. */
+    readonly bidNtceOrd: string;
+    readonly noticeChangedAt: string | null;
+    readonly changeReason: string | null;
+    readonly noticePublishedAt: string | null;
+    readonly current: boolean;
+  }[];
+};
+
 export type RelatedBidNoticeApiResponse = {
   readonly relationType: "INDUSTRY" | "DETAILED_ITEM" | "ITEM_CLASSIFICATION" | null;
   readonly items: readonly {

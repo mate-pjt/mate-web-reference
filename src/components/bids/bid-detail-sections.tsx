@@ -122,7 +122,7 @@ type Resource<T> = {
   readonly retry: () => void;
 };
 
-function useBidSection<T>(
+export function useBidSection<T>(
   key: string,
   loader: (signal: AbortSignal) => Promise<T>,
   enabled = true,
