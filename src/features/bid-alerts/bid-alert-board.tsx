@@ -118,7 +118,7 @@ function AlertPage({ token, category, onCategory, hasCompanyUpdates }: { token: 
     } finally { if (mutation.current === controller) mutation.current = null; }
     if (controller.signal.aborted) throw new Error("계정 또는 조회 화면이 변경됐어요.");
     setCounts(result.counts);
-    if (target.scope === "ALL") { currentItems.current = []; cursors.current = {}; setHasMore(false); setItems([]); return; }
+    if (target.scope === "ALL") { currentItems.current = []; cursors.current = {}; setHasMore(false); setItems([]); setError(""); setPageError(false); return; }
     const released = new Set(target.bidNoticeIds);
     currentItems.current = currentItems.current.filter(item => !released.has(item.bidNoticeId)); setItems(currentItems.current);
     // 이미 읽은 페이지에서 카드가 빠지면 다음 페이지 위치가 어긋나므로, 더 읽을 공고가 남았을 때만 목록을 다시 읽는다.

@@ -32,12 +32,19 @@ before(async () => {
 after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__alertTest; });
 
 const counts = total => ({ total, general: total, corrected: 0, closed: 0, resultCompleted: 0 });
-const alert = id => ({ bidNoticeId: id, bidNtceNo: "R" + id, bidNtceOrd: "000", noticeName: "공고" + id, category: "GENERAL", status: "NORMAL", progressState: "OPEN", bidBeginAt: null, bidCloseAt: null, openAt: null, registeredAt: `2026-10-19T01:00:0${id}Z` });
+const alert = id => ({ bidNoticeId: id, bidNtceNo: "R" + id, bidNtceOrd: "000", noticeName: "공고" + id, category: "GENERAL", status: "NORMAL", progressState: "OPEN", bidBeginAt: null, bidCloseAt: null, openAt: null, registeredAt: `2026-10-19T01:00:${String(id).padStart(2, "0")}Z` });
 function fixture(ids) {
-  const state = { ids: [...ids], releases: [] };
+  const state = { ids: [...ids], releases: [], listCalls: 0 };
   return Object.assign(state, {
     session: { status: "authenticated", authentication: { account: { id: 1 }, accessToken: "token-1" }, refreshAuthentication: async () => {} },
-    list: async (token, category) => ({ category, page: 0, size: 20, totalPages: 1, totalElements: state.ids.length, content: category === "GENERAL" ? state.ids.map(alert) : [], counts: counts(state.ids.length) }),
+    // 공고는 모두 GENERAL에 두고 20개씩 나눠 돌려준다. 최신 등록(큰 ID)이 먼저 온다.
+    list: async (token, category, page = 0) => {
+      state.listCalls += 1;
+      if (category !== "GENERAL") return { category, page, size: 20, totalPages: 1, totalElements: 0, content: [], counts: counts(state.ids.length) };
+      if (page === state.failPage) throw new Error("ALERT_HTTP_500");
+      const sorted = [...state.ids].sort((a, b) => b - a);
+      return { category, page, size: 20, totalPages: Math.max(1, Math.ceil(state.ids.length / 20)), totalElements: state.ids.length, content: sorted.slice(page * 20, page * 20 + 20).map(alert), counts: counts(state.ids.length) };
+    },
   });
 }
 async function mount() { const host = document.createElement("div"); document.body.replaceChildren(host); const root = createRoot(host); await act(async () => { root.render(React.createElement(Board)); }); await settle(); return root; }
@@ -57,8 +64,10 @@ test("선택 해제는 고른 공고만 한 요청으로 해제하고 응답 cou
   await click(document.querySelector('[aria-label="공고3 3 선택"]'));
   await click(button("선택 해제"));
   assert.match(document.body.textContent, /공고 알림을 해제할까요\?/);
+  const callsBeforeRelease = h.listCalls;
   await click(button("해제하기"));
   assert.deepEqual(h.releases, [{ token: "token-1", target: { scope: "SELECTED", bidNoticeIds: [1, 3] } }]);
+  assert.equal(h.listCalls, callsBeforeRelease, "한 페이지뿐이면 목록을 다시 읽지 않는다");
   assert.equal(cards(), 2);
   assert.ok(button("전체2"));
   assert.match(document.body.textContent, /공고 알림을 해제했어요/);
@@ -94,5 +103,42 @@ test("서버가 400으로 거절하면 1,000개 상한 안내를 보여 주고 �
   h.release = async () => { throw new Error("ALERT_HTTP_500"); };
   await click(button("해제하기"));
   assert.match(document.querySelector('[role="alert"]').textContent, /공고 알림을 해제하지 못했어요/);
+  await settle(() => root.unmount());
+});
+
+test("다음 페이지가 남아 있으면 선택 해제 뒤 목록을 다시 읽어 남은 공고로 채운다", async () => {
+  const h = globalThis.__alertTest = fixture(Array.from({ length: 25 }, (_, i) => i + 1));
+  h.release = async (token, target) => { h.releases.push(target); h.ids = h.ids.filter(id => !target.bidNoticeIds.includes(id)); return { releasedCount: 1, counts: counts(h.ids.length) }; };
+  const root = await mount();
+  assert.equal(cards(), 20);
+  assert.equal(document.querySelector('[aria-label="공고5 5 선택"]'), null);
+  await click(button("편집"));
+  await click(document.querySelector('[aria-label="공고25 25 선택"]'));
+  await click(button("선택 해제"));
+  const callsBeforeRelease = h.listCalls;
+  await click(button("해제하기"));
+  await settle();
+  assert.deepEqual(h.releases, [{ scope: "SELECTED", bidNoticeIds: [25] }]);
+  assert.ok(h.listCalls > callsBeforeRelease, "해제 뒤 목록을 다시 읽는다");
+  assert.equal(cards(), 20);
+  assert.ok(document.querySelector('a[href="/bids/5"]'), "다음 페이지에 있던 공고가 이어서 채워진다");
+  assert.equal(document.querySelector('a[href="/bids/25"]'), null);
+  await settle(() => root.unmount());
+});
+
+test("더 보기 실패 뒤 전체 해제에 성공하면 이전 조회 오류를 지우고 빈 화면을 보여 준다", async () => {
+  const h = globalThis.__alertTest = fixture(Array.from({ length: 25 }, (_, i) => i + 1));
+  h.failPage = 1;
+  h.release = async (token, target) => { h.releases.push(target); return { releasedCount: 25, counts: counts(0) }; };
+  const root = await mount();
+  await click(button("더 보기"));
+  assert.match(document.querySelector('[role="alert"]').textContent, /다음 공고를 불러오지 못했어요/);
+  await click(button("편집"));
+  await click(button("전체 해제"));
+  await click(button("해제하기"));
+  assert.deepEqual(h.releases, [{ scope: "ALL" }]);
+  assert.equal(document.querySelector('[role="alert"]'), null);
+  assert.doesNotMatch(document.body.textContent, /목록을 확인하지 못했어요/);
+  assert.match(document.body.textContent, /아직 설정된 알림이 없어요/);
   await settle(() => root.unmount());
 });
