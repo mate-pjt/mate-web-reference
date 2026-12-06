@@ -81,7 +81,8 @@ test("전체 해제는 ALL 범위로 요청하고 목록과 배지를 비운다"
   await click(button("편집"));
   await click(button("전체 해제"));
   assert.match(document.body.textContent, /모든 공고 알림을 해제할까요\?/);
-  assert.match(document.body.textContent, /화면에 불러오지 않은 공고까지 모두 해제돼요/);
+  // 전체 해제는 지금 보는 분류와 상관없이 계정의 모든 알림을 해제한다(scope ALL). 확인 창이 그 범위를 알려야 한다.
+  assert.match(document.body.textContent, /다른 분류를 포함해 이 계정의 모든 공고 알림이 해제돼요\. 화면에 불러오지 않은 공고도 포함돼요\./);
   await click(button("해제하기"));
   assert.deepEqual(h.releases, [{ scope: "ALL" }]);
   assert.equal(cards(), 0);
