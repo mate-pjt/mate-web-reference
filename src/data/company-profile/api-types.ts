@@ -81,6 +81,16 @@ export type CompanyBidNoticePreferenceResponse = {
   readonly preferredBidNoticeAmountRange: PreferredBidNoticeAmountRange | null;
 };
 
+/** 묶음별 자료 상태. 서버가 판단한 값을 그대로 보여 주고 화면에서 다시 계산하지 않는다. */
+export type CompanyProfileDataStatus = "NONE" | "NO_DATA_THIS_YEAR" | "COLLECTING" | "FETCH_FAILED" | "NEW_DATA_PENDING";
+
+/** `GET /api/v1/companies/{companyId}/profile-data-statuses` 응답 data. */
+export type CompanyProfileDataStatusesResponse = {
+  readonly constructionCapability: CompanyProfileDataStatus;
+  readonly publicCertification: CompanyProfileDataStatus;
+  readonly publicProcurementPerformance: CompanyProfileDataStatus;
+};
+
 export type CompanyProfileEnrichmentRunResponse = {
   readonly id: string;
   readonly status: "PENDING" | "RUNNING" | "COMPLETED" | "CANCELLED";

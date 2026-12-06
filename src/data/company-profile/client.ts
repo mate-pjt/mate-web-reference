@@ -8,6 +8,7 @@ import type {
   CompanyBidNoticePreferenceResponse,
   CompanyContactInformationResponse,
   CompanyConstructionCapabilityAssessmentsResponse,
+  CompanyProfileDataStatusesResponse,
   CompanyProfileEnrichmentRunResponse,
   CompanyProfileProposalPageResponse,
   CompanyPublicCertificationsResponse,
@@ -183,4 +184,9 @@ export function getCompanyPublicProcurementPerformances(accessToken: string, com
   if (fromYear !== undefined) query.set("fromYear", String(fromYear));
   if (toYear !== undefined) query.set("toYear", String(toYear));
   return request(accessToken, `/api/v1/companies/${companyId}/public-procurement-performances?${query}`);
+}
+
+/** 시공능력평가·공공 인증·공사실적 묶음별 자료 상태를 읽는다. 외부 수집은 시작하지 않는다. */
+export function getCompanyProfileDataStatuses(accessToken: string, companyId: number): Promise<CompanyProfileDataStatusesResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-data-statuses`);
 }
