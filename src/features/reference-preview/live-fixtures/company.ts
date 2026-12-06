@@ -201,6 +201,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       capabilities = { ...capabilities, industries: capabilities.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === id ? next : a) })) }; return ok(next);
     }
     if (path.endsWith("/public-certifications") && method === "GET") return ok(certifications);
+    if (path.endsWith("/profile-data-statuses") && method === "GET") return ok({ constructionCapability: "NONE", publicCertification: "NONE", publicProcurementPerformance: "NONE" });
     if (/\/public-certifications\/[^/]+$/.test(path) && method === "PATCH") {
       const current = certifications.items.find(c => c.type === path.split("/").at(-1)); if (!current) return failure("NOT_FOUND", 404);
       if (input.expectedVersion !== current.version) return failure("VERSION_CONFLICT");

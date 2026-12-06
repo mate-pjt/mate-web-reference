@@ -42,7 +42,31 @@ async function mounted(t,element){const div=document.createElement("div");docume
 async function settle(){await act(async()=>{await new Promise(resolve=>setTimeout(resolve,15))});}
 function button(text){const el=[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")===text||b.textContent.trim()===text||b.textContent.includes(text));assert.ok(el,`button missing ${text}`);return el;}
 async function click(el){await act(async()=>el.dispatchEvent(new window.MouseEvent("click",{bubbles:true})));await settle();}
-function profileServer(t,{decision,contact,partial=false}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:[]});throw new Error(path)});return ()=>basicReads;}
+function profileServer(t,{decision,contact,partial=false,dataStatuses}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:[]});if(path.endsWith("profile-data-statuses"))return dataStatuses?.()??ok({constructionCapability:"NONE",publicCertification:"NONE",publicProcurementPerformance:"NONE"});throw new Error(path)});return ()=>basicReads;}
+
+test("company detail shows one server-decided data status next to capability, certification and performance",async t=>{
+ const responses=[ok({constructionCapability:"COLLECTING",publicCertification:"NEW_DATA_PENDING",publicProcurementPerformance:"FETCH_FAILED"}),ok({constructionCapability:"NO_DATA_THIS_YEAR",publicCertification:"NONE",publicProcurementPerformance:"NONE"})];
+ profileServer(t,{dataStatuses:()=>responses.shift()});
+ await mounted(t,React.createElement(Controller,{view:"detail"}));
+ const badges=()=>[...document.querySelectorAll("[data-data-status]")].map(el=>{const owner=el.closest("h2")??(el.parentElement.tagName==="SPAN"?el.parentElement.parentElement:el.parentElement);return [owner.textContent.replace(el.textContent,""),el.textContent];});
+ assert.deepEqual(badges(),[["25년 시공능력평가액","수집 중"],["공공 인증","새 자료 도착"],["공공조달 공사실적","조회 실패"]]);
+ // 제안을 결정하면 회사 정보를 다시 읽고, 자료 상태도 서버 값으로 다시 맞춘다.
+ await click(button("확인하기"));await click(document.querySelector('[role="dialog"] label input'));await click(button("선택한 정보 업데이트"));
+ assert.deepEqual(badges(),[["25년 시공능력평가액","올해 자료 없음"]]);
+});
+
+test("company detail hides data statuses for NONE and when the status read fails",async t=>{
+ profileServer(t,{dataStatuses:()=>Response.json({isSuccess:false,code:"UNAVAILABLE"},{status:503})});
+ await mounted(t,React.createElement(Controller,{view:"detail"}));
+ assert.equal(document.querySelectorAll("[data-data-status]").length,0);
+ assert.match(document.body.textContent,/25년 시공능력평가액/);assert.doesNotMatch(document.body.textContent,/일부 정보를 불러오지 못했어요/);
+});
+
+test("dashboard does not read data statuses",async t=>{
+ const paths=[];profileServer(t);const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{paths.push(new URL(url).pathname);return read(url,init);});
+ await mounted(t,React.createElement(Controller,{view:"dashboard"}));
+ assert.ok(paths.length>0);assert.ok(!paths.some(p=>p.endsWith("profile-data-statuses")));
+});
 
 test("capability proposals disclose year and representative-license changes even when the amount is unchanged",async t=>{
  const profile=data(),p=proposal(1);

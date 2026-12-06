@@ -17,7 +17,9 @@ import { FigmaPageHeading } from "@/components/ui/figma-page";
 import { companyPrimaryIndustries } from "@/data/company-profile/primary-industries";
 import { basicInformationDraft, openingDateLabel, type BasicInformationDraft } from "@/data/company-profile/basic-information";
 import { CompanyBasicInformationEditor, type IndustrySearch } from "./company-basic-information-editor";
-import type { CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
+import { CompanyDataStatusBadge } from "./company-data-status-badge";
+import { dataStatusBadge } from "@/data/company-profile/data-status";
+import type { CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyProfileDataStatus, CompanyProfileDataStatusesResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
 
 export type ProfilePresentation = { photo: string | null; industries: string[]; address: string; year: string; month: string };
 export type ProfileScreenData = {
@@ -52,7 +54,7 @@ export function profileDraft(data: ProfileScreenData): ProfileDraft {
     preference: data.preference,
   };
 }
-export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete }: {
+export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
   presentationLabels?: { refresh?: string; preferredAmount?: string; spacedCertifications?: boolean; certificationTitles?: Record<string, string> };
   canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
@@ -63,6 +65,8 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
   updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
   onDecisionsComplete?: (decision: "ACCEPT" | "REJECT") => void;
+  /** 회사 정보 관리 화면에서만 넘긴다. 없으면 상태 배지를 그리지 않는다. */
+  dataStatuses?: CompanyProfileDataStatusesResponse | null;
 }) {
   const router = useRouter();
   const [localUpdatesOpen, setLocalUpdatesOpen] = useState(false);
@@ -99,9 +103,10 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
       <Info label="설립일" value={data.presentation?.year ? `${data.presentation.year}년 ${data.presentation.month ? `${data.presentation.month}월` : ""} 설립` : openingDateLabel(basic)} />
     </dl>
     <div className={`relative mt-8 pt-[33px] before:absolute before:top-0 before:border-t before:border-grayscale-200 ${view === "detail" ? "before:-left-10 before:-right-10" : "before:left-6 before:right-6"}`}><div className={`grid gap-4 ${view === "detail" ? "sm:grid-cols-[494fr_542fr]" : "sm:grid-cols-[558fr_606fr]"}`}>
-      <Metric amount tall={tallMetrics} icon="crane" title={`${representative?.assessmentYear ? `${String(representative.assessmentYear).slice(2)}년 ` : ""}시공능력평가액`} value={representative ? moneyLabel(representative.amountKrw) : assessments.length ? "대표 평가 미선택" : "확인된 정보가 없어요"} />
+      <Metric amount tall={tallMetrics} icon="crane" title={`${representative?.assessmentYear ? `${String(representative.assessmentYear).slice(2)}년 ` : ""}시공능력평가액`} status={dataStatuses?.constructionCapability} value={representative ? moneyLabel(representative.amountKrw) : assessments.length ? "대표 평가 미선택" : "확인된 정보가 없어요"} />
       <Metric tall={tallMetrics} icon="bid_ing" title={presentationLabels.preferredAmount ?? "희망 입찰공고 금액"} value={data.preference ? amountRanges[data.preference] : "선택하지 않았어요"} />
     </div>
+    <CertificationStatus status={dataStatuses?.publicCertification} />
     <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
       <Metric icon="figma/license" title="대표면허 여부" value={representative?.representativeLicense === true ? "해당" : representative?.representativeLicense === false ? "미해당" : "미확인"} />
       {Object.entries(certificationLabels).map(([type, label]) => { const item = data.certifications?.items.find(c => c.type === type); return <Metric key={type} icon={type === "SOCIAL_ENTERPRISE" ? "figma/society" : type === "WOMEN_OWNED" ? "figma/women" : "figma/obstacle"} title={presentationLabels.certificationTitles?.[type] ?? `${label} ${presentationLabels.spacedCertifications ? "인증 여부" : "인증여부"}`} value={item?.status === "YES" ? "해당" : item?.status === "NO" ? "미해당" : "미확인"} />; })}
@@ -121,9 +126,14 @@ function CompanyIdentity({ profile, photo, detail = false, onPhoto, onPhotoFile,
 function Info({ label, value }: { label: string; value: string | null | undefined }) {
   return <div><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 text-base font-semibold leading-[22px]">{value || "아직 등록되지 않았어요"}</dd></div>;
 }
-function Metric({ icon, title, value, tall = false, amount = false }: { icon: string; title: string; value: string; tall?: boolean; amount?: boolean }) {
+/** 세 공공 인증 카드는 한 묶음이라 카드마다 붙이지 않고 카드 묶음 위에 상태 하나만 보여 준다. */
+function CertificationStatus({ status }: { status: CompanyProfileDataStatus | null | undefined }) {
+  if (!dataStatusBadge(status)) return null;
+  return <div className="mt-4 flex items-center gap-2 text-sm font-medium leading-5 text-grayscale-600">공공 인증<CompanyDataStatusBadge status={status} /></div>;
+}
+function Metric({ icon, title, value, tall = false, amount = false, status }: { icon: string; title: string; value: string; tall?: boolean; amount?: boolean; status?: CompanyProfileDataStatus | null }) {
   const eokValue = amount ? /^(.*)(억 원)$/.exec(value) : null;
-  return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}</div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">{eokValue ? <span className="inline-flex gap-0.5"><span>{eokValue[1]}</span><span>{eokValue[2]}</span></span> : value}</p></div>;
+  return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}<CompanyDataStatusBadge status={status} className="ml-1" /></div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">{eokValue ? <span className="inline-flex gap-0.5"><span>{eokValue[1]}</span><span>{eokValue[2]}</span></span> : value}</p></div>;
 }
 
 function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto }: { data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onSave?: (draft: ProfileDraft) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string> }) {

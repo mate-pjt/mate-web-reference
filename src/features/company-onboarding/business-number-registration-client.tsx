@@ -26,7 +26,8 @@ import {
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
 import { CompanyRegistrationFlow, type CompanyRegistrationSubmission } from "./company-registration-flow";
 import { CompanyRegistrationComplete } from "./company-registration-complete";
-import type { RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
+import { getManualProfileRegistrationErrorMessage } from "./company-registration-error-message";
+import { splitRegistrationManualProfile, type RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
 
 export function BusinessNumberRegistrationAccess() {
   return (
@@ -199,8 +200,11 @@ export function BusinessNumberRegistrationClient({
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!connection || registering) return;
-    const request = { connectionId: connection.connectionId, preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}) };
-    setManualPerformance(selection.manualPerformance ? { ...selection.manualPerformance, resolvedIndustry: selection.manualPerformance.resolvedIndustry ?? (connection.primaryIndustry?.code === selection.manualPerformance.primaryIndustryCode ? connection.primaryIndustry : null) } : null);
+    const draft = selection.manualPerformance ? { ...selection.manualPerformance, resolvedIndustry: selection.manualPerformance.resolvedIndustry ?? (connection.primaryIndustry?.code === selection.manualPerformance.primaryIndustryCode ? connection.primaryIndustry : null) } : null;
+    // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것만 등록 뒤 따로 저장한다.
+    const { manualProfile, afterRegistration } = splitRegistrationManualProfile(draft, connection.companyProfile);
+    const request = { connectionId: connection.connectionId, preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}), ...(manualProfile ? { manualProfile } : {}) };
+    setManualPerformance(afterRegistration);
     const payload = JSON.stringify(request);
     const previousAttempt = registrationAttemptRef.current;
     const idempotencyKey = previousAttempt?.payload === payload
@@ -345,6 +349,8 @@ function registrationErrorMessage(caught: unknown): string {
   if (!(caught instanceof CompanyOnboardingApiError)) {
     return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
   }
+  const manualMessage = getManualProfileRegistrationErrorMessage(caught);
+  if (manualMessage) return manualMessage;
   if (caught.status === 409) {
     return "같은 사업자번호의 회사가 이미 있거나 가입 상태가 변경됐어요. 회사 찾기에서 확인해 주세요.";
   }
