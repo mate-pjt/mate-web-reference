@@ -65,7 +65,9 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   }, [fetchProfile]);
   /** 사진을 올리고 확정 응답의 기본 정보로 화면을 바꾼다. 실패하면 서버 사진이 그대로라 화면도 기존 사진을 유지한다. */
   async function uploadPhoto(file: File): Promise<string> {
-    if (!data || !canEdit || mutationLock.current) return "다른 저장이 끝난 뒤 다시 시도해 주세요.";
+    if (!canEdit) return "회사 정보를 수정할 권한이 없어요.";
+    if (!data) return "회사 정보를 불러온 뒤 다시 시도해 주세요.";
+    if (mutationLock.current) return "다른 저장이 끝난 뒤 다시 시도해 주세요.";
     mutationLock.current = true;
     try {
       const basic = await uploadCompanyProfilePhoto(accessToken, companyId, file);
