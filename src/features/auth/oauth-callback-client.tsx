@@ -64,6 +64,8 @@ export function OAuthCallbackClient({
     return (
       <AuthCallbackMessage
         label={label}
+        // 공급자가 꺼진 서버면 다른 방법을 고르도록 로그인 선택 화면으로 돌려보낸다.
+        actionLabel={errorCode === "OAUTH_PROVIDER_NOT_CONFIGURED" ? "로그인 화면으로 돌아가기" : undefined}
         returnTo={returnTo}
         description={getAuthErrorMessage(errorCode, provider)}
         title={`${label} 로그인을 완료하지 못했어요`}
@@ -108,11 +110,13 @@ function AuthCallbackMessage({
   title,
   description,
   label,
+  actionLabel,
   loading = false,
   returnTo,
 }: {
   readonly title: string;
   readonly label: string;
+  readonly actionLabel?: string;
   readonly description: string;
   readonly loading?: boolean;
   readonly returnTo: string;
@@ -130,7 +134,7 @@ function AuthCallbackMessage({
       {!loading ? (
         <div className="mt-7">
           <ButtonLink href={`/auth?returnTo=${encodeURIComponent(sanitizeLocalNextPath(returnTo))}`} size="lg">
-            {label} 로그인 다시 시작
+            {actionLabel ?? `${label} 로그인 다시 시작`}
           </ButtonLink>
         </div>
       ) : null}

@@ -190,6 +190,6 @@ test("네이버가 설정되지 않은 서버면 완료 요청 없이 준비되�
     assert.deepEqual(globalThis.__MATE_CALLBACK_FLOWS__, []);
     assert.match(document.body.textContent, /네이버 로그인을 완료하지 못했어요/);
     assert.match(document.body.textContent, /네이버 로그인이 아직 준비되지 않았어요/);
-    assert.equal(document.querySelector('a[href="/auth?returnTo=%2Fbids"]').textContent, "네이버 로그인 다시 시작");
+    assert.equal(document.querySelector('a[href="/auth?returnTo=%2Fbids"]').textContent, "로그인 화면으로 돌아가기");
   } finally { await act(async () => root.unmount()); }
 });

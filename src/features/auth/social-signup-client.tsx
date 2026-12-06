@@ -134,7 +134,7 @@ function SocialSignupAttempt({
         if (!active) return;
         setLoadingError(
           error instanceof AuthApiError
-            ? getAuthErrorMessage(error.code)
+            ? getAuthErrorMessage(error.code, provider)
             : getAuthErrorMessage(),
         );
       });
@@ -142,7 +142,7 @@ function SocialSignupAttempt({
     return () => {
       active = false;
     };
-  }, [errorCode, flowId]);
+  }, [errorCode, flowId, provider]);
 
   const allAccepted = useMemo(
     () =>
@@ -229,17 +229,17 @@ function SocialSignupAttempt({
           }
         } catch (cause) {
           if (!isCurrentAttempt()) return;
-          setLoadingError(cause instanceof AuthApiError ? getAuthErrorMessage(cause.code) : getAuthErrorMessage());
+          setLoadingError(cause instanceof AuthApiError ? getAuthErrorMessage(cause.code, provider) : getAuthErrorMessage());
         }
         return;
       }
       if (error instanceof AuthApiError && (error.status === 410 || ["SOCIAL_SIGNUP_INVALID", "SOCIAL_SIGNUP_EXPIRED", "SOCIAL_IDENTITY_ALREADY_REGISTERED", "SOCIAL_SIGNUP_VERIFIED_EMAIL_REQUIRED"].includes(error.code ?? ""))) {
-        setLoadingError(getAuthErrorMessage(error.code));
+        setLoadingError(getAuthErrorMessage(error.code, provider));
         return;
       }
       setSubmitError(
         error instanceof AuthApiError
-          ? error.code === "C001" ? "입력한 이름, 생년월일, 전화번호를 확인해 주세요." : getAuthErrorMessage(error.code)
+          ? error.code === "C001" ? "입력한 이름, 생년월일, 전화번호를 확인해 주세요." : getAuthErrorMessage(error.code, provider)
           : getAuthErrorMessage(),
       );
     } finally {
