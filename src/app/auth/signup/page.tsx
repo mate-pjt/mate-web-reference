@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { readSocialAuthProvider } from "@/data/auth/client";
 import { SocialSignupClient } from "@/features/auth/social-signup-client";
 import { readOAuthFlowId, sanitizeLocalNextPath } from "@/lib/auth-redirect";
 import { noIndexRobots } from "@/lib/metadata";
@@ -9,11 +10,12 @@ type SocialSignupPageProps = {
     readonly returnTo?: string | string[];
     readonly flowId?: string | string[];
     readonly error?: string | string[];
+    readonly provider?: string | string[];
   }>;
 };
 
 export const metadata: Metadata = {
-  title: "Google 회원가입",
+  title: "소셜 회원가입",
   robots: noIndexRobots,
 };
 
@@ -30,6 +32,7 @@ export default async function SocialSignupPage({ searchParams }: SocialSignupPag
       key={flowId ?? "invalid-flow"}
       flowId={flowId}
       errorCode={first(params.error)}
+      provider={readSocialAuthProvider(first(params.provider))}
       returnTo={sanitizeLocalNextPath(first(params.returnTo))}
     />
   );

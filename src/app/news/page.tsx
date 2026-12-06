@@ -1,3 +1,2 @@
-import { readNews } from "@/data/news/reader";
-import { NewsFeed } from "@/features/news/news-feed";
-export default function NewsPage() { return <NewsFeed articles={readNews()} />; }
+import { NewsListClient } from "@/features/news/news-list-client";
+export default function NewsPage() { return <NewsListClient />; }

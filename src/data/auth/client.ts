@@ -59,7 +59,15 @@ async function request<T>(path: string, init?: RequestInit, fetcher = previewAwa
   return body.data;
 }
 
-export function beginGoogleAuthentication(returnTo: string): void {
+/** 소셜 로그인 공급자. 백엔드 경로 `/api/v1/auth/oauth/{provider}/…`의 이름과 같다. */
+export type SocialAuthProvider = "google" | "naver";
+
+/** 콜백·가입 주소의 `provider` 값을 읽는다. 백엔드는 네이버일 때만 `provider=naver`를 붙인다. */
+export function readSocialAuthProvider(value?: string): SocialAuthProvider {
+  return value === "naver" ? "naver" : "google";
+}
+
+export function beginSocialAuthentication(provider: SocialAuthProvider, returnTo: string): void {
   if (isLiveFixturePath(window.location.pathname)) {
     window.location.assign("/preview/live/auth/signup");
     return;
@@ -69,8 +77,12 @@ export function beginGoogleAuthentication(returnTo: string): void {
     returnOrigin: window.location.origin,
   });
   window.location.assign(
-    apiUrl(`/api/v1/auth/oauth/google/authorizations?${query.toString()}`),
+    apiUrl(`/api/v1/auth/oauth/${provider}/authorizations?${query.toString()}`),
   );
+}
+
+export function beginGoogleAuthentication(returnTo: string): void {
+  beginSocialAuthentication("google", returnTo);
 }
 
 export function refreshBrowserSession(): Promise<AuthenticationResponse> {
@@ -85,10 +97,18 @@ export function refreshBrowserSession(): Promise<AuthenticationResponse> {
 export function completeGoogleOAuthSession(
   flowId: string,
 ): Promise<AuthenticationResponse> {
+  return completeSocialOAuthSession(flowId, "google");
+}
+
+/** 콜백이 알려 준 공급자의 로그인 완료 경로로만 시도를 소비한다. 다른 공급자 경로는 그 시도를 받지 않는다. */
+export function completeSocialOAuthSession(
+  flowId: string,
+  provider: SocialAuthProvider,
+): Promise<AuthenticationResponse> {
   const fetcher = capturePreviewAwareFetch();
   return withBrowserSessionMutationLock(() =>
     request<AuthenticationResponse>(
-      `/api/v1/auth/oauth/google/session-completions?${new URLSearchParams({ flowId })}`,
+      `/api/v1/auth/oauth/${provider}/session-completions?${new URLSearchParams({ flowId })}`,
       { method: "POST" },
       fetcher,
     ),

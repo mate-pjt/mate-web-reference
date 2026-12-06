@@ -88,6 +88,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 - `GET /api/v1/auth/oauth/google/authorizations?returnTo=...&returnOrigin=...`: 현재 window.location.origin을 returnOrigin에 넣고 브라우저 전체 이동으로 OAuth를 시작한다.
 - `POST /api/v1/auth/oauth/google/session-completions?flowId=...`: callback URL의 flowId와 credentials를 포함해 호출한다. Backend는 같은 시도의 쿠키를 검증하고 표준 refresh cookie와 JSON `AuthenticationResponse`를 발급한 뒤 시도 쿠키를 삭제한다.
+- 네이버(MATEP-296): 로그인 화면의 "네이버로 시작하기"는 `GET /api/v1/auth/oauth/naver/authorizations`로 같은 방식으로 이동한다. Backend는 callback·signup 주소에 `provider=naver`를 붙이고, callback 화면은 이 값일 때 `POST /api/v1/auth/oauth/naver/session-completions`를 호출한다. 가입(`/api/v1/auth/social-signups`)은 Google과 같다. 네이버가 꺼진 서버는 `/auth/callback?error=OAUTH_PROVIDER_NOT_CONFIGURED&provider=naver`로 돌려보낸다.
 - `POST /api/v1/auth/token/refresh`: 일반 페이지의 session bootstrap에서만 사용한다. callback은 이 endpoint를 호출하지 않는다.
 - `GET /api/v1/auth/social-signups/current?flowId=...`: `verifiedEmail`, `suggestedName`, `profileImageUrl`, `expiresAt`, 현재 필수 약관의 `code`·`version`·`title`을 조회한다. `expiresAt`은 현재 화면에 표시하지 않지만 DTO 계약으로 보존한다.
 - `POST /api/v1/auth/social-signups?flowId=...`: 필수 `name`, 선택 `birthDate`·`mobilePhone`, `agreementAcceptances[{code,version}]`를 보내 Account·identity·agreement·BrowserSession을 생성한다.

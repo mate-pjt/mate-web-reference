@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { readSocialAuthProvider } from "@/data/auth/client";
 import { OAuthCallbackClient } from "@/features/auth/oauth-callback-client";
 import { readOAuthFlowId, sanitizeLocalNextPath } from "@/lib/auth-redirect";
 import { noIndexRobots } from "@/lib/metadata";
@@ -9,11 +10,12 @@ type OAuthCallbackPageProps = {
     readonly returnTo?: string | string[];
     readonly flowId?: string | string[];
     readonly error?: string | string[];
+    readonly provider?: string | string[];
   }>;
 };
 
 export const metadata: Metadata = {
-  title: "Google 로그인 확인",
+  title: "소셜 로그인 확인",
   robots: noIndexRobots,
 };
 
@@ -30,6 +32,7 @@ export default async function OAuthCallbackPage({ searchParams }: OAuthCallbackP
       key={flowId ?? "invalid-flow"}
       flowId={flowId}
       errorCode={first(params.error)}
+      provider={readSocialAuthProvider(first(params.provider))}
       returnTo={sanitizeLocalNextPath(first(params.returnTo))}
     />
   );

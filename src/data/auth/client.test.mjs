@@ -3,6 +3,9 @@ import test from "node:test";
 
 import {
   beginGoogleAuthentication,
+  beginSocialAuthentication,
+  completeSocialOAuthSession,
+  readSocialAuthProvider,
   getCurrentSocialSignup,
   completeGoogleOAuthSession,
   completeSocialSignup,
@@ -211,6 +214,45 @@ test("Google login uses the actual frontend Origin and preserves the return path
     if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
     else delete globalThis.window;
   }
+});
+
+test("네이버 로그인은 네이버 시작 경로로 이동하고 같은 복귀 정보를 넘긴다", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let destination;
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    location: { origin: "https://local.mate-bid.com:3000", pathname: "/auth", assign: (url) => { destination = new URL(url); } },
+  } });
+  try {
+    beginSocialAuthentication("naver", "/bids");
+    assert.equal(destination.pathname, "/api/v1/auth/oauth/naver/authorizations");
+    assert.equal(destination.searchParams.get("returnOrigin"), "https://local.mate-bid.com:3000");
+    assert.equal(destination.searchParams.get("returnTo"), "/bids");
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+    else delete globalThis.window;
+  }
+});
+
+test("콜백의 provider=naver만 네이버로 읽고 나머지는 Google로 본다", () => {
+  assert.equal(readSocialAuthProvider("naver"), "naver");
+  assert.equal(readSocialAuthProvider(undefined), "google");
+  assert.equal(readSocialAuthProvider("google"), "google");
+  assert.equal(readSocialAuthProvider("kakao"), "google");
+});
+
+test("네이버 로그인 완료는 네이버 완료 경로로 같은 flowId와 쿠키를 보낸다", async () => {
+  const calls = [];
+  await withBrowserMocks(new ExclusiveLockManager(), async (url, init) => {
+    calls.push({ url: new URL(url), init });
+    return successResponse(url);
+  }, async () => {
+    await completeSocialOAuthSession(FLOW_ID, "naver");
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.pathname, "/api/v1/auth/oauth/naver/session-completions");
+  assert.deepEqual(calls[0].url.searchParams.getAll("flowId"), [FLOW_ID]);
+  assert.equal(calls[0].init.credentials, "include");
+  assert.equal(calls[0].init.method, "POST");
 });
 
 test("completion and both signup requests carry the selected flow and include browser cookies", async () => {
