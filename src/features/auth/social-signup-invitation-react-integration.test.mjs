@@ -48,6 +48,7 @@ const virtualModules = {
   "@/data/auth/client": `
     export class AuthApiError extends Error { constructor(status, code) { super(code); this.status=status; this.code=code; } }
     export function beginGoogleAuthentication(returnTo) { globalThis.__MATE_SIGNUP_RESTART__ = returnTo; }
+    export function beginSocialAuthentication(provider, returnTo) { globalThis.__MATE_SIGNUP_RESTART__ = returnTo; globalThis.__MATE_SIGNUP_RESTART_PROVIDER__ = provider; }
     export function getCurrentSocialSignup(flowId) { globalThis.__MATE_SIGNUP_READ_FLOW__ = flowId; return Promise.resolve(globalThis.__MATE_SIGNUP_CONTEXT__); }
     export function completeSocialSignup(flowId, command) {
       globalThis.__MATE_SIGNUP_WRITE_COUNT__++;
@@ -265,6 +266,34 @@ test("expired signup stops retries and restarts Google with the original invitat
     assert.equal([...document.querySelectorAll("button")].some(el => el.textContent === "메이트 시작하기"), false);
     await click(button("Google 로그인 다시 시작"));
     assert.equal(globalThis.__MATE_SIGNUP_RESTART__, "/auth/company/invitations");
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("네이버 가입 시도가 끝나면 네이버 로그인으로 다시 시작한다", async () => {
+  setupGlobals();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/bids", provider: "naver", errorCode: "SOCIAL_SIGNUP_EXPIRED" })));
+    await flushEffects();
+    assert.match(document.body.textContent, /회원가입을 이어갈 수 없어요/);
+    await click(button("네이버 로그인 다시 시작"));
+    assert.equal(globalThis.__MATE_SIGNUP_RESTART_PROVIDER__, "naver");
+    assert.equal(globalThis.__MATE_SIGNUP_RESTART__, "/bids");
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("네이버 가입 제출이 이미 가입된 계정으로 거절되면 네이버 문구를 보여 준다", async () => {
+  setupGlobals();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/bids", provider: "naver", flowId: "00000000-0000-4000-8000-000000000123" })));
+    await flushEffects();
+    await click(button("필수 약관에 모두 동의"));
+    globalThis.__MATE_SIGNUP_REJECTION__ = { status: 409, code: "SOCIAL_IDENTITY_ALREADY_REGISTERED" };
+    await click(button("메이트 시작하기"));
+    assert.match(document.body.textContent, /이미 가입된 네이버 계정이에요/);
+    assert.doesNotMatch(document.body.textContent, /Google 계정/);
+    assert.ok(button("네이버 로그인 다시 시작"));
   } finally { await act(async () => root.unmount()); }
 });
 
