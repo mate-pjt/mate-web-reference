@@ -111,7 +111,7 @@ test("다음 페이지가 남아 있으면 선택 해제 뒤 목록을 다시 �
   h.release = async (token, target) => { h.releases.push(target); h.ids = h.ids.filter(id => !target.bidNoticeIds.includes(id)); return { releasedCount: 1, counts: counts(h.ids.length) }; };
   const root = await mount();
   assert.equal(cards(), 20);
-  assert.equal(document.querySelector('[aria-label="공고5 5 선택"]'), null);
+  assert.equal(document.querySelector('a[href="/bids/5"]'), null, "첫 페이지에는 공고5가 없다");
   await click(button("편집"));
   await click(document.querySelector('[aria-label="공고25 25 선택"]'));
   await click(button("선택 해제"));
