@@ -14,7 +14,7 @@ type AuthPageProps = {
 
 export const metadata: Metadata = {
   title: "로그인 및 회원가입",
-  description: "Google 계정으로 Mate를 시작합니다.",
+  description: "Google 또는 네이버 계정으로 Mate를 시작합니다.",
   robots: noIndexRobots,
 };
 

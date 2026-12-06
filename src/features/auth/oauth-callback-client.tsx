@@ -4,25 +4,29 @@ import { useRouter } from "@/lib/fixture-aware-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ButtonLink } from "@/components/ui/button";
-import { AuthApiError, completeGoogleOAuthSession } from "@/data/auth/client";
+import { AuthApiError, completeSocialOAuthSession, type SocialAuthProvider } from "@/data/auth/client";
 import { resolvePostAuthPath, sanitizeLocalNextPath } from "@/lib/auth-redirect";
-import { getAuthErrorMessage } from "./auth-error-message";
+import { getAuthErrorMessage, socialProviderLabel } from "./auth-error-message";
 import { useAuthSession } from "./session/auth-session-provider";
 
 type OAuthCallbackClientProps = {
   readonly returnTo: string;
   readonly flowId?: string;
   readonly errorCode?: string;
+  /** 백엔드 콜백이 붙인 공급자. 로그인 완료 요청은 이 공급자의 경로로만 보낸다. */
+  readonly provider?: SocialAuthProvider;
 };
 
 export function OAuthCallbackClient({
   flowId,
   returnTo,
   errorCode,
+  provider = "google",
 }: OAuthCallbackClientProps) {
+  const label = socialProviderLabel(provider);
   const completion = useRef<{
     flowId: string;
-    promise: ReturnType<typeof completeGoogleOAuthSession>;
+    promise: ReturnType<typeof completeSocialOAuthSession>;
   } | null>(null);
   const router = useRouter();
   const { acceptAuthentication } = useAuthSession();
@@ -34,7 +38,7 @@ export function OAuthCallbackClient({
     let active = true;
     // React Strict Mode must reuse this attempt's one-use completion request.
     if (completion.current?.flowId !== flowId) {
-      completion.current = { flowId, promise: completeGoogleOAuthSession(flowId) };
+      completion.current = { flowId, promise: completeSocialOAuthSession(flowId, provider) };
     }
     void completion.current.promise
       .then((authentication) => {
@@ -46,7 +50,7 @@ export function OAuthCallbackClient({
         if (!active) return;
         setCompletionError(
           error instanceof AuthApiError
-            ? getAuthErrorMessage(error.code)
+            ? getAuthErrorMessage(error.code, provider)
             : "Mate 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.",
         );
       });
@@ -54,14 +58,17 @@ export function OAuthCallbackClient({
     return () => {
       active = false;
     };
-  }, [acceptAuthentication, errorCode, flowId, returnTo, router]);
+  }, [acceptAuthentication, errorCode, flowId, provider, returnTo, router]);
 
   if (errorCode) {
     return (
       <AuthCallbackMessage
+        label={label}
+        // 공급자가 꺼진 서버면 다른 방법을 고르도록 로그인 선택 화면으로 돌려보낸다.
+        actionLabel={errorCode === "OAUTH_PROVIDER_NOT_CONFIGURED" ? "로그인 화면으로 돌아가기" : undefined}
         returnTo={returnTo}
-        description={getAuthErrorMessage(errorCode)}
-        title="Google 로그인을 완료하지 못했어요"
+        description={getAuthErrorMessage(errorCode, provider)}
+        title={`${label} 로그인을 완료하지 못했어요`}
       />
     );
   }
@@ -69,8 +76,9 @@ export function OAuthCallbackClient({
   if (!flowId) {
     return (
       <AuthCallbackMessage
+        label={label}
         returnTo={returnTo}
-        description="로그인 시도를 확인할 수 없어요. Google 로그인을 다시 시작해 주세요."
+        description={`로그인 시도를 확인할 수 없어요. ${label} 로그인을 다시 시작해 주세요.`}
         title="로그인을 다시 시작해 주세요"
       />
     );
@@ -79,6 +87,7 @@ export function OAuthCallbackClient({
   if (completionError) {
     return (
       <AuthCallbackMessage
+        label={label}
         returnTo={returnTo}
         description={completionError}
         title="로그인 상태를 확인하지 못했어요"
@@ -88,10 +97,11 @@ export function OAuthCallbackClient({
 
   return (
     <AuthCallbackMessage
+      label={label}
       returnTo={returnTo}
       description="안전하게 로그인 세션을 완료하고 있어요."
       loading
-      title="Google 로그인 확인 중"
+      title={`${label} 로그인 확인 중`}
     />
   );
 }
@@ -99,10 +109,14 @@ export function OAuthCallbackClient({
 function AuthCallbackMessage({
   title,
   description,
+  label,
+  actionLabel,
   loading = false,
   returnTo,
 }: {
   readonly title: string;
+  readonly label: string;
+  readonly actionLabel?: string;
   readonly description: string;
   readonly loading?: boolean;
   readonly returnTo: string;
@@ -120,7 +134,7 @@ function AuthCallbackMessage({
       {!loading ? (
         <div className="mt-7">
           <ButtonLink href={`/auth?returnTo=${encodeURIComponent(sanitizeLocalNextPath(returnTo))}`} size="lg">
-            Google 로그인 다시 시작
+            {actionLabel ?? `${label} 로그인 다시 시작`}
           </ButtonLink>
         </div>
       ) : null}
