@@ -9,6 +9,7 @@ import { useCompanyTeamSession } from "@/features/team-preview/company-team-acce
 import * as api from "@/data/company-profile/client";
 import { enrichmentMessage } from "@/data/company-profile/enrichment";
 import { basicInformationChanged, basicInformationRequest } from "@/data/company-profile/basic-information";
+import { profilePhotoErrorMessage, uploadCompanyProfilePhoto } from "@/data/company-profile/profile-photo";
 import { searchIndustries } from "@/data/company-onboarding/client";
 import { CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
 import { useRouter } from "@/lib/fixture-aware-router";
@@ -62,6 +63,22 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     void fetchProfile().then(snapshot => { if (!active) return; setData(snapshot.data); if (snapshot.partial) setMessage("일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요."); }).catch(() => { if (active) setMessage("회사 정보를 불러오지 못했어요."); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [fetchProfile]);
+  /** 사진을 올리고 확정 응답의 기본 정보로 화면을 바꾼다. 실패하면 서버 사진이 그대로라 화면도 기존 사진을 유지한다. */
+  async function uploadPhoto(file: File): Promise<string> {
+    if (!canEdit) return "회사 정보를 수정할 권한이 없어요.";
+    if (!data) return "회사 정보를 불러온 뒤 다시 시도해 주세요.";
+    if (mutationLock.current) return "다른 저장이 끝난 뒤 다시 시도해 주세요.";
+    mutationLock.current = true;
+    try {
+      const basic = await uploadCompanyProfilePhoto(accessToken, companyId, file);
+      setData(current => current ? { ...current, basic } : current);
+      return "프로필 사진을 바꿨어요.";
+    } catch (error) {
+      return profilePhotoErrorMessage(error);
+    } finally {
+      mutationLock.current = false;
+    }
+  }
   // 자료 상태는 회사 정보 관리 화면의 보조 표시다. 회사 정보를 다시 읽거나 재조회 상태가 바뀌면 함께 다시 읽고,
   // 실패하면 배지 없이 기존 화면을 그대로 둔다.
   const runStatus = run?.status;
@@ -158,7 +175,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   if (loading) return <p role="status" className="py-20 text-center text-grayscale-600">회사 정보를 불러오고 있어요.</p>;
   if (!data) return <div className="py-20 text-center"><p role="alert" className="mb-5">{message}</p><ActionButton onClick={() => { setLoading(true); void load().catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton></div>;
   if (view === "edit" && !canEdit) return <p className="py-20 text-center">회사 정보를 수정할 권한이 없어요.</p>;
-  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={save} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "edit" && canEdit && <CompanyCapabilityManager data={data} onChanged={load} />}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{message.includes("불러오") || message.includes("다시 불러온") ? <ActionButton className="mt-4" tone="secondary" onClick={() => { setLoading(true); void load().then(partial => setMessage(partial ? "일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요." : "")).catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton> : null}</>;
+  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} onUploadPhoto={uploadPhoto} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={save} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "edit" && canEdit && <CompanyCapabilityManager data={data} onChanged={load} />}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{message.includes("불러오") || message.includes("다시 불러온") ? <ActionButton className="mt-4" tone="secondary" onClick={() => { setLoading(true); void load().then(partial => setMessage(partial ? "일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요." : "")).catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton> : null}</>;
 }
 
 /** 저장 실패 이유를 상태별로 알려 준다. 입력 오류(400)는 서버가 보낸 설명을 그대로 보여 준다. */
