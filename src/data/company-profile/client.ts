@@ -3,6 +3,7 @@ import { readLosslessJson } from "../shared/lossless-json.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
   CapabilityAssessment, CapabilityWrite, PublicCertification, ProfileProposal, PreferredBidNoticeAmountRange,
+  CompanyBasicInformationUpdateRequest,
   CompanyBasicProfileResponse,
   CompanyBidNoticePreferenceResponse,
   CompanyContactInformationResponse,
@@ -19,16 +20,20 @@ export class CompanyProfileApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly data?: unknown;
+  /** 서버가 보낸 한국어 오류 설명이다. 입력 오류(400)를 화면에 그대로 보여 줄 때 쓴다. */
+  readonly serverMessage?: string;
   constructor(
     status: number,
     code?: string,
     data?: unknown,
+    serverMessage?: string,
   ) {
     super(code ?? `COMPANY_PROFILE_HTTP_${status}`);
     this.name = "CompanyProfileApiError";
     this.status = status;
     this.code = code;
     this.data = data;
+    this.serverMessage = serverMessage;
   }
 }
 
@@ -51,7 +56,7 @@ async function request<T>(accessToken: string, path: string, init?: RequestInit)
   if (response.status === 204 && response.ok) return undefined as T;
   const body = await readLosslessJson<CommonResponse<T>>(response);
   if (!response.ok || !body.isSuccess || body.data === undefined) {
-    throw new CompanyProfileApiError(response.status, body.code, body.data);
+    throw new CompanyProfileApiError(response.status, body.code, body.data, body.message);
   }
   return body.data;
 }
@@ -72,6 +77,19 @@ export function updateCompanyContactInformation(
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ telephoneNumber }),
+  });
+}
+
+/** 주력 업종 목록·대표 업종·주소·개업일을 한 번에 바꾸고 저장된 기본 정보 전체를 돌려받는다. */
+export function updateCompanyBasicInformation(
+  accessToken: string,
+  companyId: number,
+  body: CompanyBasicInformationUpdateRequest,
+): Promise<CompanyBasicProfileResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/basic-information`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 

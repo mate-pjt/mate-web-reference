@@ -177,6 +177,12 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path === "/api/v1/company-permission-definitions" && method === "GET") return ok(definitions);
     if (/\/companies\/\d+\/memberships\/me$/.test(path) && method === "GET") return ok({ membershipId: 12, companyId: 77, permissionCodes: viewer ? [codes[0], codes[4]] : codes });
     if (/\/companies\/77$/.test(path) && method === "GET") return ok(basic);
+    if (path.endsWith("/basic-information") && method === "PUT") {
+      const known = [...(basic.primaryIndustries ?? []), basicProfile.primaryIndustry!];
+      const industries = (input.industryCodes as string[]).map(code => known.find(i => i.code === code) ?? { code, name: code });
+      basic = { ...basic, address: input.address as CompanyBasicProfileResponse["address"], openingDate: input.openingDate as string | null, primaryIndustries: industries, primaryIndustry: industries.find(i => i.code === input.primaryIndustryCode) ?? null, updatedAt: now };
+      return ok(basic);
+    }
     if (path.endsWith("/contact-information") && method === "PATCH") { basic = { ...basic, telephoneNumber: String(input.telephoneNumber), updatedAt: now }; return ok({ telephoneNumber: basic.telephoneNumber, updatedAt: now }); }
     if (path.endsWith("/construction-capability-assessments") && method === "GET") return ok(capabilities);
     if (path.endsWith("/construction-capability-assessments") && method === "POST") {

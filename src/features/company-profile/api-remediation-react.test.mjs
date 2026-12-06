@@ -115,8 +115,36 @@ test("saving an unchanged company returns to detail without a write",async t=>{
 });
 test("live editor uses actual address and disables unsupported changes, preview keeps photo input",async t=>{
  const root=await mounted(t,React.createElement(Screen,{data:data(),view:"edit"}));
- assert.match(document.body.textContent,/부산광역시 해운대구 테스트로 3/);assert.doesNotMatch(document.body.textContent,/대전광역시/);assert.equal(document.querySelector('input[type="file"]'),null);assert.match(document.body.textContent,/직접 변경은 아직 지원하지/);assert.ok([...document.querySelectorAll("input[disabled]")].some(input=>input.value==="123-45-67890"));
+ assert.equal(document.querySelector('input[aria-label="기본 주소"]').value,"부산광역시 해운대구");assert.equal(document.querySelector('input[aria-label="상세 주소"]').value,"테스트로 3");assert.doesNotMatch(document.body.textContent,/대전광역시/);assert.equal(document.querySelector('input[type="file"]'),null);assert.match(document.body.textContent,/직접 변경은 아직 지원하지/);assert.ok([...document.querySelectorAll("input[disabled]")].some(input=>input.value==="123-45-67890"));
  await act(async()=>root.render(React.createElement(Screen,{data:data(),view:"edit",preview:true})));assert.ok(document.querySelector('input[type="file"]'));
+});
+async function pick(label,option){await click(document.querySelector(`button[aria-label="${label}"]`));await click([...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.trim()===option));}
+function basicInformationServer(t,respond){const writes=[];profileServer(t);const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{const u=new URL(url);if(u.pathname==="/api/v1/industries")return ok({items:[{industryId:9,code:"1440",name:"토공사업",classificationCode:null,classificationName:null,categoryCodes:[]}],totalCount:1});if(u.pathname.endsWith("/basic-information")){const body=JSON.parse(init.body);writes.push({method:init.method,body});return respond(body);}if(init.method&&init.method!=="GET")writes.push({method:init.method,path:u.pathname});return read(url,init);});return writes;}
+async function editBasicInformation(){
+ await inputValue(document.querySelector('input[aria-label="주력업종 검색"]'),"토공");await click(button("검색"));await click(button("토공사업 추가"));await click(button("토공사업 대표 업종으로 지정"));
+ await inputValue(document.querySelector('input[aria-label="우편번호"]'),"48000");await inputValue(document.querySelector('input[aria-label="상세 주소"]'),"테스트로 5");
+ await pick("개업 연도","2010년");await pick("개업 월","3월");await pick("개업 일","15일");
+}
+test("basic information edit saves industries, primary, address and opening date with one PUT then returns to detail",async t=>{
+ const routes=recordReplacements(t);const writes=basicInformationServer(t,body=>ok({...basic(),primaryIndustry:{code:"1440",name:"토공사업"},primaryIndustries:[{code:"4991",name:"지붕판금"},{code:"1440",name:"토공사업"}],address:body.address,openingDate:body.openingDate}));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await editBasicInformation();await click(button("저장하기"));
+ assert.deepEqual(writes,[{method:"PUT",body:{industryCodes:["4991","1440"],primaryIndustryCode:"1440",address:{zipCode:"48000",baseAddress:"부산광역시 해운대구",detailAddress:"테스트로 5"},openingDate:"2010-03-15"}}]);
+ assert.deepEqual(routes,["/my/company"]);
+});
+test("rejected basic information shows the server reason, keeps the editor and skips later writes",async t=>{
+ for(const [status,code,message,expected] of [[400,"C001","선택할 수 없는 업종이 포함되어 있습니다.",/입력값을 확인해 주세요: 선택할 수 없는 업종이 포함되어 있습니다/],[403,"CM005","권한 없음",/회사 정보를 수정할 권한이 없어요/]]){
+  await t.test(String(status),async t=>{
+   const routes=recordReplacements(t);const writes=basicInformationServer(t,()=>Response.json({isSuccess:false,code,message},{status}));
+   await mounted(t,React.createElement(Controller,{view:"edit"}));await editBasicInformation();await inputValue(document.querySelector('input[type="tel"]'),"051-999-0000");await click(button("저장하기"));
+   assert.equal(writes.length,1);assert.equal(writes[0].method,"PUT");assert.deepEqual(routes,[]);
+   assert.match(document.querySelector('[role="status"]').textContent,expected);assert.equal(document.querySelector('input[aria-label="상세 주소"]').value,"테스트로 5");
+  });
+ }
+});
+test("incomplete opening date is reported before any request",async t=>{
+ const routes=recordReplacements(t);const writes=basicInformationServer(t,()=>ok(basic()));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await pick("개업 연도","2010년");await click(button("저장하기"));
+ assert.deepEqual(writes,[]);assert.deepEqual(routes,[]);assert.match(document.querySelector('[role="status"]').textContent,/연·월·일을 모두/);
 });
 test("live amount editor preserves twenty digits through display and submit",async t=>{
  const amount="99999999999999999999";const profile=data();profile.capabilities.industries[0].assessments[0].amountKrw=amount;let saved;

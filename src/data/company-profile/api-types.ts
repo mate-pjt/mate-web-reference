@@ -16,9 +16,23 @@ export type CompanyBasicProfileResponse = {
   } | null;
   readonly telephoneNumber: string | null;
   readonly establishedYear: number | null;
+  /** 사업자 개업일(yyyy-MM-dd). 모르면 null. */
+  readonly openingDate?: string | null;
   readonly primaryIndustry: CompanyPrimaryIndustry | null;
   readonly primaryIndustries?: readonly CompanyPrimaryIndustry[];
   readonly updatedAt: string;
+};
+
+/** PUT /api/v1/companies/{companyId}/basic-information 요청이다. 모든 key를 보내고 주소·개업일은 null로 비운다. */
+export type CompanyBasicInformationUpdateRequest = {
+  readonly industryCodes: readonly string[];
+  readonly primaryIndustryCode: string;
+  readonly address: {
+    readonly zipCode: string | null;
+    readonly baseAddress: string;
+    readonly detailAddress: string | null;
+  } | null;
+  readonly openingDate: string | null;
 };
 
 export type CompanyContactInformationResponse = {
