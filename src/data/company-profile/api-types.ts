@@ -18,6 +18,8 @@ export type CompanyBasicProfileResponse = {
   readonly establishedYear: number | null;
   /** 사업자 개업일(yyyy-MM-dd). 모르면 null. */
   readonly openingDate?: string | null;
+  /** 프로필 사진을 보여 줄 10분짜리 URL. 사진이 없으면 null. 만료되면 다시 조회한다. */
+  readonly profilePhotoUrl?: string | null;
   readonly primaryIndustry: CompanyPrimaryIndustry | null;
   readonly primaryIndustries?: readonly CompanyPrimaryIndustry[];
   readonly updatedAt: string;
@@ -33,6 +35,17 @@ export type CompanyBasicInformationUpdateRequest = {
     readonly detailAddress: string | null;
   } | null;
   readonly openingDate: string | null;
+};
+
+/** POST /api/v1/companies/{companyId}/profile-photo/upload-sessions 응답이다. upload대로 파일을 올린 뒤 uploadId로 확정한다. */
+export type CompanyProfilePhotoUploadSessionResponse = {
+  readonly uploadId: string;
+  readonly upload: {
+    readonly method: string;
+    readonly url: string;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly expiresAt: string;
+  };
 };
 
 export type CompanyContactInformationResponse = {

@@ -7,6 +7,7 @@ import type {
   CompanyBasicProfileResponse,
   CompanyBidNoticePreferenceResponse,
   CompanyContactInformationResponse,
+  CompanyProfilePhotoUploadSessionResponse,
   CompanyConstructionCapabilityAssessmentsResponse,
   CompanyProfileDataStatusesResponse,
   CompanyProfileEnrichmentRunResponse,
@@ -90,6 +91,32 @@ export function updateCompanyBasicInformation(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+/** 고른 사진의 형식·크기·SHA-256으로 저장소 PUT 주소를 받는다. 이 단계에서는 회사 사진이 바뀌지 않는다. */
+export function createCompanyProfilePhotoUploadSession(
+  accessToken: string,
+  companyId: number,
+  body: { readonly contentType: string; readonly sizeBytes: number; readonly sha256: string },
+): Promise<CompanyProfilePhotoUploadSessionResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-photo/upload-sessions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** 저장소에 올린 사진을 서버가 확인한 뒤 회사 사진으로 바꾸고, 바뀐 기본 정보 전체를 돌려받는다. */
+export function replaceCompanyProfilePhoto(
+  accessToken: string,
+  companyId: number,
+  uploadId: string,
+): Promise<CompanyBasicProfileResponse> {
+  return request(accessToken, `/api/v1/companies/${companyId}/profile-photo`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ uploadId }),
   });
 }
 
