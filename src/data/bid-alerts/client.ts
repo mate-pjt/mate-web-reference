@@ -17,3 +17,8 @@ export function getBidAlertStatus(token: string, id: number, signal?: AbortSigna
 export function setBidAlert(token: string, id: number, active: boolean, signal?: AbortSignal): Promise<BidAlertStatus> { return request(token, `bid-notice-alerts/${id}`, active ? "PUT" : "DELETE", undefined, signal); }
 export function getMatchedEmailSetting(token: string): Promise<{ enabled: boolean }> { return request(token, "matched-bid-notice-email-settings"); }
 export function setMatchedEmailSetting(token: string, enabled: boolean): Promise<{ enabled: boolean }> { return request(token, "matched-bid-notice-email-settings", "PATCH", { enabled }); }
+export type NotificationSetting = { detailAlertsEnabled: boolean; nightAlertsEnabled: boolean };
+/** 상세·야간 알림 설정을 읽는다. 설정이 없으면 서버 기본값(상세 ON, 야간 OFF)이 온다. */
+export function getNotificationSetting(token: string): Promise<NotificationSetting> { return request(token, "notification-settings"); }
+/** 야간 수신 동의만 바꾼다. false→true로 바꾸면 서버가 09:00까지 보류하던 야간 알림을 바로 공개한다. */
+export function setNightAlertsEnabled(token: string, enabled: boolean): Promise<NotificationSetting> { return request(token, "notification-settings", "PATCH", { nightAlertsEnabled: enabled }); }
