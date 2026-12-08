@@ -1,0 +1,9 @@
+# mate-web-reference 위험도 규칙(초안). agent-tools 기본 규칙에 더한다. 기본 High 규칙은 끌 수 없다.
+# 근거: mine-findings 28건에 auth·security 지적은 없다(사람 확인 범주는 data 1건, #39). 그래서 High 경로는 더하지 않는다.
+#       테스트 경로는 AGENTS.md(새 테스트 파일은 package.json test 목록)와 실제 테스트 파일 이름(*.test.mjs)에서 뽑았다.
+# Swagger 비교는 Backend 저장소 파일이라 이 저장소에는 두지 않는다(swagger 없음).
+version: 1
+
+# ---- Medium (자동 merge, 이유 표시)
+product: ["src/**"]
+test: ["src/**/*.test.mjs"]
