@@ -50,7 +50,3 @@
 - 목 서버가 실제 Backend와 같은 동작을 하는 것(실제와 다르게 "더 그럴듯하게" 바꾸라는 지적은 하지 않는다, #34 G2).
 - 원본 Frontend 구조·스타일을 따른 결과에 대한 구조 취향(AGENTS.md: 원본 패턴 우선, 새 아키텍처 금지).
 - CI가 강제하는 것: `pnpm lint`, `pnpm test`, `pnpm build`(타입), `guard commit`(PR 크기·key·화면 증거).
-
-## 렌즈
-
-2차 상세 점검: `lenses/api-contract.md`.
