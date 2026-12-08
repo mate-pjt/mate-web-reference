@@ -7,7 +7,6 @@
 - 반박이 받아들여진 지적: #34 G2(목 서버는 실제 Backend 계약과 같아야 한다 — 실제 저장은 opening_date만 바꿈).
 - 규칙 파일: AGENTS.md "Implementation Rules"(계약 왜곡 금지, loading·empty·error·partial-data·권한·재시도 상태, 새 테스트 파일은 package.json test 목록에),
   "반복 실수" 표의 "없음(판단 필요)" 행 2개(테스트 목록 추가, Backend 계약 그대로), "Backend 짝 작업", "Handoff".
-- 자세한 표: agent-briefs/2026-12-01-jisung-api/plans/review-drafts/findings-mate-web-reference.md
 -->
 # mate-web-reference 리뷰 기준
 
