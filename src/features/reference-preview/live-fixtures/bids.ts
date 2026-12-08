@@ -192,6 +192,23 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
       const size = Math.max(1, Number(url.searchParams.get("size")) || 20);
       return ok({ content: rows.slice(page * size, (page + 1) * size), category, page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), counts: { total: all.length, general: all.filter(r => r.category === "GENERAL").length, corrected: all.filter(r => r.category === "CORRECTED").length, closed: all.filter(r => r.category === "CLOSED").length, resultCompleted: all.filter(r => r.category === "RESULT_COMPLETED").length } });
     }
+    if (path === "/api/v1/me/bid-notice-alert-releases" && method === "POST") {
+      // Backend 일괄 해제 계약과 같은 검사: SELECTED는 양의 정수 1~1,000개, ALL은 scope만. 응답은 실제로 꺼진 수와 해제 뒤 counts.
+      if (has(scenario, "mutation-error") || (has(scenario, "bid-alerts-release-error") && !alertFailure)) {
+        alertFailure = true;
+        return fail(503, "SERVICE_UNAVAILABLE", "목 일괄 알림 해제 실패");
+      }
+      let body;
+      try { body = JSON.parse(String(init.body)); } catch { return fail(400, "C001", "요청 본문이 올바르지 않아요."); }
+      const ids = body?.bidNoticeIds;
+      const invalid = body?.scope === "ALL" ? Object.keys(body).some(key => key !== "scope")
+        : body?.scope !== "SELECTED" || !Array.isArray(ids) || ids.length < 1 || ids.length > 1000 || ids.some(id => !Number.isSafeInteger(id) || id <= 0) || Object.keys(body).some(key => key !== "scope" && key !== "bidNoticeIds");
+      if (invalid) return fail(400, "C001", "입력값이 올바르지 않아요.");
+      const before = alerts.size;
+      if (body.scope === "ALL") alerts.clear(); else ids.forEach((id: number) => alerts.delete(id));
+      const all = [...alerts.values()];
+      return ok({ releasedCount: before - alerts.size, counts: { total: all.length, general: all.filter(r => r.category === "GENERAL").length, corrected: all.filter(r => r.category === "CORRECTED").length, closed: all.filter(r => r.category === "CLOSED").length, resultCompleted: all.filter(r => r.category === "RESULT_COMPLETED").length } });
+    }
     const alert = /^\/api\/v1\/me\/bid-notice-alerts\/(\d+)$/.exec(path);
     if (alert && ["GET", "PUT", "DELETE"].includes(method)) {
       const id = Number(alert[1]), row = mockSummaryRows(has(scenario, "figma") ? "figma" : "default").find(item => item.id === id);

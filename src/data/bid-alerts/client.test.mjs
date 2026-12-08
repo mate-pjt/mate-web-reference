@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getBidAlerts, getNotificationSetting, setBidAlert, setMatchedEmailSetting, setNightAlertsEnabled } from "./client.ts";
+import { getBidAlerts, getNotificationSetting, releaseBidAlerts, setBidAlert, setMatchedEmailSetting, setNightAlertsEnabled } from "./client.ts";
 test("alert queries preserve backend categories and zero-based pages; updates use supported verbs", async t => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => { calls.push({ url: new URL(url), options }); return Response.json({ isSuccess: true, data: { active: true } }); });
@@ -19,6 +19,21 @@ test("alert queries preserve backend categories and zero-based pages; updates us
 test("failed writes are not reported as saved", async t => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ isSuccess: false }, { status: 409 }));
   await assert.rejects(setBidAlert("test", 8, false), /ALERT_HTTP_409/);
+});
+test("bulk release posts the selected ids or ALL scope and returns released count with counts", async t => {
+  const calls = [];
+  const counts = { total: 1, general: 1, corrected: 0, closed: 0, resultCompleted: 0 };
+  t.mock.method(globalThis, "fetch", async (url, options) => { calls.push({ url: new URL(url), options }); return Response.json({ isSuccess: true, data: { releasedCount: 2, counts } }); });
+  assert.deepEqual(await releaseBidAlerts("test", { scope: "SELECTED", bidNoticeIds: [7, 8] }), { releasedCount: 2, counts });
+  await releaseBidAlerts("test", { scope: "ALL" });
+  assert.equal(calls[0].url.pathname, "/api/v1/me/bid-notice-alert-releases");
+  assert.ok(calls.every(c => c.options.method === "POST" && c.options.headers["Content-Type"] === "application/json"));
+  assert.deepEqual(JSON.parse(calls[0].options.body), { scope: "SELECTED", bidNoticeIds: [7, 8] });
+  assert.deepEqual(JSON.parse(calls[1].options.body), { scope: "ALL" });
+});
+test("bulk release over the server limit surfaces the 400 status", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ isSuccess: false, code: "C001" }, { status: 400 }));
+  await assert.rejects(releaseBidAlerts("test", { scope: "SELECTED", bidNoticeIds: [1] }), /ALERT_HTTP_400/);
 });
 test("night alert setting reads and patches only nightAlertsEnabled on notification-settings", async t => {
   const calls = [];
