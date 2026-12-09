@@ -44,10 +44,10 @@
 ## 5. 인수인계
 
 - 페이지별 endpoint, 사용 필드, 주요 상태 분기를 코드에서 알아볼 수 있는가. 필요한 경우 `REFERENCE_IMPLEMENTATION.md`가 갱신됐는가(AGENTS.md "Handoff").
+- PR 크기·key·화면 증거가 규칙에 맞는가. `guard commit`이 커밋 전 로컬에서만 검사하고 CI는 강제하지 않는다.
 
 ## 지적하지 않는다
 
 - 목 서버가 실제 Backend와 같은 동작을 하는 것(실제와 다르게 "더 그럴듯하게" 바꾸라는 지적은 하지 않는다, #34 G2).
 - 원본 Frontend 구조·스타일을 따른 결과에 대한 구조 취향(AGENTS.md: 원본 패턴 우선, 새 아키텍처 금지).
 - CI가 강제하는 것: `pnpm lint`, `pnpm test`, `pnpm build`(타입).
-- `guard commit`(PR 크기·key·화면 증거)은 커밋 전 로컬 검사라 CI가 강제하지 않는다. 어긋나면 지적한다.
