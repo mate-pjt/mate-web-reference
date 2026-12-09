@@ -23,7 +23,7 @@
 
 같은 모양이 3번 고쳐졌다(#35·#37·#40).
 - `/preview/**`, `/preview/live/**` 화면이 실제 Backend를 부르지 않는가. 새 조회 함수가 기본 `fetch` 대신 목 요청 가로채기(`previewAwareFetch`)를 쓰는가(#37 G1).
-- 새 API 경로를 쓰면 목 응답 처리기(`src/features/reference-preview/live-fixtures/*`)에도 등록됐는가(#35 nit, #40 G1: 없으면 501).
+- 미리보기 화면이 실제로 요청을 보내는 새 API 경로라면 목 응답 처리기(`src/features/reference-preview/live-fixtures/*`)에도 등록됐는가(#35 nit, #40 G1: 없으면 501). 미리보기가 데이터를 직접 넘기는 화면(예: 뉴스)은 해당하지 않는다.
 - 목 서버의 동작은 실제 Backend 계약과 같다. 실제 서버가 안 바꾸는 필드를 목에서 바꾸지 않는다(#34 G2 반박 수용).
 
 ## 3. 화면 상태
@@ -49,4 +49,5 @@
 
 - 목 서버가 실제 Backend와 같은 동작을 하는 것(실제와 다르게 "더 그럴듯하게" 바꾸라는 지적은 하지 않는다, #34 G2).
 - 원본 Frontend 구조·스타일을 따른 결과에 대한 구조 취향(AGENTS.md: 원본 패턴 우선, 새 아키텍처 금지).
-- CI가 강제하는 것: `pnpm lint`, `pnpm test`, `pnpm build`(타입), `guard commit`(PR 크기·key·화면 증거).
+- CI가 강제하는 것: `pnpm lint`, `pnpm test`, `pnpm build`(타입).
+- `guard commit`(PR 크기·key·화면 증거)은 커밋 전 로컬 검사라 CI가 강제하지 않는다. 어긋나면 지적한다.
