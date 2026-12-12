@@ -58,6 +58,8 @@ test("merge fixture opens the target review and requires decisions plus represen
   const base = "/api/v1/companies/77/merge-cases/3";
   let current = await payload(await request(handler, base));
   assert.equal(current.actions.canRequest, null);
+  assert.ok(current.members[0].email);
+  assert.equal(current.members[0].googleVerifiedEmail, "g522@example.invalid");
   assert.equal(current.actions.canReview, true);
   assert.equal(current.actions.canFinalize, false);
   for (const member of current.members) {
@@ -76,6 +78,7 @@ test("merge fixture opens the target review and requires decisions plus represen
   assert.equal(current.actions.canFinalize, true);
   current = await payload(await request(handler, `${base}/finalization`, "POST", { expectedRevision: current.revision }));
   assert.equal(current.status, "FINALIZED");
+  assert.ok(current.members.every(member => member.email === null && member.googleVerifiedEmail === null));
   assert.equal(current.actions.canReview, false);
   assert.equal(current.actions.canFinalize, false);
   const source = await payload(await request(createCompanyFixtureHandler("merge-source"), base));
@@ -160,6 +163,16 @@ test("fixture invitation mismatch returns an error and acceptance is explicit", 
   await request(handler, "/api/v1/company-membership-invitations/acceptance", "POST", { expectedVersion: 1 });
   assert.equal((await payload(await request(handler, "/api/v1/company-membership-invitations/resume", "POST"))).canAccept, false);
 });
+test("신청 회사에는 통합 팀원 이메일을 보내지 않고 Google 확인 정보가 없으면 연락처와 분리한다", async () => {
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const source = await payload(await request(createCompanyFixtureHandler("merge-source"), path));
+  assert.ok(source.members.every(member => !member.email && !member.googleVerifiedEmail));
+  const reviewer = await payload(await request(createCompanyFixtureHandler("merge-four-members"), path));
+  assert.equal(reviewer.members.length, 4);
+  assert.equal(reviewer.members[3].email, "worker@example.invalid");
+  assert.equal(reviewer.members[3].googleVerifiedEmail, null);
+});
+
 test("fixture merge cannot finalize while member or company-information review is pending", async () => {
   const handler = createCompanyFixtureHandler("merge");
   const response = await request(handler, "/api/v1/companies/77/merge-cases/3/finalization", "POST", { expectedRevision: 1 });

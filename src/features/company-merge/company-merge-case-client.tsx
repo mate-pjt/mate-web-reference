@@ -190,12 +190,15 @@ export function CompanyMergeCaseClient({
     );
   }
   if (!mergeCase) return <StatePanel label="회사 합치기 상태를 찾을 수 없습니다." />;
-  const sourceRequestLayout = mergeCase.actions.canRequest !== null && mergeCase.type === "CROSS_COMPANY"
-    && mergeCase.status === "REVIEW_PENDING" && !mergeCase.proposal;
+  const refreshBelow = mergeCase.status === "REVIEW_PENDING" && (
+    mergeCase.actions.canRequest !== null
+      ? mergeCase.type === "CROSS_COMPANY" && !mergeCase.proposal
+      : isCompanyMergeReviewOpen(mergeCase)
+  );
 
   return (
-    <div className={sourceRequestLayout ? "relative flex flex-col" : "relative"}>
-      <div className={sourceRequestLayout ? "order-last mt-6 flex justify-end" : "mb-5 flex justify-end xl:absolute xl:right-0 xl:top-2"}><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>
+    <div className={refreshBelow ? "relative flex flex-col" : "relative"}>
+      <div className={refreshBelow ? "order-last mt-6 flex justify-end" : "mb-5 flex justify-end xl:absolute xl:right-0 xl:top-2"}><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>
       {operationError ? (
         <p aria-live="polite" className="mb-5 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">
           {operationError}

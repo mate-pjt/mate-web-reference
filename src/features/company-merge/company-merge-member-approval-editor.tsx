@@ -34,6 +34,7 @@ export function CompanyMergeMemberApprovalEditor({
   const [extraPermissionCodes, setExtraPermissionCodes] = useState<ReadonlySet<string>>(() => new Set(permissionEditable && source?.decision === "APPROVED" ? source.extraPermissions : []));
   const [validationError, setValidationError] = useState<string | null>(null);
   const disabled = operation !== null || actions.canReview !== true;
+  const choosingPosition = representative === false && position.kind === "UNSELECTED";
 
   function submit() {
     if (disabled) return;
@@ -48,21 +49,21 @@ export function CompanyMergeMemberApprovalEditor({
   if (!source) return null;
   return (
     <ReferenceDialog
-      title={members.length === 1 ? `${source.displayName} 님의\n권한을 설정해주세요!` : `${source.sourcePositionName} ${members.length}명의\n권한을 설정해주세요!`}
-      variant="form" wide panelClassName="shadow-[0_0_20px_rgba(255,255,255,0.8)]" onClose={() => { if (operation === null) onCancel(); }}
+      title={members.length === 1 ? `${source.displayName} 님의\n권한을 설정해 주세요!` : `${source.sourcePositionName} ${members.length}명의\n권한을 설정해 주세요!`}
+      variant="form" wide titleClassName="text-[#343a40]!" panelClassName="[--grayscale-800:#495057]" onClose={() => { if (operation === null) onCancel(); }}
       footer={<>
-        <button type="button" className="bg-[#ffebee] text-[#ee2f3f] disabled:opacity-40" disabled={disabled} onClick={onReject}>거절하기</button>
-        <button type="button" className="bg-primary-400 text-white disabled:bg-[#adcdfb]" disabled={disabled || representative === null || (representative && actions.canAssignRepresentative !== true) || (!representative && (position.kind === "UNSELECTED" || position.kind === "NEW" && !position.name.trim()))} onClick={submit}>{operation === "member-decision" ? "승인 중..." : "승인하기"}</button>
+        <button type="button" className="bg-[#ffebee] text-[#e65555] disabled:opacity-40" disabled={disabled || choosingPosition} onClick={onReject}>거절하기</button>
+        <button type="button" className="bg-primary-400 text-white disabled:opacity-40" disabled={disabled || choosingPosition || representative === null || (representative && actions.canAssignRepresentative !== true) || (!representative && position.kind === "NEW" && !position.name.trim())} onClick={submit}>{operation === "member-decision" ? "승인 중..." : "승인하기"}</button>
       </>}
     >
       <div className="h-[634px] overflow-y-auto [scrollbar-width:none]">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-2xl bg-grayscale-50 p-4">
           {[
             ["이름", members.length === 1 ? source.displayName : `${source.displayName} 외 ${members.length - 1}명`],
-            ["Google확인 이메일", "제공되지 않음"],
-            ["신청 유형", sourceRepresentative ? "대표자" : "팀원"],
-            ["신청 직급", sourceRepresentative ? "대표자 자동 적용" : source.sourcePositionName],
-          ].map(([label, value]) => <div key={label}><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 break-words text-base font-semibold leading-[22px] text-grayscale-900">{value}</dd></div>)}
+            ["Google확인 이메일", members.length === 1 && actions.canReview === true && source.googleVerifiedEmail?.trim() ? source.googleVerifiedEmail : "제공되지 않음"],
+            ["신청유형", sourceRepresentative ? "대표자" : "팀원"],
+            ["신청직급", sourceRepresentative ? "대표자 자동 적용" : source.sourcePositionName],
+          ].map(([label, value]) => <div key={label}><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 wrap-anywhere text-base font-semibold leading-[22px] text-[#343a40]">{value}</dd></div>)}
         </dl>
         <fieldset className="mt-6">
           <legend className="text-base font-medium leading-[22px]">대표자 여부</legend>
@@ -72,13 +73,13 @@ export function CompanyMergeMemberApprovalEditor({
           </div>
           {representative === null ? <p className="mt-2 text-sm text-grayscale-600">기존 대표자의 최종 소속 형태를 선택해 주세요.</p> : null}
         </fieldset>
-        <p className="mt-2 flex min-h-[68px] items-center gap-1 rounded-xl bg-[#f8f9fa] p-4 text-sm font-semibold leading-5">
+        {representative === true ? <p className="mt-2 flex min-h-[68px] items-center gap-1 rounded-xl bg-[#f8f9fa] p-4 text-sm font-semibold leading-5">
           <Image src="/icon/24dp/important.svg" width={20} height={20} alt="" />대표자는 대표자 직급과 관리자 전체 권한이 자동으로 적용돼요.
-        </p>
+        </p> : null}
         {representative === false ? <fieldset className="mt-4">
           <legend className="text-base font-medium leading-[22px]">부여할 직급</legend>
           <select aria-label="통합 팀원 직급" className={`mt-2 h-12 w-full rounded-lg border border-grayscale-200 bg-white px-3 text-base font-medium leading-[22px] disabled:bg-grayscale-50 ${position.kind === "UNSELECTED" ? "text-grayscale-500" : "text-grayscale-800"}`} disabled={disabled || !positionEditable} onChange={(event) => { setPosition(!event.target.value ? { kind: "UNSELECTED" } : event.target.value === "new" ? { kind: "NEW", name: sourceRepresentative ? "" : source.sourcePositionName } : { kind: "EXISTING", positionId: Number(event.target.value) }); setValidationError(null); }} value={position.kind === "EXISTING" ? String(position.positionId) : position.kind === "NEW" ? "new" : ""}>
-            <option value="" disabled>합류할 팀원의 직급을 선택해주세요.</option>
+            <option value="" disabled>함께할 팀원의 직급을 선택해 주세요.</option>
             {customPositions.map((target) => <option key={target.id} value={String(target.id)}>{target.name}</option>)}
             <option value="new">새 직급 이름으로 적용</option>
           </select>

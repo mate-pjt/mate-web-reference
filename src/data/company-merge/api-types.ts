@@ -66,6 +66,8 @@ export type CompanyMergeActionAvailabilityResponse = {
 export type CompanyMergeMemberDecisionResponse = {
   readonly sourceMembershipId: number;
   readonly sourceAccountId: number;
+  readonly email: string | null;
+  readonly googleVerifiedEmail: string | null;
   readonly displayName: string;
   readonly sourcePositionId: number;
   readonly sourcePositionType: CompanyPositionType;

@@ -133,30 +133,34 @@ export function CompanyMergeReview({
           <nav aria-label="회사 통합 검토 단계" className="mt-8 flex flex-wrap gap-2">
             {["기존 팀원", "회사 정보", "회사 통합"].map((label, index) => {
               const complete = index === 0 ? pendingMembers.length === 0 : index === 1 ? mergeCase.manualSettingsDecision !== "PENDING" : mergeCase.actions.canFinalize === true;
-              return <button type="button" key={label} aria-current={step === index ? "step" : undefined} onClick={() => setStep(index)} className={`flex h-12 w-[228px] items-center gap-2 rounded-xl px-[18px] text-lg font-bold leading-[25px] ${step === index ? "bg-grayscale-800 text-white" : "bg-grayscale-50 text-grayscale-800"} ${index === 2 && step !== 2 ? "opacity-40" : ""}`}>
+              return <button type="button" key={label} aria-current={step === index ? "step" : undefined} onClick={() => setStep(index)} className={`flex h-12 items-center gap-2 rounded-xl px-[18px] text-lg font-bold leading-[25px] ${complete ? "w-[228px]" : "w-[135px]"} ${step === index ? "bg-[#343a40] text-white" : "bg-grayscale-50 text-grayscale-700"} ${index === 2 && step !== 2 ? "opacity-40" : ""}`}>
                 <Image src={index === 0 ? "/icon/figma/society.png" : index === 1 ? "/icon/24dp/company.svg" : `/icon/figma/flag-${step === 2 ? "active" : "idle"}.png`} width={24} height={24} alt="" />
                 {label}
-                {complete ? <span className="ml-auto flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-primary-300"><CheckIcon className="size-4" />검토완료</span> : null}
+                {complete ? <span className="ml-auto flex items-center gap-1 whitespace-nowrap px-2 text-sm font-semibold text-primary-300"><CheckIcon className="size-4" />검토완료</span> : null}
               </button>;
             })}
           </nav>
           <section className="mt-6" hidden={step !== 0}>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] table-fixed border-separate border-spacing-0 text-left text-base font-medium leading-[22px] text-grayscale-800">
-                <colgroup>{[120, 160, 280, 160, 160, 300].map((width, index) => <col key={index} style={{ width: `${width / 11.8}%` }} />)}</colgroup>
-                <thead><tr className="h-[46px] text-grayscale-600">{["상태", "이름", "이메일", "기존 직급", "부여할 권한", "작업"].map((label, index) => <th key={label} className={`${index === 1 || index === 5 ? "px-4" : "px-1.5"} font-semibold ${index >= 3 ? "text-right" : ""}`}>{label}</th>)}</tr></thead>
-                <tbody>{mergeCase.members.map((member, index) => <tr key={member.sourceMembershipId} className={`h-[60px] [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg ${index % 2 === 0 ? "[&>td]:bg-grayscale-50" : ""}`}>
-                  <td className="px-1.5"><span className={`inline-flex h-7 w-16 items-center justify-center rounded-md text-sm font-semibold ${member.decision === "APPROVED" ? "bg-primary-50 text-primary-400" : member.decision === "REJECTED" ? "bg-[#fef3f3] text-[#ee2f3f]" : "bg-grayscale-50"}`}>{decisionLabel(member.decision)}</span></td>
-                  <td className="px-4"><div className="flex items-center gap-2">{bulkOpen ? <CheckboxSquare ariaLabel={`${member.displayName} 선택`} checked={selectedIds.has(member.sourceMembershipId)} disabled={disabled} onCheckedChange={(checked) => setSelectedIds(current => toggleId(current, member.sourceMembershipId, checked))} /> : null}{member.displayName}</div></td>
-                  <td className="px-1.5 text-grayscale-500" title="통합 검토 응답에 이메일이 포함되어 있지 않습니다.">제공되지 않음</td>
-                  <td className="px-1.5 text-right">{member.sourcePositionName}</td>
-                  <td className="px-1.5 text-right">{approvalSummary(member)}</td>
-                  <td className="px-4 text-right"><button type="button" aria-label={`${member.displayName} ${member.decision === "PENDING" ? "검토" : "수정"}`} className={`h-[38px] w-[74px] rounded-lg font-semibold disabled:opacity-50 ${member.decision === "PENDING" ? "bg-primary-400 text-white" : "bg-primary-50 text-primary-400"}`} disabled={disabled} onClick={() => openEditor({ members: [member], selector: { kind: "MEMBERS", membershipIds: [member.sourceMembershipId] } })}>{member.decision === "PENDING" ? "검토" : "수정"}</button></td>
-                </tr>)}</tbody>
-              </table>
-              {mergeCase.members.length === 0 ? <p className="py-10 text-center text-base text-grayscale-600">검토할 팀원이 없습니다.</p> : null}
+            <div className="min-h-[calc(100dvh-286px)]">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[920px] table-fixed border-separate border-spacing-0 text-left text-base font-medium leading-[22px] text-grayscale-700">
+                  <colgroup>{[120, 160, 280, 160, 160, 300].map((width, index) => <col key={index} style={{ width: `${width / 11.8}%` }} />)}</colgroup>
+                  <thead><tr className="h-[46px] text-grayscale-600">{["상태", "이름", "이메일", "기존 직급", "부여할 권한", "작업"].map((label, index) => <th key={label} className={`${index === 1 || index === 5 ? "px-4" : "px-1.5"} font-semibold ${index >= 3 ? "text-right" : ""}`}>{label}</th>)}</tr></thead>
+                  <tbody>{mergeCase.members.map((member, index) => <tr key={member.sourceMembershipId} className={`h-[60px] [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg ${index % 2 === 0 ? "[&>td]:bg-grayscale-50" : ""}`}>
+                    <td className="px-1.5"><span className={`inline-flex h-7 items-center justify-center rounded-md px-2.5 text-sm font-semibold ${member.decision === "APPROVED" ? "bg-primary-100 text-primary-400" : member.decision === "REJECTED" ? "bg-[#fef3f3] text-[#ee2f3f]" : "bg-grayscale-50"}`}>{decisionLabel(member.decision)}</span></td>
+                    <td className="px-4"><div className="flex items-center gap-2">{bulkOpen ? <CheckboxSquare ariaLabel={`${member.displayName} 선택`} checked={selectedIds.has(member.sourceMembershipId)} disabled={disabled} onCheckedChange={(checked) => setSelectedIds(current => toggleId(current, member.sourceMembershipId, checked))} /> : null}{member.displayName}</div></td>
+                    <td className="wrap-anywhere px-1.5">
+                      {step === 0 && mergeCase.actions.canReview === true && member.email?.trim() ? member.email : "제공되지 않음"}
+                    </td>
+                    <td className="px-1.5 text-right">{member.sourcePositionType === "REPRESENTATIVE" ? "대표" : member.sourcePositionName}</td>
+                    <td className="px-1.5 text-right">{approvalSummary(member, positions)}</td>
+                    <td className="px-4 text-right"><button type="button" aria-label={`${member.displayName} ${member.decision === "PENDING" ? "검토" : "수정"}`} className={`h-[38px] w-[74px] rounded-lg font-semibold disabled:opacity-50 ${member.decision === "PENDING" ? "bg-primary-400 text-white" : "bg-primary-100 text-primary-400"}`} disabled={disabled} onClick={() => openEditor({ members: [member], selector: { kind: "MEMBERS", membershipIds: [member.sourceMembershipId] } })}>{member.decision === "PENDING" ? "검토" : "수정"}</button></td>
+                  </tr>)}</tbody>
+                </table>
+                {mergeCase.members.length === 0 ? <p className="py-10 text-center text-base text-grayscale-600">검토할 팀원이 없습니다.</p> : null}
+              </div>
+              {pendingMembers.length === 0 ? <NextBanner title="팀원 검토가 끝났어요!" description="다음으로 이동해 회사 정보를 검토해 보세요." button="다음으로 이동하기" onClick={() => setStep(1)} /> : null}
             </div>
-            {pendingMembers.length === 0 ? <NextBanner title="팀원 검토가 끝났어요!" description="다음으로 이동해 회사 정보를 검토해보세요." button="다음으로 이동하기" onClick={() => setStep(1)} /> : null}
             <details className="mt-6 text-sm text-grayscale-600" open={bulkOpen} onToggle={event => setBulkOpen(event.currentTarget.open)}>
               <summary className="w-fit cursor-pointer font-semibold">팀원 일괄 검토 · 대기 {pendingMembers.length}명</summary>
             <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-xl bg-grayscale-50 p-4">
@@ -426,10 +430,11 @@ function decisionLabel(decision: string): string {
   return "대기";
 }
 
-function approvalSummary(member: CompanyMergeMemberDecisionResponse): string {
+function approvalSummary(member: CompanyMergeMemberDecisionResponse, positions: readonly CompanyPositionResponse[]): string {
   if (member.decision !== "APPROVED") return member.decision === "REJECTED" ? "권한 미부여" : "직급·권한 설정 필요";
   if (member.targetRepresentative) return "대표자 · 관리자";
-  return `${member.targetPositionName ?? "직급 미정"} · ${roleLabel(member.permissionPreset)}`;
+  const positionName = member.targetPositionName ?? positions.find(position => position.id === member.targetPositionId)?.name;
+  return `${positionName ?? "직급 미정"} · ${roleLabel(member.permissionPreset)}`;
 }
 
 function roleLabel(role: string | null): string {
