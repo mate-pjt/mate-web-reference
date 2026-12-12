@@ -130,13 +130,12 @@ test("입력 중에는 같은 탭과 필터의 실제 단어만 제안하고, �
   assert.deepEqual(choices("추천 검색어"), []);
 });
 
-test("공개 목록에서 이미 찾은 두 용어는 별도 요청 없이 사용하고 업종과 다른 탭의 업체명은 추천하지 않는다", async t => {
+test("공개 목록의 두 기관명은 별도 요청 없이 추천한다", async t => {
   sessionStorage.clear();
   const requests = [];
   globalThis.__loadBidKeywords = async query => { requests.push(query); return { items: [] }; };
   const items = [{
     ...bidRow("환경개선공사"), noticeAgencyName: "실내협회", demandAgencyName: "실내연구소",
-    representativeIndustry: { name: "실내장식" }, resultSummary: { openingFirstPlace: { companyName: "실내종합건설" } },
   }];
   const root = await mount(Search, { initialValue: "실내", query: searchQuery, items, onSearch: () => {} });
   t.after(async () => { delete globalThis.__loadBidKeywords; await act(async () => root.unmount()); });
@@ -146,6 +145,30 @@ test("공개 목록에서 이미 찾은 두 용어는 별도 요청 없이 사�
   assert.deepEqual(choices("추천 검색어"), ["실내", "실내협회", "실내연구소"]);
   assert.equal(requests.length, 0);
 });
+
+for (const [view, expected] of [
+  ["ALL", ["실내"]],
+  ["CLOSING_SOON", ["실내"]],
+  ["RESULT", ["실내", "실내종합건설"]],
+]) {
+  test(`${view}에서 업종명은 제외하고 업체명은 개찰 탭에서만 추천한다`, async t => {
+    sessionStorage.clear();
+    const requests = [];
+    globalThis.__loadBidKeywords = async query => { requests.push(query); return { items: [] }; };
+    const items = [{
+      ...bidRow("환경개선공사"), noticeAgencyName: "건설협회", demandAgencyName: "환경연구소",
+      representativeIndustry: { name: "실내장식" }, resultSummary: { openingFirstPlace: { companyName: "실내종합건설" } },
+    }];
+    const query = { ...searchQuery, view };
+    const root = await mount(Search, { initialValue: "실내", query, items, onSearch: () => {} });
+    t.after(async () => { delete globalThis.__loadBidKeywords; await act(async () => root.unmount()); });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await event(document.querySelector("input"), "focusin");
+    await act(async () => t.mock.timers.tick(500));
+    assert.deepEqual(requests, [{ ...query, keyword: "실내", page: 1, size: 10 }]);
+    assert.deepEqual(choices("추천 검색어"), expected);
+  });
+}
 
 test("늦은 추천 응답은 바꾼 입력값을 덮지 않고 실패해도 검색을 실행한다", async t => {
   sessionStorage.clear();
