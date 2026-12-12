@@ -215,6 +215,10 @@ test("상세 알림은 저장 후 응답의 두 설정을 반영하고, 다시 �
   try {
     await render(root, NotificationPreferences);
     assert.equal(detail().getAttribute("aria-checked"), "false");
+    assert.match(detail().title, /알림을 켠 공고/);
+    assert.equal(detail().getAttribute("aria-description"), detail().title);
+    assert.equal(night().hasAttribute("aria-description"), false);
+    assert.equal(button("나에게 맞는 입찰공고 알림").hasAttribute("aria-description"), false);
     await click(detail());
     assert.equal(detail().disabled, true);
     assert.equal(night().disabled, true);
@@ -224,7 +228,7 @@ test("상세 알림은 저장 후 응답의 두 설정을 반영하고, 다시 �
     await act(async () => saving.resolve(saved));
     assert.equal(detail().getAttribute("aria-checked"), "true");
     assert.equal(night().getAttribute("aria-checked"), "true");
-    assert.match(document.body.textContent, /상세 알림을 켰어요/);
+    assert.match(document.querySelector('[role="status"]').textContent, /상세 알림을 켰어요.*알림을 켠 공고/);
     await act(async () => root.render(null));
     await render(root, NotificationPreferences);
     assert.equal(detail().getAttribute("aria-checked"), "true");
@@ -362,6 +366,9 @@ test("preview preference copy and interactive switches remain unchanged", async 
   const root = createRoot(document.getElementById("root"));
   try {
     await render(root, NotificationPreferences, { preview: true });
+    assert.equal(button("입찰공고 상세 알림").hasAttribute("aria-description"), false);
+    assert.equal(button("입찰공고 상세 알림").hasAttribute("title"), false);
+    assert.ok(document.body.textContent.includes("마감 직전 공고부터 바뀐 내용까지,놓치지 않게 실시간으로 알려드릴게요!"));
     assert.match(document.body.textContent, /공고를 찾아 실시간으로/);
     assert.ok(document.body.textContent.includes("야간 수신 미동의시 오후 9시 ~ 오전 9시 사이엔 실시간 알림이 발송되지 않으며, 오전 9시 일괄 알림드릴게요!"));
     assert.equal(document.body.textContent.split("2022.00.00 00:00:00").length - 1, 3);
@@ -397,6 +404,7 @@ test("세 알림의 변경 시각은 각각 서버 응답을 한국 시각으로
     assert.deepEqual(preferenceTimes(), ["2027.01.01 00:00:09", null, null]);
     await click(button("입찰공고 상세 알림"));
     assert.deepEqual(preferenceTimes(), ["2027.01.01 00:00:09", "2027.01.04 15:07:08", null]);
+    assert.equal(document.querySelector('[role="status"]').textContent, "입찰공고 상세 알림을 껐어요.");
     assert.equal(document.body.textContent.includes(detail), false);
     await click(button("실시간 알림 야간 수신 동의"));
     const expected = ["2027.01.01 00:00:09", "2027.01.04 15:07:08", "2027.01.05 21:03:45"];

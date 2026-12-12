@@ -8,6 +8,8 @@ import {
 } from "@/data/bid-alerts/client";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
+const detailAlertScope = "알림을 켠 공고에만 적용돼요.";
+
 type SettingState<T> =
   | { status: "loading" | "failed"; value?: T }
   | { status: "ready" | "saving"; value: T; message?: string };
@@ -61,7 +63,7 @@ function AccountNotificationPreferences({ preview, compactNightTitle }: { previe
       const value = await save(authentication.accessToken, enabled);
       if (!active.current) return;
       const message = isDetail
-        ? (value.detailAlertsEnabled ? "입찰공고 상세 알림을 켰어요." : "입찰공고 상세 알림을 껐어요.")
+        ? (value.detailAlertsEnabled ? `입찰공고 상세 알림을 켰어요. ${detailAlertScope}` : "입찰공고 상세 알림을 껐어요.")
         : value.nightAlertsEnabled
           ? "야간 수신에 동의했어요. 미뤄 둔 알림도 지금 알림 목록에서 볼 수 있어요."
           : "야간 수신 동의를 해제했어요. 마감 알림을 제외한 야간 알림은 오전 9시에 보여 드려요.";
@@ -113,6 +115,7 @@ function AccountNotificationPreferences({ preview, compactNightTitle }: { previe
     <PreferenceRow
       preview={preview} title="입찰공고 상세 알림"
       detail="마감 직전 공고부터 바뀐 내용까지,놓치지 않게 실시간으로 알려드릴게요!"
+      switchDescription={preview ? undefined : detailAlertScope}
       changedAt={alerts.value?.detailAlertsChangedAt}
       checked={alerts.value?.detailAlertsEnabled ?? false} disabled={alerts.status !== "ready"}
       onChange={v => void changeAlerts("detailAlertsEnabled", v)}
@@ -153,10 +156,10 @@ function ChangedAt({ value }: { value?: string | null }) {
   return <time dateTime={value}>{`${parts.year}.${parts.month}.${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`}</time>;
 }
 
-function PreferenceRow({ title, detail, checked, onChange, disabled, preview, changedAt, titleWidth = 188 }: {
-  title: string; detail: string; checked: boolean; onChange: (v: boolean) => void;
+function PreferenceRow({ title, detail, switchDescription, checked, onChange, disabled, preview, changedAt, titleWidth = 188 }: {
+  title: string; detail: string; switchDescription?: string; checked: boolean; onChange: (v: boolean) => void;
   disabled?: boolean; preview: boolean; changedAt?: string | null; titleWidth?: number;
 }) {
   const [open, setOpen] = useState(true);
-  return <div className="py-4"><div className="flex h-[46px] items-center justify-between gap-5 pr-5"><button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-left"><span className="flex items-center gap-2 text-base font-bold leading-[22px] text-[#343a40]"><span className="relative top-px" style={{ width: titleWidth }}>{title}</span><DownArrowIcon className={`relative -top-px size-5 ${open ? "rotate-180" : ""}`} /></span><span className="mt-1 block min-h-5 text-sm font-medium leading-5 text-grayscale-600">{preview ? "2022.00.00 00:00:00" : <ChangedAt value={changedAt} />}</span></button><Switch wide label={title} checked={checked} disabled={disabled} onChange={onChange} /></div>{open ? <p className="relative mt-2 rounded-lg bg-grayscale-50 py-4 pl-9 pr-4 text-sm font-medium leading-5 text-grayscale-600"><span aria-hidden="true" className="absolute left-[25px] top-[25px] size-[3.5px] rounded-full bg-current" />{detail}</p> : null}</div>;
+  return <div className="py-4"><div className="flex h-[46px] items-center justify-between gap-5 pr-5"><button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-left"><span className="flex items-center gap-2 text-base font-bold leading-[22px] text-[#343a40]"><span className="relative top-px" style={{ width: titleWidth }}>{title}</span><DownArrowIcon className={`relative -top-px size-5 ${open ? "rotate-180" : ""}`} /></span><span className="mt-1 block min-h-5 text-sm font-medium leading-5 text-grayscale-600">{preview ? "2022.00.00 00:00:00" : <ChangedAt value={changedAt} />}</span></button><Switch wide label={title} description={switchDescription} checked={checked} disabled={disabled} onChange={onChange} /></div>{open ? <p className="relative mt-2 rounded-lg bg-grayscale-50 py-4 pl-9 pr-4 text-sm font-medium leading-5 text-grayscale-600"><span aria-hidden="true" className="absolute left-[25px] top-[25px] size-[3.5px] rounded-full bg-current" />{detail}</p> : null}</div>;
 }
