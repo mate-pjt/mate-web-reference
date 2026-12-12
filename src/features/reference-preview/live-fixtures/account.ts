@@ -10,6 +10,7 @@ const VERIFICATIONS = "/api/v1/me/notification-email-verifications";
 const MATCHED = "/api/v1/me/matched-bid-notice-email-settings";
 const NOTIFICATION_SETTINGS = "/api/v1/me/notification-settings";
 const FEEDBACK = "/api/v1/feedback";
+const WITHDRAWAL = "/api/v1/me/withdrawal";
 const SIGNUP = "/api/v1/auth/social-signups";
 
 /** Isolated visual/interaction fixtures. No network, storage, real mail, or missing-API success. */
@@ -45,7 +46,7 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
   };
   return async (url, init) => {
     const method = (init.method ?? "GET").toUpperCase();
-    if (![SETTINGS, VERIFICATIONS, MATCHED, NOTIFICATION_SETTINGS, FEEDBACK, SIGNUP, `${SIGNUP}/current`].includes(url.pathname) && !url.pathname.startsWith(`${VERIFICATIONS}/`)) return null;
+    if (![SETTINGS, VERIFICATIONS, MATCHED, NOTIFICATION_SETTINGS, FEEDBACK, WITHDRAWAL, SIGNUP, `${SIGNUP}/current`].includes(url.pathname) && !url.pathname.startsWith(`${VERIFICATIONS}/`)) return null;
     let body: Record<string, unknown> = {};
     if (init.body !== undefined && init.body !== null) {
       if (typeof init.body !== "string") return error(400, "C001", "JSON 요청 본문이 필요합니다.");
@@ -62,6 +63,10 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
         opinions.set(key, message);
       }
       return Response.json({ isSuccess: true }, { status: 201 });
+    }
+    if (url.pathname === WITHDRAWAL && method === "POST") {
+      if (Object.keys(body).length !== 2 || body.acknowledged !== true || body.confirmation !== "확인했어요") return error(400, "C001", "탈퇴 확인 문구를 확인해 주세요.");
+      return Response.json({ isSuccess: true });
     }
     if (url.pathname === SETTINGS) {
       if (method === "GET") {

@@ -1,5 +1,7 @@
 import { capturePreviewAwareFetch, isLiveFixturePath, previewAwareFetch } from "../reference-preview/live-transport.ts";
+import { authenticatedFetch } from "./authenticated-fetch.ts";
 import type {
+  AccountWithdrawalConfirmation,
   AuthenticationResponse,
   CommonResponse,
   CompleteSocialSignupRequest,
@@ -135,6 +137,25 @@ export async function logoutBrowserSession(): Promise<void> {
       );
     }
   });
+}
+
+export async function withdrawMyAccount(accessToken: string, input: AccountWithdrawalConfirmation): Promise<void> {
+  const response = await authenticatedFetch(apiUrl("/api/v1/me/withdrawal"), {
+    method: "POST",
+    cache: "no-store",
+    credentials: "include",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body: CommonResponse<void> | null = await response.json().catch(() => null);
+  if (response.status !== 200 || body?.isSuccess !== true) {
+    throw new AuthApiError(response.status, body?.code);
+  }
 }
 
 export function getCurrentSocialSignup(

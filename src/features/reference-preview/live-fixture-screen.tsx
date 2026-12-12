@@ -4,6 +4,7 @@ import Link from "@/components/ui/fixture-link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlarmPageClient } from "@/components/alarms/alarm-page-client";
 import { SiteHeader } from "@/components/site-header";
+import { withdrawMyAccount } from "@/data/auth/client";
 import type { AuthenticationResponse } from "@/data/auth/api-types";
 import { installLiveFixtureTransport, readLiveFixtureRequests } from "@/data/reference-preview/live-transport";
 import { AuthSessionOverrideProvider, type AuthSessionContextValue } from "@/features/auth/session/auth-session-provider";
@@ -62,6 +63,14 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
       return value;
     },
     logout: async () => { runtime.logout(); setAuthentication(null); },
+    withdrawAccount: async input => {
+      if (!authentication) return false;
+      await withdrawMyAccount(authentication.accessToken, input);
+      if (runtime.readAuthentication() !== authentication) return false;
+      runtime.logout();
+      setAuthentication(null);
+      return true;
+    },
   }), [authentication, runtime]);
   const realtime = useMemo(() => ({ unreadCount: authentication ? unreadCount : 0, resyncRevision: revision, requestResync }), [requestResync, revision, unreadCount, authentication]);
   const bidData = useMemo(() => createBidsFixtureData(scenario, Number(screen.split("/")[1]) || undefined), [scenario, screen]);
