@@ -121,3 +121,18 @@ test("소속 회사의 마지막 관리자는 팀원에게 관리자 권한을 �
   const solo = runtime.createLiveFixtureRuntime("unregistered");
   assert.equal((await request(solo, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" })).status, 200);
 });
+
+test("초대 수락으로 일반 팀원이 되면 팀 목록과 본인 권한 및 탈퇴 판단에도 같은 역할을 적용한다", async () => {
+  const session = runtime.createLiveFixtureRuntime("onboarding-invitation");
+  const accepted = await (await request(session, "POST", "/api/v1/company-membership-invitations/acceptance", {})).json();
+  assert.equal(session.readAuthentication().companyContext.role, "VIEWER");
+  const members = await (await request(session, "GET", "/api/v1/companies/77/members")).json();
+  const member = members.data.content.find(item => item.accountId === 42);
+  assert.equal(member.role, "VIEWER");
+  assert.equal(member.capabilities.canSelfDemote, false);
+  assert.ok(members.data.content.every(item => !item.capabilities.canChangePermissions && !item.capabilities.canRemove));
+  assert.deepEqual(member.permissions, accepted.data.permissions);
+  const own = await (await request(session, "GET", "/api/v1/companies/77/memberships/me")).json();
+  assert.deepEqual(own.data.permissionCodes, accepted.data.permissions);
+  assert.equal((await request(session, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" })).status, 200);
+});

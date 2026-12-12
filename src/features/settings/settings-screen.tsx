@@ -52,7 +52,7 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
     <div className="mt-4 flex min-h-[71px] items-center justify-between border-t border-grayscale-200 text-grayscale-600">
       <span className="text-sm font-medium leading-5">메이트를 더이상 이용하지 않나요?</span>
       <AccountWithdrawal key={preview ? frameId : authentication?.account.id} preview={preview} frameId={frameId}
-        onExpired={() => setError("탈퇴 요청 중 로그인이 만료됐어요. 다시 로그인해 주세요.")}
+        onSessionEnded={setError}
         onComplete={() => { setError(""); setModal("complete"); }} />
     </div>
     {!preview && !authentication && error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}

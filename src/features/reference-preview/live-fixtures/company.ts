@@ -81,7 +81,7 @@ function page<T>(content: readonly T[], url: URL) {
 function body(init: RequestInit): Record<string, unknown> { return typeof init.body === "string" ? JSON.parse(init.body) : {}; }
 
 export function createCompanyFixtureHandler(scenario: string) {
-  const viewer = scenario === "team-viewer";
+  let viewer = scenario === "team-viewer";
   const unverified = scenario.split("-").includes("unverified");
   let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
   let capabilities: CompanyConstructionCapabilityAssessmentsResponse = {
@@ -98,12 +98,14 @@ export function createCompanyFixtureHandler(scenario: string) {
   }] : [];
   let positionConflictInjected = false;
   let positions = structuredClone(initialPositions), members = scenario === "team-empty" ? [] : structuredClone(initialMembers);
-  // This scenario is deliberately read-only, including consent requests and self actions.
-  if (viewer) members = members.map(member => ({ ...member, capabilities: {
-    canChangePermissions: false, canChangePosition: false, canRemove: false,
-    canSelfDemote: false, canLeave: false, canRequestPermissionChange: false,
-    canRequestPositionChange: false, canRequestRemoval: false, canAppointSelfRepresentative: false,
-  } }));
+  function readOnlyMembers() {
+    return members.map(member => ({ ...member, capabilities: {
+      canChangePermissions: false, canChangePosition: false, canRemove: false,
+      canSelfDemote: false, canLeave: false, canRequestPermissionChange: false,
+      canRequestPositionChange: false, canRequestRemoval: false, canAppointSelfRepresentative: false,
+    } }));
+  }
+  if (viewer) members = readOnlyMembers();
   let document: CompanyDocumentProcessingResponse = {
     documentId: companyFixtureIds.documentId, versionId: companyFixtureIds.versionId, versionNumber: 1, documentType: "BUSINESS_REGISTRATION",
     status: scenario === "document-ocr-error" ? "OCR_FAILED" : "VERIFIED", failureCode: scenario === "document-ocr-error" ? "OCR_TEMPORARY_FAILURE" : null,
@@ -386,7 +388,15 @@ export function createCompanyFixtureHandler(scenario: string) {
     }
     if (/\/company-membership-invitations\/(?:preview|resume|acceptance|decline)$/.test(path) && method === "POST") {
       if (scenario === "onboarding-invitation-wrong-account") return failure("COMPANY_MEMBERSHIP_INVITATION_EMAIL_MISMATCH", 403);
-      if (path.endsWith("/acceptance")) { invitationAccepted = true; return ok({ invitationId: 5, membershipId: 12, companyId: 77, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions: [codes[0], codes[4]] }); }
+      if (path.endsWith("/acceptance")) {
+        invitationAccepted = true;
+        viewer = true;
+        const permissions = [codes[0], codes[4]];
+        members = readOnlyMembers().map(member => member.membershipId !== companyFixtureIds.membershipId ? member : {
+          ...member, positionId: 2, positionName: "사원", positionType: "CUSTOM", role: "VIEWER", permissions,
+        });
+        return ok({ invitationId: 5, membershipId: 12, companyId: 77, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions });
+      }
       return ok({ invitationId: 5, companyId: 77, companyName: basic.companyName, companyBusinessNumber: basic.businessNumber, inviteeDisplayName: "김용찬", representative: false, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions: [codes[0], codes[4]], message: null, version: 1, expiresAt: future, emailMatched: true, canAccept: !invitationAccepted });
     }
     if (path === "/api/v1/companies/search" && method === "GET") return ok(page(scenario === "onboarding-find-empty" ? [] : [searchCompany], url));

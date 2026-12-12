@@ -27,6 +27,8 @@ export type AuthSessionStatus =
   | "unauthenticated"
   | "error";
 
+type WithdrawalResult = boolean | "expired" | "unconfirmed";
+
 export type AuthSessionContextValue = {
   readonly status: AuthSessionStatus;
   readonly authentication: AuthenticationResponse | null;
@@ -35,7 +37,7 @@ export type AuthSessionContextValue = {
   ) => void;
   readonly refreshAuthentication: () => Promise<AuthenticationResponse>;
   readonly logout: () => Promise<void>;
-  readonly withdrawAccount: (input: AccountWithdrawalConfirmation) => Promise<boolean>;
+  readonly withdrawAccount: (input: AccountWithdrawalConfirmation) => Promise<WithdrawalResult>;
 };
 
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null);
@@ -226,7 +228,7 @@ function AuthSessionStateProvider({
     await logoutBrowserSession();
   }, [expireAuthentication]);
 
-  const withdrawAccount = useCallback(async (input: AccountWithdrawalConfirmation) => {
+  const withdrawAccount = useCallback(async (input: AccountWithdrawalConfirmation): Promise<WithdrawalResult> => {
     if (!mountedRef.current || !authentication || authenticationRef.current !== authentication) return false;
     const scope = generationRef.current;
     const applies = () => mountedRef.current && (
@@ -237,6 +239,7 @@ function AuthSessionStateProvider({
       await withdrawMyAccount(authentication.accessToken, input);
     } catch (cause) {
       if (!applies()) return false;
+      if (!authenticationRef.current) return isExpiredSession(cause) ? "expired" : "unconfirmed";
       throw cause;
     }
     if (!applies()) return false;

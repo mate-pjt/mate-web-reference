@@ -17,6 +17,8 @@ const previewStates = new Map<string, Step>([
   ["3139:53395", "stay"],
 ]);
 
+const UNKNOWN_RESULT = "탈퇴 결과를 확인하지 못했어요. 새로고침 후 계정 상태를 다시 확인해 주세요.";
+
 function withdrawalError(error: unknown) {
   if (error instanceof AuthApiError) {
     if (error.status === 401) return "로그인 정보를 확인할 수 없어요. 다시 로그인해 주세요.";
@@ -31,14 +33,14 @@ function withdrawalError(error: unknown) {
       if (error.code === "COMPANY_MERGE_COMPANY_CHANGE_LOCKED") return "회사 통합 검토가 끝난 후 탈퇴해 주세요.";
     }
   }
-  return "탈퇴 결과를 확인하지 못했어요. 새로고침 후 계정 상태를 다시 확인해 주세요.";
+  return UNKNOWN_RESULT;
 }
 
-export function AccountWithdrawal({ preview, frameId, onComplete, onExpired }: {
+export function AccountWithdrawal({ preview, frameId, onComplete, onSessionEnded }: {
   preview: boolean;
   frameId?: string;
   onComplete: () => void;
-  onExpired: () => void;
+  onSessionEnded: (message: string) => void;
 }) {
   const { authentication, withdrawAccount } = useAuthSession();
   const [step, setStep] = useState<Step | null>(() => preview && frameId ? previewStates.get(frameId) ?? null : null);
@@ -64,10 +66,13 @@ export function AccountWithdrawal({ preview, frameId, onComplete, onExpired }: {
     setBusy(true);
     setError(null);
     try {
-      if (await withdrawAccount(input)) onComplete();
-      else setStep(null);
+      const result = await withdrawAccount(input);
+      if (result === true) onComplete();
+      else if (result === false) setStep(null);
+      else onSessionEnded(result === "expired"
+        ? "탈퇴 요청 중 로그인이 만료됐어요. 다시 로그인해 주세요."
+        : UNKNOWN_RESULT);
     } catch (cause) {
-      if (cause instanceof AuthApiError && (cause.status === 401 || cause.code === "AUTHENTICATION_ACCOUNT_NOT_ACTIVE")) onExpired();
       setError(withdrawalError(cause));
     } finally {
       pending.current = false;

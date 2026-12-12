@@ -144,7 +144,7 @@ async function renderAccount(t, respond = success, refresh = authentication()) {
   }
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const path = new URL(url).pathname;
-    if (path === "/api/v1/auth/token/refresh") return Response.json({ isSuccess: true, data: await refresh });
+    if (path === "/api/v1/auth/token/refresh") return Response.json({ isSuccess: true, data: typeof refresh === "function" ? refresh() : await refresh });
     calls.push({ path, method: init.method, headers: new Headers(init.headers), body: init.body, credentials: init.credentials });
     return respond(path);
   });
@@ -342,5 +342,33 @@ test("토큰 갱신이 계속되면 탈퇴만 제한 시간에 풀며 늦은 갱
   });
   assert.equal(app.calls.length, 1);
   assert.equal(app.session.authentication.accessToken, "renewed");
+  assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
+});
+
+test("탈퇴 요청의 인증 갱신이 실패해도 로그인이 남아 있으면 나중에 다른 원인으로 종료될 때 탈퇴 오류를 다시 표시하지 않는다", async t => {
+  const refresh = () => { throw new TypeError("network"); };
+  const app = await renderAccount(t, path => path.endsWith("withdrawal") ? failure(401, "ACCESS_TOKEN_INVALID") : failure(401, "SESSION_INVALID"), refresh);
+  const { confirm, dialog } = open(app.host);
+  await act(async () => confirm.click());
+  assert.equal(app.session.status, "authenticated");
+  assert.match(dialog.querySelector('[role="alert"]').textContent, /로그인/);
+  click(button(dialog, "닫기"));
+  await act(async () => {
+    await authenticatedFetch("http://localhost/api/v1/me/notifications", { headers: { Authorization: "Bearer sample-17" } });
+  });
+  assert.equal(app.session.authentication, null);
+  assert.equal(app.host.querySelector('[role="alert"]')?.textContent, undefined);
+});
+
+test("알림에서 세션 만료를 먼저 받고 뒤이어 탈퇴 요청이 시간 초과되면 상위 화면에서 결과 확인을 안내한다", async t => {
+  const pending = Promise.withResolvers();
+  const app = await renderAccount(t, path => path.endsWith("withdrawal") ? pending.promise : failure(401, "SESSION_INVALID"));
+  click(open(app.host).confirm);
+  await act(async () => {
+    await authenticatedFetch("http://localhost/api/v1/me/notifications", { headers: { Authorization: "Bearer sample-17" } });
+  });
+  assert.equal(app.session.authentication, null);
+  await act(async () => pending.reject(new DOMException("지연", "TimeoutError")));
+  assert.match(app.host.querySelector('[role="alert"]').textContent, /탈퇴 결과를 확인하지 못했어요/);
   assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
 });
