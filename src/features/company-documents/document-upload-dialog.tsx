@@ -38,7 +38,6 @@ export function DocumentUploadDialog({ onClose, onUpload, onRestart }: {
     setError("");
     try {
       await onUpload(file);
-      onClose();
     } catch (cause) {
       setError(cause instanceof CompanyOnboardingApiError && cause.code === "COMPANY_DOCUMENT_UPLOAD_FAILED"
         ? "파일을 업로드하지 못했어요. 같은 파일로 다시 시도해 주세요."

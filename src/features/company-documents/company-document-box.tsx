@@ -75,7 +75,7 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       ) : null}
       {status === "ready" && result && result.content.length > 0 ? (
         <section aria-label="회사 서류 목록">
-          <DocumentGallery documents={result.content} onChanged={() => { setUploaded(true); setReloadKey(current => current + 1); }} />
+          <DocumentGallery documents={result.content} onChanged={verified => { setUploaded(verified); setReloadKey(current => current + 1); }} />
           {result.totalPages > 1 ? (
             <div className="mt-8 flex justify-center">
               <Pagination

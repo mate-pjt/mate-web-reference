@@ -338,3 +338,79 @@ test("acknowledged decision survives failed profile reads and recovery never res
  assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|정보가 새롭게 업데이트되었어요/);assert.equal(writes,1);
  failReads=false;await click(button("다시 불러오기"));assert.equal(writes,1);assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|결정은 저장했지만/);
 });
+
+function replacementResult(changes = {}) {
+  return { documentId:"d", versionId:"v2", status:"VERIFIED", current:true, extractedFields: {
+    companyName:"새 서류 회사", businessAddress:"대전광역시 대덕구", openingDate:"20250103",
+    businessNumber:"1234567890", representativeName:"예시대표",
+  }, ...changes };
+}
+
+async function replacementDialog(t, fromList = true) {
+  const { ReplacementReview } = await vite.ssrLoadModule("/src/features/company-documents/replacement-review.tsx");
+  const finished = [], uploads = [];
+  await mounted(t, React.createElement(ReplacementReview, {
+    documentId:"d", versionId:"v2", fromList, onFinish: value=>finished.push(value), onReupload: value=>uploads.push(value),
+  }));
+  return { finished, uploads };
+}
+
+test("교체 서류는 판독 중에 완료하지 않고, 새 판본 인증 후 회사·개업일 확인과 다음 동작을 제공한다", async t => {
+  let pending=true, poll;
+  t.mock.method(window, "setTimeout", (callback, ms) => { assert.equal(ms,1000); poll=callback; return 1; });
+  t.mock.method(globalThis,"fetch",async url => new URL(url).pathname.endsWith("/companies/77")
+    ? ok(basic()) : ok(pending ? replacementResult({status:"OCR_PROCESSING",current:false}) : replacementResult()));
+  const {finished}=await replacementDialog(t);
+  assert.match(document.body.textContent,/테스트 회사 회사 정보 확인 중/);
+  assert.deepEqual(finished,[]);
+  pending=false;
+  await act(async()=>{await poll()});
+  assert.match(document.body.textContent,/새 서류 회사/);
+  assert.match(document.body.textContent,/2025.01/);
+  assert.match(document.body.textContent,/지붕판금/);
+  assert.deepEqual(finished,[]);
+  await click(button("다음"));
+  assert.deepEqual(finished,[true]);
+});
+
+test("서류 상세에서 판독 상태 재조회만으로 복구하고 승인된 새 판본을 다음 교체 기준으로 쓴다", async t => {
+  let read=0;
+  t.mock.method(globalThis,"fetch",async url => {
+    const path=new URL(url).pathname;
+    if(path.endsWith("/companies/77"))return ok(basic());
+    if(++read===1)throw new Error("조회 실패");
+    return ok(replacementResult());
+  });
+  const {finished, uploads}=await replacementDialog(t,false);
+  await click(button("상태 다시 확인"));
+  await click(button("다시 업로드하기"));
+  assert.deepEqual([read,finished,uploads],[2,[],["v2"]]);
+});
+
+test("다른 판본의 결과를 표시하거나 성공 처리하지 않는다", async t => {
+  t.mock.method(globalThis,"fetch",async url => ok(new URL(url).pathname.endsWith("/companies/77") ? basic() : replacementResult({versionId:"v3"})));
+  const {finished}=await replacementDialog(t);
+  assert.match(document.body.textContent,/서류 상태가 변경/);
+  assert.doesNotMatch(document.body.textContent,/새 서류 회사/);
+  await click(button("닫기"));
+  assert.deepEqual(finished,[false]);
+});
+
+test("판독 실패한 판본은 활성화하지 않고 재첨부하며 회사 조회 권한이 없으면 회사 API를 호출하지 않는다", async t => {
+  t.mock.method(globalThis.__companySession,"hasPermission",()=>false);
+  const reads=[];
+  t.mock.method(globalThis,"fetch",async url=>{
+    reads.push(new URL(url).pathname);
+    return ok(replacementResult({status:"REUPLOAD_REQUIRED",current:false}));
+  });
+  const {finished,uploads}=await replacementDialog(t);
+  assert.match(document.body.textContent,/서류 정보를 불러오지 못했어요/);
+  await click(button("다시 업로드하기"));
+  assert.deepEqual([finished,uploads,reads],[[],[undefined],["/api/v1/company-documents/d"]]);
+});
+
+test("서류함 목록과 상세·버전기록에 같은 한국 날짜를 연월일 점 표기로 표시한다", async () => {
+  const { formatCompanyDocumentDate } = await vite.ssrLoadModule("/src/features/company-documents/company-document-presentation.ts");
+  assert.equal(formatCompanyDocumentDate("2024-03-14T15:00:00Z"), "2024.03.15");
+  assert.equal(formatCompanyDocumentDate(null), "미제공");
+});
