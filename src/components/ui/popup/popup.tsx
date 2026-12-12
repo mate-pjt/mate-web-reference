@@ -1,11 +1,12 @@
 'use client';
 
 import Image from "next/image";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { CheckIcon, CloseIcon } from "@/components/icons";
 import { CheckboxCircle, CheckboxSquare } from "@/components/ui/checkbox";
 import { Toggle } from "@/components/ui/toggle";
+import FigmaImage from "@/components/ui/figma-image";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { ActionButton } from "@/components/ui/reference-controls";
 
@@ -100,7 +101,7 @@ function PopupActionButton({ action }: { action: PopupAction }) {
                 "flex h-16 flex-1 items-center justify-center rounded-[16px] px-5 text-center type-heading-9",
                 tone === "primary" && "bg-primary-400 text-white hover:bg-primary-500",
                 tone === "secondary" && "bg-grayscale-50 text-grayscale-600 hover:bg-grayscale-100",
-                tone === "danger" && "bg-[#f8eeef] text-[#e65555] hover:bg-[#f4e4e5]",
+                tone === "danger" && "bg-danger-surface text-[#e65555] enabled:hover:bg-[#f4e4e5]",
                 action.disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer",
             )}
             disabled={action.disabled}
@@ -638,8 +639,12 @@ export function PasswordPopup({
     );
 }
 
+const withdrawalPhrase = "확인했어요";
+
 export type WithdrawalConfirmPopupProps = React.HTMLAttributes<HTMLDivElement> & {
+    dialog?: boolean;
     defaultChecked?: boolean;
+    defaultConfirmation?: string;
     checked?: boolean;
     onClose?: () => void;
     onCheckedChange?: (checked: boolean) => void;
@@ -648,8 +653,10 @@ export type WithdrawalConfirmPopupProps = React.HTMLAttributes<HTMLDivElement> &
 };
 
 export function WithdrawalConfirmPopup({
+    dialog = false,
     checked,
     defaultChecked = false,
+    defaultConfirmation = "",
     className,
     onClose,
     onCheckedChange,
@@ -659,49 +666,93 @@ export function WithdrawalConfirmPopup({
 }: WithdrawalConfirmPopupProps) {
     const [internalChecked, setInternalChecked] = useState(defaultChecked);
     const agreed = checked ?? internalChecked;
+    const [confirmation, setConfirmation] = useState(agreed ? defaultConfirmation : "");
+    const input = useRef<HTMLInputElement>(null);
 
     function handleCheckedChange(nextChecked: boolean) {
-        if (checked === undefined) {
-            setInternalChecked(nextChecked);
-        }
-
+        if (checked === undefined) setInternalChecked(nextChecked);
+        if (!nextChecked) setConfirmation("");
         onCheckedChange?.(nextChecked);
     }
 
-    return (
-        <PopupShell
-            className={className}
-            footer={
-                <PopupActions
-                    actions={[
-                        { label: "탈퇴하기", tone: "danger", disabled: !agreed, onClick: onConfirm },
-                        { label: "계속 이용하기", onClick: onCancel },
-                    ]}
-                />
-            }
-            width="sm"
-            {...props}
-        >
-            <div className="flex w-full flex-col gap-2.5">
-                <PopupHeader onClose={onClose} />
-                <div className="flex w-full flex-col gap-6">
-                    <PopupTitle>{"사장님! 메이트 탈퇴를\n원하시나요?"}</PopupTitle>
-                    <NoticeCard title="탈퇴 전 확인해주세요!">
-                        <ul className="list-disc pl-6">
-                            <li>마이페이지 내 회원님의 모든 정보가 삭제돼요.</li>
-                            <li>탈퇴 시 모든 데이터는 복구가 불가능합니다.</li>
-                        </ul>
-                    </NoticeCard>
-                    <label className="flex items-center gap-2 text-grayscale-700 type-body-3">
-                        <CheckboxSquare
-                            ariaLabel="상기 내용 확인"
-                            checked={agreed}
-                            onCheckedChange={handleCheckedChange}
-                        />
-                        상기 내용을 확인했습니다.
-                    </label>
-                </div>
+    const title = "사장님! 메이트 탈퇴를\n원하시나요?";
+    const content = (
+        <div className="flex flex-col gap-6 text-base font-medium leading-[22px] text-grayscale-700">
+            <div className="rounded-2xl bg-[#f8f9fa] p-6">
+                <p className="mb-4 flex items-center gap-1 text-sm font-semibold leading-5">
+                    <FigmaImage loading="eager" src="/icon/24dp/important.svg" width={20} height={20} alt="" />
+                    탈퇴 전 확인해 주세요!
+                </p>
+                <ul className="relative top-px list-disc pl-6 text-grayscale-600 marker:text-xs">
+                    <li>마이페이지 내 회원님의 모든 정보가 삭제돼요.</li>
+                    <li>탈퇴 시 모든 데이터는 복구가 불가능해요.</li>
+                </ul>
             </div>
+            <label className="flex w-fit cursor-pointer items-center gap-2">
+                <CheckboxSquare
+                    ariaLabel="상기내용을 확인했어요."
+                    className="[&>span]:border-2"
+                    checked={agreed}
+                    onCheckedChange={handleCheckedChange}
+                />
+                <span className="relative top-px">상기내용을 확인했어요.</span>
+            </label>
+            <div className="relative h-12">
+                {agreed && (
+                    <input
+                        ref={input}
+                        aria-label="탈퇴 확인 문구"
+                        autoComplete="off"
+                        className="h-full w-full rounded-lg bg-white pl-3 pr-10 placeholder:text-grayscale-500 inset-ring inset-ring-grayscale-200 outline-none focus:inset-ring-primary-400"
+                        value={confirmation}
+                        onChange={event => setConfirmation(event.target.value)}
+                        placeholder="‘확인했어요’를 입력해 주세요."
+                    />
+                )}
+                {agreed && confirmation && (
+                    <button
+                        aria-label="입력값 지우기"
+                        type="button"
+                        onClick={() => { setConfirmation(""); input.current?.focus(); }}
+                        className="absolute right-3 top-3.5 size-5"
+                    >
+                        <Image src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" />
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+    const footer = (
+        <>
+            <PopupActionButton action={{
+                label: "탈퇴하기",
+                tone: "danger",
+                disabled: !agreed || confirmation !== withdrawalPhrase,
+                onClick: onConfirm,
+            }} />
+            <PopupActionButton action={{ label: "계속 이용하기", onClick: onCancel }} />
+        </>
+    );
+
+    if (dialog) {
+        return (
+            <ReferenceDialog
+                variant="form"
+                title={title}
+                titleClassName="text-[#343a40]!"
+                panelClassName="rounded-[20px]! inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700 [&>div:last-child>button]:pb-0.5"
+                onClose={() => onClose?.()}
+                footer={footer}
+            >
+                {content}
+            </ReferenceDialog>
+        );
+    }
+    return (
+        <PopupShell className={className} footer={<div className="flex w-full gap-2">{footer}</div>} {...props}>
+            <PopupHeader onClose={onClose} />
+            <h2 className="mt-2.5 mb-6 whitespace-pre-line text-[#343a40] type-heading-7">{title}</h2>
+            {content}
         </PopupShell>
     );
 }
