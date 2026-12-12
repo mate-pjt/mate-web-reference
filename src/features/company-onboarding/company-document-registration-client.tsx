@@ -109,6 +109,10 @@ export function CompanyDocumentRegistrationClient({
   const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registering, setRegistering] = useState(false);
+  // 통합 제안은 별도 인증 회사를 생성한다. 현재 회사 인증과 번호 정정만 기존 보유 업종을 유지한다.
+  const preserveIndustries = proposal?.businessNumberCorrection?.decisionRequired ||
+    (proposal?.conflict?.decisionRequired && proposal.conflict.reuseMode !== "PROPOSE_MERGE" &&
+      !proposal.conflict.allowedChoices.includes("CREATE_NEW_VERIFIED"));
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
 
   const loadProcessing = useCallback(async (documentId: string) => {
@@ -360,7 +364,7 @@ export function CompanyDocumentRegistrationClient({
       preferredBidNoticeAmountRange,
       representative,
     } = selection;
-    const primaryIndustryCode = selectedPrimaryIndustry?.code
+    const primaryIndustryCode = selection.primaryIndustryCode ?? selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
     if (!primaryIndustryCode) {
@@ -378,6 +382,7 @@ export function CompanyDocumentRegistrationClient({
         revision: proposal.revision,
         telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
+        ...(selection.industryCodes && !preserveIndustries ? { industryCodes: selection.industryCodes } : {}),
         preferredBidNoticeAmountRange,
         representative,
         ...(positionName ? { positionName } : {}),
@@ -476,12 +481,12 @@ export function CompanyDocumentRegistrationClient({
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{
+        primaryIndustrySelection={preserveIndustries ? {
           accessToken,
           onSelect: setSelectedPrimaryIndustry,
           selected: selectedPrimaryIndustry,
           required: proposal.primaryIndustrySelectionRequired,
-        }}
+        } : { accessToken, multiple: true }}
         profile={{
           ...proposal.companyProfile,
           companyName: proposal.companyName,

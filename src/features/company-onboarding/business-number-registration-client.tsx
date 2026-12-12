@@ -9,7 +9,6 @@ import { getCompanyMembershipApplicationContext, searchCompanies } from "@/data/
 import type {
   AccountBusinessConnectionResponse,
   UnverifiedCompanyRegistrationResponse,
-  IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
 import { resolveBusinessNumberRegistrationView } from "@/data/company-onboarding/business-number-registration-state";
 import {
@@ -129,7 +128,6 @@ export function BusinessNumberRegistrationClient({
   const [busy, setBusy] = useState(false);
   const mutating = useRef(false);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
-  const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] = useState<UnverifiedCompanyRegistrationResponse | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -248,7 +246,6 @@ export function BusinessNumberRegistrationClient({
       }
     }
     setLookup(emptyLookup);
-    setSelectedPrimaryIndustry(null);
     setRegistrationError(null);
     setManualPerformance(null);
     registrationAttemptRef.current = null;
@@ -259,7 +256,11 @@ export function BusinessNumberRegistrationClient({
     const draft = selection.manualPerformance ? { ...selection.manualPerformance, resolvedIndustry: selection.manualPerformance.resolvedIndustry ?? (connection.primaryIndustry?.code === selection.manualPerformance.primaryIndustryCode ? connection.primaryIndustry : null) } : null;
     // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것만 등록 뒤 따로 저장한다.
     const { manualProfile, afterRegistration } = splitRegistrationManualProfile(draft, connection.companyProfile);
-    const request = { connectionId: connection.connectionId, preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}), ...(manualProfile ? { manualProfile } : {}) };
+    const request = {
+      connectionId: connection.connectionId,
+      ...(selection.industryCodes ? { primaryIndustryCode: selection.primaryIndustryCode, industryCodes: selection.industryCodes } : {}),
+      preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}), ...(manualProfile ? { manualProfile } : {}),
+    };
     setManualPerformance(afterRegistration);
     const payload = JSON.stringify(request);
     const previousAttempt = registrationAttemptRef.current;
@@ -355,7 +356,7 @@ export function BusinessNumberRegistrationClient({
         error={registrationError}
         onRestart={() => setLookup({ state: "found", digits, connection })}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{ accessToken, selected: selectedPrimaryIndustry, onSelect: setSelectedPrimaryIndustry }}
+        primaryIndustrySelection={{ accessToken, multiple: true }}
         profile={connection.companyProfile}
         restartLabel="다른 번호 입력"
         submitting={registering}

@@ -1,0 +1,107 @@
+[data-registration-industries] {
+  --grayscale-900: #343a40;
+  color: #343a40;
+}
+
+[data-registration-industries] .industry-description {
+  display: block;
+  margin-top: 4px;
+  color: #868e96;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+[data-registration-industries] li {
+  padding: 17.5px;
+}
+
+[data-registration-industries] .industry-primary {
+  box-shadow: inset 0 0 0 1.5px #3182f6;
+}
+
+[data-registration-industries] .industry-empty {
+  width: calc(100% - 2px);
+  margin-inline: 1px;
+  padding: 16px 15px;
+}
+
+[data-company-entry="signup"] section:has([data-registration-industries]) {
+  padding-right: 24px;
+}
+
+[data-company-entry="signup"] [data-registration-industries] [data-registration-scroll] {
+  min-height: 426px;
+}
+
+[data-company-entry="signup"] [data-registration-industries="empty"] [data-registration-scroll] {
+  min-height: 434px;
+}
+
+[data-company-entry="signup"] [data-registration-industries] [data-onboarding-step-back] svg {
+  align-self: flex-start;
+}
+
+[data-company-entry="signup"] [data-registration-industries] [data-registration-actions] {
+  margin-top: 48px;
+}
+
+[data-company-entry="signup"] [data-registration-industries] ul {
+  height: 262px;
+  overflow-y: auto;
+  mask-image: linear-gradient(black 0 88%, transparent 99%);
+}
+
+[data-company-entry="signup"] [data-registration-industries="long"] ul {
+  padding-bottom: 64px;
+  overflow-x: hidden;
+}
+
+[data-company-entry="signup"] [data-registration-industries="long"] li:last-child {
+  width: calc(100% + 2px);
+  padding: 26px;
+}
+
+[data-company-entry="signup"] [data-registration-industries="long"] li:last-child strong {
+  font-size: 18px;
+  line-height: 25px;
+}
+
+[data-company-entry="signup"] [data-registration-industries="empty"][data-searching] .industry-empty {
+  opacity: 0;
+}
+
+[data-company-entry="my"] [data-registration-industries] li {
+  padding: 26px;
+}
+
+[data-company-entry="my"] [data-registration-industries] .industry-primary {
+  box-shadow: inset 0 0 0 2px #3182f6;
+}
+
+[data-company-entry="signup"] [data-registration-industries="long"] li:last-child .industry-description,
+[data-company-entry="my"] [data-registration-industries] .industry-description {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+[data-company-entry="my"] [data-registration-industries] .industry-empty {
+  width: calc(100% - 4px);
+  margin-inline: 0;
+  padding: 24px;
+}
+
+[data-company-entry="my"] [data-registration-industries="long"] [data-registration-scroll] {
+  height: 782px;
+}
+
+@media (max-width: 520px) {
+  [data-registration-industries] li,
+  [data-registration-industries] li button {
+    gap: 6px;
+  }
+  [data-registration-industries] li {
+    padding-inline: 6px !important;
+  }
+}

@@ -736,10 +736,152 @@ for (const businessStatus of ["SUSPENDED", null]) {
   });
 }
 
+const metal = { industryId: 10, code: "0111", name: "금속창호공사업" };
+const interior = { industryId: 11, code: "0123", name: "실내건축공사업" };
+
+test("신규 등록은 빈 목록에서 다음을 막고 검색 취소·중복 방지·주력 변경·삭제 취소를 거쳐 한 번만 전송한다", async t => {
+  const { calls } = await renderBusiness(t, {
+    ...connection, primaryIndustry: null,
+    companyProfile: { ...connection.companyProfile, primaryIndustry: null, registeredIndustries: [] },
+  }, 503, { items: [metal, interior, { ...interior, code: "   ", name: "코드 없음" }] }, "COMPANY_REGISTRATION_BUSINESS_CLOSED");
+  await click("다음");
+  await click("다음");
+  assert.equal(businessButton("다음").disabled, true);
+  await click("업종을 직접 추가해 주세요.");
+  await click("업종을 불러오지 못했어요. 다시 시도하기");
+  assert.equal(businessButton("코드 없음 추가").disabled, true);
+  await click("닫기");
+  assert.equal(businessButton("다음").disabled, true);
+  await click("업종을 직접 추가해 주세요.");
+  await enterNumber("없는 업종");
+  assert.match(document.body.textContent, /검색 결과가 없어요/);
+  await enterNumber("금속 창호");
+  assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent, /실내건축/);
+  await click("금속창호공사업 추가");
+  await click("되돌리기");
+  assert.equal(businessButton("다음").disabled, true);
+  await click("업종을 직접 추가해 주세요.");
+  await click("금속창호공사업 추가");
+  await click("업종 직접 추가");
+  assert.equal(businessButton("금속창호공사업 추가됨").disabled, true);
+  await click("실내건축공사업 추가");
+  await click("실내건축공사업 주력 업종으로 지정");
+  await click("되돌리기");
+  assert.equal(businessButton("금속창호공사업 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("실내건축공사업 주력 업종으로 지정");
+  await click("실내건축공사업 삭제");
+  assert.equal(businessButton("금속창호공사업 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("되돌리기");
+  await click("뒤로가기");
+  await click("다음");
+  assert.equal(businessButton("실내건축공사업 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("다음");
+  await click("다음");
+  await finishRegistration();
+  const posts = calls.filter(call => call.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].path, "/api/v1/unverified-company-registrations");
+  assert.deepEqual(JSON.parse(posts[0].body), {
+    connectionId: connection.connectionId, primaryIndustryCode: "0123", industryCodes: ["0111", "0123"],
+    representative: true, preferredBidNoticeAmountRange: "ANY",
+  });
+});
+
+test("나라장터와 기존 주력에 같은 코드가 있어도 한 번만 표시하고 전부 삭제할 수 있다", async t => {
+  await renderBusiness(t, {
+    ...connection, primaryIndustry: interior,
+    companyProfile: { ...connection.companyProfile, primaryIndustry: interior, registeredIndustries: [metal, interior] },
+  });
+  await click("다음");
+  await click("다음");
+  assert.equal(document.querySelectorAll('ul[aria-label="보유 업종"] li').length, 2);
+  assert.equal(businessButton("실내건축공사업 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("실내건축공사업 삭제");
+  await click("금속창호공사업 삭제");
+  assert.equal(businessButton("다음").disabled, true);
+  await click("되돌리기");
+  assert.equal(businessButton("다음").disabled, false);
+});
+
+for (const keep of [true, false]) {
+  test(keep ? "주력 교체 후에도 수기 시평액은 입력한 업종에 남는다" : "수기 시평액을 입력한 업종을 제거하면 금액도 지운다", async t => {
+    const companyProfile = {
+      ...connection.companyProfile, primaryIndustry: metal, registeredIndustries: [metal, interior],
+      capability: { ...connection.companyProfile.capability, amountKrw: null },
+    };
+    const { calls } = await renderBusiness(t, { ...connection, primaryIndustry: metal, companyProfile }, 503);
+    await click("다음");
+    await click("다음");
+    await click("다음");
+    await click("직접 수정하기");
+    await enterNumber("150000000");
+    await click("다음");
+    await click("뒤로가기");
+    await click("뒤로가기");
+    await click(keep ? "실내건축공사업 주력 업종으로 지정" : "금속창호공사업 삭제");
+    await click("다음");
+    await click("다음");
+    await finishRegistration();
+    const registration = JSON.parse(calls.at(-1).body);
+    assert.equal(registration.primaryIndustryCode, interior.code);
+    assert.deepEqual(registration.industryCodes, keep ? [metal.code, interior.code] : [interior.code]);
+    const assessment = registration.manualProfile?.constructionCapability;
+    assert.equal(assessment?.industryId, keep ? metal.industryId : undefined);
+    assert.equal(assessment?.amountKrw, keep ? "150000000" : undefined);
+  });
+}
+
+for (const mode of ["NEW", "VERIFY_CURRENT_COMPANY", "PROPOSE_MERGE", "CORRECT"]) {
+  test("서류 등록은 신규 회사만 보유 업종을 전송한다 " + mode, async t => {
+    const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
+    const { documentId, versionId } = resolved(ACCOUNT_ID);
+    const proposal = {
+      ...connection.companyProfile, proposalId: "proposal", revision: 1, documentId, versionId,
+      primaryIndustry: { code: metal.code, name: metal.name }, primaryIndustrySelectionRequired: false,
+      companyProfile: { ...connection.companyProfile, primaryIndustry: metal, registeredIndustries: [metal, interior] },
+      conflict: ["NEW", "CORRECT"].includes(mode) ? null : {
+        decisionRequired: true, reuseMode: mode, existingCompanyName: "기존 회사",
+        allowedChoices: mode === "PROPOSE_MERGE" ? ["REUSE_EXISTING", "CREATE_NEW_VERIFIED"] : ["REUSE_EXISTING"],
+      },
+      businessNumberCorrection: mode === "CORRECT" ? {
+        decisionRequired: true, currentCompanyName: "현재 회사", currentBusinessNumber: "1111111111",
+        certificateBusinessNumber: connection.businessNumber, allowedChoices: ["CORRECT_CURRENT_UNVERIFIED"],
+      } : null,
+    };
+    const processing = { documentId, versionId, status: "COMPANY_CONFIRMATION_REQUIRED", proposalId: proposal.proposalId };
+    const { calls, render } = await renderBusiness(t, 404, processing, proposal, 503);
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(resolved(ACCOUNT_ID)));
+    await render(CompanyDocumentRegistrationAccess);
+    const select = async () => {
+      await act(async () => document.querySelector('button[aria-pressed="false"]').click());
+      await click("다음");
+    };
+    if (mode === "CORRECT") await select();
+    await click("다음");
+    const create = mode === "NEW" || mode === "PROPOSE_MERGE";
+    if (create) {
+      await click("실내건축공사업 주력 업종으로 지정");
+      await click("다음");
+    } else assert.equal(document.querySelector("[data-registration-industries]"), null);
+    await click("다음");
+    if (proposal.conflict) await select();
+    await finishRegistration();
+    assert.equal(calls.at(-1).path, "/api/v1/company-registrations");
+    const posted = JSON.parse(calls.at(-1).body);
+    assert.equal(posted.primaryIndustryCode, create ? interior.code : metal.code);
+    assert.deepEqual(posted.industryCodes, create ? [metal.code, interior.code] : undefined);
+  });
+}
+
 async function submitRegistration() {
   await click("다음");
   await click("다음");
   await click("다음");
+  await click("다음");
+  await finishRegistration();
+}
+
+async function finishRegistration() {
   await click("네, 대표자예요");
   await click("상관없어요!");
   const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("메이트 시작하기"));

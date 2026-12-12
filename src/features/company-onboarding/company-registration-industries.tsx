@@ -1,0 +1,179 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AddIcon, CheckIcon, CloseIcon, RightArrowIcon } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import Image from "@/components/ui/figma-image";
+import { FigmaToast } from "@/components/ui/figma-page";
+import { SearchInput } from "@/components/ui/input";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { searchIndustries } from "@/data/company-onboarding/client";
+import { industryTarget, type RegistrationIndustries, type RegistrationIndustry } from "@/data/company-onboarding/registration-industries";
+import { CompanyRegistrationStep } from "./company-registration-step";
+import "./company-registration-industries.css";
+
+// 등록 요청에서 허용하는 보유 업종 수
+const industryLimit = 100;
+
+export function CompanyRegistrationIndustries({ accessToken, companyName, draft, onBack, onChange, onConfirm }: {
+  accessToken: string;
+  companyName: string;
+  draft: RegistrationIndustries;
+  onBack: () => void;
+  onChange: (next: RegistrationIndustries) => void;
+  onConfirm: (next: RegistrationIndustries) => void;
+}) {
+  const [searching, setSearching] = useState(false);
+  const [catalog, setCatalog] = useState<readonly RegistrationIndustry[] | "loading" | "failed" | null>(null);
+  const [undo, setUndo] = useState<{ message: string; previous: RegistrationIndustries } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  const { items, primaryIndustryCode } = draft;
+  const primary = items.find(item => item.code === primaryIndustryCode);
+  const importedCount = items.filter(item => item.imported).length;
+  const imported = importedCount > 0;
+  const empty = !items.length;
+  const full = items.length >= industryLimit;
+  const valid = !!primary && items.length <= industryLimit && items.every(item => item.code.length > 0 && item.code.length <= 20);
+
+  useEffect(() => {
+    if (!undo) return;
+    if (undo.previous.items.length < items.length && list.current) list.current.scrollTop = list.current.scrollHeight;
+    const timer = setTimeout(() => setUndo(null), 5000);
+    return () => clearTimeout(timer);
+  }, [undo, items.length]);
+
+  async function openSearch() {
+    setSearching(true);
+    if (catalog && catalog !== "failed") return;
+    setCatalog("loading");
+    try {
+      const result = await searchIndustries(accessToken, "");
+      setCatalog(result.items);
+    } catch {
+      setCatalog("failed");
+    }
+  }
+
+  function change(next: RegistrationIndustries, message: string) {
+    setError("");
+    setUndo({ message, previous: draft });
+    onChange(next);
+  }
+
+  function remove(code: string) {
+    const remaining = items.filter(item => item.code !== code);
+    change({
+      items: remaining,
+      primaryIndustryCode: code === primaryIndustryCode ? remaining[0]?.code ?? null : primaryIndustryCode,
+    }, "보유 업종에서 삭제했어요!");
+  }
+
+  async function confirm() {
+    if (!valid || checking) return;
+    if (industryTarget(primary)) return onConfirm(draft);
+    // 이전 서류 응답에는 업종 코드만 있다. 시평액 입력 전에 같은 코드의 실제 식별자를 확인한다.
+    setChecking(true);
+    setError("");
+    setUndo(null);
+    try {
+      const result = await searchIndustries(accessToken, primary.code);
+      const match = industryTarget(result.items.find(item => item.code === primary.code));
+      if (match) onConfirm({ ...draft, items: items.map(item => item === primary ? { ...item, ...match } : item) });
+      else setError("주력 업종의 식별정보를 확인하지 못했어요. 다시 선택해 주세요.");
+    } catch {
+      setError("업종을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const question = <>{companyName}는<br />어떤 업종으로 입찰에 참여하시나요?</>;
+  const title = empty ? question : <>
+    <span className={imported ? "" : "hidden [[data-company-entry=my]_&]:inline"}>{imported ? "불러온" : "찾은"} {companyName}의<br />업종이 맞나요?</span>
+    {!imported && <span className="[[data-company-entry=my]_&]:hidden">{question}</span>}
+  </>;
+  return <div data-searching={searching || undefined} data-registration-industries={empty ? "empty" : items.length > 3 ? "long" : "listed"}>
+    <CompanyRegistrationStep title={title} bodyHeight={620} onBack={onBack} disabled={checking}
+      actions={<Button size="lg" className="h-16 w-full" disabled={!valid || checking} onClick={confirm}>다음</Button>}>
+      <fieldset disabled={checking} className="min-w-0">
+        <legend className="flex h-5 gap-1 text-sm font-semibold leading-5 text-grayscale-600">
+          {!empty && <>{imported ? "불러온" : "선택한"} 업종<span className="text-primary-400">
+            <span className="[[data-company-entry=my]_&]:hidden">{items.length}</span>
+            <span className="hidden [[data-company-entry=my]_&]:inline">{importedCount || items.length}</span>
+          </span></>}
+        </legend>
+        {empty ? <button type="button" aria-label="업종을 직접 추가해 주세요." className="industry-empty mt-4 flex items-center gap-4 rounded-2xl border-2 border-dashed border-grayscale-200 text-left" onClick={openSearch}>
+          <span className="grid size-8 shrink-0 place-items-center"><AddIcon className="size-[27px] rounded-full bg-grayscale-100 p-1 text-grayscale-600" /></span>
+          <span><strong className="block text-lg leading-[25px]">업종을 직접 추가해 주세요.</strong>
+            <span className="industry-description">업종을 추가해야 맞춤 입찰공고를 찾아드릴 수 있어요.</span></span>
+        </button> : <>
+          <ul ref={list} aria-label="보유 업종" className="mt-4 space-y-2 scrollbar-none">
+            {items.map(item => {
+              const selected = item.code === primaryIndustryCode;
+              return <li key={item.code} className={`flex items-center gap-4 rounded-2xl ${selected ? "industry-primary" : ""}`}>
+                <button type="button" aria-label={item.name + " 주력 업종으로 지정"} aria-pressed={selected}
+                  className="flex min-w-0 flex-1 items-center gap-4 text-left"
+                  onClick={() => !selected && change({ items, primaryIndustryCode: item.code }, "주력 업종을 변경했어요!")}>
+                  <Image unoptimized alt="" className="shrink-0" src={selected ? "/icon/24dp/check_circle.svg" : "/icon/24dp/check_circle_unselected.svg"} width={32} height={32} />
+                  <span className="min-w-0 flex-1 break-words"><strong className="block text-base leading-[22px] [[data-company-entry=my]_&]:text-lg [[data-company-entry=my]_&]:leading-[25px]">{item.name}</strong>
+                    <span className="industry-description">{item.imported ? "나라장터에서 불러왔어요" : "직접 추가한 업종"}</span></span>
+                  <span className={`shrink-0 rounded-md px-2 py-1 text-sm font-semibold leading-5 ${selected ? "bg-[#f6faff] text-primary-400" : "bg-grayscale-50 text-grayscale-800"}`}>{selected ? "주력" : "보유"} 업종</span>
+                </button>
+                <button type="button" aria-label={item.name + " 삭제"} className="shrink-0 text-grayscale-600 hover:text-grayscale-800" onClick={() => remove(item.code)}><CloseIcon className="size-6" /></button>
+              </li>;
+            })}
+          </ul>
+          {full ? <p role="status" className="mt-4 text-center text-sm">업종은 {industryLimit}개까지 선택할 수 있어요.</p> : <>
+            <button type="button" onClick={openSearch} className="mt-6 hidden h-16 w-full items-center justify-center gap-2 rounded-2xl bg-grayscale-50 text-lg font-bold text-grayscale-600 [[data-company-entry=my]_&]:flex"><AddIcon className="size-6" />업종 직접 추가</button>
+            <div className="mt-4 flex items-center justify-center text-sm font-medium text-grayscale-800 [[data-company-entry=my]_&]:hidden">찾는 업종이 없나요?<button type="button" onClick={openSearch} className="flex h-8 items-center gap-1 px-3 font-semibold text-[#2562b9]">업종 추가하기<AddIcon className="size-4" /></button></div>
+          </>}
+        </>}
+        {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+      </fieldset>
+    </CompanyRegistrationStep>
+    {searching && createPortal(<IndustrySearch catalog={catalog} onRetry={openSearch} selected={items} onClose={() => setSearching(false)} onAdd={item => {
+      setSearching(false);
+      if (!full && !items.some(entry => entry.code === item.code)) {
+        change({ items: [...items, item], primaryIndustryCode: primaryIndustryCode ?? item.code }, "보유 업종으로 추가했어요!");
+      }
+    }} />, document.body)}
+    {undo && !searching && createPortal(<FigmaToast className="w-max max-w-[95vw] bg-[#212529]! max-sm:text-sm">{undo.message}
+      <button type="button" className="ml-2 flex h-[38px] shrink-0 items-center gap-1 px-[9px] text-base font-semibold text-[#bfd8fc]" onClick={() => { onChange(undo.previous); setUndo(null); setError(""); }}>되돌리기<RightArrowIcon className="size-4" /></button>
+    </FigmaToast>, document.body)}
+  </div>;
+}
+
+function IndustrySearch({ catalog, onRetry, selected, onClose, onAdd }: {
+  catalog: readonly RegistrationIndustry[] | "loading" | "failed" | null;
+  onRetry: () => void;
+  selected: readonly RegistrationIndustry[];
+  onClose: () => void;
+  onAdd: (industry: RegistrationIndustry) => void;
+}) {
+  const [keyword, setKeyword] = useState("");
+  const normalize = (value: string) => value.replace(/[\s·∙]/g, "").toLowerCase();
+  const query = normalize(keyword);
+  const matches = catalog && typeof catalog !== "string"
+    ? catalog.filter(item => normalize(item.name).includes(query) || normalize(item.code).includes(query))
+    : null;
+  return <ReferenceDialog variant="form" panelClassName="max-w-[528px]! [--grayscale-900:#343a40]" title={"어떤 업종을\n추가할까요?"} onClose={onClose}>
+    <SearchInput aria-label="업종 검색" placeholder="업종명을 검색해 보세요." value={keyword} onValueChange={setKeyword} className="h-[50px]! w-full! rounded-xl! border-none px-4! [&_svg]:size-5 [&_input]:text-base [&_input]:font-medium" />
+    <div className="mt-4 h-96 space-y-2 overflow-y-auto scrollbar-none">
+      {catalog === "failed" ? <button type="button" onClick={onRetry}>업종을 불러오지 못했어요. 다시 시도하기</button>
+        : !matches ? <p role="status">업종을 불러오고 있어요.</p>
+        : matches.length === 0 ? <p role="status">검색 결과가 없어요.</p>
+        : matches.map(item => {
+          const code = item.code.trim();
+          const added = selected.some(entry => entry.code === code);
+          return <button type="button" key={code} disabled={added || !code || code.length > 20 || !industryTarget(item)}
+            aria-label={item.name + (added ? " 추가됨" : " 추가")} onClick={() => onAdd({ ...item, code })}
+            className="flex w-full items-center justify-between rounded-lg p-4 text-left font-semibold leading-[22px] text-grayscale-800 enabled:hover:bg-grayscale-50 disabled:text-grayscale-500">
+            {item.name}{added && <CheckIcon className="size-5 shrink-0" />}
+          </button>;
+        })}
+    </div>
+  </ReferenceDialog>;
+}
