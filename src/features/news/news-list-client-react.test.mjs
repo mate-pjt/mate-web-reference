@@ -67,6 +67,7 @@ test("공개 소식의 본문을 제목과 안내 상자, 목록, 강조 및 링
   const body = [
     "> ### 💡 핵심 정리", ">", "> - 첫째", "> - 둘째", "",
     "## 검토 순서", "", "**회사 정보**  ", "[목록으로](/news)", "",
+    "3. 회사명 확인", "4. 팀원 확인", "",
     "> ### 📣 꼭 확인하세요", ">", "> 마지막 단계입니다.",
   ].join("\n");
   t.mock.method(globalThis, "fetch", async () => Response.json({ isSuccess: true, data: {
@@ -75,7 +76,10 @@ test("공개 소식의 본문을 제목과 안내 상자, 목록, 강조 및 링
   const article = await getNewsArticle("35");
   const view = JSDOM.fragment(renderToStaticMarkup(React.createElement(NewsArticleScreen, { article })));
   assert.equal(view.querySelector("h2").textContent, "검토 순서");
-  assert.deepEqual([...view.querySelectorAll("blockquote li")].map(x => x.textContent), ["첫째", "둘째"]);
+  assert.deepEqual([...view.querySelectorAll("blockquote ul li")].map(x => x.textContent), ["첫째", "둘째"]);
+  const steps = view.querySelector("ol");
+  assert.equal(steps.start, 3);
+  assert.deepEqual([...steps.querySelectorAll("li")].map(x => x.textContent), ["회사명 확인", "팀원 확인"]);
   assert.deepEqual([...view.querySelectorAll("blockquote h3 img")].map(x => x.getAttribute("src")), ["/icon/24dp/important.svg", "/icon/figma/pin.png"]);
   assert.equal(view.querySelector("strong").textContent, "회사 정보");
   assert.equal(view.querySelector("strong + br + a").getAttribute("href"), "/news");
