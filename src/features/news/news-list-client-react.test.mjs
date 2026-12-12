@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
+import { getNewsArticle } from "../../data/news/client.ts";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -14,6 +16,7 @@ let dom;
 let vite;
 let createRoot;
 let NewsListClient;
+let NewsArticleScreen;
 
 // 화면이 부른 getNewsPage 요청을 쌓아 두고, 테스트가 원하는 순서로 응답·실패시킨다.
 const calls = [];
@@ -50,6 +53,7 @@ before(async () => {
     }],
   });
   ({ NewsListClient } = await vite.ssrLoadModule("/src/features/news/news-list-client.tsx"));
+  ({ NewsArticleScreen } = await vite.ssrLoadModule("/src/features/news/news-article.tsx"));
 });
 
 after(async () => {
@@ -58,6 +62,36 @@ after(async () => {
 });
 
 const item = (id, type = "UPDATE") => ({ id: String(id), type, date: "2026.12.04", title: `소식 ${id}`, summary: "요약" });
+
+test("공개 소식의 본문을 제목과 안내 상자, 목록, 강조 및 링크로 표시한다", async t => {
+  const body = [
+    "> ### 💡 핵심 정리", ">", "> - 첫째", "> - 둘째", "",
+    "## 검토 순서", "", "**회사 정보**  ", "[목록으로](/news)", "",
+    "> ### 📣 꼭 확인하세요", ">", "> 마지막 단계입니다.",
+  ].join("\n");
+  t.mock.method(globalThis, "fetch", async () => Response.json({ isSuccess: true, data: {
+    id: 35, category: "UPDATE", title: "회사 통합", summary: "요약", body, publishedAt: "2026-05-24T00:00:00+09:00",
+  } }));
+  const article = await getNewsArticle("35");
+  const view = JSDOM.fragment(renderToStaticMarkup(React.createElement(NewsArticleScreen, { article })));
+  assert.equal(view.querySelector("h2").textContent, "검토 순서");
+  assert.deepEqual([...view.querySelectorAll("blockquote li")].map(x => x.textContent), ["첫째", "둘째"]);
+  assert.deepEqual([...view.querySelectorAll("blockquote h3 img")].map(x => x.getAttribute("src")), ["/icon/24dp/important.svg", "/icon/figma/pin.png"]);
+  assert.equal(view.querySelector("strong").textContent, "회사 정보");
+  assert.equal(view.querySelector("strong + br + a").getAttribute("href"), "/news");
+});
+
+test("공지의 HTML 태그와 외부 이미지는 그리지 않고 이미지 설명을 남긴다", () => {
+  const article = {
+    ...item(4, "NOTICE"),
+    body: '공지 <span id="raw">안내</span> ![자료 설명](https://example.invalid/image.png)\n\n[열기](javascript:alert)\n\n<script>문서</script>',
+  };
+  const view = JSDOM.fragment(renderToStaticMarkup(React.createElement(NewsArticleScreen, { article })));
+  assert.equal(view.querySelector("#raw, script, img[src^='http'], a[href^='javascript']"), null);
+  assert.match(view.textContent, /자료 설명/);
+  assert.doesNotMatch(view.textContent, /<span|<script|example\.invalid/);
+});
+
 const titles = () => [...document.querySelectorAll("h2")].map(node => node.textContent);
 const button = text => [...document.querySelectorAll("button")].find(node => node.textContent.includes(text));
 async function click(node) { await act(async () => node.click()); }
