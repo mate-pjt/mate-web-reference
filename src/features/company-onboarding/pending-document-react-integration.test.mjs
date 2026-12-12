@@ -882,3 +882,31 @@ test("가입 서류 첨부는 닫기로 등록 방법에 복귀하고 잘못된 
     window.history.replaceState({}, "", initialUrl);
   }
 });
+
+test("가입 서류 첨부 미리보기는 최초 오류 시안과 사용자가 선택한 파일의 오류를 구분한다", async (t) => {
+  resetBrowser();
+  const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  t.mock.method(window, "scrollTo", () => {});
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => act(async () => root.unmount()));
+  await act(async () => root.render(React.createElement(PreviewProvider, { initialProfile: {}, initialAlerts: [] },
+    React.createElement(FigmaOnboarding, { frameId: "3140:122897" }))));
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const choose = async (file) => {
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+  };
+  assert.match(dialog().textContent, /회사 정보만 먼저 불러왔어요!/);
+  await click("확인");
+  await choose(new window.File(["첨부"], "문서.txt", { type: "text/plain" }));
+  assert.match(dialog().textContent, /올릴 수 없는 파일 형식이에요!/);
+  await click("확인");
+  await choose(new window.File([], "빈 문서.pdf", { type: "application/pdf" }));
+  assert.match(dialog().textContent, /파일 크기를 확인해주세요!/);
+  await click("확인");
+  await choose(new window.File(["첨부"], "문서.pdf", { type: "application/pdf" }));
+  assert.equal(dialog(), null);
+  assert.equal(businessButton("정보 불러오기").disabled, false);
+});
