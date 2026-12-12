@@ -164,10 +164,18 @@ export function CompanyRegistrationFlow({
     );
   }
 
+  // 삭제한 업종의 조회 실적을 새 주력 업종의 실적으로 보여 주거나 저장하지 않는다.
+  const importedCode = profile.primaryIndustry?.code ?? initialResolvedIndustry?.code;
+  const removed = primaryIndustrySelection?.multiple && importedCode && !industries.items.some(item => item.code === importedCode);
+  const performanceProfile: CompanyRegistrationProfileResponse = removed ? {
+    ...profile, primaryIndustry: primary ?? null,
+    capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
+  } : profile;
+
   if (step === "MANUAL_PERFORMANCE") {
-    const fresh = primaryIndustrySelection?.multiple && profile.capability.amountKrw === null;
+    const fresh = primaryIndustrySelection?.multiple && performanceProfile.capability.amountKrw === null;
     return <ManualPerformanceEntry
-      profile={fresh && primary ? { ...profile, primaryIndustry: primary } : profile}
+      profile={fresh && primary ? { ...performanceProfile, primaryIndustry: primary } : performanceProfile}
       initial={manualPerformance}
       onBack={() => setStep("PUBLIC_PROFILE")}
       onConfirm={draft => {
@@ -188,7 +196,7 @@ export function CompanyRegistrationFlow({
         onEdit={() => setStep("MANUAL_PERFORMANCE")}
         onBack={() => setStep(primaryIndustrySelection?.multiple ? "INDUSTRIES" : "BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}
-        profile={manualPerformance ? { ...profile, capability: manualPerformance.amountKrw === "" ? profile.capability : { ...profile.capability, amountKrw: manualPerformance.amountKrw, assessmentYear: manualPerformance.assessmentYear, representativeLicenseStatus: manualPerformance.representativeLicense === null ? "UNKNOWN" : manualPerformance.representativeLicense ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null }, certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, type in manualPerformance.certifications ? { ...fact, status: manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] === null ? "UNKNOWN" : manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null } : fact])) as CompanyRegistrationProfileResponse["certifications"] } : profile}
+        profile={manualPerformance ? { ...performanceProfile, capability: manualPerformance.amountKrw === "" ? performanceProfile.capability : { ...performanceProfile.capability, amountKrw: manualPerformance.amountKrw, assessmentYear: manualPerformance.assessmentYear, representativeLicenseStatus: manualPerformance.representativeLicense === null ? "UNKNOWN" : manualPerformance.representativeLicense ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null }, certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, type in manualPerformance.certifications ? { ...fact, status: manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] === null ? "UNKNOWN" : manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null } : fact])) as CompanyRegistrationProfileResponse["certifications"] } : performanceProfile}
         showCompanyInformation={separatePublicInformation}
       />
     );

@@ -321,3 +321,16 @@ test("서류·번호 신규 등록 미리보기는 전송한 주력과 보유 �
     assert.deepEqual(company.primaryIndustries.map(item => item.code), industryCodes);
   }
 });
+
+test("회사 정보 편집에서 새로 고른 주력 업종의 이름을 저장하고 다시 불러온다", async () => {
+  const handler = createCompanyFixtureHandler("onboarding-number-result");
+  const { items } = await payload(await request(handler, "/api/v1/industries?keyword=실내건축"));
+  const { code, name } = items[0];
+  const base = "/api/v1/companies/77";
+  const saved = await payload(await request(handler, base + "/basic-information", "PUT", {
+    industryCodes: [code], primaryIndustryCode: code, address: null, openingDate: null,
+  }));
+  assert.deepEqual(saved.primaryIndustry, { code, name });
+  const company = await payload(await request(handler, base));
+  assert.deepEqual(company.primaryIndustries, [{ code, name }]);
+});
