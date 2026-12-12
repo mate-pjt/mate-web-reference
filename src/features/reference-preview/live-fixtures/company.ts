@@ -161,7 +161,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
   refreshMergeActions();
   let connection: AccountBusinessConnectionResponse | null = scenario === "onboarding-number-result" ? createConnection() : null;
   let invitationAccepted = false;
-  const searchCompany = { companyId: 77, companyName: basic.companyName, businessNumber: basic.businessNumber, baseAddress: basic.address!.baseAddress, verificationStatus: "VERIFIED" as const };
+  const searchCompany = { companyId: 77, companyName: basic.companyName, businessNumber: basic.businessNumber, baseAddress: basic.address!.baseAddress, maskedRepresentativeName: "김*찬", verificationStatus: "VERIFIED" as const };
   let membershipRequest: CompanyMembershipRequestResponse | null = ["onboarding-pending", "onboarding-rejected"].includes(scenario) ? {
     requestId: 6, company: searchCompany, status: scenario === "onboarding-rejected" ? "REJECTED" : "PENDING", version: 1,
     requestedRepresentative: true, requestedPositionId: null, requestedPositionName: null, proposedPositionName: null,

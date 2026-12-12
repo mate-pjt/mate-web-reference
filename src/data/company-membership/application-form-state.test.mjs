@@ -75,6 +75,6 @@ test("application command rejects an unselected representative state and an over
     companyId: 77,
     representative: true,
     position: { kind: "NONE" },
-    message: "가".repeat(501),
+    message: "가".repeat(151),
   }), null);
 });

@@ -5,6 +5,8 @@ export type CompanyMembershipCompanySummaryResponse = {
   readonly companyName: string;
   readonly businessNumber: string;
   readonly baseAddress: string | null;
+  readonly maskedRepresentativeName: string | null;
+  readonly primaryIndustryName?: string | null;
   readonly verificationStatus: CompanyVerificationStatus;
 };
 

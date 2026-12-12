@@ -16,7 +16,7 @@ function AuthLayoutContent({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams();
   const companyFromMy = pathname.replace(/^\/preview\/live/, "").startsWith("/auth/company") && searchParams.get("entry") === "my";
   const login = pathname === "/auth" || pathname === "/preview/live/auth";
-  if (companyFromMy) return <div data-company-entry="my" className="relative flex min-h-[calc(100dvh-56px)] flex-1 items-center justify-center bg-white px-4 py-6 [&:has([data-registration-step])]:items-start [&:has([data-registration-step])]:pt-[142px] [&:has([data-company-choice])]:items-start [&:has([data-company-choice])]:pt-[142px] [&:has([data-membership-screen])]:items-start [&:has([data-membership-screen])]:pt-[142px] [&:has([data-membership-status=pending])]:pt-[266px] [&:has([data-membership-status=rejected])]:pt-[202px]">
+  if (companyFromMy) return <div data-company-entry="my" className="relative flex min-h-[calc(100dvh-56px)] flex-1 items-center justify-center bg-white px-4 py-6 [&:has([data-registration-step])]:items-start [&:has([data-registration-step])]:pt-[142px] [&:has([data-company-choice])]:items-start [&:has([data-company-choice])]:pt-[142px] [&:has([data-membership-screen]:not([data-membership-status]))]:items-start [&:has([data-membership-screen]:not([data-membership-status]))]:pt-[142px]">
     <div className="absolute inset-x-0 top-0 hidden [div[data-company-entry=my]:has([data-membership-status])>&]:block"><CompanyOnboardingNavigation /></div>
     {children}
   </div>;

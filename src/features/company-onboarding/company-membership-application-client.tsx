@@ -2,19 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { FigmaToast } from "@/components/ui/figma-page";
 import { TextInput } from "@/components/ui/input";
 import { showToast } from "@/components/ui/toast";
 import { useRouter } from "@/lib/fixture-aware-router";
 import type {
   CompanyMembershipApplicationContextResponse,
-  CompanyMembershipCompanySummaryResponse,
   CompanyMembershipRequestResponse,
   CompanySearchPageResponse,
   CreateCompanyMembershipRequest,
 } from "@/data/company-membership/api-types";
-import { normalizeCompanySearchQuery } from "@/data/company-membership/application-form-state";
+import { companySearchDisplay, companySearchEdit, normalizeCompanySearchQuery, type CompanyMembershipApplicationDraft as Draft } from "@/data/company-membership/application-form-state";
 import {
   CompanyMembershipApiError,
   cancelCompanyMembershipRequest,
@@ -31,7 +30,18 @@ import { CompanySearchEmpty, CompanySearchResults } from "./company-search-resul
 
 const SEARCH_PAGE_SIZE = 5;
 
-type BootState = "LOADING" | "READY" | "ERROR";
+type Screen =
+  | { step: "loading" }
+  | { step: "error" }
+  | { step: "search"; selection: Draft | null }
+  | { step: "apply"; context: CompanyMembershipApplicationContextResponse; draft: Draft }
+  | { step: "status"; request: CompanyMembershipRequestResponse; account: Pick<CompanyMembershipApplicationContextResponse, "accountName" | "googleVerifiedEmail"> | null };
+
+type Search =
+  | { state: "idle" }
+  | { state: "waiting" | "loading"; query: string }
+  | { state: "ready"; query: string; page: CompanySearchPageResponse }
+  | { state: "failed"; query: string; page: number; error: string };
 
 export function CompanyMembershipApplicationAccess() {
   return (
@@ -49,262 +59,190 @@ export function CompanyMembershipApplicationClient({
   readonly accessToken: string;
 }) {
   const router = useRouter();
-  const searchSequenceRef = useRef(0);
-  const [bootState, setBootState] = useState<BootState>("LOADING");
-  const [currentRequest, setCurrentRequest] = useState<CompanyMembershipRequestResponse | null>(null);
+  const my = useSearchParams().get("entry") === "my";
+  const [screen, setScreen] = useState<Screen>({ step: "loading" });
   const [queryInput, setQueryInput] = useState("");
-  const [submittedQuery, setSubmittedQuery] = useState("");
-  const [searchPage, setSearchPage] = useState<CompanySearchPageResponse | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [queryError, setQueryError] = useState<string | null>(null);
-  const [context, setContext] = useState<CompanyMembershipApplicationContextResponse | null>(null);
-  const [contextLoading, setContextLoading] = useState(false);
-  const [contextError, setContextError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [cancelling, setCancelling] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
-  const [requestAccount, setRequestAccount] = useState<Pick<CompanyMembershipApplicationContextResponse, "accountName" | "googleVerifiedEmail"> | null>(null);
-  const [notice, setNotice] = useState("");
-  const requestedCompanyId = currentRequest?.company.companyId;
-  useEffect(() => {
-    if (!requestedCompanyId) return;
-    let active = true;
-    void getCompanyMembershipApplicationContext(accessToken, requestedCompanyId).then(value => {
-      if (active) setRequestAccount({ accountName: value.accountName, googleVerifiedEmail: value.googleVerifiedEmail });
-    }).catch(() => { if (active) setRequestAccount(null); });
-    return () => { active = false; };
-  }, [accessToken, requestedCompanyId]);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(""), 5000);
-    return () => clearTimeout(timer);
-  }, [notice]);
+  const [search, setSearch] = useState<Search>({ state: "idle" });
+  const searchSequenceRef = useRef(0);
+  const actionRef = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const loadCurrentRequest = useCallback(async () => {
-    setBootState("LOADING");
+  useEffect(() => {
+    if (screen.step !== "loading") return;
+    let active = true;
+    async function restore() {
+      try {
+        const request = await getMyCompanyMembershipRequest(accessToken);
+        if (!active) return;
+        if (request.status === "CANCELED") {
+          setScreen({ step: "search", selection: null });
+          return;
+        }
+        // 재진입할 때 본인 신청 응답에 없는 신청자 이름과 이메일을 보충한다.
+        const account = await getCompanyMembershipApplicationContext(accessToken, request.company.companyId).catch(() => null);
+        if (active) setScreen({ step: "status", request, account });
+      } catch (caught) {
+        if (!active) return;
+        setScreen(caught instanceof CompanyMembershipApiError && caught.status === 404
+          ? { step: "search", selection: null }
+          : { step: "error" });
+      }
+    }
+    void restore();
+    return () => { active = false; };
+  }, [accessToken, screen.step]);
+
+  const runSearch = useCallback(async (query: string, page: number) => {
+    const sequence = ++searchSequenceRef.current;
+    setScreen({ step: "search", selection: null });
+    setError(null);
+    setSearch({ state: "loading", query });
     try {
-      const request = await getMyCompanyMembershipRequest(accessToken);
-      setCurrentRequest(request.status === "CANCELED" ? null : request);
-      setBootState("READY");
+      const result = await searchCompanies(accessToken, query, page, SEARCH_PAGE_SIZE);
+      if (searchSequenceRef.current === sequence) setSearch({ state: "ready", query, page: result });
     } catch (caught) {
-      if (caught instanceof CompanyMembershipApiError && caught.status === 404) {
-        setCurrentRequest(null);
-        setBootState("READY");
-      } else {
-        setBootState("ERROR");
+      if (searchSequenceRef.current === sequence) {
+        setSearch({ state: "failed", query, page, error: companyMembershipErrorMessage(caught, "회사를 검색하지 못했어요.") });
       }
     }
   }, [accessToken]);
 
   useEffect(() => {
-    let active = true;
-    void getMyCompanyMembershipRequest(accessToken)
-      .then((request) => {
-        if (!active) return;
-        // The query also returns the latest completed request. A canceled request
-        // must not insert an extra status screen when starting another application.
-        setCurrentRequest(request.status === "CANCELED" ? null : request);
-        setBootState("READY");
-      })
-      .catch((caught) => {
-        if (!active) return;
-        if (caught instanceof CompanyMembershipApiError && caught.status === 404) {
-          setCurrentRequest(null);
-          setBootState("READY");
-        } else {
-          setBootState("ERROR");
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [accessToken]);
+    if (search.state !== "waiting") return;
+    const timer = setTimeout(() => void runSearch(search.query, 0), 300);
+    return () => clearTimeout(timer);
+  }, [search, runSearch]);
 
-  async function runSearch(query: string, page: number) {
-    const sequence = searchSequenceRef.current + 1;
-    searchSequenceRef.current = sequence;
-    setSearching(true);
-    setSearchError(null);
-    setSearchPage(null);
-    setSubmittedQuery(query);
-    setContext(null);
-    try {
-      const result = await searchCompanies(accessToken, query, page, SEARCH_PAGE_SIZE);
-      if (searchSequenceRef.current !== sequence) return;
-      setSearchPage(result);
-    } catch (caught) {
-      if (searchSequenceRef.current !== sequence) return;
-      setSearchError(companyMembershipErrorMessage(caught, "회사를 검색하지 못했어요."));
-    } finally {
-      if (searchSequenceRef.current === sequence) setSearching(false);
-    }
+  function editQuery(next: string) {
+    ++searchSequenceRef.current;
+    const value = companySearchEdit(queryInput, next);
+    const normalized = normalizeCompanySearchQuery(value);
+    setQueryInput(value);
+    setScreen({ step: "search", selection: null });
+    setSearch(normalized.valid ? { state: "waiting", query: normalized.query } : { state: "idle" });
+    setError(null);
   }
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalized = normalizeCompanySearchQuery(queryInput);
-    if (!normalized.valid) {
-      setQueryError(
-        normalized.reason === "REQUIRED"
-          ? "회사명 또는 사업자등록번호를 입력해 주세요."
-          : "회사명은 2자 이상, 사업자등록번호는 숫자 10자리로 입력해 주세요.",
-      );
-      return;
-    }
-    setQueryError(null);
-    void runSearch(normalized.query, 0);
+    if (search.state === "waiting" || search.state === "failed") void runSearch(search.query, 0);
   }
 
-  async function selectCompany(company: CompanyMembershipCompanySummaryResponse) {
-    setContextLoading(true);
-    setContextError(null);
-    setSubmitError(null);
+  async function perform(action: () => Promise<void>, fallback: string) {
+    if (actionRef.current) return;
+    actionRef.current = true;
+    setBusy(true);
+    setError(null);
     try {
-      setContext(await getCompanyMembershipApplicationContext(accessToken, company.companyId));
+      await action();
     } catch (caught) {
-      setContextError(companyMembershipErrorMessage(caught, "소속 신청 정보를 불러오지 못했어요."));
+      setError(companyMembershipErrorMessage(caught, fallback));
     } finally {
-      setContextLoading(false);
+      actionRef.current = false;
+      setBusy(false);
     }
   }
 
-  async function submitApplication(command: CreateCompanyMembershipRequest) {
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      setCurrentRequest(await createCompanyMembershipRequest(accessToken, command));
-      setNotice("관리자에게 통합 요청을 보냈어요!");
-      setContext(null);
-      setSearchPage(null);
-    } catch (caught) {
-      setSubmitError(companyMembershipErrorMessage(caught, "소속을 신청하지 못했어요."));
-    } finally {
-      setSubmitting(false);
-    }
+  function confirmCompany(draft: Draft) {
+    void perform(async () => {
+      const context = await getCompanyMembershipApplicationContext(accessToken, draft.companyId);
+      const position = draft.position;
+      const removed = position.kind === "EXISTING" && !context.positions.some(item => item.positionId === position.positionId);
+      setScreen({ step: "apply", context, draft: removed ? { ...draft, position: { kind: "NONE" } } : draft });
+    }, "소속 신청 정보를 불러오지 못했어요.");
   }
 
-  async function cancelApplication() {
-    if (!currentRequest || cancelling) return;
-    setCancelling(true);
-    setCancelError(null);
-    try {
-      await cancelCompanyMembershipRequest(
-        accessToken,
-        currentRequest.requestId,
-        currentRequest.version,
-      );
-      setCurrentRequest(null);
-      setRequestAccount(null);
-      if (new URLSearchParams(window.location.search).get("entry") === "my") {
-        showToast("성공적으로 통합 요청을 취소했어요!", { duration: 5000 });
-        router.replace("/my");
-        return;
-      }
-      setNotice("성공적으로 통합 요청을 취소했어요!");
-      setQueryInput("");
-      setSubmittedQuery("");
-      setSearchPage(null);
-    } catch (caught) {
-      setCancelError(companyMembershipErrorMessage(caught, "소속 신청을 취소하지 못했어요."));
-    } finally {
-      setCancelling(false);
-    }
+  function submitApplication(command: CreateCompanyMembershipRequest) {
+    if (screen.step !== "apply") return;
+    void perform(async () => {
+      const request = await createCompanyMembershipRequest(accessToken, command);
+      setScreen({ step: "status", request, account: screen.context });
+      if (my) showToast("관리자에게 소속 신청을 보냈어요!", { duration: 5000 });
+    }, "소속을 신청하지 못했어요.");
   }
 
-  if (bootState === "LOADING") {
+  function cancelApplication() {
+    if (screen.step !== "status" || screen.request.status !== "PENDING") return;
+    void perform(async () => {
+      await cancelCompanyMembershipRequest(accessToken, screen.request.requestId, screen.request.version);
+      showToast("성공적으로  소속 신청을 취소했어요!", { duration: 5000 });
+      editQuery("");
+      if (my) router.replace("/my");
+    }, "소속 신청을 취소하지 못했어요.");
+  }
+
+  if (screen.step === "loading") {
     return <CenteredState label="진행 중인 소속 신청을 확인하고 있어요." loading />;
   }
-  if (bootState === "ERROR") {
-    return (
-      <CenteredState label="소속 신청 상태를 불러오지 못했어요.">
-        <Button onClick={() => void loadCurrentRequest()} size="lg">다시 확인</Button>
-      </CenteredState>
-    );
+  if (screen.step === "error") {
+    return <CenteredState label="소속 신청 상태를 불러오지 못했어요.">
+      <Button onClick={() => setScreen({ step: "loading" })} size="lg">다시 확인</Button>
+    </CenteredState>;
   }
-  if (currentRequest) {
-    return (
-      <><CompanyMembershipRequestStatus
-        account={requestAccount}
-        cancelling={cancelling}
-        error={cancelError}
-        onCancel={() => void cancelApplication()}
-        onStartAgain={() => setCurrentRequest(null)}
-        request={currentRequest}
-      />{notice && <FigmaToast>{notice}</FigmaToast>}</>
-    );
+  if (screen.step === "status") {
+    return <CompanyMembershipRequestStatus account={screen.account} cancelling={busy} error={error} my={my}
+      onCancel={cancelApplication} onStartAgain={() => editQuery("")} request={screen.request} />;
   }
-  if (context) {
-    if (context.availability !== "AVAILABLE") {
-      return (
-        <CenteredState label={availabilityMessage(context.availability)}>
-          <Button onClick={() => setContext(null)} size="lg" variant="secondary">
-            검색 결과로 돌아가기
-          </Button>
-        </CenteredState>
-      );
+  if (screen.step === "apply") {
+    const { context, draft } = screen;
+    function back(selection: Draft) {
+      setError(null);
+      setScreen({ step: "search", selection });
     }
-    return (
-      <CompanyMembershipApplicationForm
-        context={context}
-        error={submitError}
-        onBack={() => {
-          setContext(null);
-          setSubmitError(null);
-        }}
-        onSubmit={(command) => void submitApplication(command)}
-        submitting={submitting}
-      />
-    );
+    if (context.availability !== "AVAILABLE") {
+      return <CenteredState label={availabilityMessage(context.availability)}>
+        <Button onClick={() => back(draft)} size="lg" variant="secondary">검색 결과로 돌아가기</Button>
+      </CenteredState>;
+    }
+    return <CompanyMembershipApplicationForm context={context} initialDraft={draft} my={my}
+      error={error} onBack={back} onSubmit={submitApplication} submitting={busy} />;
   }
-
+  const { selection } = screen;
+  const hasResults = search.state === "ready" && search.page.content.length > 0;
+  const empty = search.state === "ready" && !hasResults;
+  const loading = search.state === "loading";
+  const input = queryInput.trim();
   return (
-    <div data-membership-screen="search">
-      {notice && <FigmaToast>{notice}</FigmaToast>}
-      <form className="flex gap-2" onSubmit={submitSearch}>
-        <TextInput
-          aria-label="회사명 또는 사업자등록번호"
-          className="h-12! min-w-0 flex-1 [&_input]:text-base [&_input]:font-medium"
-          clearable={false}
-          onValueChange={(value) => {
-            setQueryInput(value);
-            setQueryError(null);
-          }}
-          placeholder="회사명 또는 사업자등록번호 10자리"
-          value={queryInput}
-        />
-        <Button className="h-12 w-[106px] shrink-0 rounded-xl text-base font-semibold" disabled={searching || !queryInput.trim()} size="lg" type="submit">
-          {searching ? "조회 중..." : "조회하기"}
-        </Button>
-      </form>
-      {queryError ? <p className="mt-3 type-body-8 text-danger" role="alert">{queryError}</p> : null}
-      {searchError ? (
-        <div className="mt-6 rounded-xl bg-danger-surface p-5 text-center">
-          <p className="type-body-8 text-danger" role="alert">{searchError}</p>
-          {submittedQuery ? (
-            <Button className="mt-4" onClick={() => void runSearch(submittedQuery, 0)} size="sm">
-              다시 검색
-            </Button>
-          ) : null}
+    <div data-membership-screen="search" data-results={hasResults || loading ? selection ? "selected" : "unselected" : undefined}>
+      <fieldset disabled={busy} className="min-w-0">
+        <div className={`flex min-w-0 flex-col ${my ? "min-h-[529px]" : "min-h-[402px]"}`}>
+          <form onSubmit={submitSearch}>
+            <TextInput aria-label="회사명 또는 사업자등록번호" autoComplete="off"
+              className="flex! w-full! [&>div]:px-[11px] [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] [&_input]:text-grayscale-700"
+              onValueChange={editQuery} placeholder={my ? "회사 이름 또는 사업자번호 10자리를 입력해 주세요." : "회사 이름 또는 사업자번호 10자리를 입력해주세요."} value={companySearchDisplay(queryInput)} />
+            <p className="mt-2 min-h-5 pl-2 text-sm font-semibold leading-5 text-grayscale-600" aria-live="polite">
+              {empty || (loading && !my) ? null : !input ? "띄어쓰기 없이 붙여 써도 비슷한 회사를 찾아 드려요."
+                : search.state === "idle" ? /^[\d-]+$/.test(input)
+                  ? <><span className="text-primary-400">{input.replace(/\D/g, "").length}/10</span> 자리를 입력했어요.</>
+                  : "두 글자 이상 입력해 주세요."
+                : search.state !== "failed" && "아래 목록에서 내 회사를 선택해 주세요."}
+            </p>
+          </form>
+          {loading && <div role="status" className={`text-center ${my ? "mt-[93px]" : "mt-[90px]"}`}>
+            <svg aria-hidden viewBox="0 0 80 80" className="mx-auto size-20 animate-spin fill-none" strokeWidth="6.67">
+              <circle cx="40" cy="40" r="30" className="stroke-grayscale-200" />
+              <circle cx="40" cy="40" r="30" strokeDasharray="71 118" strokeLinecap="round" className="origin-center -rotate-45 stroke-primary-400" />
+            </svg>
+            <p className="mt-4 text-lg font-bold leading-[25px]">회사를 찾고 있어요!</p>
+          </div>}
+          {search.state === "failed" && <div className="mt-6 rounded-xl bg-danger-surface p-5 text-center">
+            <p className="type-body-8 text-danger" role="alert">{search.error}</p>
+            <Button className="mt-4" onClick={() => void runSearch(search.query, search.page)} size="sm">다시 검색</Button>
+          </div>}
+          {search.state === "ready" && hasResults && <CompanySearchResults my={my} selected={selection?.companyId}
+            onPageChange={page => void runSearch(search.query, page)}
+            onSelect={companyId => {
+              setError(null);
+              if (companyId !== selection?.companyId) setScreen({ step: "search", selection: { companyId, representative: null, position: { kind: "NONE" }, message: "" } });
+            }}
+            page={search.page} />}
+          {busy && <p className="mt-2 text-center text-sm text-grayscale-600" role="status">소속 신청 정보를 확인하고 있어요.</p>}
+          {error && <p className="mt-2 text-center text-sm text-danger" role="alert">{error}</p>}
+          {(empty || search.state === "idle" || (!my && hasResults)) && <CompanySearchEmpty my={my} searched={empty} />}
         </div>
-      ) : null}
-      {contextLoading ? <CenteredState label="소속 신청 정보를 확인하고 있어요." loading /> : null}
-      {contextError ? (
-        <div className="mt-6 rounded-xl bg-danger-surface p-5 text-center">
-          <p className="type-body-8 text-danger" role="alert">{contextError}</p>
-        </div>
-      ) : null}
-      {!searchError && !contextLoading && searchPage ? (
-        <CompanySearchResults
-          onPageChange={(page) => void runSearch(submittedQuery, page)}
-          onSelect={(company) => void selectCompany(company)}
-          page={searchPage}
-        />
-      ) : null}
-      {!searchPage && !searching && !searchError ? (
-        <CompanySearchEmpty />
-      ) : null}
+      </fieldset>
+      <Button className="h-16 w-full!" disabled={busy || !selection} onClick={() => { if (selection) confirmCompany(selection); }} size="xxl">다음</Button>
     </div>
   );
 }

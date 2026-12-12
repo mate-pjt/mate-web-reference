@@ -16,13 +16,16 @@ const COMPANY = {
   businessNumber: "3058178663",
   baseAddress: "대전광역시 대덕구",
   verificationStatus: "VERIFIED",
+  maskedRepresentativeName: "김*찬",
 };
 
 let dom;
 let vite;
 let ApplicationClient;
+let CompanyTeamAccess;
 
 const virtualModules = {
+  "next/navigation": `export function useSearchParams() { return new URLSearchParams(window.location.search); }`,
   "@/lib/fixture-aware-router": `export function useRouter() { return { replace: path => globalThis.__membershipCancelNavigation.push(path) }; }`,
   "@/components/ui/toast": `export function showToast(message) { globalThis.__membershipCancelToasts.push(message); }`,
   "@/components/ui/figma-page": `
@@ -63,20 +66,6 @@ const virtualModules = {
     }
     export const SearchInput = Input;
     export const TextInput = Input;
-  `,
-  "@/components/ui/select": `
-    import React from "react";
-    export function Select({ ariaLabel, onValueChange, options, value }) {
-      return React.createElement("select", {
-        "aria-label": ariaLabel,
-        value,
-        onChange: (event) => onValueChange?.(event.currentTarget.value),
-      }, [React.createElement("option", { key: "empty", value: "" }, "선택"), ...options.map((option) => React.createElement("option", { key: option.value, value: option.value }, option.label))]);
-    }
-  `,
-  "@/components/ui/pagination": `
-    import React from "react";
-    export function Pagination() { return React.createElement("nav", null); }
   `,
   "@/features/auth/session/auth-session-provider": `
     export function useAuthSession() { return globalThis.__MATE_TEST_AUTH__; }
@@ -130,6 +119,7 @@ before(async () => {
     }],
   });
 
+  ({ CompanyTeamAccess } = await vite.ssrLoadModule("/src/features/team-preview/company-team-access.tsx"));
   ({ CompanyMembershipApplicationClient: ApplicationClient } = await vite.ssrLoadModule(
     "/src/features/company-onboarding/company-membership-application-client.tsx",
   ));
@@ -140,7 +130,7 @@ after(async () => {
   dom?.window.close();
 });
 
-test("no current request flows through real search/context/create response and cancels with its version", async () => {
+test("가입 시 회사 선택 후에만 신청 정보를 조회하고 최종 다음에서 한 번 신청한 뒤 응답 버전으로 취소한다", async () => {
   resetDom();
   const calls = [];
   const originalFetch = globalThis.fetch;
@@ -157,7 +147,7 @@ test("no current request flows through real search/context/create response and c
       return success({
         accountName: "박상훈",
         googleVerifiedEmail: "shoon@example.com",
-        company: COMPANY,
+        company: { ...COMPANY, primaryIndustryName: "건축공사업" },
         positions: [{ positionId: 8, name: "사원" }],
         availability: "AVAILABLE",
       });
@@ -179,18 +169,45 @@ test("no current request flows through real search/context/create response and c
     await flushEffects();
 
     await setInput(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"), "파인엠");
-    await click(button("조회하기"));
+    await submitSearch();
     assert.match(document.body.textContent, /파인엠이에스/);
     assert.equal(new URL(calls[1].url).searchParams.get("query"), "파인엠");
 
-    await click(button("통합 요청"));
+    assert.match(document.body.textContent, /305-81-\*{5}/);
+    assert.doesNotMatch(document.body.textContent, /78663/);
+    assert.match(document.body.textContent, /대표 김\*찬/);
+    assert.equal(button("다음").disabled, true);
+    await click(companyButton());
+    assert.equal(calls.length, 2);
+    await click(button("다음"));
+    assert.match(document.body.textContent, /건축공사업/);
+    assert.match(document.body.textContent, /305-81-78663/);
     assert.match(document.body.textContent, /Google확인 이메일/);
     assert.match(document.body.textContent, /shoon@example.com/);
 
-    await click(button("대표자"));
-    assert.doesNotMatch(document.body.textContent, /등록된 직급 선택/);
+    assert.equal(document.querySelector("textarea"), null);
+    await click(button("다음"));
+    assert.equal(button("다음").disabled, true);
+    await click(button("대표자예요"));
+    assert.doesNotMatch(document.body.textContent, /직접 입력/);
+    await click(button("다음"), 1);
+    await click(button("다음"), 2);
+    assert.equal(calls.some(({ init }) => init.method === "POST"), false);
+    await click(button("승인부탁드립니다."));
+    assert.equal(document.querySelector("textarea").value, "승인부탁드립니다.");
+    assert.match(document.body.textContent, /9\/150/);
+    await click(document.querySelector("button[aria-label='메시지 지우기']"));
+    assert.equal(document.querySelector("textarea").value, "");
     await setTextArea(document.querySelector("textarea"), "공동 대표입니다.");
-    await click(button("통합 요청하기"));
+    await click(button("뒤로가기"));
+    assert.equal(button("대표자예요").getAttribute("aria-pressed"), "true");
+    await click(button("다음"));
+    assert.equal(document.querySelector("textarea").value, "공동 대표입니다.");
+    assert.equal(calls.some(({ init }) => init.method === "POST"), false);
+    const submit = button("다음");
+    await act(async () => { submit.click(); submit.click(); await tick(); });
+    assert.equal(calls.filter(({ init }) => init.method === "POST").length, 1);
+    assert.equal(calls.filter(({ url }) => url.endsWith("/membership-application-context")).length, 1);
 
     const post = calls.find(({ init }) => init.method === "POST");
     assert.deepEqual(JSON.parse(post.init.body), {
@@ -198,9 +215,11 @@ test("no current request flows through real search/context/create response and c
       representative: true,
       message: "공동 대표입니다.",
     });
-    assert.match(document.body.textContent, /검토 중/);
-
-    await click(button("통합 요청 취소하기"));
+    assert.match(document.body.textContent, /관리자님이 승인하면 이메일로 바로 알려드릴게요/);
+    assert.match(document.body.textContent, /박상훈\(shoon@example.com\)/);
+    assert.equal(document.querySelector('a[href="/bids"]').textContent, "입찰공고 보러가기");
+    assert.doesNotMatch(document.body.textContent, /통합 요청/);
+    await click(button("소속 신청 취소하기"));
     const deleteCall = calls.find(({ init }) => init.method === "DELETE");
     assert.equal(new URL(deleteCall.url).searchParams.get("expectedVersion"), "4");
     assert.ok(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"));
@@ -210,8 +229,9 @@ test("no current request flows through real search/context/create response and c
   }
 });
 
-test("current pending request is the initial source of truth and hides search", async () => {
+test("마이페이지는 대기 중인 신청 정보를 복구하고 검색과 입찰공고 이동을 숨긴다", async () => {
   resetDom();
+  dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => success(pendingRequest());
   const root = createRoot(document.getElementById("root"));
@@ -221,6 +241,7 @@ test("current pending request is the initial source of truth and hides search", 
     )));
     await flushEffects();
     assert.match(document.body.textContent, /검토 중/);
+    assert.equal(document.querySelector('a[href="/bids"]'), null);
     assert.equal(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"), null);
   } finally {
     await act(async () => root.unmount());
@@ -260,8 +281,8 @@ for (const [availability, message] of [
     )));
     await flushEffects();
     await setInput(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"), "파인엠");
-    await click(button("조회하기"));
-    await click(button("통합 요청"));
+    await submitSearch();
+    await selectAndConfirm();
     assert.ok(document.body.textContent.includes(message));
     assert.equal(writes, 0);
     assert.equal(document.querySelector("textarea"), null);
@@ -296,7 +317,7 @@ test("LEGACY company is distinguished from an unverified company in search resul
     )));
     await flushEffects();
     await setInput(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"), "파인엠");
-    await click(button("조회하기"));
+    await submitSearch();
     assert.match(document.body.textContent, /기존 회사/);
     assert.doesNotMatch(document.body.textContent, /미인증/);
   } finally {
@@ -305,7 +326,7 @@ test("LEGACY company is distinguished from an unverified company in search resul
   }
 });
 
-test("team application keeps new-position and existing-position commands separate", async () => {
+test("직접 입력한 직급을 뒤로 가기 후 복구하고 기존 직급으로 바꾸면 선택한 ID만 전송한다", async () => {
   resetDom();
   const originalFetch = globalThis.fetch;
   let submitted;
@@ -313,7 +334,7 @@ test("team application keeps new-position and existing-position commands separat
     const pathname = new URL(url).pathname;
     if (pathname === "/api/v1/company-membership-requests/me") return failure(404, "CR001");
     if (pathname === "/api/v1/companies/search") return success({ content: [COMPANY], page: 0, size: 5, totalElements: 1, totalPages: 1 });
-    if (pathname.endsWith("/membership-application-context")) return success({ accountName: "박상훈", googleVerifiedEmail: "shoon@example.com", company: COMPANY, positions: [{ positionId: 8, name: "사원" }], availability: "AVAILABLE" });
+    if (pathname.endsWith("/membership-application-context")) return success({ accountName: "박상훈", googleVerifiedEmail: "shoon@example.com", company: COMPANY, positions: [{ positionId: 3, name: "과장" }, { positionId: 4, name: "팀장" }, { positionId: 5, name: "매니저" }, { positionId: 7, name: "대리" }, { positionId: 8, name: "사원" }], availability: "AVAILABLE" });
     if (init.method === "POST") { submitted = JSON.parse(init.body); return success({ ...pendingRequest(), requestedRepresentative: false, requestedPositionId: 8, requestedPositionName: "사원" }); }
     throw Error(`unexpected request ${pathname}`);
   };
@@ -321,20 +342,32 @@ test("team application keeps new-position and existing-position commands separat
   try {
     act(() => flushSync(() => root.render(React.createElement(ApplicationClient, { accessToken: "mate-token" }))));
     await flushEffects();
-    assert.equal(button("조회하기").disabled, true);
+    assert.equal(button("다음").disabled, true);
     await setInput(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"), "파인엠");
-    await click(button("조회하기"));
-    await click(button("통합 요청"));
-    assert.equal(button("통합 요청하기").disabled, true);
-    await click(button("팀원"));
-    assert.equal(button("통합 요청하기").disabled, true);
+    await submitSearch();
+    await selectAndConfirm();
+    await click(button("다음"));
+    await click(button("팀원이에요"));
+    assert.deepEqual([...document.querySelectorAll("fieldset button")].map(item => item.textContent),
+      ["사원", "대리", "과장", "팀장", "매니저", "직접 입력"]);
+    assert.equal(button("다음").disabled, true);
+    await click(button("직접 입력"));
+    assert.equal(button("다음").disabled, true);
     await setInput(document.querySelector("input[aria-label='새 직급 이름']"), "개발팀장");
-    assert.equal(button("통합 요청하기").disabled, false);
-    const select = document.querySelector("select[aria-label='회사 직급']");
-    await act(async () => { select.value = "8"; select.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
-    assert.equal(document.querySelector("input[aria-label='새 직급 이름']"), null);
+    await click(button("다음"));
     assert.equal(document.querySelector("textarea").maxLength, 150);
-    await click(button("통합 요청하기"));
+    await click(button("뒤로가기"));
+    await click(button("뒤로가기"));
+    await click(button("뒤로가기"));
+    assert.equal(document.querySelector("input").value, "파인엠");
+    assert.equal(companyButton().getAttribute("aria-pressed"), "true");
+    await click(button("다음"));
+    await click(button("다음"));
+    assert.equal(document.querySelector("input[aria-label='새 직급 이름']").value, "개발팀장");
+    await click(button("사원"));
+    assert.equal(document.querySelector("input[aria-label='새 직급 이름']"), null);
+    await click(button("다음"));
+    await click(button("다음"));
     assert.deepEqual(submitted, { companyId: 77, representative: false, positionId: 8 });
   } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
 });
@@ -365,6 +398,19 @@ function failure(status, code) {
   return Response.json({ isSuccess: false, code }, { status });
 }
 
+function companyButton() {
+  return [...document.querySelectorAll("button")].find(button => button.textContent.includes(COMPANY.companyName));
+}
+
+async function selectAndConfirm() {
+  await click(companyButton());
+  await click(button("다음"));
+}
+
+async function submitSearch() {
+  await act(async () => { document.querySelector("form").requestSubmit(); await tick(); });
+}
+
 function button(label) {
   const found = [...document.querySelectorAll("button")]
     .find((candidate) => candidate.textContent.trim() === label);
@@ -372,9 +418,9 @@ function button(label) {
   return found;
 }
 
-async function click(element) {
+async function click(element, detail = 0) {
   await act(async () => {
-    element.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    element.dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail }));
     await tick();
   });
 }
@@ -414,6 +460,8 @@ function tick() {
 }
 
 function resetDom() {
+  dom.reconfigure({ url: "http://localhost/auth/company/find" });
+  globalThis.__membershipCancelToasts = [];
   document.getElementById("root").replaceChildren();
 }
 
@@ -431,11 +479,11 @@ for (const allowed of [true, false]) test(`My-page cancellation ${allowed ? "ret
   const root = createRoot(document.getElementById("root"));
   try {
     act(() => flushSync(() => root.render(React.createElement(ApplicationClient, { accessToken: "mate-token" }))));
-    await flushEffects(); await click(button("통합 요청 취소하기"));
+    await flushEffects(); await click(button("소속 신청 취소하기"));
     const deletions = calls.filter(call => call.init.method === "DELETE");
     assert.equal(deletions.length, 1); assert.equal(deletions[0].url.searchParams.get("expectedVersion"), "4");
     assert.deepEqual(globalThis.__membershipCancelNavigation, allowed ? ["/my"] : []);
-    assert.deepEqual(globalThis.__membershipCancelToasts, allowed ? ["성공적으로 통합 요청을 취소했어요!"] : []);
+    assert.deepEqual(globalThis.__membershipCancelToasts, allowed ? ["성공적으로  소속 신청을 취소했어요!"] : []);
     if (!allowed) { assert.match(document.body.textContent, /검토 중/); assert.ok(document.querySelector('[role="alert"]')); }
   } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; dom.reconfigure({ url: "http://localhost/auth/company/find" }); }
 });
@@ -456,7 +504,162 @@ for (const retry of [false, true]) test(`latest canceled request returns to comp
     if (retry) { await click(button("다시 확인")); await flushEffects(); }
     assert.ok(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"));
     assert.equal(document.querySelector('[data-membership-screen="status"]'), null);
-    assert.equal(button("조회하기").disabled, true);
+    assert.equal(button("다음").disabled, true);
     assert.deepEqual(calls, Array.from({ length: retry ? 2 : 1 }, () => ({ path: "/api/v1/company-membership-requests/me", method: "GET" })));
+  } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
+});
+
+test("잘못된 입력은 조회하지 않고 자동 검색이 끝나기 전에 지우면 늦은 결과를 버린다", async () => {
+  resetDom();
+  const originalFetch = globalThis.fetch;
+  const queries = [];
+  let finish;
+  globalThis.fetch = async url => {
+    if (url.endsWith("/me")) return failure(404, "CR001");
+    queries.push(new URL(url).searchParams.get("query"));
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "mate-token" })));
+    const input = document.querySelector("input");
+    await setInput(input, "파");
+    await submitSearch();
+    assert.match(document.body.textContent, /두 글자 이상/);
+    await setInput(input, "30581");
+    await submitSearch();
+    assert.match(document.body.textContent, /5\/10/);
+    assert.equal(input.value, "305-81");
+    assert.deepEqual(queries, []);
+    await setInput(input, "3058178663");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    assert.deepEqual(queries, ["3058178663"]);
+    assert.match(document.body.textContent, /회사를 찾고 있어요/);
+    await setInput(input, "");
+    await act(async () => { finish(success({ content: [COMPANY], page: 0, size: 5, totalElements: 1, totalPages: 1 })); await tick(); });
+    assert.match(document.body.textContent, /띄어쓰기 없이/);
+    assert.equal(companyButton(), undefined);
+    assert.equal(button("다음").disabled, true);
+  } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
+});
+
+test("마이페이지에서 회사와 페이지를 바꾸고 직접 입력한 직급으로 신청한다. 실패하면 입력을 유지한다", async () => {
+  resetDom();
+  dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
+  const company = { ...COMPANY, companyId: 78, companyName: "두 번째 회사", maskedRepresentativeName: null, baseAddress: null };
+  const originalFetch = globalThis.fetch;
+  const contexts = [], submissions = [], pages = [];
+  globalThis.fetch = async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/me")) return failure(404, "CR001");
+    if (pathname.endsWith("/search")) {
+      const page = Number(searchParams.get("page"));
+      pages.push(page);
+      return success({ content: page ? [company] : [COMPANY], page, size: 5, totalElements: 6, totalPages: 2 });
+    }
+    if (pathname.endsWith("/membership-application-context")) {
+      contexts.push(pathname);
+      return success({ accountName: "신청자", googleVerifiedEmail: "test@example.com", company, positions: [], availability: "AVAILABLE" });
+    }
+    submissions.push(JSON.parse(init.body));
+    if (submissions.length === 1) return failure(500, "SERVER_ERROR");
+    return success({ ...pendingRequest(), company, requestedRepresentative: false, proposedPositionName: "개발팀장" }, 201);
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "mate-token" })));
+    await setInput(document.querySelector("input"), "회사");
+    await submitSearch();
+    assert.match(document.body.textContent, /305-81-78663/);
+    await click(companyButton());
+    await click(document.querySelector('button[aria-label="다음 페이지"]'));
+    assert.equal(button("다음").disabled, true);
+    assert.deepEqual(pages, [0, 1]);
+    assert.match(document.body.textContent, /지역 미제공/);
+    assert.doesNotMatch(document.body.textContent, /대표 김|undefined|null/);
+    await click([...document.querySelectorAll("button")].find(item => item.textContent.includes("두 번째 회사")));
+    assert.deepEqual(contexts, []);
+    await click(button("다음"));
+    assert.deepEqual(contexts, ["/api/v1/companies/78/membership-application-context"]);
+    await click(button("다음"));
+    await click(button("팀원이에요"));
+    await click(button("직접 입력"));
+    await setInput(document.querySelector("input"), " 개발팀장 ");
+    await click(button("다음"));
+    await click(button("소속 신청합니다."));
+    await click(button("다음"), 1);
+    assert.ok(document.querySelector('[role="alert"]'));
+    assert.equal(document.querySelector("textarea").value, "소속 신청합니다.");
+    assert.deepEqual(globalThis.__membershipCancelToasts, []);
+    await click(button("다음"));
+    const command = { companyId: 78, representative: false, proposedPositionName: "개발팀장", message: "소속 신청합니다." };
+    assert.deepEqual(submissions, [command, command]);
+    assert.deepEqual(globalThis.__membershipCancelToasts, ["관리자에게 소속 신청을 보냈어요!"]);
+    assert.match(document.body.textContent, /검토 중/);
+    assert.match(document.body.textContent, /개발팀장/);
+  } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
+});
+
+test("거절 사유를 확인한 뒤 다른 회사를 찾으면 선택이 비어 있다", async () => {
+  resetDom();
+  dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => url.endsWith("/me")
+    ? success({ ...pendingRequest(), status: "REJECTED", rejectionReason: "회사를 확인해 주세요." })
+    : success({ accountName: "신청자", googleVerifiedEmail: "test@example.com", company: COMPANY, positions: [], availability: "AVAILABLE" });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "mate-token" })));
+    assert.match(document.body.textContent, /소속 신청을 거절했어요!/);
+    assert.match(document.body.textContent, /회사를 확인해 주세요/);
+    assert.equal(document.querySelector('a[href="/qna"]').textContent, "메이트에 문의하기");
+    await click(button("다른 회사 찾기"));
+    assert.equal(document.querySelector("input").value, "");
+    assert.equal(button("다음").disabled, true);
+  } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
+});
+
+test("숫자로 시작하는 회사명은 자동으로 표시한 구분자만 빼고 입력한 그대로 검색한다", async () => {
+  resetDom();
+  const originalFetch = globalThis.fetch;
+  const queries = [];
+  globalThis.fetch = async url => {
+    if (url.endsWith("/me")) return failure(404, "CR001");
+    queries.push(new URL(url).searchParams.get("query"));
+    return success({ content: [], page: 0, size: 5, totalElements: 0, totalPages: 0 });
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "mate-token" })));
+    const input = document.querySelector("input");
+    for (const name of ["2026건설", "202-6건설", "2026-건설"]) {
+      await setInput(input, "");
+      for (const char of name) await setInput(input, input.value + char);
+      assert.equal(input.value, name);
+      await submitSearch();
+      assert.match(document.body.textContent, /검색한 회사를 찾지 못했어요/);
+    }
+    assert.deepEqual(queries, ["2026건설", "202-6건설", "2026-건설"]);
+  } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
+});
+
+for (const result of ["PENDING", "REJECTED", "CANCELED", "APPROVED", 404, 500]) test(`소속 없는 회원이 마이페이지로 돌아오면 신청 상태에 맞게 이동한다 (${result})`, async () => {
+  resetDom();
+  dom.reconfigure({ url: "http://localhost/my" });
+  globalThis.__membershipCancelNavigation = [];
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(new URL(url).pathname);
+    return typeof result === "number" ? failure(result, "ERROR") : success({ ...pendingRequest(), status: result });
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(CompanyTeamAccess, { returnTo: "/my" })));
+    assert.deepEqual(calls, ["/api/v1/company-membership-requests/me"]);
+    const redirect = result === "PENDING" || result === "REJECTED";
+    assert.deepEqual(globalThis.__membershipCancelNavigation, redirect ? ["/auth/company/find?entry=my"] : []);
+    assert.equal(document.body.textContent.includes("우리 회사 찾기"), !redirect && result !== 500);
+    if (result === 500) assert.ok(button("다시 확인"));
   } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
 });
