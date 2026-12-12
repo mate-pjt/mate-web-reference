@@ -70,11 +70,12 @@ export function DocumentEntryProgress({ title, onClose }: { title: string; onClo
   );
 }
 
-export function DocumentEntryStage({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+export function DocumentEntryStage({ children, onClose, offsetY = 0 }: { children: ReactNode; onClose: () => void; offsetY?: number }) {
   return (
     <ReferenceDialog
       title=""
       variant="flow"
+      offsetY={offsetY}
       onClose={onClose}
       panelClassName="pr-6! [&:has([data-registration-step])>button]:hidden [&_[data-business-number-confirm]_dl]:translate-y-px [&_[data-onboarding-step-back]]:translate-y-px [&_[data-business-number-confirm]_[data-registration-scroll]]:min-h-[452px] [&_[data-onboarding-step-title]]:text-xl [&_[data-onboarding-step-title]]:leading-7"
     >

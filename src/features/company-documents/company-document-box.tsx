@@ -56,9 +56,9 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
       <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">서류함</h1>
       {entry === "registered" && <DocumentEntrySuccess onClose={() => setEntry(null)} />}
-      {entry === "open" && canUpload && <DocumentEntry onClose={registered => {
-        setEntry(registered ? "registered" : null);
-        if (registered) setStatus("loading");
+      {entry === "open" && canUpload && <DocumentEntry onClose={action => {
+        setEntry(action === "registered" ? "registered" : null);
+        if (action !== "close") setStatus("loading");
         setReloadKey(current => current + 1);
       }} />}
       {status === "loading" ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}

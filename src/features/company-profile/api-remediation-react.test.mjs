@@ -595,3 +595,86 @@ test("서류함 등록 후 수기 실적 저장 실패를 복구한 다음에만
   assert.equal(requests().filter(request => request.path === "/api/v1/company-registrations").length, 1);
   assert.deepEqual(globalThis.__companyReplacements, []);
 });
+
+for (const review of [true, false]) {
+  test("서류함에서 저장 중 닫기를 막고 등록 후 창을 닫으면 빈 목록을 숨긴다 " + (review ? "구성원 검토" : "수기 저장 실패"), async t => {
+    const saving = Promise.withResolvers(), reload = Promise.withResolvers();
+    let reads = 0, attempts = 0;
+    await attachDocument(t, "documents-empty", async (url, init, respond) => {
+      if (url.pathname.endsWith("/documents") && ++reads === 2) await reload.promise;
+      if (url.pathname.endsWith("/construction-capability-assessments") && ++attempts === 1) return saving.promise;
+      const result = await respond();
+      if (!review || !url.pathname.endsWith("/company-registrations")) return result;
+      const payload = await result.json();
+      payload.data.registrationMode = "CONVERTED";
+      payload.data.conflict = { caseId: 42, type: "IN_PLACE_MEMBER_REVIEW", status: "REVIEW_PENDING", verifiedCompanyId: 77, sourceCompanyId: 77, revision: 1, decisionDueAt: null };
+      return Response.json(payload);
+    });
+    for (const label of ["다음", "직접 수정하기", "다음", "네, 대표자예요", "상관없어요!", "회사 등록하기"]) await click(button(label));
+    const dialog = document.querySelector('[role="dialog"]');
+    await act(async () => dialog.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    assert.match(document.body.textContent, /저장하고 있어요/);
+    assert.equal(reads, 1);
+    await act(async () => saving.resolve(Response.json({ isSuccess: false, code: "INTERNAL_SERVER_ERROR" }, { status: 503 })));
+    assert.match(document.body.textContent, /저장되지 않은 항목/);
+    if (review) {
+      await click(button("입력 정보 저장 재시도"));
+      assert.equal(document.querySelector('a[href*="/my/company-merge/42?companyId=77"]').textContent, "구성원 검토 확인하기");
+    }
+    await click(button("닫기"));
+    assert.equal(reads, 2);
+    assert.match(document.body.textContent, /회사 서류를 불러오고 있어요/);
+    assert.doesNotMatch(document.body.textContent, /사업자등록증명서|회사 등록이 완료되었어요/);
+    await act(async () => reload.resolve());
+    assert.match(document.body.textContent, /미리보기/);
+  });
+}
+
+test("서류함은 이미 인증된 같은 번호의 회사로만 소속 신청을 연결하고 실제 전송 전까지 돌아갈 수 있다", async t => {
+  const { requests, writes } = await attachDocument(t, "document-entry-verified");
+  assert.match(document.body.textContent, /이미 등록된 회사예요/);
+  assert.match(document.body.textContent, /김\*찬/);
+  assert.doesNotMatch(document.body.textContent, /김용찬/);
+  assert.match(document.body.textContent, /개업일2009\.02/);
+  assert.match(document.body.textContent, /전화번호-/);
+  assert.equal(document.querySelector('a[href$="/qna"], a[href*="/qna?"]').textContent, "메이트 문의하기");
+  assert.equal(requests().filter(r => r.path.startsWith("/api/v1/companies/search?")).length, 1);
+  await click(button("소속 신청하기"));
+  await click(button("뒤로가기"));
+  assert.match(document.body.textContent, /이미 등록된 회사예요/);
+  for (const label of ["소속 신청하기", "다음", "대표자예요", "다음"]) await click(button(label));
+  const submissions = () => writes.filter(([url]) => url === "/api/v1/company-membership-requests");
+  assert.deepEqual(submissions(), []);
+  await click(button("다음"));
+  assert.deepEqual(submissions().map(([, body]) => body), [{ companyId: 77, representative: true }]);
+  assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+});
+
+for (const scenario of ["번호 없음", "다른 번호", "미인증", "신청 회사 불일치", "조회 실패", "기존 소속"]) {
+  test("서류함 인증 회사 조회 시 안전한 신청 경로를 유지한다 " + scenario, async t => {
+    const { requests } = await attachDocument(t, "document-entry-verified", (url, init, respond) => {
+      const path = url.pathname;
+      if (scenario === "조회 실패" && path.endsWith("/search")) return Response.json({}, { status: 503 });
+      return respond().then(async response => {
+        const { data } = await response.clone().json().catch(() => ({}));
+        if (scenario === "번호 없음" && data?.extractedFields) return ok({ ...data, extractedFields: null });
+        if (path.endsWith("/search") && scenario === "다른 번호") return ok({ content: [{ ...data.content[0], businessNumber: "1111111119" }] });
+        if (path.endsWith("/search") && scenario === "미인증") return ok({ content: [{ ...data.content[0], verificationStatus: "UNVERIFIED" }] });
+        if (path.endsWith("/membership-application-context")) {
+          if (scenario === "신청 회사 불일치") return ok({ ...data, company: { ...data.company, companyId: 78 } });
+          if (scenario === "기존 소속") return ok({ ...data, availability: "ACTIVE_MEMBERSHIP_EXISTS" });
+        }
+        return response;
+      });
+    });
+    if (scenario === "기존 소속") {
+      await click(button("소속 신청하기"));
+      assert.match(document.body.textContent, /이미 소속된 회사/);
+    } else {
+      assert.match(document.body.textContent, /기존 회사에 소속 신청하기/);
+      assert.doesNotMatch(document.body.textContent, /이미 등록된 회사예요|김용찬|김\*찬/);
+    }
+    if (scenario === "번호 없음") assert.equal(requests().some(r => r.path.includes("/companies/search")), false);
+    assert.equal(requests().some(r => r.path === "/api/v1/company-membership-requests" && r.method === "POST"), false);
+  });
+}

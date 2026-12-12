@@ -10,6 +10,7 @@ import {
   DocumentEntryProgress,
   DocumentEntryStage,
 } from "@/features/company-documents/document-entry-dialog";
+import { DocumentCompanyMembership } from "@/features/company-documents/document-company-membership";
 import { CompanyRegistrationStep } from "./company-registration-step";
 import { PendingAwareBackLink } from "./pending-aware-back-link";
 import { CloseIcon } from "@/components/icons";
@@ -100,7 +101,7 @@ export function CompanyDocumentRegistrationClient({
   readonly accessToken: string;
   readonly accountId: number;
   readonly refreshAuthentication: () => Promise<unknown>;
-  readonly onCloseDocumentBox?: (action: "leave" | "close" | "registered") => void;
+  readonly onCloseDocumentBox?: (action: "leave" | "close" | "refresh" | "registered") => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadLock = useRef(false);
@@ -515,12 +516,12 @@ export function CompanyDocumentRegistrationClient({
   function documentStage(children: ReactNode, saving = false) {
     if (!onCloseDocumentBox) return children;
     return <DocumentEntryStage onClose={() => {
-      if (!registering && !saving) onCloseDocumentBox(phase === "confirmation" ? "leave" : "close");
+      if (!registering && !saving) onCloseDocumentBox(phase === "complete" ? "refresh" : phase === "confirmation" ? "leave" : "close");
     }}>{children}</DocumentEntryStage>;
   }
 
   if (phase === "already-verified") {
-    return documentStage(
+    const fallback = (
       <StatePanel
         title="이미 Mate에 인증된 회사예요"
         description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
@@ -530,6 +531,14 @@ export function CompanyDocumentRegistrationClient({
         </ButtonLink>
       </StatePanel>
     );
+    if (!onCloseDocumentBox || !processing?.extractedFields?.businessNumber) return documentStage(fallback);
+    return <DocumentCompanyMembership
+      accessToken={accessToken}
+      document={processing.extractedFields}
+      telephone={proposal?.versionId === processing.versionId ? proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber : null}
+      onClose={() => onCloseDocumentBox("close")}
+      fallback={fallback}
+    />;
   }
 
   if (phase === "confirmation" && proposal) {
@@ -573,33 +582,38 @@ export function CompanyDocumentRegistrationClient({
     if (registrationResult?.conflict) {
       const mergeCase = registrationResult.conflict;
       const crossCompany = mergeCase.type === "CROSS_COMPANY";
-      return documentStage(
+      const reviewStage = (content: ReactNode, saving: boolean) => documentStage(
         <StatePanel
           title={crossCompany ? "새 인증 회사 등록이 완료됐어요" : "기존 회사 인증이 완료됐어요"}
           description={crossCompany
             ? "별도 인증 회사가 등록됐습니다. 기존 회사에 합치기를 제안하거나 진행 상태를 확인해 주세요. 구성원·권한·정보는 검토와 최종화 없이 이전되지 않습니다."
             : "기존 구성원의 직급과 권한을 확인해야 합니다."}
         >
-          <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance}>
-          <ButtonLink
-            href={`/my/company-merge/${mergeCase.caseId}?companyId=${mergeCase.verifiedCompanyId}`}
-            size="lg"
-          >
-            {crossCompany ? "합치기 제안·진행 상태 확인하기" : "구성원 검토 확인하기"}
-          </ButtonLink></RegistrationManualSave>
+          {content}
           {mergeCase.decisionDueAt ? (
             <p className="mt-3 type-caption-3 text-grayscale-500">
               요청 가능 기한 {formatDateTime(mergeCase.decisionDueAt)}
             </p>
           ) : null}
-        </StatePanel>
+        </StatePanel>,
+        saving,
+      );
+      return (
+        <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance} renderStage={reviewStage}>
+          <ButtonLink
+            href={`/my/company-merge/${mergeCase.caseId}?companyId=${mergeCase.verifiedCompanyId}`}
+            size="lg"
+          >
+            {crossCompany ? "합치기 제안·진행 상태 확인하기" : "구성원 검토 확인하기"}
+          </ButtonLink>
+        </RegistrationManualSave>
       );
     }
     if (onCloseDocumentBox) {
       const done = <DocumentEntryFinished onFinish={() => onCloseDocumentBox("registered")} />;
       if (!registrationResult || !manualPerformance) return done;
       return (
-        <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance} renderPending={documentStage}>
+        <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance} renderStage={documentStage}>
           {done}
         </RegistrationManualSave>
       );

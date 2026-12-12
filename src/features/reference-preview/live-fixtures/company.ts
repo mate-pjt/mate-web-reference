@@ -18,7 +18,7 @@ export const companyFixtureIds = {
 export const companyFixtureScenarios = [
   "company-profile", "company-unverified", "company-updates", "company-large-amount", "company-empty-capabilities",
   "documents", "documents-empty", "document-detail", "document-ocr-error",
-  "document-entry-unreadable", "document-entry-retry", "document-entry-expired", "document-entry-upload-error", "document-entry-read-error",
+  "document-entry-unreadable", "document-entry-retry", "document-entry-expired", "document-entry-upload-error", "document-entry-read-error", "document-entry-verified",
   "team", "team-position-conflict", "team-empty", "team-viewer", "team-member", "team-invitations", "team-requests", "team-mixed",
   "merge", "merge-four-members", "merge-request", "merge-source", "merge-rejected", "merge-completed", "merge-empty",
   "onboarding-number", "onboarding-number-result", "onboarding-number-verified", "onboarding-number-closed", "onboarding-document", "onboarding-document-ocr", "onboarding-document-verification", "onboarding-find", "onboarding-find-empty",
@@ -296,6 +296,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       scanReads = 0;
       document = { ...document, current: true, status: !documentRegistered || scenario === "onboarding-document-ocr" ? "OCR_PROCESSING" : scenario === "onboarding-document-verification" ? "VERIFICATION_PENDING" : scenario.startsWith("onboarding") ? "COMPANY_CONFIRMATION_REQUIRED" : "VERIFIED" }; return ok({ status: document.status });
     }
+    if (path === `/api/v1/company-registration-proposals/${companyFixtureIds.proposalId}` && method === "GET" && scenario === "document-entry-verified") return failure("COMPANY_ALREADY_VERIFIED");
     if (path === `/api/v1/company-registration-proposals/${companyFixtureIds.proposalId}` && method === "GET") return ok({
       proposalId: companyFixtureIds.proposalId, revision: 1, documentId: document.documentId, versionId: document.versionId, businessNumber: basic.businessNumber,
       representativeName: basic.representativeName, openingDate: "20090203", companyName: basic.companyName, baseAddress: basic.address!.baseAddress, detailAddress: basic.address!.detailAddress, telephoneNumber: basic.telephoneNumber,
@@ -413,7 +414,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       return ok({ invitationId: 5, companyId: 77, companyName: basic.companyName, companyBusinessNumber: basic.businessNumber, inviteeDisplayName: "김용찬", representative: false, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions: [codes[0], codes[4]], message: null, version: 1, expiresAt: future, emailMatched: true, canAccept: !invitationAccepted });
     }
     if (path === "/api/v1/companies/search" && method === "GET") return ok(page(scenario === "onboarding-find-empty" ? [] : [searchCompany], url));
-    if (/\/companies\/\d+\/membership-application-context$/.test(path) && method === "GET") return ok({ accountName: "김용찬", googleVerifiedEmail: "owner@example.com", company: scenario === "onboarding-number-verified" ? { ...searchCompany, primaryIndustryName: basic.primaryIndustry?.name ?? null } : searchCompany, positions: positions.filter(p => !p.system).map(p => ({ positionId: p.id, name: p.name })), availability: membershipRequest?.status === "PENDING" ? "PENDING_REQUEST_EXISTS" : scenario === "onboarding-invitation-pending" ? "PENDING_INVITATION_EXISTS" : "AVAILABLE" });
+    if (/\/companies\/\d+\/membership-application-context$/.test(path) && method === "GET") return ok({ accountName: "김용찬", googleVerifiedEmail: "owner@example.com", company: ["onboarding-number-verified", "document-entry-verified"].includes(scenario) ? { ...searchCompany, primaryIndustryName: basic.primaryIndustry?.name ?? null } : searchCompany, positions: positions.filter(p => !p.system).map(p => ({ positionId: p.id, name: p.name })), availability: membershipRequest?.status === "PENDING" ? "PENDING_REQUEST_EXISTS" : scenario === "onboarding-invitation-pending" ? "PENDING_INVITATION_EXISTS" : "AVAILABLE" });
     if (path === "/api/v1/company-membership-requests/me" && method === "GET") return membershipRequest ? ok(membershipRequest) : failure("CR001", 404);
     if (path === "/api/v1/company-membership-requests" && method === "POST") {
       if (membershipRequest?.status === "PENDING") return failure("CR002");
