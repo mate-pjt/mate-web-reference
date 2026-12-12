@@ -155,3 +155,30 @@ test("시안의 거절과 검토 창을 함께 닫아도 처음의 스크롤 설
   assert.equal(document.body.style.overflow, "auto");
   assert.ok(button("팀원 1"));
 });
+
+for (const extra of [false, true]) {
+  test(`시안에서 ${extra ? "팀원 초대를 추가한" : "기본"} 뷰어 승인 뒤 상세에 실제 선택한 권한과 개수만 표시한다`, async t => {
+    const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+    await mount(t, "team", React.createElement(FigmaTeam, { frameId: "4054:77166" }));
+    const group = title => [...document.querySelectorAll("button[aria-expanded]")].find(el => el.textContent.includes(title));
+    if (extra) {
+      await click(group("팀원 관리 권한"));
+      await click(document.querySelector('button[aria-label="팀원 초대"]'));
+    }
+    await click(button("승인하기"));
+    const member = [...document.querySelectorAll("tbody tr")].find(row => row.textContent.includes("박상훈상"));
+    await click(member.querySelector("button"));
+    assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+    for (const [title, expected] of [
+      ["팀원 관리 권한", extra ? ["팀원 목록 조회", "팀원 초대"] : ["팀원 목록 조회"]],
+      ["회사 정보 권한", ["회사 정보 조회"]],
+    ]) {
+      const toggle = group(title);
+      assert.ok(toggle.textContent.includes(`${expected.length}개의 권한`), toggle.textContent);
+      await click(toggle);
+      const choices = [...document.getElementById(toggle.getAttribute("aria-controls")).querySelectorAll('input[type="checkbox"], [role="checkbox"]')];
+      assert.deepEqual(choices.filter(choice => choice.checked || choice.getAttribute("aria-checked") === "true").map(choice => choice.getAttribute("aria-label")), expected);
+      assert.ok(choices.every(choice => choice.disabled));
+    }
+  });
+}
