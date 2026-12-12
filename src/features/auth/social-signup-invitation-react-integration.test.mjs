@@ -196,8 +196,8 @@ function setupGlobals() {
     expiresAt: new Date(Date.now() + 600_000).toISOString(),
     suggestedName: "신규 사용자",
     requiredAgreements: [
-      { code: "TERMS_OF_SERVICE", version: "v1", title: "서비스 이용약관" },
-      { code: "PRIVACY_POLICY", version: "v1", title: "개인정보 처리방침" },
+      { code: "TERMS_OF_SERVICE", version: "v1", title: "서비스 이용약관", content: null },
+      { code: "PRIVACY_POLICY", version: "v1", title: "개인정보 처리방침", content: null },
     ],
   };
   globalThis.__MATE_SIGNUP_AUTHENTICATION__ = {
@@ -231,6 +231,89 @@ async function flushEffects(rounds = 8) {
     await act(async () => new Promise((resolve) => setImmediate(resolve)));
   }
 }
+
+for (const returnTo of ["/bids", "/auth/company/invitations"]) {
+  test(`${returnTo} 가입에서 약관은 평문으로 읽고 동의한 코드와 버전만 제출한다`, async () => {
+    setupGlobals();
+    const content = "<b>제목</b>\n" + "긴 테스트 문구\n".repeat(180);
+    globalThis.__MATE_SIGNUP_CONTEXT__.requiredAgreements[0].content = content;
+    const root = createRoot(document.getElementById("root"));
+    try {
+      await act(async () => root.render(React.createElement(SocialSignupClient, {
+        returnTo,
+        flowId: "00000000-0000-4000-8000-000000000123",
+      })));
+      await flushEffects();
+      await click(button("[필수] 개인정보처리방침 동의"));
+      await click(button("[필수] 서비스 이용약관"));
+      const region = document.querySelector('[role="region"][aria-label="서비스 이용약관 전문"]');
+      assert.equal(region.textContent, content);
+      assert.equal(region.childElementCount, 0);
+      region.scrollTop = 100;
+      await click(button("가입 화면으로 돌아가기"));
+      assert.equal(button("[필수] 개인정보처리방침 동의").textContent, "선택됨");
+      assert.equal(button("[필수] 서비스 이용약관 동의").textContent, "선택 안 됨");
+      assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 0);
+      await click(button("[필수] 서비스 이용약관 동의"));
+      await click(button("메이트 시작하기"));
+      await flushEffects();
+      assert.deepEqual(globalThis.__MATE_SIGNUP_COMMAND__.agreementAcceptances, [
+        { code: "TERMS_OF_SERVICE", version: "v1" },
+        { code: "PRIVACY_POLICY", version: "v1" },
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+}
+
+test("약관별 제목과 버전을 확인하고 돌아와도 입력과 동의 상태가 유지된다", async () => {
+  const routes = setupGlobals();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(SocialSignupClient, {
+      returnTo: "/auth/company/invitations",
+      flowId: "00000000-0000-4000-8000-000000000123",
+    })));
+    await flushEffects();
+    const name = document.querySelector('input[placeholder="이름을 입력해 주세요"]');
+    await act(async () => {
+      name.value = "입력한 이름";
+      name.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await click(button("[필수] 개인정보처리방침 동의"));
+
+    for (const [label, title] of [
+      ["[필수] 서비스 이용약관", "서비스 이용약관"],
+      ["[필수] 개인정보처리방침", "개인정보 처리방침"],
+    ]) {
+      const opener = button(label);
+      opener.focus();
+      await click(opener);
+      const dialog = document.querySelector('[role="dialog"]');
+      assert.equal(dialog.querySelector("h2").textContent, title);
+      assert.match(dialog.textContent, /버전 v1/);
+      assert.match(dialog.textContent, /전문은 아직 제공되지 않아요/);
+      await click(button("가입 화면으로 돌아가기"));
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+      assert.equal(document.activeElement, opener);
+      assert.equal(document.querySelector('input[placeholder="이름을 입력해 주세요"]').value, "입력한 이름");
+      assert.equal(button("[필수] 개인정보처리방침 동의").textContent, "선택됨");
+      assert.equal(button("[필수] 서비스 이용약관 동의").textContent, "선택 안 됨");
+      assert.equal(button("메이트 시작하기").disabled, true);
+    }
+    await click(button("[필수] 서비스 이용약관 동의"));
+    assert.equal(button("메이트 시작하기").disabled, false);
+    await click(button("[필수] 서비스 이용약관"));
+    await click(button("닫기"));
+    assert.equal(button("필수 약관에 모두 동의").textContent, "선택됨");
+    assert.deepEqual(routes, []);
+    assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 0);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test("agreement mismatch reloads versions, preserves profile, and requires fresh consent", async () => {
   setupGlobals();
   const root = createRoot(document.getElementById("root"));
@@ -238,12 +321,15 @@ test("agreement mismatch reloads versions, preserves profile, and requires fresh
     await act(async () => root.render(React.createElement(SocialSignupClient, { returnTo: "/bids", flowId: "00000000-0000-4000-8000-000000000123" })));
     await flushEffects();
     await click(button("필수 약관에 모두 동의"));
-    globalThis.__MATE_SIGNUP_CONTEXT__ = { ...globalThis.__MATE_SIGNUP_CONTEXT__, requiredAgreements: globalThis.__MATE_SIGNUP_CONTEXT__.requiredAgreements.map(agreement => ({ ...agreement, version: "v2" })) };
+    globalThis.__MATE_SIGNUP_CONTEXT__ = { ...globalThis.__MATE_SIGNUP_CONTEXT__, requiredAgreements: globalThis.__MATE_SIGNUP_CONTEXT__.requiredAgreements.map(agreement => ({ ...agreement, version: "v2", content: "변경된 문구" })) };
     globalThis.__MATE_SIGNUP_REJECTION__ = { status: 409, code: "SOCIAL_SIGNUP_AGREEMENT_MISMATCH" };
     await click(button("메이트 시작하기"));
     await flushEffects();
     assert.match(document.body.textContent, /최신 약관을 확인하고 다시 동의/);
-    assert.match(document.body.textContent, /v2/);
+    await click(button("[필수] 서비스 이용약관"));
+    assert.match(document.querySelector('[role="dialog"]').textContent, /버전 v2/);
+    assert.equal(document.querySelector('[role="region"]').textContent, "변경된 문구");
+    await click(button("닫기"));
     assert.equal(button("필수 약관에 모두 동의").textContent, "선택 안 됨");
     assert.equal(document.querySelector('input[placeholder="이름을 입력해 주세요"]').value, "신규 사용자");
     await click(button("필수 약관에 모두 동의"));

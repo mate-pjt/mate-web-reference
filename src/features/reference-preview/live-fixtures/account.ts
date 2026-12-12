@@ -113,8 +113,8 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
       const context: SocialSignupContextResponse = {
         verifiedEmail: SIGNUP_EMAIL, suggestedName: scenario === "signup-empty" ? null : "김용찬", profileImageUrl: null, expiresAt,
         requiredAgreements: [
-          { code: "TERMS_OF_SERVICE", version: agreementVersion, title: "서비스 이용약관" },
-          { code: "PRIVACY_POLICY", version: agreementVersion, title: "개인정보처리방침" },
+          { code: "TERMS_OF_SERVICE", version: agreementVersion, title: "서비스 이용약관", content: null },
+          { code: "PRIVACY_POLICY", version: agreementVersion, title: "개인정보처리방침", content: null },
         ],
       };
       return success(context);
