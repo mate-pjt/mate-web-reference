@@ -293,6 +293,7 @@ test("만료된 초대는 추가 권한을 펼쳐 확인할 수 있고 변경 �
     assert.equal(calls.some(({ url }) => url.endsWith("/resend")), false);
     await click(lastButton("재발송"));
     await flushEffects();
+    assert.equal(calls.some(({ init }) => init.method === "PATCH"), false);
     const resend = calls.find(({ url }) => url.endsWith("/resend"));
     assert.deepEqual(JSON.parse(resend.init.body), { expectedVersion: 3 });
   } finally {
