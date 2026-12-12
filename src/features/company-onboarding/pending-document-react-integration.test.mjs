@@ -764,44 +764,46 @@ test("조회 이후 같은 번호의 다른 인증 회사가 등록되면 회사
   assert.deepEqual(calls.map(call => call.method), ["GET", "POST", "GET", "GET"]);
 });
 
-for (const entry of ["", "?entry=my"]) {
-  test(`번호로 신청했다가 거절되면 다른 회사 찾기 한 번으로 빈 검색을 연다 (${entry || "가입"})`, async t => {
-    const before = window.location.href;
-    dom.reconfigure({ url: before + entry });
-    t.after(() => dom.reconfigure({ url: before }));
-    const pending = {
-      company: existingCompany, requestId: 7, version: 1, status: "PENDING",
-      requestedRepresentative: true, createdAt: "2026-10-01T00:00:00Z",
-    };
-    const rejected = { ...pending, status: "REJECTED", rejectionReason: "회사를 확인해 주세요." };
-    const { calls, render } = await renderBusiness(t, 404, "COMPANY_ALREADY_VERIFIED",
-      { content: [existingCompany] }, available, pending, rejected, available, rejected, { ...pending, requestId: 8 }, available);
-    await enterNumber(existingCompany.businessNumber);
-    await click("소속 신청하기");
-    await click("다음");
-    await click("대표자예요");
-    await click("다음");
-    await click("다음");
-    assert.match(document.body.textContent, /소속 신청을 보냈어요/);
-    globalThis.__MATE_TEST_AUTH__.authentication.accessToken = "refreshed";
-    await render();
-    assert.match(document.body.textContent, /회사를 확인해 주세요/);
-    await click("다른 회사 찾기");
-    const target = new URL(globalThis.__MATE_TEST_REPLACES__.at(-1), before);
-    assert.equal(target.pathname, "/auth/company/find");
-    assert.equal(target.searchParams.get("entry"), entry ? "my" : null);
-    dom.reconfigure({ url: target.href });
-    const { CompanyMembershipApplicationAccess } = await vite.ssrLoadModule(
-      "/src/features/company-onboarding/company-membership-application-client.tsx",
-    );
-    await render(CompanyMembershipApplicationAccess);
-    assert.equal(document.querySelector('input[aria-label="회사명 또는 사업자등록번호"]')?.value, "");
-    assert.ok(businessButton("다음").disabled);
-    assert.doesNotMatch(document.body.textContent, /거절/);
-    await render(CompanyMembershipApplicationAccess, "reload");
-    assert.match(document.body.textContent, /소속 신청을 보냈어요/);
-    assert.equal(calls.filter(call => call.path === "/api/v1/company-membership-requests").length, 1);
-  });
+for (const [status, label] of [["REJECTED", "거절"], ["APPROVED", "승인"]]) {
+  for (const entry of ["", "?entry=my"]) {
+    test(`번호로 신청했다가 ${label}되면 다른 회사 찾기 한 번으로 빈 검색을 연다 (${entry || "가입"})`, async t => {
+      const before = window.location.href;
+      dom.reconfigure({ url: before + entry });
+      t.after(() => dom.reconfigure({ url: before }));
+      const pending = {
+        company: existingCompany, requestId: 7, version: 1, status: "PENDING",
+        requestedRepresentative: true, createdAt: "2026-10-01T00:00:00Z",
+      };
+      const result = { ...pending, status, rejectionReason: status === "REJECTED" ? "회사를 확인해 주세요." : null };
+      const { calls, render } = await renderBusiness(t, 404, "COMPANY_ALREADY_VERIFIED",
+        { content: [existingCompany] }, available, pending, result, available, result, { ...pending, requestId: 8 }, available);
+      await enterNumber(existingCompany.businessNumber);
+      await click("소속 신청하기");
+      await click("다음");
+      await click("대표자예요");
+      await click("다음");
+      await click("다음");
+      assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+      globalThis.__MATE_TEST_AUTH__.authentication.accessToken = "refreshed";
+      await render();
+      assert.match(document.body.textContent, status === "REJECTED" ? /회사를 확인해 주세요/ : /소속 신청이 승인됐어요/);
+      await click("다른 회사 찾기");
+      const target = new URL(globalThis.__MATE_TEST_REPLACES__.at(-1), before);
+      assert.equal(target.pathname, "/auth/company/find");
+      assert.equal(target.searchParams.get("entry"), entry ? "my" : null);
+      dom.reconfigure({ url: target.href });
+      const { CompanyMembershipApplicationAccess } = await vite.ssrLoadModule(
+        "/src/features/company-onboarding/company-membership-application-client.tsx",
+      );
+      await render(CompanyMembershipApplicationAccess);
+      assert.equal(document.querySelector('input[aria-label="회사명 또는 사업자등록번호"]')?.value, "");
+      assert.ok(businessButton("다음").disabled);
+      assert.doesNotMatch(document.body.textContent, /거절|승인됐어요/);
+      await render(CompanyMembershipApplicationAccess, "reload");
+      assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+      assert.equal(calls.filter(call => call.path === "/api/v1/company-membership-requests").length, 1);
+    });
+  }
 }
 
 test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유지하고 다른 회사로 옮기지 않는다", async t => {

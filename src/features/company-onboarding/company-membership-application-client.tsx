@@ -93,8 +93,9 @@ export function CompanyMembershipApplicationClient({
         const request = await getMyCompanyMembershipRequest(accessToken);
         if (!active) return;
         if (request.status !== "PENDING" || request.requestId !== pendingRequestId) setError(null);
-        // 다른 회사 찾기에서 이미 확인한 거절만 건너뛴다. 새 신청은 서버 상태대로 복원한다.
-        if (request.status === "CANCELED" || (request.status === "REJECTED" && dismissedRequest === String(request.requestId))) {
+        // 다른 회사 찾기에서 이미 확인한 승인·거절 결과만 건너뛴다. 새 신청은 서버 상태대로 복원한다.
+        const decided = request.status === "REJECTED" || request.status === "APPROVED";
+        if (request.status === "CANCELED" || (decided && dismissedRequest === String(request.requestId))) {
           setScreen({ step: "search", selection: null });
           return;
         }
