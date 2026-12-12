@@ -66,9 +66,10 @@ export function createAuthenticatedFetchSession() {
     const scope = generation;
     const accountId = authentication.account.id;
     const belongsToRequest = () => generation === scope && authentication?.account.id === accountId;
-    // 본인 탈퇴의 200 응답은 세션 자체를 폐기한다. 그 사이 새 로그인이 있었다면 결과를 버린다.
+    // 세션이 먼저 만료돼도 본인 탈퇴의 완료(200)와 결과 미확인(5xx)을 구분한다. 새 로그인 뒤에는 둘 다 버린다.
     const canReceive = (reply: Response) => belongsToRequest() || (
-      purpose === "withdrawal" && reply.status === 200 && !authentication && generation === scope + 1
+      purpose === "withdrawal" && !authentication && generation === scope + 1 &&
+      (reply.status === 200 || reply.status >= 500)
     );
     const original = input instanceof Request ? input.clone() : input;
     const send = (token: string) => {

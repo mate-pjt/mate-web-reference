@@ -360,15 +360,20 @@ test("탈퇴 요청의 인증 갱신이 실패해도 로그인이 남아 있으�
   assert.equal(app.host.querySelector('[role="alert"]')?.textContent, undefined);
 });
 
-test("알림에서 세션 만료를 먼저 받고 뒤이어 탈퇴 요청이 시간 초과되면 상위 화면에서 결과 확인을 안내한다", async t => {
-  const pending = Promise.withResolvers();
-  const app = await renderAccount(t, path => path.endsWith("withdrawal") ? pending.promise : failure(401, "SESSION_INVALID"));
-  click(open(app.host).confirm);
-  await act(async () => {
-    await authenticatedFetch("http://localhost/api/v1/me/notifications", { headers: { Authorization: "Bearer sample-17" } });
+for (const [failureType, finish] of [
+  ["시간 초과", pending => pending.reject(new DOMException("지연", "TimeoutError"))],
+  ["HTTP 504", pending => pending.resolve(new Response("Gateway Timeout", { status: 504 }))],
+]) {
+  test("알림에서 세션 만료를 먼저 받고 뒤이어 탈퇴 요청이 실패하면 상위 화면에서 결과 확인을 안내한다. " + failureType, async t => {
+    const pending = Promise.withResolvers();
+    const app = await renderAccount(t, path => path.endsWith("withdrawal") ? pending.promise : failure(401, "SESSION_INVALID"));
+    click(open(app.host).confirm);
+    await act(async () => {
+      await authenticatedFetch("http://localhost/api/v1/me/notifications", { headers: { Authorization: "Bearer sample-17" } });
+    });
+    assert.equal(app.session.authentication, null);
+    await act(async () => finish(pending));
+    assert.match(app.host.querySelector('[role="alert"]').textContent, /탈퇴 결과를 확인하지 못했어요/);
+    assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
   });
-  assert.equal(app.session.authentication, null);
-  await act(async () => pending.reject(new DOMException("지연", "TimeoutError")));
-  assert.match(app.host.querySelector('[role="alert"]').textContent, /탈퇴 결과를 확인하지 못했어요/);
-  assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
-});
+}
