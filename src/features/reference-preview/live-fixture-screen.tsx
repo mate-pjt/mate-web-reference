@@ -97,6 +97,7 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
             ["알림 4건 · Figma 원본 값", "alarms?state=alarms-default"],
             ["알림 40건 · 추가 조회 실패 후 재시도", "alarms?state=page-error"],
             ["공고 알림 · Figma 카드 6개와 선택·해제", "my/alerts?state=bid-alerts-default"],
+            ["공고 알림 · 취소 공고 조회와 해제", "my/alerts?state=bid-alerts-cancelled"],
             ["회사 정보 · 변경 제안 있음", "my/company?state=company-updates"],
             ["팀원 · 초대와 합류 요청", "my/team/requests?state=team-mixed"],
             ["회사 통합 · 대표자와 팀원 검토", "my/company-merge/3?companyId=77&state=merge"],

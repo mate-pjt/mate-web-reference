@@ -185,6 +185,7 @@ test("bid-alert Figma scenario supplies six real-contract cards and detail data"
   const page = await request(handler, "GET", "/api/v1/me/bid-notice-alerts?category=GENERAL&page=0&size=20");
   assert.equal(page.data.counts.total, 6);
   assert.equal(page.data.counts.general, 6);
+  assert.equal(page.data.counts.cancelled, 0);
   assert.equal(page.data.content.length, 6);
   const row = page.data.content[0];
   const detail = (await request(handler, "GET", `/api/v1/bid-notices/${row.bidNoticeId}`)).data;
@@ -233,4 +234,19 @@ test("correction-round fixture keeps the backend contract for single and correct
   const corrected = detailMapper.mapBidNoticeCorrectionRoundListResponse((await request(createBidsFixtureHandler("corrected"), "GET", "/api/v1/bid-notices/36/correction-rounds")).data);
   assert.deepEqual(corrected.items.map(item => [item.bidNoticeId, item.bidNtceOrd, item.current]), [[36, "002", true], [1, "001", false], [2, "000", false]]);
   assert.equal((await request(createBidsFixtureHandler("corrected-section-error"), "GET", "/api/v1/bid-notices/1/correction-rounds")).status, 503);
+});
+
+test("취소 공고 미리보기에서 조회·해제·재등록 결과의 분류별 건수가 일치한다", async () => {
+  const handler = createBidsFixtureHandler("bid-alerts-cancelled");
+  const endpoint = "/api/v1/me/bid-notice-alerts";
+  const cancelled = () => request(handler, "GET", `${endpoint}?category=CANCELLED`);
+  const page = await cancelled();
+  assert.deepEqual(page.data.counts, { total: 6, general: 5, corrected: 0, closed: 0, resultCompleted: 0, cancelled: 1 });
+  assert.deepEqual(page.data.content.map(row => row.bidNoticeId), [1]);
+  assert.equal((await request(handler, "GET", `${endpoint}?category=CLOSED`)).data.totalElements, 0);
+  const released = await request(handler, "POST", "/api/v1/me/bid-notice-alert-releases", { scope: "SELECTED", bidNoticeIds: [1] });
+  assert.deepEqual(released.data.counts, { ...page.data.counts, total: 5, cancelled: 0 });
+  assert.equal((await cancelled()).data.totalElements, 0);
+  await request(handler, "PUT", `${endpoint}/1`);
+  assert.deepEqual((await cancelled()).data.counts, page.data.counts);
 });

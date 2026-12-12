@@ -31,7 +31,7 @@ before(async () => {
 });
 after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__alertTest; });
 
-const counts = total => ({ total, general: total, corrected: 0, closed: 0, resultCompleted: 0 });
+const counts = total => ({ total, general: total, corrected: 0, closed: 0, resultCompleted: 0, cancelled: 0 });
 const alert = id => ({ bidNoticeId: id, bidNtceNo: "R" + id, bidNtceOrd: "000", noticeName: "공고" + id, category: "GENERAL", status: "NORMAL", progressState: "OPEN", bidBeginAt: null, bidCloseAt: null, openAt: null, registeredAt: `2026-10-19T01:00:${String(id).padStart(2, "0")}Z` });
 function fixture(ids) {
   const state = { ids: [...ids], releases: [], listCalls: 0 };
@@ -141,5 +141,39 @@ test("더 보기 실패 뒤 전체 해제에 성공하면 이전 조회 오류�
   assert.equal(document.querySelector('[role="alert"]'), null);
   assert.doesNotMatch(document.body.textContent, /목록을 확인하지 못했어요/);
   assert.match(document.body.textContent, /아직 설정된 알림이 없어요/);
+  await settle(() => root.unmount());
+});
+
+test("취소 탭은 마감과 구분하고 편집 중에는 이동을 막으며 마지막 선택 해제 뒤에는 숫자를 숨긴다", async () => {
+  const h = globalThis.__alertTest = fixture([1, 2]);
+  const totals = () => ({ ...counts(0), total: h.ids.length, closed: 1, cancelled: h.ids.length - 1 });
+  h.list = async (token, category) => {
+    const content = h.ids.map(id => ({ ...alert(id), category: id === 1 ? "CLOSED" : "CANCELLED" })).filter(row => row.category === category);
+    return { category, content, page: 0, totalPages: 1, counts: totals() };
+  };
+  h.release = async (token, target) => {
+    h.releases.push(target);
+    h.ids = h.ids.filter(id => !target.bidNoticeIds.includes(id));
+    return { releasedCount: 1, counts: totals() };
+  };
+  const root = await mount();
+  assert.equal(cards(), 2);
+  assert.deepEqual([...document.querySelectorAll("button[aria-pressed]")].map(b => b.textContent), ["전체2", "일반", "정정", "마감1", "개찰 완료", "취소1"]);
+  await click(button("취소1"));
+  assert.equal(button("취소1").getAttribute("aria-pressed"), "true");
+  assert.equal(cards(), 1);
+  assert.equal(document.querySelector("article a").textContent, "공고2");
+  await click(button("편집"));
+  assert.equal(button("마감1").disabled, true);
+  await click(document.querySelector('[aria-label="공고2 2 선택"]'));
+  await click(button("선택 해제"));
+  await click(button("해제하기"));
+  assert.deepEqual(h.releases, [{ scope: "SELECTED", bidNoticeIds: [2] }]);
+  assert.equal(button("취소").getAttribute("aria-pressed"), "true");
+  assert.equal(button("편집").disabled, true);
+  assert.match(document.body.textContent, /아직 설정된 알림이 없어요/);
+  await click(button("전체1"));
+  assert.equal(cards(), 1);
+  assert.equal(document.querySelector("article a").textContent, "공고1");
   await settle(() => root.unmount());
 });
