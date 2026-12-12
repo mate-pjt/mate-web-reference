@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-let vite, dom, cacheDir, AppVersionNotice;
+let vite, dom, cacheDir, AppVersionNotice, ServiceVersionInfo;
 
 before(async () => {
   dom = new JSDOM("<!doctype html><body><div id='root'></div></body>", { url: "https://local.mate-bid.com/" });
@@ -33,10 +33,15 @@ before(async () => {
     }],
   });
   ({ AppVersionNotice } = await vite.ssrLoadModule("/src/features/app-version/app-version-notice.tsx"));
+  ({ ServiceVersionInfo } = await vite.ssrLoadModule("/src/features/settings/service-version-info.tsx"));
 });
 after(async () => { await vite?.close(); dom?.window.close(); if (cacheDir) await rm(cacheDir, { recursive: true, force: true }); });
 
-async function render(appVersion, data, pathname = "/") {
+function render(appVersion, data, pathname) {
+  return renderComponent(React.createElement(AppVersionNotice, { appVersion }), data, pathname);
+}
+
+async function renderComponent(element, data, pathname = "/") {
   globalThis.__appVersionPathname = pathname;
   const original = globalThis.fetch;
   let calls = 0;
@@ -44,7 +49,7 @@ async function render(appVersion, data, pathname = "/") {
   document.body.innerHTML = "<div id='root'></div>";
   const root = createRoot(document.getElementById("root"));
   try {
-    await act(async () => { root.render(React.createElement(AppVersionNotice, { appVersion })); });
+    await act(async () => { root.render(element); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   } finally { globalThis.fetch = original; }
   return { root, calls: () => calls };
@@ -92,6 +97,39 @@ test("미리보기 화면에서는 서버를 부르지 않고 안내도 보여 �
     const { root, calls } = await render("1.0.0", { latestVersion: "9.0.0", minimumVersion: "9.0.0" }, pathname);
     assert.equal(calls(), 0);
     assert.equal(document.getElementById("root").innerHTML, "");
+    act(() => root.unmount());
+  }
+});
+
+test("서비스 이용안내는 빌드 버전을 표시하고 서버의 최신 버전과 같을 때만 최신이라고 안내한다", async () => {
+  for (const [appVersion, latestVersion, expected] of [
+    ["1.2.0", "1.2", "최신 버전을 사용하고 있어요. (v1.2.0)"],
+    ["1.9", "1.10", "새 버전이 있어요. (현재 v1.9)"],
+    ["1.3", "1.2", "현재 버전은 v1.3이에요."],
+    ["1.2", null, "최신 버전을 확인할 수 없어요. (v1.2)"],
+    ["1.2", "잘못된 값", "최신 버전을 확인할 수 없어요. (v1.2)"],
+  ]) {
+    const { root, calls } = await renderComponent(React.createElement(ServiceVersionInfo, { appVersion }), { latestVersion, minimumVersion: null });
+    assert.equal(calls(), 1);
+    assert.equal(document.querySelector("[role=status]").textContent, expected);
+    act(() => root.unmount());
+  }
+});
+
+test("서비스 이용안내는 조회에 실패해도 현재 버전을 표시하고 빌드 버전이 없으면 조회하지 않는다", async () => {
+  for (const appVersion of ["1.2", "", "v1.2"]) {
+    const { root, calls } = await renderComponent(React.createElement(ServiceVersionInfo, { appVersion }), null);
+    assert.equal(calls(), appVersion === "1.2" ? 1 : 0);
+    assert.equal(document.querySelector("[role=status]").textContent, appVersion === "1.2" ? "최신 버전을 확인할 수 없어요. (v1.2)" : "현재 버전을 확인할 수 없어요.");
+    act(() => root.unmount());
+  }
+});
+
+test("서비스 이용안내 미리보기는 서버를 부르지 않고 시안의 버전을 보여 준다", async () => {
+  for (const [pathname, preview] of [["/preview/my/settings/service", true], ["/preview/live/my/settings/service", false]]) {
+    const { root, calls } = await renderComponent(React.createElement(ServiceVersionInfo, { preview, appVersion: "1.0" }), null, pathname);
+    assert.equal(calls(), 0);
+    assert.equal(document.querySelector("[role=status]").textContent, "최신 버전을 사용하고 있어요. (v1.2.0)");
     act(() => root.unmount());
   }
 });

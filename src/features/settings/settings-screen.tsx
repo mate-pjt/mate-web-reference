@@ -10,6 +10,7 @@ import { ActionButton, fieldClass } from "@/components/ui/reference-controls";
 import { CheckboxSquare } from "@/components/ui/checkbox";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { ServiceVersionInfo } from "./service-version-info";
 
 export function FeedbackPanel() {
   const [open, setOpen] = useState(false);
@@ -30,7 +31,7 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
   function cancelWithdraw() { setModal(null); setToast(true); }
   const content = page !== "account" ? <>
     <FigmaPageHeading title="설정을 관리해볼까요?" description="서비스 이용에 필요한 모든 설정을 한곳에서 관리할 수 있어요." />
-    <div className="mt-8 grid gap-4 sm:grid-cols-3">{[{ href: "account", icon: "figma/setting-colored", title: frameId === "3139:52557" ? "계정정보 관리" : "계정 관리", description: "계정을 더 안전하게 지킬 수 있어요!" }, { href: "notifications", icon: "alarm_color", title: "알림 설정", description: "중요한 소식을 놓치지 설정할까요?" }, { href: "service", icon: "figma/question-colored", title: "서비스 이용안내", description: "서비스 이용안내를 확인해요!" }].map(item => {
+    <div className="mt-8 grid gap-4 sm:grid-cols-3">{[{ href: "account", icon: "figma/setting-colored", title: frameId === "3139:52557" ? "계정정보 관리" : "계정 관리", description: "계정을 더 안전하게 지킬 수 있어요." }, { href: "notifications", icon: "alarm_color", title: "알림 설정", description: "중요한 소식을 놓치지 설정할까요?" }, { href: "service", icon: "figma/question-colored", title: "서비스 이용안내", description: "서비스 이용안내를 확인해요." }].map(item => {
       const inner = <><Image loading="eager" src={item.icon.startsWith("figma/") ? `/icon/${item.icon}.png` : `/icon/24dp/${item.icon}.svg`} width={56} height={56} alt="" className="mx-auto mb-4" /><h2 className="text-xl font-bold leading-7">{item.title}</h2><p className="mt-1 text-base font-medium leading-[22px] text-grayscale-600">{item.description}</p></>;
       const className = "h-[174px] rounded-[20px] bg-grayscale-50 px-5 py-6 text-center transition-colors hover:bg-primary-100";
       return item.href === "service" ? <button key={item.href} className={className} onClick={() => setModal("service")}>{inner}</button> : <Link key={item.href} href={`${prefix}/my/settings/${item.href}`} className={className}>{inner}</Link>;
@@ -43,7 +44,17 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
   </>;
   return <>
     {page !== "account" ? <MyPageShell current="settings" preview={preview} onLogout={() => setModal("logout")}>{content}</MyPageShell> : <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px]"><div className="mx-auto max-w-[1180px]"><p className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href={`${prefix}/my`} className="w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="text-grayscale-800">계정 관리</strong></p><div className="min-h-[250px] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{content}</div></div></div>}
-    {modal === "service" ? <ReferenceDialog variant="notice" title="서비스 이용안내" onClose={() => setModal(null)} footer={<ActionButton onClick={() => setModal(null)}>확인</ActionButton>}>{preview ? "최신 버전을 사용하고 있어요! (v1.2.0)" : <p>메이트의 공고 조회와 회사 관리 이용 방법은 <Link className="text-primary-500 underline" href="/qna">자주 묻는 질문</Link>에서 확인할 수 있어요.</p>}</ReferenceDialog> : null}
+    {modal === "service" ? <ReferenceDialog
+      variant="notice"
+      title="서비스 이용안내"
+      titleClassName="text-[#343a40]!"
+      panelClassName="rounded-[20px]! inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700"
+      footerGap={48}
+      onClose={() => setModal(null)}
+      footer={<ActionButton onClick={() => setModal(null)}>확인</ActionButton>}
+    >
+      <ServiceVersionInfo preview={preview} />
+    </ReferenceDialog> : null}
     {modal === "logout" ? <ReferenceDialog variant="notice" offsetY={2} title="정말 로그아웃하시겠어요?" onClose={() => setModal(null)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => { if (preview) { window.location.href = "/preview/home"; return; } void logout().then(() => { router.push("/"); }).catch(() => setError("로그아웃에 실패했어요. 다시 시도해 주세요.")); }}>로그아웃하기</button><ActionButton onClick={() => setModal(null)}>취소</ActionButton></>}>안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요!{error ? <p role="alert" className="mt-3 text-danger">{error}</p> : null}</ReferenceDialog> : null}
     {preview && (modal === "withdraw" || modal === "password") ? <ReferenceDialog variant="form" footerGap={48} paddingBottom={22} title={"사장님! 메이트 탈퇴를\n원하시나요?"} onClose={() => setModal(null)} footer={<><ActionButton tone="danger" className="text-[#e65555]! bg-[#f8eeef]!" disabled={!agree || !password} onClick={() => { if (preview) setModal("complete"); else setError("회원 탈퇴 기능은 준비 중이에요. 계정은 변경되지 않았어요."); }}>탈퇴하기</ActionButton><ActionButton onClick={cancelWithdraw}>계속 이용하기</ActionButton></>}><div className="rounded-2xl bg-[#f8f9fa] p-6 text-sm font-medium leading-5"><p className="mb-4 flex items-center gap-1 font-semibold"><Image loading="eager" src="/icon/24dp/important.svg" width={20} height={20} alt="" />탈퇴 전 확인해주세요!</p><ul className="list-disc pl-4 text-base leading-[22px] text-grayscale-600"><li>마이페이지 내 회원님의 모든 정보가 삭제돼요.</li><li>탈퇴 시 모든 데이터는 복구가 불가능합니다.</li></ul></div><div className="mt-6 flex h-6 items-center gap-2 text-base font-medium leading-[22px]"><CheckboxSquare ariaLabel="상기내용을 확인했습니다." checked={agree} onCheckedChange={setAgree} /><span onClick={() => setAgree(!agree)}>상기내용을 확인했습니다.</span></div>{agree && <label className="mt-6 block text-base font-medium leading-[22px]">현재 비밀번호<span className="relative mt-2 block"><input type="password" autoComplete="off" className={`${fieldClass} pr-10 text-base! placeholder:text-grayscale-500`} value={password} onChange={e => setPassword(e.target.value)} placeholder="지금 사용하고 있는 비밀번호를 입력해주세요." />{password && <button aria-label="비밀번호 지우기" type="button" onClick={() => setPassword("")} className="absolute right-3 top-3.5 size-5"><Image src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" /></button>}</span></label>}{error && <p role="status" className="mt-3 text-danger">{error}</p>}</ReferenceDialog> : null}
     {preview && modal === "complete" ? <ReferenceDialog variant="notice" icon="check_circle" title="탈퇴완료!" onClose={() => setModal(null)} footer={<ActionButton onClick={() => { setModal(null); setPassword(""); setAgree(false); }}>확인</ActionButton>}>회원 탈퇴가 완료되었어요.<br />더 나은 서비스로 다시 만나뵐 수 있도록 노력할게요.</ReferenceDialog> : null}
