@@ -22,7 +22,6 @@ export function detailFrameState(id: string) {
     historyModal: ["2208:20632", "2210:20928"].includes(id),
     historical: ["2210:18751", "2210:20628"].includes(id),
     expandedResult: ["2220:18627", "2220:20393"].includes(id),
-    releasing: releaseDialog.includes(id),
     toast: receiving.includes(id) ? "공고 알림을 설정했어요!" : released.includes(id) ? "공고 알림을 해제했어요!" : "",
   };
 }

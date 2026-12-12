@@ -26,19 +26,33 @@ export function BidAlertPrompt({ signedOut, active, countdown, children }: { sig
   </>;
 }
 
-export function BidAlertSettingsDialog({ value, unchanged, busy = false, error, onChange, onClose, onSave, offsetY = 0, active = false }: {
-  value: boolean; unchanged: boolean; busy?: boolean; error?: string; active?: boolean; offsetY?: number;
+const alertEvents = [
+  { label: "정정", icon: "/icon/figma/bid-alert-fix.png" },
+  { label: "마감", icon: "/icon/24dp/siren.svg" },
+  { label: "개찰 완료", icon: "/icon/figma/bid-alert-gold_trophy.png" },
+  { label: "취소", icon: "/icon/figma/bid-alert-delete.png" },
+];
+
+export function BidAlertSettingsDialog({ value, unchanged, busy = false, error, onChange, onClose, onSave }: {
+  value: boolean; unchanged: boolean; busy?: boolean; error?: string;
   onChange: (value: boolean) => void; onClose: () => void; onSave: () => void;
 }) {
-  return <ReferenceDialog variant="form" offsetY={offsetY} title={"이 입찰공고 놓치는 일 없게,\n메이트가 미리 알려드릴게요!"} onClose={onClose} footer={<>
+  return <ReferenceDialog variant="form" titleClassName="text-[#343a40]!" title={"이 입찰공고 놓치는 일 없게,\n메이트가 미리 알려드릴게요!"} onClose={onClose} footer={<>
     <button className="bg-grayscale-50 text-grayscale-600 disabled:opacity-40" disabled={busy} onClick={onClose}>다음에 하기</button>
     <button className="bg-primary-400 text-white disabled:opacity-40" disabled={busy || unchanged} onClick={onSave}>{busy ? "변경 중…" : "알림 설정하기"}</button>
   </>}>
-    <div className="flex h-6 items-start justify-between text-base font-bold leading-[22px]"><span>입찰공고 알림 받기</span><button type="button" role="switch" aria-label="입찰공고 알림 받기" aria-checked={value} disabled={busy} onClick={() => onChange(!value)} className={`relative h-6 w-12 rounded-full disabled:opacity-40 ${value ? "bg-primary-400" : "bg-grayscale-100"}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow-sm ${value ? "right-0.5" : "left-0.5"}`} /></button></div>
-    <div className="mt-4 grid h-14 grid-cols-3 items-center gap-4 rounded-xl bg-grayscale-50 px-4">{[["fix", "정정"], ["siren", "마감"], ["gold_trophy", "개찰 완료"]].map(([icon, label]) => <span key={label} className="flex items-center justify-center gap-1 text-base font-semibold leading-[22px]"><Image unoptimized src={icon === "siren" ? "/icon/24dp/siren.svg" : `/icon/figma/bid-alert-${icon}.png`} width={24} height={24} alt="" />{label}</span>)}</div>
+    <div className="flex h-6 items-start justify-between text-base font-bold leading-[22px] text-grayscale-700"><span>입찰공고 알림 받기</span><button type="button" role="switch" aria-label="입찰공고 알림 받기" aria-checked={value} disabled={busy} onClick={() => onChange(!value)} className={`relative h-6 w-12 rounded-full disabled:opacity-40 ${value ? "bg-primary-400" : "bg-grayscale-100"}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow-sm ${value ? "right-0.5" : "left-0.5"}`} /></button></div>
+    <ul aria-label="알림 대상" className="mt-4 grid grid-cols-2 items-center gap-2 rounded-xl bg-grayscale-50 p-4 text-base font-semibold leading-[22px] text-grayscale-700 min-[498px]:grid-cols-[repeat(4,88px)]">
+      {alertEvents.map(({ label, icon }) => (
+        <li key={label} className="flex items-center justify-center gap-1">
+          <Image unoptimized src={icon} width={24} height={24} alt="" />
+          {label}
+        </li>
+      ))}
+    </ul>
     <ul className="mt-2 text-sm font-medium leading-5 text-grayscale-600">{[
-      "알림이 오지 않는다면 마이페이지 > 알림 설정을 확인해주세요.",
-      active || value ? "나의 알림에서 모든 알림을 관리할 수 있어요." : "나의 알림에서 모든 알림 관리가 가능합니다.",
+      "알림이 오지 않는다면 마이페이지 > 알림 설정을 확인해 주세요.",
+      "나의 알림에서 모든 알림 관리가 가능해요.",
     ].map(text => <li key={text} className="relative pl-5 before:absolute before:left-2 before:top-[8.5px] before:size-[3px] before:rounded-full before:bg-current">{text}</li>)}</ul>
     {error ? <p role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
   </ReferenceDialog>;

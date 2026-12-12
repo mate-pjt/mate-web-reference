@@ -57,8 +57,16 @@ test("shared alert dialog requires an explicit changed toggle before saving", as
   let current=false, saved=0;
   function Harness(){const [value,setValue]=React.useState(false);current=value;return React.createElement(Dialog,{value,unchanged:!value,onChange:setValue,onClose:()=>{},onSave:()=>saved++});}
   const root=await mount(Harness);
+  const checkAlertGuide = () => {
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.deepEqual([...dialog.querySelectorAll('[aria-label="알림 대상"] li')].map(item => item.textContent), ["정정", "마감", "개찰 완료", "취소"]);
+    assert.match(dialog.textContent, /알림이 오지 않는다면 마이페이지 > 알림 설정을 확인해 주세요\./);
+    assert.match(dialog.textContent, /나의 알림에서 모든 알림 관리가 가능해요\./);
+  };
+  checkAlertGuide();
   assert.equal(button("알림 설정하기").disabled,true);
   await event(document.querySelector('[role="switch"]'),"click");
+  checkAlertGuide();
   assert.equal(current,true);assert.equal(button("알림 설정하기").disabled,false);assert.equal(saved,0);
   await event(button("알림 설정하기"),"click");assert.equal(saved,1);
   await act(async()=>root.unmount());

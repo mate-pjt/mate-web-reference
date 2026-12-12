@@ -60,7 +60,7 @@ function ScopedBidAlertSidebar({ bidNoticeId, closeAt, preview = false, previewA
       {signedOut ? <Link className="mt-[10px] flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white" href={`/auth?returnTo=${encodeURIComponent(`/bids/${bidNoticeId}`)}`}>{status === "loading" ? "로그인 확인 중…" : "로그인하고 알림 받기"}</Link> : <button className={`mt-[10px] flex h-16 w-full items-center justify-center gap-2 rounded-2xl text-lg font-bold leading-[25px] disabled:opacity-40 ${isActive ? "bg-primary-100 text-primary-400" : "bg-primary-400 text-white"}`} disabled={busy || !statusReady} onClick={() => { setDraftActive(isActive); setError(""); setConfirm(true); }}>{isActive ? <><CheckIcon className="size-6" />알림 받는 중</> : "입찰공고 알림 받기"}</button>}
     </BidAlertPrompt>
     {error && !confirm ? <p role="alert" className="mt-3 text-xs text-danger">{error}{!statusReady ? <button className="ml-1 underline" onClick={() => setAttempt(v => v + 1)}>다시 시도</button> : null}</p> : null}
-    {confirm ? <BidAlertSettingsDialog offsetY={isActive && !draftActive ? -14 : 0} value={draftActive} active={isActive} unchanged={draftActive === isActive} busy={busy} error={error} onChange={setDraftActive} onClose={() => { if (!busy) setConfirm(false); }} onSave={() => void change()} /> : null}
-    {message ? <FigmaToast icon={isActive ? "alarm_color" : "alarm_none_cancel"}>{message}</FigmaToast> : null}
+    {confirm ? <BidAlertSettingsDialog value={draftActive} unchanged={draftActive === isActive} busy={busy} error={error} onChange={setDraftActive} onClose={() => { if (!busy) setConfirm(false); }} onSave={() => void change()} /> : null}
+    {message ? <FigmaToast className="bg-[#212529]!" icon={isActive ? "alarm_color" : "alarm_none_cancel"}>{message}</FigmaToast> : null}
   </aside>;
 }
