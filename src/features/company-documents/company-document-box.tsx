@@ -1,6 +1,7 @@
 "use client";
 
 import { DocumentEntry } from "./document-entry";
+import { DocumentEntrySuccess } from "./document-entry-dialog";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { DocumentGallery } from "./document-gallery";
 import { useEffect, useState } from "react";
@@ -23,7 +24,7 @@ type LoadStatus = "loading" | "ready" | "forbidden" | "error";
 
 export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
   const { accessToken, companyId, hasPermission } = useCompanyTeamSession();
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const [entry, setEntry] = useState<"open" | "registered" | null>(null);
   const canUpload = hasPermission("COMPANY_VERIFICATION_DOCUMENT_MANAGE");
   const [page, setPage] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
@@ -54,8 +55,9 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       {deleted && <FigmaToast>서류가 삭제되었어요!</FigmaToast>}
       {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
       <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">서류함</h1>
-      {uploadOpen && canUpload && <DocumentEntry onClose={() => {
-        setUploadOpen(false);
+      {entry === "registered" && <DocumentEntrySuccess onClose={() => setEntry(null)} />}
+      {entry === "open" && canUpload && <DocumentEntry onClose={registered => {
+        setEntry(registered ? "registered" : null);
         setReloadKey(current => current + 1);
       }} />}
       {status === "loading" ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}
@@ -75,7 +77,7 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       ) : null}
       {status === "ready" && result?.content.length === 0 ? (
         canUpload
-          ? <DocumentGallery documents={[]} onUpload={() => setUploadOpen(true)} />
+          ? <DocumentGallery documents={[]} onUpload={() => setEntry("open")} />
           : <StatePanel label="서류를 등록하려면 회사 관리자에게 권한을 요청해 주세요." />
       ) : null}
       {status === "ready" && result && result.content.length > 0 ? (

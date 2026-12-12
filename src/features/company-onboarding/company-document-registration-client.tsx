@@ -36,6 +36,7 @@ import {
   clearCompanyDocumentBrowserState,
   digestCompanyDocumentMetadata,
   loadCompanyDocumentBrowserState,
+  saveCompanyDocumentBrowserState,
   shouldClearCompanyDocumentStateAfterReadError,
   type CompanyDocumentBrowserState,
 } from "@/data/company-onboarding/document-session";
@@ -73,7 +74,7 @@ type Phase =
   | "already-verified"
   | "error"
   | "complete";
-type Recovery = "upload" | "status" | "expired" | null;
+type Recovery = "upload" | "status" | null;
 
 export function CompanyDocumentRegistrationAccess() {
   return (
@@ -99,7 +100,7 @@ export function CompanyDocumentRegistrationClient({
   readonly accessToken: string;
   readonly accountId: number;
   readonly refreshAuthentication: () => Promise<unknown>;
-  readonly onCloseDocumentBox?: (confirm: boolean) => void;
+  readonly onCloseDocumentBox?: (action: "leave" | "close" | "registered") => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadLock = useRef(false);
@@ -137,7 +138,7 @@ export function CompanyDocumentRegistrationClient({
     return () => window.removeEventListener("beforeunload", preventExit);
   }, [guardExit]);
 
-  const loadProcessing = useCallback(async (documentId: string, expired?: CompanyDocumentBrowserState | null) => {
+  const loadProcessing = useCallback(async (documentId: string, session?: CompanyDocumentBrowserState | null) => {
     const next = await getCompanyDocumentProcessing(accessToken, documentId);
     setProcessing(next);
     setRetryExpired(Boolean(next.retryExpiresAt && Date.parse(next.retryExpiresAt) <= Date.now()));
@@ -145,7 +146,7 @@ export function CompanyDocumentRegistrationClient({
     setRecovery(null);
 
     if (next.status === "UPLOAD_READY") {
-      if (expired?.state === "RESOLVED" && expired.versionId === next.versionId) {
+      if (session?.state === "RESOLVED" && session.uploadExpired && session.documentId === next.documentId && session.versionId === next.versionId) {
         // 같은 계정·서류 종류에는 활성 문서가 하나만 허용되므로 기존 문서에 새 판본을 올린다.
         setFile(null);
         setUploadInterrupted(false);
@@ -225,7 +226,7 @@ export function CompanyDocumentRegistrationClient({
           return;
         }
         setPhase("processing");
-        await loadProcessing(restored.documentId);
+        await loadProcessing(restored.documentId, restored);
         restoredAccount.current = accountId;
       })
       .catch((caught: unknown) => {
@@ -330,7 +331,12 @@ export function CompanyDocumentRegistrationClient({
       const storedState = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
       if (onCloseDocumentBox && objectUploaded && storedState?.state === "RESOLVED") {
         const expired = caught instanceof CompanyOnboardingApiError && caught.code === "COMPANY_DOCUMENT_UPLOAD_SESSION_EXPIRED";
-        setRecovery(expired ? "expired" : "status");
+        if (expired) {
+          const expiredSession = { ...storedState, uploadExpired: true } as const;
+          saveCompanyDocumentBrowserState(window.sessionStorage, expiredSession);
+          setBrowserState(expiredSession);
+        }
+        setRecovery("status");
         setError(expired ? "업로드 기한이 지났어요. 서류 상태를 확인한 후 다시 첨부해 주세요." : "파일 전송 후 완료 여부를 확인하지 못했어요.");
         setPhase("error");
         return;
@@ -498,10 +504,10 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setRecovery(null);
     try {
-      await loadProcessing(documentId, recovery === "expired" ? browserState : null);
+      await loadProcessing(documentId, browserState);
     } catch {
       setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-      setRecovery(recovery === "expired" ? "expired" : "status");
+      setRecovery("status");
       setPhase("error");
     }
   }
@@ -509,7 +515,7 @@ export function CompanyDocumentRegistrationClient({
   function documentStage(children: ReactNode) {
     if (!onCloseDocumentBox) return children;
     return <DocumentEntryStage onClose={() => {
-      if (!registering) onCloseDocumentBox(phase === "confirmation");
+      if (!registering) onCloseDocumentBox(phase === "confirmation" ? "leave" : "close");
     }}>{children}</DocumentEntryStage>;
   }
 
@@ -529,7 +535,7 @@ export function CompanyDocumentRegistrationClient({
   if (phase === "confirmation" && proposal) {
     return documentStage(
       <CompanyRegistrationFlow
-        onDocumentBoxBack={onCloseDocumentBox ? () => onCloseDocumentBox(true) : undefined}
+        onDocumentBoxBack={onCloseDocumentBox ? () => onCloseDocumentBox("leave") : undefined}
         alternativeHref="/auth/company/register/business-number"
         alternativeLabel="사업자번호로 조회"
         basicInformationSourceLabel="서류와 공개정보로 확인한 회사 정보"
@@ -589,6 +595,15 @@ export function CompanyDocumentRegistrationClient({
         </StatePanel>
       );
     }
+    if (onCloseDocumentBox) {
+      const done = <DocumentEntryFinished onFinish={() => onCloseDocumentBox("registered")} />;
+      if (!registrationResult || !manualPerformance) return done;
+      return documentStage(
+        <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance}>
+          {done}
+        </RegistrationManualSave>
+      );
+    }
     const completion = (
       <StatePanel
         title={registrationResult?.registrationMode === "CONVERTED"
@@ -610,7 +625,7 @@ export function CompanyDocumentRegistrationClient({
     const title = phase === "uploading" ? "사업자등록증명서 업로드 중..." : scanning ? "사업자등록증명서 텍스트 스캔 중..." : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
     if (onCloseDocumentBox) {
       return <DocumentEntryProgress title={title} onClose={() => {
-        if (phase === "processing") onCloseDocumentBox(true);
+        if (phase === "processing") onCloseDocumentBox("leave");
       }} />;
     }
     return <div data-document-processing className="-translate-y-5 text-center" role="status">
@@ -626,13 +641,13 @@ export function CompanyDocumentRegistrationClient({
     const sameFileRetryAvailable = failureRecovery === "SAME_FILE_RETRY" && recovery === null;
     const reuploadRequired = failureRecovery === "REUPLOAD" || processing === null;
     if (onCloseDocumentBox) {
-      const close = () => onCloseDocumentBox(false);
+      const close = () => onCloseDocumentBox("close");
       if (pendingRecoveryUi) return (
         <DocumentEntryNotice title="업로드 요청을 확인해 주세요" primaryLabel={pendingRecoveryUi.primaryLabel} onPrimary={preparePendingReplay} onClose={close}>
           {error}
         </DocumentEntryNotice>
       );
-      if (recovery === "status" || recovery === "expired") return (
+      if (recovery === "status") return (
         <DocumentEntryNotice title="처리 상태를 다시 확인해 주세요" primaryLabel="상태 다시 확인" onPrimary={retryStatus} onClose={close}>
           {error}
         </DocumentEntryNotice>
@@ -712,13 +727,13 @@ export function CompanyDocumentRegistrationClient({
     if (fileError) return <DocumentEntryNotice
       title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"}
       onPrimary={() => setFileError(null)}
-      onClose={() => onCloseDocumentBox(false)}
+      onClose={() => onCloseDocumentBox("close")}
     >
       {fileError === "type"
         ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로&nbsp;<br />변환해서 다시 올려주세요.</>
         : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
     </DocumentEntryNotice>;
-    return <DocumentEntryPicker file={file} notice={notice} onSelect={chooseFile} onUpload={startUpload} onClose={() => onCloseDocumentBox(Boolean(file))} />;
+    return <DocumentEntryPicker file={file} notice={notice} onSelect={chooseFile} onUpload={startUpload} onClose={() => onCloseDocumentBox(file ? "leave" : "close")} />;
   }
 
   return (
@@ -807,4 +822,9 @@ function failureMessage(processing: CompanyDocumentProcessingResponse | null): s
     return "문서에서 읽은 사업자 정보가 국세청 등록정보와 일치하지 않아요.";
   }
   return "사업자등록증명 종류, 발급일, 회사명, 사업장 주소와 글자 선명도를 확인해 주세요.";
+}
+
+function DocumentEntryFinished({ onFinish }: { onFinish: () => void }) {
+  useEffect(() => { onFinish(); }, [onFinish]);
+  return null;
 }

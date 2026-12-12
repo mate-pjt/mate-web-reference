@@ -102,3 +102,14 @@ export function DocumentEntryExit({ onLeave, onStay }: { onLeave?: () => void; o
     </ReferenceDialog>
   );
 }
+
+export function DocumentEntrySuccess({ onClose }: { onClose: () => void }) {
+  return (
+    <ReferenceDialog variant="notice" icon="check_circle" title="회사 등록이 완료되었어요!" onClose={onClose}
+      titleClassName="text-[#343a40]!" footerGap={48}
+      footer={<OnboardingButton className="pb-px" onClick={onClose}>확인</OnboardingButton>}
+    >
+      서류 첨부와 함께 회사 등록이<br />한 번에 완료되었어요.
+    </ReferenceDialog>
+  );
+}

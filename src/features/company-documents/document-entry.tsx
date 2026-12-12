@@ -5,7 +5,7 @@ import { DocumentEntryExit } from "./document-entry-dialog";
 import { CompanyDocumentRegistrationClient } from "@/features/company-onboarding/company-document-registration-client";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 
-export function DocumentEntry({ onClose }: { onClose: () => void }) {
+export function DocumentEntry({ onClose }: { onClose: (registered: boolean) => void }) {
   const { accessToken, accountId, refreshContext } = useCompanyTeamSession();
   const [leaving, setLeaving] = useState(false);
 
@@ -16,14 +16,14 @@ export function DocumentEntry({ onClose }: { onClose: () => void }) {
   }, [leaving]);
 
   return <>
-    {leaving && <DocumentEntryExit onLeave={onClose} onStay={() => setLeaving(false)} />}
+    {leaving && <DocumentEntryExit onLeave={() => onClose(false)} onStay={() => setLeaving(false)} />}
     <div ref={stage} hidden={leaving}>
       <CompanyDocumentRegistrationClient
         key={accountId}
         accessToken={accessToken}
         accountId={accountId}
         refreshAuthentication={refreshContext}
-        onCloseDocumentBox={confirm => { if (confirm) setLeaving(true); else onClose(); }}
+        onCloseDocumentBox={action => { if (action === "leave") setLeaving(true); else onClose(action === "registered"); }}
       />
     </div>
   </>;

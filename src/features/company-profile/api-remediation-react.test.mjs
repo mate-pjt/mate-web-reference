@@ -441,7 +441,7 @@ test("최초 첨부를 연달아 눌러도 한 번만 올리고 판독 상태 �
   assert.match(document.body.textContent, /텍스트 스캔 중/);
 });
 
-test("업로드 기한이 지난 경우 이전 판본이 실제로 대기 중인지 확인한 다음 새 키로 다시 첨부한다", async t => {
+test("업로드 기한이 지난 경우 상태 확인 후 창을 닫아도 새 키로 다른 파일을 다시 첨부한다", async t => {
   const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
   const { createCompanyFixtureHandler } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/company.ts");
   const transport = await vite.ssrLoadModule("/src/data/reference-preview/live-transport.ts");
@@ -470,10 +470,114 @@ test("업로드 기한이 지난 경우 이전 판본이 실제로 대기 중인
       await click(button("상태 다시 확인"));
       assert.equal(transport.readLiveFixtureRequests().at(-1).method, "GET");
       assert.ok(button("업로드하기").disabled);
+      await click(button("닫기"));
+      await click(button("사업자등록증명서"));
+      assert.match(document.body.textContent, /기한이 지나서 새 파일/);
+      assert.doesNotMatch(document.body.textContent, /같은 파일을 다시 선택/);
     }
   }
   assert.equal(keys.length, 2);
   assert.equal(transport.readLiveFixtureRequests().filter(request => request.path.endsWith("/versions")).length, 1);
   assert.notEqual(keys[0], keys[1]);
   assert.match(document.body.textContent, /텍스트 스캔 중/);
+});
+
+async function attachDocument(t, scenario, intercept) {
+  const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+  const { createCompanyFixtureHandler, companyFixtureIds } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/company.ts");
+  const transport = await vite.ssrLoadModule("/src/data/reference-preview/live-transport.ts");
+  const handler = createCompanyFixtureHandler(scenario);
+  const original = window.location.href;
+  dom.reconfigure({ url: "http://localhost/preview/live/my/documents?state=" + scenario });
+  const writes = [];
+  const restore = transport.installLiveFixtureTransport((url, init) => {
+    if (init.method === "POST") writes.push([url.pathname, JSON.parse(init.body || "{}")]);
+    return intercept?.(url, init) ?? handler(url, init);
+  });
+  const auth = globalThis.__companyAuth;
+  globalThis.__companyAuth = { authentication: { accessToken: "test-token", companyContext: { companyId: 77 } } };
+  const redirects = globalThis.__companyReplacements;
+  globalThis.__companyReplacements = [];
+  t.after(() => {
+    restore();
+    dom.reconfigure({ url: original });
+    globalThis.__companyAuth = auth;
+    globalThis.__companyReplacements = redirects;
+  });
+  let poll;
+  t.mock.method(window, "setTimeout", (callback, ms) => {
+    assert.equal(ms, 1000);
+    poll = callback;
+    return 1;
+  });
+  async function upload(name) {
+    poll = null;
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { value: [new File(["자료"], name, { type: "application/pdf" })] });
+    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+    await click(button("업로드하기"));
+    for (let i = 0; i < 50 && !poll; i++) await settle();
+    assert.match(document.body.textContent, /텍스트 스캔 중/);
+    await act(async () => poll());
+    await settle();
+  }
+  await mounted(t, React.createElement(CompanyDocumentBox));
+  await click(button("사업자등록증명서"));
+  await upload("기존.pdf");
+  return { upload, writes, ...companyFixtureIds, requests: transport.readLiveFixtureRequests };
+}
+
+for (const scenario of ["document-entry-retry", "document-entry-expired", "document-entry-unreadable"]) {
+  test("서류함 판독 실패에서 재시도 기한과 재첨부 필요 여부에 맞게 처리한다 " + scenario, async t => {
+    const { upload, writes, versionId, documentId } = await attachDocument(t, scenario);
+    const base = "/api/v1/company-documents/" + documentId;
+    if (scenario === "document-entry-retry") {
+      await click(button("같은 파일로 다시 확인"));
+      assert.equal(writes.length, 3);
+      assert.equal(writes[2][0], base + "/versions/" + versionId + "/ocr-attempts");
+    } else {
+      assert.doesNotMatch(document.body.textContent, /같은 파일로 다시 확인/);
+      assert.match(document.body.textContent, scenario === "document-entry-expired" ? /재시도 기한이 지났어요/ : /정보를 불러오지 못했어요/);
+      await click(button("다시 업로드하기"));
+      await upload("새서류.pdf");
+      assert.equal(writes.length, 4);
+      assert.equal(writes[2][0], base + "/versions");
+      assert.equal(writes[2][1].replacesVersionId, versionId);
+      assert.equal(writes[2][1].originalFilename, "새서류.pdf");
+      assert.notEqual(writes[3][0], writes[1][0]);
+    }
+    assert.match(document.body.textContent, /회사가 맞나요/);
+  });
+}
+
+test("서류함에서 새 회사를 등록하면 입찰공고로 이동하지 않고 등록된 목록과 완료 창을 보여 준다", async t => {
+  const { requests } = await attachDocument(t, "documents-empty");
+  for (const label of ["다음", "다음", "네, 대표자예요", "상관없어요!", "회사 등록하기"]) await click(button(label));
+  assert.match(document.body.textContent, /회사 등록이 완료되었어요/);
+  assert.deepEqual(globalThis.__companyReplacements, []);
+  const registration = requests().findIndex(request => request.path === "/api/v1/company-registrations");
+  assert.notEqual(registration, -1);
+  assert.ok(requests().slice(registration + 1).some(request => request.path.includes("/companies/77/documents")));
+  await click(button("확인"));
+  assert.equal(document.querySelector("[role=dialog]"), null);
+  assert.match(document.body.textContent, /미리보기/);
+});
+
+test("서류함 등록 후 수기 실적 저장 실패를 복구한 다음에만 인증된 목록을 다시 불러온다", async t => {
+  let fail = true;
+  const { requests } = await attachDocument(t, "documents-empty", url => {
+    if (fail && url.pathname.endsWith("/construction-capability-assessments")) {
+      return Response.json({ isSuccess: false, code: "INTERNAL_SERVER_ERROR" }, { status: 503 });
+    }
+  });
+  for (const label of ["다음", "직접 수정하기", "다음", "네, 대표자예요", "상관없어요!", "회사 등록하기"]) await click(button(label));
+  const reads = () => requests().filter(request => request.path.includes("/companies/77/documents")).length;
+  assert.equal(reads(), 1);
+  assert.doesNotMatch(document.body.textContent, /회사 등록이 완료되었어요/);
+  fail = false;
+  await click(button("입력 정보 저장 재시도"));
+  assert.match(document.body.textContent, /회사 등록이 완료되었어요/);
+  assert.equal(reads(), 2);
+  assert.equal(requests().filter(request => request.path === "/api/v1/company-registrations").length, 1);
+  assert.deepEqual(globalThis.__companyReplacements, []);
 });

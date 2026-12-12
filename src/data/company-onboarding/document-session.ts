@@ -24,6 +24,7 @@ export type ResolvedCompanyDocumentSession = {
   readonly documentId: string;
   readonly versionId: string;
   readonly versionNumber: number;
+  readonly uploadExpired?: true;
   readonly idempotencyKey: string;
   readonly replacesVersionId: string | null;
   readonly metadataDigest: string;
@@ -154,6 +155,7 @@ function isValidState(value: Partial<CompanyDocumentBrowserState>): value is Com
     typeof value.documentId === "string" &&
     typeof value.versionId === "string" &&
     typeof value.versionNumber === "number" &&
+    (value.uploadExpired === undefined || value.uploadExpired === true) &&
     (typeof value.replacesVersionId === "string" || value.replacesVersionId === null)
   );
 }
