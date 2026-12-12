@@ -25,7 +25,8 @@ export function FeedbackPanel({ preview, returnTo }: { preview: boolean; returnT
   const settings = returnTo === "/my/settings";
   const close = () => setOpen(false);
 
-  async function retrySession() {
+  async function retrySession(event: React.MouseEvent<HTMLButtonElement>) {
+    event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
     setRetrying(true);
     try {
       await refreshAuthentication();

@@ -193,6 +193,28 @@ test("FAQ 로그인 정보 조회가 실패하면 의견 창에서 다시 확인
   assert.equal(calls.length, 0);
 });
 
+test("로그인 재시도 중에도 대화상자 안에서 Tab으로 이동하고 Escape로 닫는다", async t => {
+  const retry = Promise.withResolvers();
+  const { host, button } = render(t, accepted, {
+    account: null, status: "error", returnTo: "/qna", refreshAuthentication: () => retry.promise,
+  });
+  const dialog = host.querySelector('[role="dialog"]');
+  const close = button("닫기");
+  t.mock.method(close, "getClientRects", () => [close.getBoundingClientRect()]);
+  const press = key => act(() => {
+    document.activeElement.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  button("다시 시도").focus();
+  act(() => button("다시 시도").click());
+  assert.ok(document.activeElement === dialog);
+  press("Tab");
+  assert.ok(document.activeElement === close);
+  press("Escape");
+  assert.equal(host.querySelector('[role="dialog"]'), null);
+  await act(async () => retry.resolve());
+  assert.equal(host.querySelector('[role="dialog"]'), null);
+});
+
 test("정적 미리보기는 인증 정보가 있어도 의견을 보내지 않는다", async t => {
   const { host, fill, calls, submit } = render(t, accepted, { preview: true });
   fill("미리보기");
