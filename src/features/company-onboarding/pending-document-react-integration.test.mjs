@@ -896,7 +896,9 @@ test("가입 서류 첨부 미리보기는 최초 오류 시안과 사용자가 
   const choose = async (file) => {
     const input = document.querySelector('input[type="file"]');
     Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    Object.defineProperty(input, "value", { configurable: true, writable: true, value: file.name });
     await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+    assert.equal(input.value, "", "같은 파일을 다시 선택할 수 있도록 입력값을 비운다");
   };
   assert.match(dialog().textContent, /회사 정보만 먼저 불러왔어요!/);
   await click("확인");
