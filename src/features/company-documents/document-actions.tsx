@@ -12,7 +12,7 @@ import { sha256Hex } from "@/data/company-onboarding/client";
 import { executeReplacementUpload, restartReplacementAttempt, type ReplacementAttempt } from "@/data/company-documents/replacement-upload";
 type Action = "replace" | "delete" | null
   | { step: "upload"; current: string; reviewed?: boolean }
-  | { step: "review"; current: string; candidate: string };
+  | { step: "review"; current: string; candidate: string; dismissed?: boolean };
 
 export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, replaceOnly = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; replaceOnly?: boolean; onChanged: (verified: boolean) => void }) {
   const router = useRouter();
@@ -43,6 +43,7 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
     } catch (cause) { if (uploadAttempt.current?.expired) { setRestartRequired(true); throw new Error("업로드 세션이 만료됐어요. 아래에서 상태를 확인하고 새 업로드를 시작해 주세요."); } throw cause; } finally { uploadLock.current = false; }
   }
   const buttonClass = "h-9 rounded-lg px-4 text-base font-semibold leading-[22px] disabled:opacity-50";
+  const replaceClass = `${buttonClass} bg-primary-400 text-white`;
   return <>
     <div className="flex flex-wrap gap-2">
       {!replaceOnly && <button className={`${buttonClass} border border-grayscale-200 bg-grayscale-50 text-grayscale-800`} disabled={busy} onClick={() => { setError(""); setModal("delete"); }}>지우기</button>}
@@ -62,7 +63,7 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
         catch { setError("다운로드 링크를 만들지 못했어요."); }
         finally { setBusy(false); }
       }}>다운로드</button>}
-      <button className={`${buttonClass} bg-primary-400 text-white`} disabled={busy || active?.step === "review"} onClick={() => { setError(""); setModal("replace"); }}>다시 업로드</button>
+      {!(active?.step === "review" && active.dismissed) && <button className={replaceClass} disabled={busy || active?.step === "review"} onClick={() => { setError(""); setModal("replace"); }}>다시 업로드</button>}
     </div>
     {error && modal !== "delete" ? <p role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
     {modal === "replace" && <ReferenceDialog variant="notice" title={verified ? "이미 인증이 완료된 서류예요.\n새로운 서류로 변경할까요?" : "새로운 서류로 변경할까요?"} onClose={() => setModal(null)}
@@ -72,6 +73,9 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
       documentId={documentId}
       versionId={active.candidate}
       fromList={replaceOnly}
+      dismissed={active.dismissed}
+      onDismiss={() => setModal({ ...active, dismissed: true })}
+      actionClass={replaceClass}
       onFinish={finish}
       onReupload={current => setModal({ step: "upload", current: current ?? active.current, reviewed: current !== undefined })}
     />}

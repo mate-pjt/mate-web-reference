@@ -415,7 +415,7 @@ test("서류함 목록과 상세·버전기록에 같은 한국 날짜를 연월
   assert.equal(formatCompanyDocumentDate(null), "미제공");
 });
 
-async function replacementActions(t, { failure = false, pending = false } = {}) {
+async function replacementActions(t, { failure = false, pending = false, failOnce = false } = {}) {
   const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
   const changed = [], replaced = [];
   let poll;
@@ -428,6 +428,7 @@ async function replacementActions(t, { failure = false, pending = false } = {}) 
       return ok({ documentId: "d", versionId: "v" + (replaced.length + 1), upload: { url: "https://example.invalid/upload", method: "PUT" } });
     }
     if (init.method === "PUT" || path.endsWith("/upload-completions")) return ok({});
+    if (failOnce && !pending) { failOnce = false; throw new Error("상태 조회 실패"); }
     const status = pending ? "OCR_PROCESSING" : failure ? "REUPLOAD_REQUIRED" : "VERIFIED";
     return ok(replacementResult({ versionId: "v" + (replaced.length + 1), status, current: status === "VERIFIED" }));
   });
@@ -475,11 +476,25 @@ test("목록에서 판독 대기를 닫아도 새 판본이 인증될 때까지 
   await act(async () => dialog.parentElement.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })));
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.deepEqual(changed, []);
-  assert.equal(button("다시 업로드").disabled, true);
+  assert.equal(button("확인 중…").disabled, true);
   await finishScan();
   assert.deepEqual(changed, [true]);
   assert.equal(button("다시 업로드").disabled, false);
   assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("목록에서 대기 창을 닫은 뒤 조회가 실패하면 같은 판본의 상태만 다시 확인한다", async t => {
+  const { upload, changed, finishScan, replaced } = await replacementActions(t, { pending: true, failOnce: true });
+  await upload("일시실패.pdf");
+  await click(button("닫기"));
+  await finishScan();
+  assert.deepEqual(changed, []);
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.match(document.body.textContent, /상태를 확인하지 못했어요/);
+  await click(button("상태 다시 확인"));
+  assert.deepEqual(changed, [true]);
+  assert.deepEqual(replaced, ["v1"]);
+  assert.equal(button("다시 업로드").disabled, false);
 });
 
 test("서류함 회사정보 미리보기에서 최초 등록은 실적 확인으로, 교체는 서류함으로 돌아간다", async t => {

@@ -36,10 +36,13 @@ const notices = {
   retry: ["서류 확인을 완료하지 못했어요", "서류 상세에서 같은 파일로 다시 확인할 수 있어요."],
 };
 
-export function ReplacementReview({ documentId, versionId, fromList, onFinish, onReupload }: {
+export function ReplacementReview({ documentId, versionId, fromList, dismissed = false, onDismiss, actionClass, onFinish, onReupload }: {
   documentId: string;
   versionId: string;
   fromList: boolean;
+  dismissed?: boolean;
+  onDismiss: () => void;
+  actionClass: string;
   onFinish: (verified: boolean) => void;
   onReupload: (current?: string) => void;
 }) {
@@ -48,7 +51,6 @@ export function ReplacementReview({ documentId, versionId, fromList, onFinish, o
   const [profile, setProfile] = useState<CompanyBasicProfileResponse | null>(null);
   const [review, setReview] = useState<Review>({ state: "waiting" });
   const [reload, setReload] = useState(0);
-  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     if (!canReadProfile) return;
@@ -80,14 +82,24 @@ export function ReplacementReview({ documentId, versionId, fromList, onFinish, o
 
   // 목록에는 판독 중인 후보가 바로 나타나지 않으므로 창만 닫고 해당 판본의 확인을 끝낸다.
   useEffect(() => {
-    if (dismissed && review.state !== "waiting") onFinish(review.state === "verified");
+    if (dismissed && review.state !== "waiting" && review.state !== "unavailable") onFinish(review.state === "verified");
   }, [dismissed, review.state, onFinish]);
 
-  if (dismissed) return null;
+  function retry() {
+    setReview({ state: "waiting" });
+    setReload(value => value + 1);
+  }
+  if (dismissed) {
+    if (review.state === "unavailable") return <>
+      <span role="alert" className="self-center text-sm text-danger">상태를 확인하지 못했어요.</span>
+      <button className={actionClass} onClick={retry}>상태 다시 확인</button>
+    </>;
+    return <button className={actionClass} disabled>확인 중…</button>;
+  }
   const basic = canReadProfile ? profile : null;
   if (review.state === "waiting") {
     const size = fromList ? 80 : 120;
-    return <ReferenceDialog title="" variant="flow" onClose={() => fromList ? setDismissed(true) : onFinish(false)}
+    return <ReferenceDialog title="" variant="flow" onClose={() => fromList ? onDismiss() : onFinish(false)}
       panelClassName="bg-transparent! p-0! text-center [&>button]:sr-only [&>button:focus-visible]:not-sr-only">
       <div role="status" className={fromList ? "pt-4" : ""}>
         <Image unoptimized loading="eager" src="/icon/figma/search-company.png" width={size} height={size} alt="" className="mx-auto" />
@@ -103,10 +115,7 @@ export function ReplacementReview({ documentId, versionId, fromList, onFinish, o
     const close = () => onFinish(false);
     return <ReferenceDialog title={title} variant="notice" icon="warning" onClose={close} footer={<>
       <OnboardingButton secondary onClick={close}>닫기</OnboardingButton>
-      {review.state === "unavailable" && <OnboardingButton onClick={() => {
-        setReview({ state: "waiting" });
-        setReload(value => value + 1);
-      }}>상태 다시 확인</OnboardingButton>}
+      {review.state === "unavailable" && <OnboardingButton onClick={retry}>상태 다시 확인</OnboardingButton>}
       {review.state === "reupload" && <OnboardingButton onClick={() => onReupload()}>다시 업로드하기</OnboardingButton>}
     </>}>{message}</ReferenceDialog>;
   }
