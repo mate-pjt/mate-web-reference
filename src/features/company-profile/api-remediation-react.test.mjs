@@ -415,7 +415,7 @@ test("서류함 목록과 상세·버전기록에 같은 한국 날짜를 연월
   assert.equal(formatCompanyDocumentDate(null), "미제공");
 });
 
-async function replacementActions(t, { failure = false, pending = false, failOnce = false } = {}) {
+async function replacementActions(t, { failure = false, pending = false, failOnce = false, unavailable = null } = {}) {
   const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
   const changed = [], replaced = [];
   let poll;
@@ -428,6 +428,8 @@ async function replacementActions(t, { failure = false, pending = false, failOnc
       return ok({ documentId: "d", versionId: "v" + (replaced.length + 1), upload: { url: "https://example.invalid/upload", method: "PUT" } });
     }
     if (init.method === "PUT" || path.endsWith("/upload-completions")) return ok({});
+    if (unavailable === "장기 조회 실패" && !pending) throw new Error("조회 실패");
+    if (unavailable === "판독 정보 없음" && !pending) return ok(replacementResult({ extractedFields: null }));
     if (failOnce && !pending) { failOnce = false; throw new Error("상태 조회 실패"); }
     const status = pending ? "OCR_PROCESSING" : failure ? "REUPLOAD_REQUIRED" : "VERIFIED";
     return ok(replacementResult({ versionId: "v" + (replaced.length + 1), status, current: status === "VERIFIED" }));
@@ -496,6 +498,24 @@ test("목록에서 대기 창을 닫은 뒤 조회가 실패하면 같은 판본
   assert.deepEqual(replaced, ["v1"]);
   assert.equal(button("다시 업로드").disabled, false);
 });
+
+for (const unavailable of ["판독 정보 없음", "장기 조회 실패"]) {
+  test("목록에서 판독 확인을 마치고 다시 교체할 수 있다 " + unavailable, async t => {
+    const { upload, changed, finishScan, replaced } = await replacementActions(t, { pending: true, unavailable });
+    await upload("대기.pdf");
+    await click(button("닫기"));
+    await finishScan();
+    await click(button("상태 다시 확인"));
+    assert.deepEqual(changed, []);
+    await click(button("닫기"));
+    assert.deepEqual(changed, [false]);
+    assert.doesNotMatch(document.body.textContent, /상태를 확인하지 못했어요/);
+    await click(button("다시 업로드"));
+    await click(button("다시 업로드하기"));
+    assert.ok(document.querySelector('input[type="file"]'));
+    assert.deepEqual(replaced, ["v1"]);
+  });
+}
 
 test("서류함 회사정보 미리보기에서 최초 등록은 실적 확인으로, 교체는 서류함으로 돌아간다", async t => {
   const { FigmaDocuments } = await vite.ssrLoadModule("/src/features/reference-preview/figma-documents.tsx");

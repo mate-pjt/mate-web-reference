@@ -92,6 +92,7 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
   if (dismissed) {
     if (review.state === "unavailable") return <>
       <span role="alert" className="self-center text-sm text-danger">상태를 확인하지 못했어요.</span>
+      <button className="h-9 rounded-lg border border-grayscale-200 bg-white px-4 text-base font-semibold text-grayscale-800" onClick={() => onFinish(false)}>닫기</button>
       <button className={actionClass} onClick={retry}>상태 다시 확인</button>
     </>;
     return <button className={actionClass} disabled>확인 중…</button>;
