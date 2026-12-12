@@ -382,6 +382,10 @@ test("기존 개업일이 있는 미인증 회사는 인증 안내와 개업일�
     new URL(url).pathname.endsWith("/companies/77") ? ok(profile) : fetchProfile(url, init));
   const root = await mounted(t, React.createElement(Controller));
   assert.match(document.body.textContent, /첨부하러가기/);
+  const banner = document.querySelector('a[href="/my/documents"][title]');
+  assert.match(banner.textContent, /사업자등록증을 첨부하여 인증받으면/);
+  assert.match(banner.title, /사업자등록증명서가 필요해요. 사업자등록증은 사용할 수 없어요/);
+  assert.equal(banner.getAttribute("aria-description"), banner.title);
   assert.match(document.body.textContent, /인증필요/);
   assert.match(document.body.textContent, /2009\.02/);
   await act(async () => root.render(React.createElement(Screen, { view: "edit", data: { ...data(), basic: profile } })));

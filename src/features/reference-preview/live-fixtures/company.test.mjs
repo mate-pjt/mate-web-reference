@@ -251,6 +251,17 @@ test("onboarding upload fixtures distinguish scanning, verification and confirma
       const proposal = await payload(await request(handler, `/api/v1/company-registration-proposals/${current.proposalId}`));
       assert.equal(proposal.companyName, current.extractedFields.companyName);
       assert.deepEqual(proposal.publicInformationComparison, { source: "NARA_COMPANY", companyNameDiffers: false, businessAddressDiffers: false });
+      assert.equal(current.verificationEvidence, false);
+      const registration = await payload(await request(handler, "/api/v1/company-registrations", "POST", {
+        proposalId: proposal.proposalId, revision: proposal.revision, documentId: session.documentId, versionId: session.versionId,
+        primaryIndustryCode: proposal.primaryIndustry.code, representative: true, preferredBidNoticeAmountRange: "ANY",
+      }));
+      assert.equal(registration.verificationStatus, "VERIFIED");
+      const registered = await payload(await request(handler, base));
+      assert.equal(registered.status, "VERIFIED");
+      assert.equal(registered.verificationEvidence, true);
+      assert.equal((await payload(await request(handler, base, "DELETE"))).verificationRevoked, true);
+      assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "UNVERIFIED");
     }
   }
 });
@@ -331,5 +342,23 @@ test("통합 검토와 인증 충돌 중에는 서류와 회사 인증이 그대
     assert.equal((await response.json()).code, code);
     assert.equal((await payload(await request(handler, path))).verificationEvidence, true);
     assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "VERIFIED");
+  }
+});
+
+test("인증 근거를 지운 후 미인증 회사의 주소만 저장하면 기존 개업일을 보존한다", async () => {
+  const handler = createCompanyFixtureHandler("document-detail");
+  const company = "/api/v1/companies/77";
+  const document = "/api/v1/company-documents/" + companyFixtureIds.documentId;
+  const initial = await payload(await request(handler, company));
+  assert.equal(initial.openingDate, "2009-02-03");
+  assert.equal((await payload(await request(handler, document, "DELETE"))).verificationRevoked, true);
+  const address = { ...initial.address, detailAddress: "새 사무실 201호" };
+  const saved = await payload(await request(handler, company + "/basic-information", "PUT", {
+    address, openingDate: null, industryCodes: [initial.primaryIndustry.code], primaryIndustryCode: initial.primaryIndustry.code,
+  }));
+  for (const profile of [saved, await payload(await request(handler, company))]) {
+    assert.equal(profile.verificationStatus, "UNVERIFIED");
+    assert.deepEqual(profile.address, address);
+    assert.equal(profile.openingDate, initial.openingDate);
   }
 });
