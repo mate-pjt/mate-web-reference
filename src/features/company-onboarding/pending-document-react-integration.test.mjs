@@ -342,6 +342,7 @@ async function renderBusiness(t, ...responses) {
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push({ path: new URL(url).pathname, method: init.method ?? "GET", headers: new Headers(init.headers), body: init.body });
     const response = await responses.shift();
+    if (response instanceof Response) return response;
     if (typeof response === "string") return Response.json({ isSuccess: false, code: response }, { status: 409 });
     if (typeof response === "number") return Response.json({ isSuccess: false }, { status: response });
     return Response.json({ isSuccess: true, data: response });
@@ -368,6 +369,21 @@ test("입력 중에는 조회하지 않고, 잘못된 번호는 서버 연결 �
   await enterNumber("3058178663");
   assert.match(document.body.textContent, /회사를 찾을 수 없어요/);
   assert.equal(calls[1].method, "POST");
+});
+
+test("11자리 이상 붙여넣은 번호를 임의로 잘라 조회하지 않고 수정한 10자리로 조회한다", async (t) => {
+  const { calls } = await renderBusiness(t, 404, connection);
+  await enterNumber("305-81-786631");
+  const input = document.querySelector("input");
+  assert.equal(input.value, "305-81-786631");
+  assert.equal(input.readOnly, false);
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  assert.match(document.body.textContent, /10자리만 입력/);
+  assert.equal(businessButton("다음").disabled, true);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET"]);
+  await enterNumber("305-81-78663");
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "POST"]);
+  assert.equal(businessButton("다음").disabled, false);
 });
 
 test("10자리 입력 시 한 번만 조회하고 일부 공개 정보가 없어도 다음을 눌러 회사 확인으로 이동한다", async (t) => {
@@ -399,7 +415,7 @@ test("10자리 입력 시 한 번만 조회하고 일부 공개 정보가 없어
 
 test("회사명이 없는 연결을 복원하고 지우기에 성공한 뒤에만 다시 입력한다", async (t) => {
   const missing = { ...connection, companyProfile: { ...connection.companyProfile, companyName: null } };
-  const { calls } = await renderBusiness(t, missing, missing, 500, missing, null, connection);
+  const { calls } = await renderBusiness(t, missing, 500, null, connection);
   assert.equal(document.querySelector("input").value, "305-81-78663");
   assert.match(document.body.textContent, /회사를 찾을 수 없어요/);
   assert.equal(businessButton("다음").disabled, true);
@@ -410,12 +426,12 @@ test("회사명이 없는 연결을 복원하고 지우기에 성공한 뒤에�
   assert.equal(document.querySelector("input").value, "");
   await enterNumber("3058178663");
   assert.equal(businessButton("다음").disabled, false);
-  assert.deepEqual(calls.map(({ method }) => method), ["GET", "GET", "DELETE", "GET", "DELETE", "POST"]);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "DELETE", "DELETE", "POST"]);
 });
 
 test("연결 생성 실패 후 같은 키로 재시도하고 다른 회사 응답은 표시하지 않는다", async (t) => {
   const mismatch = { ...connection, companyProfile: { ...connection.companyProfile, businessNumber: "1234567891" } };
-  const { calls } = await renderBusiness(t, 404, 500, mismatch, mismatch, null);
+  const { calls } = await renderBusiness(t, 404, 500, mismatch, null);
   await enterNumber("3058178663");
   await click("다시 시도");
   assert.ok(calls[1].headers.get("Idempotency-Key"));
@@ -434,12 +450,12 @@ test("나라장터 조회 자체가 실패하면 미등록으로 단정하지 �
     companyProfile: { ...connection.companyProfile, companyName: null },
     enrichmentRun: { ...connection.enrichmentRun, steps: [step] },
   };
-  const { calls } = await renderBusiness(t, failed, failed, null);
+  const { calls } = await renderBusiness(t, failed, null);
   assert.match(document.body.textContent, /나라장터에서 회사 정보를 불러오지 못했어요/);
   assert.doesNotMatch(document.body.textContent, /조회되지 않는 번호/);
   await click("조회 지우고 다시 입력");
   assert.equal(document.querySelector("input").value, "");
-  assert.deepEqual(calls.map(({ method }) => method), ["GET", "GET", "DELETE"]);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "DELETE"]);
 });
 
 function connectionWithStatus(status) {
@@ -462,12 +478,32 @@ for (const [code, message] of [
   });
 }
 
-test("다른 탭에서 연결한 번호는 복원 시 표시하고, 지우기 전에 연결이 바뀌면 삭제하지 않는다", async (t) => {
+test("삭제 경로가 없는 서버의 404 응답은 현재 연결을 확인하고 삭제 실패를 표시한다", async (t) => {
+  const { calls } = await renderBusiness(t, connection, new Response(null, { status: 404 }), connection);
+  await click("입력값 지우기");
+  assert.equal(document.querySelector("input").value, "305-81-78663");
+  assert.match(document.body.textContent, /정리하지 못했어요/);
+  assert.deepEqual(calls.map(({ method, path }) => [method, path]), [
+    ["GET", "/api/v1/account-business-connections/current"],
+    ["DELETE", `/api/v1/account-business-connections/${connection.connectionId}`],
+    ["GET", "/api/v1/account-business-connections/current"],
+  ]);
+});
+
+test("삭제 경로가 없어도 현재 연결이 없다고 확인한 경우 입력을 초기화한다", async (t) => {
+  const absent = Response.json({ isSuccess: false, code: "ACCOUNT_BUSINESS_CONNECTION_NOT_FOUND" }, { status: 404 });
+  const { calls } = await renderBusiness(t, connection, 404, absent);
+  await click("입력값 지우기");
+  assert.equal(document.querySelector("input").value, "");
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "DELETE", "GET"]);
+});
+
+test("다른 탭에서 연결이 바뀌면 삭제 충돌 후 새 번호를 보여 주고 직접 지울 때까지 기다린다", async (t) => {
   const other = {
     ...connection, connectionId: "other", businessNumber: "1234567891",
     companyProfile: { ...connection.companyProfile, businessNumber: "1234567891" },
   };
-  const { calls } = await renderBusiness(t, 404, "ACCOUNT_BUSINESS_CONNECTION_CONFLICT", other, connection, connection, null);
+  const { calls } = await renderBusiness(t, 404, "ACCOUNT_BUSINESS_CONNECTION_CONFLICT", other, "ACCOUNT_BUSINESS_CONNECTION_CONFLICT", connection, null);
   await enterNumber("3058178663");
   await click("다시 시도");
   assert.equal(document.querySelector("input").value, "123-45-67891");
@@ -475,22 +511,24 @@ test("다른 탭에서 연결한 번호는 복원 시 표시하고, 지우기 �
   assert.doesNotMatch(document.body.textContent, /파인엠이에스/);
   assert.equal(businessButton("다음").disabled, true);
   await click("입력값 지우기");
-  assert.deepEqual(calls.map(({ method }) => method), ["GET", "POST", "GET", "GET"]);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "POST", "GET", "DELETE", "GET"]);
+  assert.equal(calls[3].path, "/api/v1/account-business-connections/other");
   assert.equal(document.querySelector("input").value, "305-81-78663");
   await click("조회 지우고 다시 입력");
-  assert.deepEqual(calls.map(({ method }) => method), ["GET", "POST", "GET", "GET", "GET", "DELETE"]);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "POST", "GET", "DELETE", "GET", "DELETE"]);
+  assert.equal(calls[5].path, `/api/v1/account-business-connections/${connection.connectionId}`);
   assert.equal(document.querySelector("input").value, "");
 });
 
 test("연결 충돌 후 현재 상태를 복원하고, 취소된 조회는 직접 지워서 다시 입력한다", async (t) => {
   const cancelled = connectionWithStatus("CANCELLED");
-  const { calls } = await renderBusiness(t, 404, "ACCOUNT_BUSINESS_CONNECTION_CONFLICT", cancelled, cancelled, null);
+  const { calls } = await renderBusiness(t, 404, "ACCOUNT_BUSINESS_CONNECTION_CONFLICT", cancelled, null);
   await enterNumber("3058178663");
   await click("다시 시도");
   assert.match(document.body.textContent, /조회가 취소됐어요/);
   assert.equal(businessButton("다음").disabled, true);
   await click("조회 지우고 다시 입력");
-  assert.deepEqual(calls.map(({ method }) => method), ["GET", "POST", "GET", "GET", "DELETE"]);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "POST", "GET", "DELETE"]);
   assert.equal(document.querySelector("input").value, "");
 });
 
@@ -510,12 +548,12 @@ test("진행 중 연결을 복원하고 지운 뒤 늦게 온 조회 결과를 �
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const late = Promise.withResolvers();
   const running = connectionWithStatus("RUNNING");
-  const { calls } = await renderBusiness(t, running, late.promise, running, null);
+  const { calls } = await renderBusiness(t, running, late.promise, null);
   assert.equal(businessButton("다음").disabled, true);
   await act(async () => t.mock.timers.tick(1_000));
   await click("입력값 지우기");
   await act(async () => late.resolve(connection));
-  assert.deepEqual(calls.map(({ method }) => method), ["GET", "GET", "GET", "DELETE"]);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "GET", "DELETE"]);
   assert.equal(document.querySelector("input").value, "");
   assert.doesNotMatch(document.body.textContent, /파인엠이에스/);
 });

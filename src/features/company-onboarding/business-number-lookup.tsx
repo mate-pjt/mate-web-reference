@@ -39,6 +39,7 @@ export function BusinessNumberLookup({
   const value = formatNumber(digits);
   const company = state === "found" ? profile : null;
   const missing = state === "missing";
+  const tooLong = digits.length > 10;
   const readOnly = busy || !!profile || (state !== "input" && !missing);
 
   function clearNumber() {
@@ -50,7 +51,7 @@ export function BusinessNumberLookup({
     if (readOnly) return;
     const input = event.currentTarget;
     const offset = input.selectionStart ?? input.value.length;
-    let next = input.value.replace(/\D/g, "").slice(0, 10);
+    let next = input.value.replace(/\D/g, "");
     let before = input.value.slice(0, offset).replace(/\D/g, "").length;
 
     // 자동으로 붙인 하이픈만 지우면 삭제 방향에 있는 숫자를 함께 지운다.
@@ -71,12 +72,15 @@ export function BusinessNumberLookup({
 
   return (
     <div data-business-number-lookup={digits ? "filled" : "empty"} className="flex flex-col">
+      <h1 data-onboarding-step-title className="mb-6 whitespace-pre-line font-bold text-[#343a40] [[data-company-entry=my]_&]:mt-2">
+        {"우리 회사를\n사업자등록번호로 조회해 볼까요?"}
+      </h1>
       <div className="min-h-[402px] pb-6 [[data-company-entry=my]_&]:min-h-[529px]">
         <TextInput
           id={inputId}
           aria-label="사업자등록번호"
           aria-describedby={hintId}
-          aria-invalid={missing}
+          aria-invalid={missing || tooLong}
           autoComplete="off"
           className="flex! w-full! [&_input]:leading-[22px]"
           fieldClassName="px-[11px]!"
@@ -99,7 +103,8 @@ export function BusinessNumberLookup({
           )}
         />
         <p id={hintId} role="status" className="mt-2 pl-2 text-sm font-semibold leading-5 text-grayscale-600">
-          {missing ? <span className="font-medium text-[#e65555]">조회되지 않는 번호예요.</span>
+          {tooLong ? <span className="font-medium text-[#e65555]">사업자등록번호는 숫자 10자리만 입력해 주세요.</span>
+            : missing ? <span className="font-medium text-[#e65555]">조회되지 않는 번호예요.</span>
             : !digits ? "숫자 10자리를 입력하면 바로 찾아 드려요."
             : digits.length < 10 ? <><span className="mr-1 text-primary-400">{digits.length}/10</span>자리를 입력했어요.</>
             : <span className="text-primary-400">모두 입력했어요.</span>}

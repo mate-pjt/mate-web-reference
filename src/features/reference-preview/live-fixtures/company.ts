@@ -159,6 +159,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     } };
   }
   refreshMergeActions();
+  let connectionSequence = 0;
   let connection: AccountBusinessConnectionResponse | null = scenario === "onboarding-number-result" ? createConnection() : null;
   let invitationAccepted = false;
   const searchCompany = { companyId: 77, companyName: basic.companyName, businessNumber: basic.businessNumber, baseAddress: basic.address!.baseAddress, verificationStatus: "VERIFIED" as const };
@@ -170,7 +171,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
   } : null;
   const uploadSessions = new Map<string, { documentId: string; versionId: string; versionNumber: number; status: string; upload: { method: string; url: string; headers: Record<string, string>; expiresAt: string }; sessionExpiresAt: string }>();
   function createConnection(businessNumber = basic.businessNumber): AccountBusinessConnectionResponse {
-    return { connectionId: "connection-preview", businessNumber, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
+    return { connectionId: `connection-preview-${++connectionSequence}`, businessNumber, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
   }
   return async (url, init) => {
     const path = url.pathname, method = init.method?.toUpperCase() ?? "GET", input = body(init);
@@ -339,8 +340,14 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       mergeCase = { ...mergeCase, revision: mergeCase.revision + 1 }; refreshMergeActions(); return ok(mergeCase);
     }
     if (path === "/api/v1/account-business-connections/current") {
-      if (method === "GET") return connection ? ok(connection) : failure("NOT_FOUND", 404);
+      if (method === "GET") return connection ? ok(connection) : failure("ACCOUNT_BUSINESS_CONNECTION_NOT_FOUND", 404);
       if (method === "DELETE") { connection = null; return ok(null); }
+    }
+    const deletion = path.match(/^\/api\/v1\/account-business-connections\/([^/]+)$/);
+    if (method === "DELETE" && deletion) {
+      if (connection && connection.connectionId !== deletion[1]) return failure("ACCOUNT_BUSINESS_CONNECTION_CONFLICT");
+      connection = null;
+      return ok(null);
     }
     if (path === "/api/v1/account-business-connections" && method === "POST") { connection = createConnection(String(input.businessNumber)); return ok(connection); }
     if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });

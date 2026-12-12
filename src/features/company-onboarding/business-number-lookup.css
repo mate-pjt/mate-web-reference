@@ -1,4 +1,3 @@
-section:has([data-business-number-lookup]) > header h1,
 [data-company-entry="signup"]:has([data-business-number-lookup], [data-business-number-confirm]) > header span,
 header:has(+ * [data-company-entry="my"] :is([data-business-number-lookup], [data-business-number-confirm])) a:has(img[alt="Mate"]) span {
   color: #343a40;
@@ -12,10 +11,6 @@ header:has(+ * [data-company-entry="my"] :is([data-business-number-lookup], [dat
 [data-company-entry="my"]:has([data-business-number-lookup]) {
   align-items: flex-start;
   padding-top: 142px;
-}
-
-[data-company-entry="my"] section:has([data-business-number-lookup]) > header {
-  margin-top: 32px;
 }
 
 [data-company-entry="signup"] section:has([data-business-number-lookup], [data-business-number-confirm]) {

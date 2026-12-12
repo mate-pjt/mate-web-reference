@@ -52,6 +52,8 @@ export function CompanyInformationConfirmation({
   readonly registrationStep?: boolean;
   readonly hideActions?: boolean;
 }) {
+  const showIndustry = showEnrichmentFields && (!fromBusinessNumber || Boolean(company.primaryIndustryName?.trim()));
+  const telephone = showEnrichmentFields ? <Information label="전화번호" value={company.telephoneNumber} /> : null;
   return (
     <div>
       <div className="rounded-2xl bg-grayscale-50 p-6" title={registrationStep ? [basicInformationSourceLabel, description].filter(Boolean).join(" · ") : undefined}>
@@ -65,11 +67,13 @@ export function CompanyInformationConfirmation({
         <dl className="mt-4 grid grid-cols-2 gap-x-[47px] gap-y-4">
           <Information label="대표자명" value={company.representativeName} />
           <Information label="사업자등록번호" value={formatBusinessNumber(company.businessNumber)} />
-          {showEnrichmentFields && !fromBusinessNumber ? <Information label="주력업종" value={company.primaryIndustryName} /> : null}
+          {showIndustry ? <Information label="주력업종" value={company.primaryIndustryName} /> : null}
           <Information label="주소" value={company.address} />
-          {fromBusinessNumber ? <Information label="개업일" value={company.openingDate?.trim() || "-"} /> : null}
-          {showEnrichmentFields ? <Information label="전화번호" value={company.telephoneNumber} /> : null}
-          {!fromBusinessNumber ? <Information label="설립일" value={company.openingDate?.match(/^\d{4}-\d{2}/) ? `${company.openingDate.slice(0, 4)}년 ${Number(company.openingDate.slice(5, 7))}월 설립` : company.openingDate} /> : null}
+          {showIndustry ? telephone : null}
+          {fromBusinessNumber
+            ? <Information label="개업일" value={company.openingDate?.trim() || "-"} />
+            : <Information label="설립일" value={company.openingDate?.match(/^\d{4}-\d{2}/) ? `${company.openingDate.slice(0, 4)}년 ${Number(company.openingDate.slice(5, 7))}월 설립` : company.openingDate} />}
+          {!showIndustry ? telephone : null}
           {company.issueDate !== undefined ? (
             <Information label="증명 발급일" value={company.issueDate} />
           ) : null}

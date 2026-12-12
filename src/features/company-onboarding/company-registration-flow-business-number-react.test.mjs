@@ -106,7 +106,7 @@ after(async () => {
   dom?.window.close();
 });
 
-test("번호 조회 확인 화면은 개업일이 없을 때만 하이픈을 표시하고 공개 정보로 이어진다", async () => {
+test("번호 조회 확인 화면은 조회된 주력업종을 표시하고 개업일이 없을 때만 하이픈을 표시한다", async () => {
   const root = createRoot(document.getElementById("root"));
   let restarted = false;
   const profile = {
@@ -120,6 +120,12 @@ test("번호 조회 확인 화면은 개업일이 없을 때만 하이픈을 표
   try {
     await act(async () => root.render(React.createElement(RegistrationFlow, props)));
     assert.equal(document.querySelector("h2").textContent, "기존 메이트회사가 맞나요?");
+    assert.deepEqual([...document.querySelectorAll("dl > div")].map(row => row.textContent), [
+      "대표자명김용찬", "사업자등록번호222-22-22222", "주력업종기존 업종", "주소대전광역시 대덕구", "전화번호042-475-7731", "개업일-",
+    ]);
+    await act(async () => root.render(React.createElement(RegistrationFlow, {
+      ...props, profile: { ...profile, primaryIndustry: null },
+    })));
     assert.deepEqual([...document.querySelectorAll("dl > div")].map(row => row.textContent), [
       "대표자명김용찬", "사업자등록번호222-22-22222", "주소대전광역시 대덕구", "개업일-", "전화번호042-475-7731",
     ]);

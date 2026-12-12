@@ -11,7 +11,7 @@ import type {
 import { resolveBusinessNumberRegistrationView } from "@/data/company-onboarding/business-number-registration-state";
 import {
   CompanyOnboardingApiError,
-  clearCurrentAccountBusinessConnection,
+  clearAccountBusinessConnection,
   createAccountBusinessConnection,
   getCurrentAccountBusinessConnection,
   registerUnverifiedCompany,
@@ -168,7 +168,7 @@ export function BusinessNumberRegistrationClient({
 
   function changeNumber(next: string) {
     if (mutating.current || connection || next === digits) return;
-    if (next.length < 10) {
+    if (next.length !== 10) {
       setLookup({ state: "input", digits: next });
     } else if (getBusinessNumberValidationError(next)) {
       setLookup({ state: "missing", digits: next });
@@ -183,17 +183,28 @@ export function BusinessNumberRegistrationClient({
       mutating.current = true;
       setBusy(true);
       try {
-        // 삭제 API는 연결 ID를 받지 않으므로 다른 탭에서 바꾼 연결이면 먼저 새 번호를 보여 준다.
-        const current = await getCurrentAccountBusinessConnection(accessToken);
-        if (current.connectionId !== connection.connectionId || normalizeBusinessNumber(current.businessNumber) !== digits) {
-          setLookup(changedConnection(current));
+        await clearAccountBusinessConnection(accessToken, connection.connectionId);
+      } catch (caught) {
+        const failure: Lookup = { state: "error", digits, connection, error: "기존 사업자번호 조회를 정리하지 못했어요. 잠시 후 다시 삭제해 주세요." };
+        const { status, code } = caught instanceof CompanyOnboardingApiError ? caught : {};
+        const conflict = status === 409 && code === "ACCOUNT_BUSINESS_CONNECTION_CONFLICT";
+        if (status !== 404 && !conflict) {
+          setLookup(failure);
           return;
         }
-        await clearCurrentAccountBusinessConnection(accessToken);
-      } catch (caught) {
-        if (!(caught instanceof CompanyOnboardingApiError && caught.status === 404)) {
-          setLookup({ state: "error", digits, connection, error: "기존 사업자번호 조회를 정리하지 못했어요. 잠시 후 다시 삭제해 주세요." });
+        // 충돌했거나 삭제 경로가 없는 경우 현재 연결만 확인한다. 변경된 연결은 자동으로 지우지 않는다.
+        try {
+          const current = await getCurrentAccountBusinessConnection(accessToken);
+          const changed = current.connectionId !== connection.connectionId || normalizeBusinessNumber(current.businessNumber) !== digits;
+          setLookup(changed ? changedConnection(current) : failure);
           return;
+        } catch (readError) {
+          const absent = readError instanceof CompanyOnboardingApiError && readError.status === 404
+            && readError.code === "ACCOUNT_BUSINESS_CONNECTION_NOT_FOUND";
+          if (!absent) {
+            setLookup({ ...failure, error: "현재 연결 상태를 확인하지 못했어요.", retry: "current" });
+            return;
+          }
         }
       } finally {
         mutating.current = false;
