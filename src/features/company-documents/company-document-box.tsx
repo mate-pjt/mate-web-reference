@@ -49,6 +49,11 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
     };
   }, [accessToken, companyId, page, reloadKey]);
 
+  function reload() {
+    setStatus("loading");
+    setReloadKey(current => current + 1);
+  }
+
   return (
     <div className="w-full rounded-[20px] bg-white p-6">
       {deleted && <FigmaToast>서류가 삭제되었어요!</FigmaToast>}
@@ -61,13 +66,7 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       ) : null}
       {status === "error" ? (
         <StatePanel label="회사 서류를 불러오지 못했어요.">
-          <Button
-            onClick={() => {
-              setStatus("loading");
-              setReloadKey((current) => current + 1);
-            }}
-            size="sm"
-          >다시 불러오기</Button>
+          <Button onClick={reload} size="sm">다시 불러오기</Button>
         </StatePanel>
       ) : null}
       {status === "ready" && result?.content.length === 0 ? (
@@ -75,7 +74,7 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       ) : null}
       {status === "ready" && result && result.content.length > 0 ? (
         <section aria-label="회사 서류 목록">
-          <DocumentGallery documents={result.content} onChanged={verified => { setUploaded(verified); setReloadKey(current => current + 1); }} />
+          <DocumentGallery documents={result.content} onChanged={verified => { setUploaded(verified); reload(); }} />
           {result.totalPages > 1 ? (
             <div className="mt-8 flex justify-center">
               <Pagination

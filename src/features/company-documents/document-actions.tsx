@@ -14,7 +14,7 @@ type Action = "replace" | "delete" | null
   | { step: "upload"; current: string; reviewed?: boolean }
   | { step: "review"; current: string; candidate: string; dismissed?: boolean };
 
-export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, replaceOnly = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; replaceOnly?: boolean; onChanged: (verified: boolean) => void }) {
+export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, replaceOnly = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; replaceOnly?: boolean; onChanged: (verified: boolean) => void | Promise<void> }) {
   const router = useRouter();
   const { accessToken } = useCompanyTeamSession();
   const [modal, setModal] = useState<Action>(initialReplace ? "replace" : null);
@@ -25,9 +25,14 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
   const uploadLock = useRef(false);
   const active = modal && typeof modal === "object" ? modal : null;
 
-  function finish(verified: boolean) {
+  async function finish(verified: boolean) {
     setModal(null);
-    onChanged(verified);
+    setBusy(true);
+    try {
+      await onChanged(verified);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function replace(file: File) {

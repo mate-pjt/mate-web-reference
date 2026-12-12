@@ -415,6 +415,65 @@ test("서류함 목록과 상세·버전기록에 같은 한국 날짜를 연월
   assert.equal(formatCompanyDocumentDate(null), "미제공");
 });
 
+async function uploadReplacement(name) {
+  const input = document.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { value: [new File(["자료"], name, { type: "application/pdf" })] });
+  await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+  await click(button("업로드하기"));
+  for (let i = 0; i < 50 && document.querySelector('input[type="file"]'); i++) await settle();
+}
+
+for (const surface of ["목록", "상세"]) {
+  test(surface + "에서 닫은 뒤 판본을 다시 읽는 동안 교체를 막고 최신 판본으로 요청한다", async t => {
+    const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+    const list = surface === "목록";
+    const replaced = [];
+    let poll, refresh;
+    t.mock.method(window, "setTimeout", callback => { poll = callback; return 1; });
+    t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/companies/77")) return ok(basic());
+      if (path.endsWith("/versions") && init.method === "POST") {
+        replaced.push(JSON.parse(init.body).replacesVersionId);
+        return ok({ documentId:"d", versionId:"v" + (replaced.length + 1), upload:{ url:"https://example.invalid/upload", method:"PUT" } });
+      }
+      if (path.endsWith("/access-tickets")) return ok({ url:"https://objects.test/preview" });
+      if (init.method === "PUT" || path.endsWith("/upload-completions")) return ok({});
+      const current = replacementResult({ versionId:"v" + (replaced.length + 1), documentType:"BUSINESS_REGISTRATION", extractedFields:null });
+      if (path.endsWith("/documents") || path.endsWith("/versions")) {
+        const page = list ? { content:[current], totalPages:1 } : [current];
+        if (!replaced.length) return ok(page);
+        return new Promise(resolve => { refresh = success => resolve(success ? ok(page) : Response.json({}, {status:503})); });
+      }
+      if (list && !poll) return ok(replacementResult({status:"OCR_PROCESSING", current:false}));
+      return ok(current);
+    });
+    await mounted(t, list ? React.createElement(CompanyDocumentBox) : React.createElement(Detail, { documentId:"d" }));
+    await click(button("다시 업로드"));
+    await click(button("다시 업로드하기"));
+    await uploadReplacement("첫교체.pdf");
+    if (list) {
+      await click(button("닫기"));
+      await act(async () => poll());
+      assert.match(document.body.textContent, /상태를 확인하지 못했어요/);
+    }
+    await click(button("닫기"));
+    const canReplace = () => [...document.querySelectorAll("button:enabled, a")].some(el => el.textContent === "다시 업로드");
+    assert.equal(typeof refresh, "function");
+    assert.equal(canReplace(), false);
+    if (list) {
+      await act(async () => refresh(false));
+      await click(button("다시 불러오기"));
+      assert.equal(canReplace(), false);
+    }
+    await act(async () => refresh(true));
+    await click(button("다시 업로드"));
+    await click(button("다시 업로드하기"));
+    await uploadReplacement("두번째교체.pdf");
+    assert.deepEqual(replaced, ["v1", "v2"]);
+  });
+}
+
 async function replacementActions(t, { failure = false, pending = false, failOnce = false, unavailable = null } = {}) {
   const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
   const changed = [], replaced = [];
@@ -439,14 +498,7 @@ async function replacementActions(t, { failure = false, pending = false, failOnc
   }));
   await click(button("다시 업로드"));
   await click(button("다시 업로드하기"));
-  async function upload(name) {
-    const input = document.querySelector('input[type="file"]');
-    Object.defineProperty(input, "files", { value: [new File(["자료"], name, { type: "application/pdf" })] });
-    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
-    await click(button("업로드하기"));
-    for (let i = 0; i < 50 && document.querySelector('input[type="file"]'); i++) await settle();
-  }
-  return { upload, changed, replaced, finishScan: async () => {
+  return { upload: uploadReplacement, changed, replaced, finishScan: async () => {
     pending = false;
     await act(async () => poll());
   } };
