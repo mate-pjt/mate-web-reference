@@ -258,6 +258,47 @@ for (const result of ["REJECTED", "APPROVED", "CANCELED"]) test(`마이페이지
   }
 });
 
+for (const [result, next] of [
+  ["다른 대기 신청", { requestId: 102 }],
+  ["거절", { status: "REJECTED" }],
+  ["승인", { status: "APPROVED" }],
+  ["취소", { status: "CANCELED" }],
+  ["신청 없음", null],
+]) test(`취소 중 인증이 갱신돼도 같은 대기 신청에만 취소 오류를 표시한다 (${result})`, async () => {
+  resetDom();
+  dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
+  const originalFetch = globalThis.fetch;
+  const root = createRoot(document.getElementById("root"));
+  const render = accessToken => act(async () => root.render(React.createElement(ApplicationClient, { accessToken })));
+  let finishDeletion;
+  let request = pendingRequest();
+  let lookups = 0;
+  globalThis.fetch = async (url, init) => {
+    if (init.method === "DELETE") return new Promise(resolve => { finishDeletion = resolve; });
+    if (url.endsWith("/me")) {
+      lookups += 1;
+      return request ? success(request) : failure(404, "CR001");
+    }
+    return success({ accountName: "신청자", googleVerifiedEmail: "test@example.com", company: COMPANY, positions: [], availability: "PENDING_REQUEST_EXISTS" });
+  };
+  try {
+    await render("mate-token");
+    await click(button("소속 신청 취소하기"));
+    await render("renewed");
+    assert.equal(lookups, 1);
+    await act(async () => finishDeletion(failure(500, "SERVER_ERROR")));
+    assert.equal(lookups, 2);
+    assert.match(document.body.textContent, /검토 중/);
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, "SERVER_ERROR");
+
+    request = next && { ...request, ...next };
+    await render("renewed-again");
+    assert.equal(document.querySelector('[role="alert"]'), null);
+    if (!request || request.status === "CANCELED") assert.ok(document.querySelector("input"));
+    else assert.ok(document.querySelector('[data-membership-screen="status"]'));
+  } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
+});
+
 for (const [availability, message] of [
   ["ACTIVE_MEMBERSHIP_EXISTS", "이미 소속된 회사가 있어"],
   ["PENDING_INVITATION_EXISTS", "이 회사에서 보낸 초대가 있어요. 초대 이메일을 확인해 주세요."],

@@ -67,8 +67,10 @@ export function CompanyMembershipApplicationClient({
   const actionRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pendingRequestId = screen.step === "status" && screen.request.status === "PENDING"
+    ? screen.request.requestId : null;
   const restoring = screen.step === "loading" ||
-    (screen.step === "status" && screen.request.status === "PENDING" && screen.accessToken !== accessToken && !busy);
+    (screen.step === "status" && pendingRequestId !== null && screen.accessToken !== accessToken && !busy);
 
   useEffect(() => {
     if (!restoring) return;
@@ -77,7 +79,7 @@ export function CompanyMembershipApplicationClient({
       try {
         const request = await getMyCompanyMembershipRequest(accessToken);
         if (!active) return;
-        setError(null);
+        if (request.status !== "PENDING" || request.requestId !== pendingRequestId) setError(null);
         if (request.status === "CANCELED") {
           setScreen({ step: "search", selection: null });
           return;
@@ -87,6 +89,7 @@ export function CompanyMembershipApplicationClient({
         if (active) setScreen({ step: "status", accessToken, request, account });
       } catch (caught) {
         if (!active) return;
+        setError(null);
         setScreen(caught instanceof CompanyMembershipApiError && caught.status === 404
           ? { step: "search", selection: null }
           : { step: "error" });
@@ -94,7 +97,7 @@ export function CompanyMembershipApplicationClient({
     }
     void restore();
     return () => { active = false; };
-  }, [accessToken, restoring]);
+  }, [accessToken, pendingRequestId, restoring]);
 
   const runSearch = useCallback(async (query: string, page: number) => {
     const sequence = ++searchSequenceRef.current;
