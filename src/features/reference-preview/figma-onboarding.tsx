@@ -31,6 +31,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [manual, setManual] = useState(initial.step === "manual");
   const preset = previewOptions(frameId);
   const [options, setOptions] = useState(preset.draft);
+  const [optionsStep, setOptionsStep] = useState(preset.step);
   const [number, setNumber] = useState(initial.numberFilled || initial.numberResult ? initial.numberError ? "305-81-786" : "305-81-78663" : "");
   const [numberResult, setNumberResult] = useState(initial.numberResult);
   const [numberError, setNumberError] = useState(initial.numberError);
@@ -96,8 +97,9 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     return <div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} data-company-entry={signup ? "signup" : "my"}
       className={signup ? "figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center p-4" : "mx-auto w-full max-w-[594px] px-4 pt-[142px] sm:px-0"}>
       <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6" : ""}>
-        <CompanyRegistrationOptions draft={options} onDraftChange={setOptions} initialStep={preset.step}
-          fromBusinessNumber={preset.fromBusinessNumber || !!number} onBack={back} onSubmit={finish} submitting={false} />
+        <CompanyRegistrationOptions draft={options} onDraftChange={setOptions} initialStep={optionsStep}
+          fromBusinessNumber={preset.fromBusinessNumber || !!number}
+          onBack={current => { setOptionsStep(current); back(); }} onSubmit={finish} submitting={false} />
       </section>
     </div>;
   }

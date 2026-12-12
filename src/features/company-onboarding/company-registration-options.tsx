@@ -27,7 +27,7 @@ export function CompanyRegistrationOptions({
   readonly onDraftChange: (draft: CompanyRegistrationOptionsDraft) => void;
   readonly browseHref?: string;
   readonly error?: string | null;
-  readonly onBack: () => void;
+  readonly onBack: (role: RoleStep) => void;
   readonly onSubmit: (selection: CompanyRegistrationSelection) => void;
   readonly submitting: boolean;
   readonly fromBusinessNumber?: boolean;
@@ -75,7 +75,7 @@ export function CompanyRegistrationOptions({
       : "직급으로"}<br />일하고 있나요?</>;
 
   return <div data-registration-options={amount ? "amount" : representative === false ? "team" : "role"}>
-    <CompanyRegistrationStep disabled={submitting} title={title} onBack={amount ? () => setAmount(false) : onBack} actions={
+    <CompanyRegistrationStep disabled={submitting} title={title} onBack={amount ? () => setAmount(false) : () => onBack(role)} actions={
       <Button className="h-16 w-full" size="lg" disabled={submitting || (amount ? !selection : !canContinue)}
         title="첫 구성원은 선택한 직급과 관계없이 관리자 권한으로 등록됩니다." onClick={next}>
         {!amount ? "다음" : submitting ? "등록 중..." : fromBusinessNumber

@@ -907,3 +907,39 @@ test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유�
   await click("다음");
   assert.equal(document.querySelector("textarea").value, "");
 });
+
+test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 직급을 구분하고 복귀할 때 현재 입력 방식을 유지한다", async t => {
+  resetBrowser();
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  t.mock.method(window, "scrollTo", () => {});
+  window.HTMLElement.prototype.scrollTo = () => {};
+  t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
+  const render = frameId => act(async () => root.render(React.createElement(PreviewProvider, { key: frameId },
+    React.createElement(FigmaOnboarding, { frameId }))));
+  const name = () => document.querySelector('input[aria-label="직급"]')?.value;
+  for (const id of ["3162:51950", "3140:123469", "3141:55492", "3140:123674", "3141:55594"]) {
+    const cleared = ["3140:123674", "3141:55594"].includes(id);
+    await render(id);
+    assert.equal(businessButton("팀원이에요").getAttribute("aria-pressed"), "true");
+    assert.equal(name(), cleared ? "" : "사원");
+    assert.equal(businessButton("다음").disabled, cleared);
+  }
+  await render("4051:79096");
+  await click("직접 입력");
+  for (const title of ["매니저", "사원", ""]) {
+    await enterNumber(title);
+    await click("뒤로가기");
+    await click("다음");
+    assert.equal(name(), title);
+    assert.equal(businessButton("직접 입력").getAttribute("aria-pressed"), "true");
+    assert.equal(businessButton("다음").disabled, !title);
+  }
+  await click("과장");
+  await click("뒤로가기");
+  await click("다음");
+  assert.equal(name(), undefined);
+  assert.equal(businessButton("과장").getAttribute("aria-pressed"), "true");
+});
