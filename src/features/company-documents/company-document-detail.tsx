@@ -5,6 +5,7 @@ import { FilePreview } from "@/components/ui/file-preview";
 import { ResetIcon } from "@/components/icons";
 import { retryCompanyDocumentOcr, retryBusinessRegistrationVerification } from "@/data/company-onboarding/client";
 import { ActionButton } from "@/components/ui/reference-controls";
+import { DocumentHistory, registrationActivity } from "./document-history";
 import { DocumentActions } from "./document-actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -144,17 +145,17 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   }
   if (!document) return <StatePanel label="문서를 찾을 수 없어요." />;
 
-  return <div className="w-full">
-    {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
-    <section className="rounded-[20px] bg-white p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-[14px] break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={verified => { setUploaded(verified); return load(); }} /></div>
+  return <div className="w-full text-grayscale-900 [--grayscale-900:#343a40] [--grayscale-800:#495057]">
+    {uploaded && <FigmaToast className="-ml-[0.5px] bg-[#212529]!">서류가 업데이트되었어요!</FigmaToast>}
+    <section className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-4 break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={verified => { setUploaded(verified); return load(); }} /></div>
       <dl className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["업로드일", formatCompanyDocumentDate(document.uploadedAt)], ["최종수정", formatCompanyDocumentDate(document.modifiedAt ?? document.updatedAt)], ["파일크기", formatCompanyDocumentSize(document.sizeBytes)], ["업로드한 사람", document.uploaderDisplayName ?? "알 수 없음"]].map(([label, value]) => <div key={label} className="rounded-xl bg-grayscale-50 p-4"><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-5 text-base font-semibold leading-[22px]">{value}</dd></div>)}</dl>
     </section>
     {previewError && <p aria-live="polite" className="mt-4 rounded-lg bg-danger-surface px-4 py-3 text-sm text-danger">{previewError}</p>}
     <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,720fr)_minmax(280px,364fr)]">
-      <section className="min-h-[944px] min-w-0 rounded-[20px] bg-white p-6">{previewUrl ? <FilePreview title="회사 서류 미리보기" url={previewUrl} className="h-[773px]" variant="company-document" /> : <><h2 className="flex h-9 items-center text-lg font-bold leading-[25px]">미리보기</h2><div className="mt-6 flex h-[773px] items-center justify-center rounded-2xl bg-grayscale-50 p-8 text-center text-sm text-grayscale-500">{previewError ? "다운로드하여 서류를 확인하거나 상태 새로고침으로 다시 시도해 주세요." : "서류 미리보기를 준비하고 있어요."}</div></>}</section>
+      <section className="min-h-[944px] min-w-0 rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{previewUrl ? <FilePreview title="회사 서류 미리보기" url={previewUrl} className="h-[773px]" variant="company-document" /> : <><h2 className="flex h-9 items-center text-lg font-bold leading-[25px]">미리보기</h2><div className="mt-6 flex h-[773px] items-center justify-center rounded-2xl bg-grayscale-50 p-8 text-center text-sm text-grayscale-500">{previewError ? "다운로드하여 서류를 확인하거나 상태 새로고침으로 다시 시도해 주세요." : "서류 미리보기를 준비하고 있어요."}</div></>}</section>
       <aside className="space-y-4">
-        <section className="rounded-[20px] bg-white p-6">
+        <section className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
           <div className="mb-6 flex items-center justify-between gap-3">
             <h2 className="text-lg font-bold leading-[25px]">서류정보</h2>
             {document.status !== "VERIFIED" && <button type="button" aria-label="상태 새로고침" title="상태 새로고침" disabled={retrying} onClick={() => void load()} className="flex size-6 items-center justify-center rounded text-grayscale-500 hover:bg-grayscale-50 hover:text-primary-400 disabled:opacity-40">
@@ -168,8 +169,17 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
             {processingError && <p role="alert">{processingError}</p>}
           </div>}
         </section>
-        <section className="min-h-[324px] rounded-[20px] bg-white p-6"><h2 className="mb-6 text-lg font-bold leading-[25px]">버전기록</h2>{versions.length ? <ol className="space-y-4">{versions.map(version => <li key={version.versionId} className="relative pl-[22px] before:absolute before:left-1 before:top-2 before:size-1.5 before:rounded-full before:bg-primary-400"><button type="button" disabled={openingVersionId !== null} onClick={() => void openOriginal(version.versionId)} title={`${version.filename} · ${version.uploaderDisplayName ?? "업로더 미제공"}`} className="text-left text-base font-semibold leading-[22px] text-grayscale-900">v{version.versionNumber} {version.current ? "(현재)" : `· ${companyDocumentStatusLabel(version.status)}`}</button><p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">{formatCompanyDocumentDate(version.modifiedAt)}</p></li>)}</ol> : <p className="text-sm text-grayscale-500">표시할 버전 이력이 없어요.</p>}</section>
-        <section className="min-h-[321px] rounded-[20px] bg-white p-6"><h2 className="mb-6 text-lg font-bold leading-[25px]">최근활동</h2><p className="text-sm text-grayscale-500">최근활동 기록은 아직 제공되지 않아요.</p></section>
+        <DocumentHistory key={documentId}
+          versions={versions.map(version => ({
+            id: version.versionId,
+            label: `v${version.versionNumber} ${version.current ? "(현재)" : "· " + companyDocumentStatusLabel(version.status)}`,
+            title: `${version.filename} · ${version.uploaderDisplayName ?? "업로더 미제공"}`,
+            date: formatCompanyDocumentDate(version.modifiedAt),
+          }))}
+          registration={registrationActivity(document.current ? document.uploadedAt : versions.find(v => v.current)?.uploadedAt ?? null)}
+          opening={openingVersionId !== null}
+          onOpen={openOriginal}
+        />
       </aside>
     </div>
   </div>;

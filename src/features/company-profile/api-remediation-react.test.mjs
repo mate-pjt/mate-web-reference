@@ -632,6 +632,84 @@ test("서류함 회사정보 미리보기에서 최초 등록은 실적 확인�
   assert.doesNotMatch(document.body.textContent, /서류가 업데이트/);
   await act(async () => root.render(scene("3135:82974")));
   await click(button("다음"));
-  assert.match(document.body.textContent, /서류가 업데이트/);
+  assert.match(document.body.textContent, /서류가 업데이트되었어요!/);
   assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("서류 등록 시각과 버전 목록으로 이력을 표시하고 다른 판본의 원본을 연다", async t => {
+  const versions = [4, 3, 2, 1].map(n => ({
+    versionId: "v" + n, versionNumber: n, current: n === 4, filename: "문서" + n + ".pdf",
+    uploadedAt: "2024-03-1" + n + "T15:00:00Z", modifiedAt: "2024-03-1" + n + "T15:10:00Z",
+    status: n === 4 ? "VERIFIED" : "REPLACED",
+  }));
+  const tickets = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/versions")) return ok(versions);
+    if (path.endsWith("/access-tickets")) {
+      tickets.push(path);
+      return ok({ url: "https://objects.test" + path });
+    }
+    return ok({ ...versions[0], documentId: "d" });
+  });
+  await mounted(t, React.createElement(Detail, { documentId: "d" }));
+  assert.match(document.body.textContent, /서류가 등록되었습니다\./);
+  assert.equal(document.querySelector("aside time").dateTime, versions[0].uploadedAt);
+  assert.match(document.body.textContent, /v4 \(현재\)/);
+  assert.doesNotMatch(document.body.textContent, /v1 · 교체됨/);
+  await click(button("전체 기록 보기"));
+  await click(button("v1 · 교체됨"));
+  assert.deepEqual(tickets, ["v4", "v1"].map(id => "/api/v1/company-documents/d/versions/" + id + "/access-tickets"));
+  assert.match(document.querySelector("[data-preview-url]").dataset.previewUrl, /versions\/v1\//);
+  await click(button("접기"));
+  assert.doesNotMatch(document.body.textContent, /v1 · 교체됨/);
+});
+
+test("서류 등록 시각을 확인할 수 없으면 등록 활동을 만들지 않는다", async t => {
+  t.mock.method(globalThis, "fetch", async url => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/versions")) return ok([]);
+    if (path.endsWith("/access-tickets")) return ok({ url: "https://objects.test/current" });
+    return ok(replacementResult({ uploadedAt: "잘못된 날짜" }));
+  });
+  await mounted(t, React.createElement(Detail, { documentId: "d" }));
+  assert.doesNotMatch(document.body.textContent, /서류가 등록되었습니다\.|전체 기록 보기/);
+});
+
+for (const fromList of [true, false]) {
+  test((fromList ? "목록" : "상세") + "의 교체 안내를 취소하면 유지되고 재진입하면 시안 문구가 보인다", async t => {
+    const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async url => { calls.push(url); return ok({}); });
+    await mounted(t, React.createElement(DocumentActions, {
+      documentId: "d", versionId: "v1", replacesVersionId: "v1", verified: true, replaceOnly: fromList,
+    }));
+    await click(button("다시 업로드"));
+    await click(button("유지하기"));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    await click(button("다시 업로드"));
+    await click(button("다시 업로드하기"));
+    const content = document.querySelector('[role="dialog"]').textContent;
+    assert.ok(content.includes(fromList ? "명서를 올려 주세요." : "명서를 올려주세요."));
+    assert.match(content, /파일을 여기에 드롭하거나클릭하여 선택해 주세요!/);
+    assert.equal(button("업로드하기").disabled, true);
+    await click(button("닫기"));
+    assert.deepEqual(calls, []);
+  });
+}
+
+test("서류함 상세 미리보기에서 교체 파일을 골라도 취소하면 기존 서류와 현재 판본을 유지한다", async t => {
+  const { FigmaDocuments } = await vite.ssrLoadModule("/src/features/reference-preview/figma-documents.tsx");
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  await mounted(t, React.createElement(PreviewProvider, { initialAlerts: [], initialProfile: data() },
+    React.createElement(FigmaDocuments, { frameId: "3135:75782" })));
+  await click(button("다시 업로드"));
+  await click(button("다시 업로드하기"));
+  await selectReplacement("교체.pdf");
+  await click(button("닫기"));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.equal(document.querySelectorAll("[data-preview-url]").length, 0);
+  assert.match(document.body.textContent, /Business Registration Certificate/);
+  assert.match(document.body.textContent, /v0 \(현재\)/);
+  assert.doesNotMatch(document.body.textContent, /교체\.pdf|전체 기록 보기|서류가 업데이트/);
 });

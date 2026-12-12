@@ -5,7 +5,7 @@ import { fixtureFileUnavailable, isFixtureFileAllowed } from "@/data/reference-p
 import { OnboardingButton } from "@/features/reference-preview/figma-onboarding-ui";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { ReplacementReview } from "./replacement-review";
-import { DocumentUploadDialog } from "./document-upload-dialog";
+import { DocumentUploadDialog, ReplaceConfirmation } from "./document-upload-dialog";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 import { deleteCompanyDocument, issueCompanyDocumentDownloadTicket } from "@/data/company-documents/client";
 import { sha256Hex } from "@/data/company-onboarding/client";
@@ -47,11 +47,11 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
       setModal({ step: "review", current: active.current, candidate });
     } catch (cause) { if (uploadAttempt.current?.expired) { setRestartRequired(true); throw new Error("업로드 세션이 만료됐어요. 아래에서 상태를 확인하고 새 업로드를 시작해 주세요."); } throw cause; } finally { uploadLock.current = false; }
   }
-  const buttonClass = "h-9 rounded-lg px-4 text-base font-semibold leading-[22px] disabled:opacity-50";
+  const buttonClass = "h-[38px] rounded-lg px-4 text-base font-semibold leading-[22px] disabled:opacity-50";
   const replaceClass = `${buttonClass} bg-primary-400 text-white`;
   return <>
     <div className="flex flex-wrap gap-2">
-      {!replaceOnly && <button className={`${buttonClass} border border-grayscale-200 bg-grayscale-50 text-grayscale-800`} disabled={busy} onClick={() => { setError(""); setModal("delete"); }}>지우기</button>}
+      {!replaceOnly && <button className={`${buttonClass} bg-grayscale-50 text-grayscale-800`} disabled={busy} onClick={() => { setError(""); setModal("delete"); }}>지우기</button>}
       {!replaceOnly && <button className={`${buttonClass} bg-primary-50 text-primary-400`} disabled={busy} onClick={async () => {
         setBusy(true); setError("");
         try {
@@ -71,9 +71,9 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
       {!(active?.step === "review" && active.dismissed) && <button className={replaceClass} disabled={busy || refreshing || active?.step === "review"} onClick={() => { setError(""); setModal("replace"); }}>다시 업로드</button>}
     </div>
     {error && modal !== "delete" ? <p role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
-    {modal === "replace" && <ReferenceDialog variant="notice" title={verified ? "이미 인증이 완료된 서류예요.\n새로운 서류로 변경할까요?" : "새로운 서류로 변경할까요?"} onClose={() => setModal(null)}
-      footer={<><OnboardingButton secondary onClick={() => setModal(null)}>유지하기</OnboardingButton><OnboardingButton onClick={() => setModal({ step: "upload", current: replacesVersionId })}>다시 업로드하기</OnboardingButton></>} />}
-    {active?.step === "upload" && <DocumentUploadDialog onRestart={restartRequired ? async () => { if (!uploadAttempt.current) return; uploadAttempt.current = await restartReplacementAttempt(accessToken, documentId, uploadAttempt.current); setRestartRequired(false); } : undefined} onClose={() => active.reviewed === undefined ? setModal(null) : finish(active.reviewed)} onUpload={replace} />}
+    {modal === "replace" && <ReplaceConfirmation verified={verified} onClose={() => setModal(null)}
+      onConfirm={() => setModal({ step: "upload", current: replacesVersionId })} />}
+    {active?.step === "upload" && <DocumentUploadDialog fromList={replaceOnly} onRestart={restartRequired ? async () => { if (!uploadAttempt.current) return; uploadAttempt.current = await restartReplacementAttempt(accessToken, documentId, uploadAttempt.current); setRestartRequired(false); } : undefined} onClose={() => active.reviewed === undefined ? setModal(null) : finish(active.reviewed)} onUpload={replace} />}
     {active?.step === "review" && <ReplacementReview
       documentId={documentId}
       versionId={active.candidate}

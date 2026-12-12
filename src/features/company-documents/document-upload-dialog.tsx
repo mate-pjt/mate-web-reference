@@ -8,7 +8,21 @@ import { OnboardingButton } from "@/features/reference-preview/figma-onboarding-
 import { CompanyOnboardingApiError } from "@/data/company-onboarding/client";
 import { formatCompanyDocumentSize } from "./company-document-presentation";
 
-export function DocumentUploadDialog({ onClose, onUpload, onRestart }: {
+export function ReplaceConfirmation({ verified, onClose, onConfirm }: {
+  verified: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return <ReferenceDialog variant="notice" footerGap={48} panelClassName="rounded-[20px]! [&>div:last-child]:gap-2!"
+    title={verified ? "이미 인증이 완료된 서류예요.\n새로운 서류로 변경할까요?" : "새로운 서류로 변경할까요?"}
+    onClose={onClose} footer={<>
+      <OnboardingButton secondary onClick={onClose}>유지하기</OnboardingButton>
+      <OnboardingButton onClick={onConfirm}>다시 업로드하기</OnboardingButton>
+    </>} />;
+}
+
+export function DocumentUploadDialog({ onClose, onUpload, onRestart, fromList }: {
+  fromList: boolean;
   onRestart?: () => Promise<void>;
   onClose: () => void;
   onUpload: (file: File) => Promise<void>;
@@ -53,9 +67,9 @@ export function DocumentUploadDialog({ onClose, onUpload, onRestart }: {
     사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 10MB 이하로 올려주세요!
   </ReferenceDialog>;
 
-  return <ReferenceDialog title="" variant="form" wide onClose={() => { if (!lock.current) onClose(); }}
+  return <ReferenceDialog title="" variant="form" wide panelClassName="rounded-[20px]!" onClose={() => { if (!lock.current) onClose(); }}
     footer={<><OnboardingButton secondary disabled={busy} onClick={onClose}>닫기</OnboardingButton><OnboardingButton disabled={!file || busy || Boolean(onRestart)} onClick={() => void upload()}>{busy ? "업로드 중…" : "업로드하기"}</OnboardingButton></>}>
-    <RegistrationUpload dialog filename={file?.name ?? ""} fileSize={file ? formatCompanyDocumentSize(file.size).replace(" ", "") : ""} disabled={busy}
+    <RegistrationUpload dialog replacementFrom={fromList ? "list" : "detail"} filename={file?.name ?? ""} fileSize={file ? formatCompanyDocumentSize(file.size).replace(" ", "") : ""} disabled={busy}
       onFile={select} onRemove={() => { setFile(null); setError(""); }} />
     {onRestart && <ActionButton className="mt-4" disabled={busy} tone="secondary" onClick={async () => {
       if (lock.current) return;
