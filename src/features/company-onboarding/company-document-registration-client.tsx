@@ -350,7 +350,7 @@ export function CompanyDocumentRegistrationClient({
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
-    // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것과 기존 회사로 등록하는 선택(충돌·번호 정정)은 등록 뒤 따로 저장한다.
+    // 금액 없이 답한 면허는 충돌·번호 정정 때도 등록 요청으로 보내고, 기존 평가·인증 수정은 등록 뒤 따로 저장한다.
     const { manualProfile, afterRegistration } = splitRegistrationManualProfile(selection.manualPerformance ?? null, proposal.companyProfile, { existingCompany: registersIntoExistingCompany(selection) });
     setManualPerformance(afterRegistration);
     const {

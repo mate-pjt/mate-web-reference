@@ -1,32 +1,153 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "@/components/ui/fixture-link";
 import Image from "@/components/ui/figma-image";
-import { CloseIcon } from "@/components/icons";
-import { DigitAmountInput } from "@/components/ui/digit-amount-input";
+import { CheckIcon } from "@/components/icons";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { Button } from "@/components/ui/button";
-import { amountInputLabel } from "@/data/company-profile/money";
-import { BooleanChoice, moneyLabel } from "@/features/company-profile/company-profile-screen";
+import { amountInputLabel, moneyLabel } from "@/data/company-profile/money";
 import type { CompanyRegistrationProfileResponse } from "@/data/company-onboarding/api-types";
 import { saveRegistrationManualProfile, type RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { companyTypes } from "./registration-company-types";
 import { CompanyRegistrationStep } from "./company-registration-step";
+import "./registration-performance.css";
 
-export function ManualPerformanceEntry({ profile, initial, onBack, onConfirm }: { profile: CompanyRegistrationProfileResponse; initial: RegistrationManualProfile | null; onBack: () => void; onConfirm: (draft: RegistrationManualProfile) => void }) {
+const noCertifications = { WOMEN_OWNED: false, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: false };
+const additions = [["+1천 만원", 10_000_000, 99], ["+1억 원", 100_000_000, 86], ["+10억 원", 1_000_000_000, 96]] as const;
+const titles = {
+  amount: <>가장 최근 시공능력평가액이<br />얼마인가요?</>,
+  license: <>우리 회사가 대표 면허를<br />가지고 있나요?</>,
+  certifications: <>우리 회사에 해당하는<br />기업 유형을 모두 골라 주세요!</>,
+};
+
+function amountError(value: string) {
+  if (value.length > 20) return "시공능력평가액은 20자리 이하 숫자로 입력해 주세요.";
+  if (/^0{2,}$/.test(value)) return "시공능력평가액을 입력해 주세요.";
+  return "";
+}
+
+function AmountField({ value, deferred, onChange, onDefer }: {
+  value: string;
+  deferred: boolean;
+  onChange: (value: string) => void;
+  onDefer: () => void;
+}) {
+  const hintId = useId();
+  const amount = deferred ? "0" : value;
+  const error = amountError(amount);
+  const formatted = amount.length > 20 ? amount : amount.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return <>
+    <label className={`flex h-14 items-center rounded-xl text-lg font-medium leading-[25px] shadow-[inset_0_0_0_1px_#e9ecef] focus-within:ring-1 focus-within:ring-primary-400 ${deferred ? "gap-1 bg-grayscale-50 px-3 text-grayscale-500" : "gap-2 bg-white px-4 text-grayscale-700 has-placeholder-shown:gap-1"}`}>
+      <input aria-label="시공능력평가액" aria-describedby={hintId} aria-invalid={!!error}
+        inputMode="numeric" autoComplete="off" disabled={deferred} placeholder="예)120,000,000"
+        className="min-w-0 flex-1 text-right outline-none placeholder:text-grayscale-500"
+        value={formatted} onKeyDown={event => {
+          const field = event.currentTarget;
+          const at = field.selectionStart;
+          if (at === null || at !== field.selectionEnd) return;
+          if (event.key === "Backspace" && formatted[at - 1] === ",") field.setSelectionRange(at - 1, at - 1);
+          if (event.key === "Delete" && formatted[at] === ",") field.setSelectionRange(at + 1, at + 1);
+        }} onChange={event => {
+          const field = event.currentTarget;
+          const tail = field.value.slice(field.selectionStart ?? field.value.length).replace(/\D/g, "").length;
+          onChange(field.value.replace(/\D/g, ""));
+          if (tail) requestAnimationFrame(() => {
+            let cursor = field.value.length;
+            for (let remaining = tail; cursor && remaining; ) if (field.value[--cursor] !== ",") remaining--;
+            field.setSelectionRange(cursor, cursor);
+          });
+        }} />
+      원
+    </label>
+    <p id={hintId} aria-live="polite" className={`mt-2 text-right text-base font-semibold leading-[22px] ${error ? "text-[#e65555]" : deferred ? "text-grayscale-600" : amount ? "text-primary-400" : "text-grayscale-500"}`}>
+      {deferred ? "나중에 입력할게요." : error || (amount ? amountInputLabel(amount, { compactMan: true }).replace("천만 원", "천 만원") : "숫자만 입력하면 돼요.")}
+    </p>
+    {!amount && <p aria-hidden className="mt-5 hidden text-base font-semibold leading-[22px] text-grayscale-500 [[data-company-entry=documents]_&]:block">숫자만 입력하면 돼요.</p>}
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-base font-semibold leading-[22px]">
+      <div className="flex flex-wrap gap-2">
+        {additions.map(([label, increase, width]) => {
+          const total = amount.length <= 20 ? String(BigInt(amount || "0") + BigInt(increase)) : "";
+          return <button key={label} type="button" style={{ width }} className="h-12 rounded-xl bg-grayscale-50 text-grayscale-700 enabled:hover:bg-grayscale-100 disabled:opacity-40"
+            disabled={!total || total.length > 20} onClick={() => onChange(total)}>{label}</button>;
+        })}
+      </div>
+      <button type="button" aria-pressed={deferred} onClick={onDefer} className="flex min-w-[124px] items-center justify-center gap-1 rounded-lg px-4 py-2 text-grayscale-600 underline aria-pressed:text-[#2562b9]">
+        {deferred && <CheckIcon aria-hidden className="size-4" />}잘 모르겠어요!
+      </button>
+    </div>
+    <div className={`flex items-center gap-1 rounded-2xl bg-[#f8f9fa] p-6 text-sm font-semibold leading-5 text-grayscale-700 mt-4 ${!amount ? "[[data-company-entry=documents]_&]:mt-2.5" : ""}`}>
+      <Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />
+      시공능력평가액을 입력해야 맞춤공고를 추천받을 수 있어요.
+    </div>
+  </>;
+}
+
+function Choice({ label, icon, selected, onClick, large = false }: {
+  label: string; icon: string; selected: boolean; onClick: () => void; large?: boolean;
+}) {
+  const size = large ? 100 : 64;
+  return <button type="button" aria-pressed={selected} onClick={onClick}
+    className={`flex flex-col items-center justify-center gap-4 rounded-3xl bg-grayscale-50 font-bold text-[#343a40] aria-pressed:bg-[#343a40] aria-pressed:text-white ${large ? "h-72 text-xl leading-7" : "h-[169px] text-lg leading-[25px]"}`}>
+    <Image unoptimized src={`/icon/figma/${icon}.png`} width={size} height={size} alt="" />
+    {label}
+  </button>;
+}
+
+export function ManualPerformanceEntry({ profile, initial, initialStep = "amount", onBack, onConfirm }: {
+  profile: CompanyRegistrationProfileResponse;
+  initial: RegistrationManualProfile | null;
+  initialStep?: keyof typeof titles;
+  onBack: () => void;
+  onConfirm: (draft: RegistrationManualProfile) => void;
+}) {
+  const [step, setStep] = useState(initialStep);
   const [draft, setDraft] = useState<RegistrationManualProfile>(() => initial ?? {
-    amountKrw: profile.capability.amountKrw === null ? "" : String(profile.capability.amountKrw), assessmentYear: profile.capability.assessmentYear,
+    amountKrw: profile.capability.amountKrw === null ? "" : String(profile.capability.amountKrw),
+    assessmentYear: profile.capability.assessmentYear,
     representativeLicense: profile.capability.representativeLicenseStatus === "UNKNOWN" ? null : profile.capability.representativeLicenseStatus === "YES",
     primaryIndustryCode: profile.primaryIndustry?.code ?? null,
     certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, fact.status === "UNKNOWN" ? null : fact.status === "YES"])),
   });
-  return <form className="relative" onSubmit={e => { e.preventDefault(); onConfirm(draft); }}>
-    <button className="absolute right-0 top-0 z-10 size-6 [[data-company-entry=my]_&]:hidden" aria-label="실적 직접 입력 닫기" onClick={onBack} type="button"><CloseIcon className="size-6" /></button>
-    <CompanyRegistrationStep onBack={onBack} title={<>실적 정보가 다른 부분이 있나요?<br /><span className="[[data-company-entry=my]_&]:hidden">최근 실적을 직접 입력해 주세요!</span><span className="hidden [[data-company-entry=my]_&]:inline">최근 실적을 직접 입력해주세요!</span></>} actions={<Button className="h-16 w-full rounded-2xl" size="lg" type="submit">다음</Button>}>
-    <div className="mb-6 flex items-center gap-1 rounded-xl bg-grayscale-50 p-6 text-sm font-semibold leading-5 text-grayscale-800"><Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" /><span className="[[data-company-entry=my]_&]:hidden">시공능력평가액을 입력해야 맞춤공고를 추천받을 수 있어요!</span><span className="hidden [[data-company-entry=my]_&]:inline">시공능력평가액을 입력해야 맞춤공고를 추천 받을 수 있어요!</span></div>
-    <div><p className="mb-3 text-lg font-bold leading-[25px] text-grayscale-800">회사의 가장 최근 시공능력평가액은 얼마인가요?</p><DigitAmountInput showLeadingSeparators maxLength={20} required={false} value={draft.amountKrw} onChange={amountKrw => setDraft({ ...draft, amountKrw })} /></div>
-    <p className="mt-2 h-5 text-right text-sm font-semibold leading-5 text-primary-400">{draft.amountKrw ? amountInputLabel(draft.amountKrw, { compactMan: true }) : "원"}</p>
-    <div className="mt-5 space-y-6 bg-grayscale-50 px-6 pb-4 pt-6 [&>fieldset]:min-h-[90px] [&_legend]:mb-3"><fieldset><BooleanChoice label="회사를 대표하는 면허를 가지고 있나요?" value={draft.representativeLicense} onChange={value => setDraft({ ...draft, representativeLicense: value })} /></fieldset>{([["WOMEN_OWNED", "여성기업"], ["DISABLED_OWNED", "장애인기업"], ["SOCIAL_ENTERPRISE", "사회적기업"]] as const).map(([type, label]) => <BooleanChoice key={type} label={`회사가 ${label}에 해당하시나요?`} value={draft.certifications[type] ?? null} onChange={value => setDraft({ ...draft, certifications: { ...draft.certifications, [type]: value } })} />)}</div>
+  const [deferred, setDeferred] = useState(initial?.amountKrw === "");
+  const [none, setNone] = useState(() => !!initial && companyTypes.every(([type]) => initial.certifications[type] === false));
+  const hasSelection = none || companyTypes.some(([type]) => draft.certifications[type]);
+  const disabled = step === "amount" ? !deferred && (!draft.amountKrw || !!amountError(draft.amountKrw))
+    : step === "license" ? draft.representativeLicense === null : !hasSelection;
+  function back() {
+    if (step === "amount") onBack();
+    else setStep(step === "license" ? "amount" : "license");
+  }
+  function next() {
+    if (disabled) return;
+    if (step === "certifications") {
+      onConfirm(deferred ? { ...draft, amountKrw: "" } : draft);
+      return;
+    }
+    setStep(step === "amount" ? "license" : "certifications");
+  }
+  return <form data-registration-performance={step} onSubmit={event => { event.preventDefault(); next(); }}>
+    <CompanyRegistrationStep onBack={back} title={titles[step]} actions={
+      <Button className="h-16 w-full rounded-2xl" size="lg" type="submit" disabled={disabled}>
+        {step === "certifications" ? <><span className="[[data-company-entry=my]_&]:hidden">저장</span><span className="hidden [[data-company-entry=my]_&]:inline">다음</span></> : "다음"}
+      </Button>
+    }>
+      {step === "amount" && <AmountField value={draft.amountKrw} deferred={deferred} onDefer={() => setDeferred(!deferred)}
+        onChange={amountKrw => { setDraft({ ...draft, amountKrw }); setDeferred(false); }} />}
+      {step === "license" && <div className="grid grid-cols-2 gap-4 [[data-company-entry=signup]_&]:mr-0.5 [[data-company-entry=documents]_&]:mr-0.5">
+        <Choice large label="네, 있어요" icon="user-license" selected={draft.representativeLicense === true} onClick={() => setDraft({ ...draft, representativeLicense: true })} />
+        <Choice large label="아니요, 없어요" icon="user-without-license" selected={draft.representativeLicense === false} onClick={() => setDraft({ ...draft, representativeLicense: false })} />
+      </div>}
+      {step === "certifications" && <div className="grid grid-cols-2 gap-4">
+        {companyTypes.map(([type, label, icon]) => <Choice key={type} label={label} icon={icon} selected={draft.certifications[type] === true} onClick={() => {
+          setDraft({ ...draft, certifications: { ...draft.certifications, [type]: !draft.certifications[type] } });
+          setNone(false);
+        }} />)}
+        <Choice label="해당 없어요" icon="no-certification" selected={none} onClick={() => {
+          setDraft({ ...draft, certifications: noCertifications });
+          setNone(!none);
+        }} />
+      </div>}
     </CompanyRegistrationStep>
   </form>;
 }
