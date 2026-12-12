@@ -48,6 +48,7 @@ export function ReplacementReview({ documentId, versionId, fromList, onFinish, o
   const [profile, setProfile] = useState<CompanyBasicProfileResponse | null>(null);
   const [review, setReview] = useState<Review>({ state: "waiting" });
   const [reload, setReload] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     if (!canReadProfile) return;
@@ -77,10 +78,16 @@ export function ReplacementReview({ documentId, versionId, fromList, onFinish, o
     return () => { active = false; window.clearTimeout(timer); };
   }, [accessToken, documentId, versionId, reload]);
 
+  // 목록에는 판독 중인 후보가 바로 나타나지 않으므로 창만 닫고 해당 판본의 확인을 끝낸다.
+  useEffect(() => {
+    if (dismissed && review.state !== "waiting") onFinish(review.state === "verified");
+  }, [dismissed, review.state, onFinish]);
+
+  if (dismissed) return null;
   const basic = canReadProfile ? profile : null;
   if (review.state === "waiting") {
     const size = fromList ? 80 : 120;
-    return <ReferenceDialog title="" variant="flow" onClose={() => onFinish(false)}
+    return <ReferenceDialog title="" variant="flow" onClose={() => fromList ? setDismissed(true) : onFinish(false)}
       panelClassName="bg-transparent! p-0! text-center [&>button]:sr-only [&>button:focus-visible]:not-sr-only">
       <div role="status" className={fromList ? "pt-4" : ""}>
         <Image unoptimized loading="eager" src="/icon/figma/search-company.png" width={size} height={size} alt="" className="mx-auto" />

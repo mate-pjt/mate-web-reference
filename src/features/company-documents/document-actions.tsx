@@ -11,7 +11,7 @@ import { deleteCompanyDocument, issueCompanyDocumentDownloadTicket } from "@/dat
 import { sha256Hex } from "@/data/company-onboarding/client";
 import { executeReplacementUpload, restartReplacementAttempt, type ReplacementAttempt } from "@/data/company-documents/replacement-upload";
 type Action = "replace" | "delete" | null
-  | { step: "upload"; current: string }
+  | { step: "upload"; current: string; reviewed?: boolean }
   | { step: "review"; current: string; candidate: string };
 
 export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, replaceOnly = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; replaceOnly?: boolean; onChanged: (verified: boolean) => void }) {
@@ -62,18 +62,18 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
         catch { setError("다운로드 링크를 만들지 못했어요."); }
         finally { setBusy(false); }
       }}>다운로드</button>}
-      <button className={`${buttonClass} bg-primary-400 text-white`} disabled={busy} onClick={() => { setError(""); setModal("replace"); }}>다시 업로드</button>
+      <button className={`${buttonClass} bg-primary-400 text-white`} disabled={busy || active?.step === "review"} onClick={() => { setError(""); setModal("replace"); }}>다시 업로드</button>
     </div>
     {error && modal !== "delete" ? <p role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
     {modal === "replace" && <ReferenceDialog variant="notice" title={verified ? "이미 인증이 완료된 서류예요.\n새로운 서류로 변경할까요?" : "새로운 서류로 변경할까요?"} onClose={() => setModal(null)}
       footer={<><OnboardingButton secondary onClick={() => setModal(null)}>유지하기</OnboardingButton><OnboardingButton onClick={() => setModal({ step: "upload", current: replacesVersionId })}>다시 업로드하기</OnboardingButton></>} />}
-    {active?.step === "upload" && <DocumentUploadDialog onRestart={restartRequired ? async () => { if (!uploadAttempt.current) return; uploadAttempt.current = await restartReplacementAttempt(accessToken, documentId, uploadAttempt.current); setRestartRequired(false); } : undefined} onClose={() => active.current === replacesVersionId ? setModal(null) : finish(true)} onUpload={replace} />}
+    {active?.step === "upload" && <DocumentUploadDialog onRestart={restartRequired ? async () => { if (!uploadAttempt.current) return; uploadAttempt.current = await restartReplacementAttempt(accessToken, documentId, uploadAttempt.current); setRestartRequired(false); } : undefined} onClose={() => active.reviewed === undefined ? setModal(null) : finish(active.reviewed)} onUpload={replace} />}
     {active?.step === "review" && <ReplacementReview
       documentId={documentId}
       versionId={active.candidate}
       fromList={replaceOnly}
       onFinish={finish}
-      onReupload={current => setModal({ step: "upload", current: current ?? active.current })}
+      onReupload={current => setModal({ step: "upload", current: current ?? active.current, reviewed: current !== undefined })}
     />}
     {modal === "delete" && <ReferenceDialog variant="notice" icon="warning" title="올리신 서류를 지울까요?" onClose={() => { if (!busy) setModal(null); }}
       footer={<><OnboardingButton secondary disabled={busy} onClick={async () => {

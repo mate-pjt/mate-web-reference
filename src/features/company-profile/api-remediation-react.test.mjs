@@ -414,3 +414,85 @@ test("서류함 목록과 상세·버전기록에 같은 한국 날짜를 연월
   assert.equal(formatCompanyDocumentDate("2024-03-14T15:00:00Z"), "2024.03.15");
   assert.equal(formatCompanyDocumentDate(null), "미제공");
 });
+
+async function replacementActions(t, { failure = false, pending = false } = {}) {
+  const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
+  const changed = [], replaced = [];
+  let poll;
+  t.mock.method(window, "setTimeout", callback => { poll = callback; return 1; });
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/companies/77")) return ok(basic());
+    if (path.endsWith("/versions")) {
+      replaced.push(JSON.parse(init.body).replacesVersionId);
+      return ok({ documentId: "d", versionId: "v" + (replaced.length + 1), upload: { url: "https://example.invalid/upload", method: "PUT" } });
+    }
+    if (init.method === "PUT" || path.endsWith("/upload-completions")) return ok({});
+    const status = pending ? "OCR_PROCESSING" : failure ? "REUPLOAD_REQUIRED" : "VERIFIED";
+    return ok(replacementResult({ versionId: "v" + (replaced.length + 1), status, current: status === "VERIFIED" }));
+  });
+  await mounted(t, React.createElement(DocumentActions, {
+    documentId: "d", versionId: "v1", replacesVersionId: "v1", verified: true, replaceOnly: pending, onChanged: value => changed.push(value),
+  }));
+  await click(button("다시 업로드"));
+  await click(button("다시 업로드하기"));
+  async function upload(name) {
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { value: [new File(["자료"], name, { type: "application/pdf" })] });
+    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+    await click(button("업로드하기"));
+    for (let i = 0; i < 50 && document.querySelector('input[type="file"]'); i++) await settle();
+  }
+  return { upload, changed, replaced, finishScan: async () => {
+    pending = false;
+    await act(async () => poll());
+  } };
+}
+
+test("교체 판독 성공 후 재첨부는 방금 인증된 판본을 교체하고, 재첨부 취소 시 최신 판본을 반영한다", async t => {
+  const { upload, changed, replaced } = await replacementActions(t);
+  await upload("첫교체.pdf");
+  await click(button("다시 업로드하기"));
+  await upload("두번째교체.pdf");
+  assert.deepEqual(replaced, ["v1", "v2"]);
+  await click(button("다시 업로드하기"));
+  await click(button("닫기"));
+  assert.deepEqual(changed, [true]);
+});
+
+test("판독 실패 후 재첨부를 취소하면 성공 안내 없이 실패한 판본까지 다시 조회한다", async t => {
+  const { upload, changed } = await replacementActions(t, { failure: true });
+  await upload("판독불가.pdf");
+  await click(button("다시 업로드하기"));
+  await click(button("닫기"));
+  assert.deepEqual(changed, [false]);
+});
+
+test("목록에서 판독 대기를 닫아도 새 판본이 인증될 때까지 조회한다", async t => {
+  const { upload, changed, finishScan } = await replacementActions(t, { pending: true });
+  await upload("대기.pdf");
+  const dialog = document.querySelector('[role="dialog"]');
+  await act(async () => dialog.parentElement.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.deepEqual(changed, []);
+  assert.equal(button("다시 업로드").disabled, true);
+  await finishScan();
+  assert.deepEqual(changed, [true]);
+  assert.equal(button("다시 업로드").disabled, false);
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("서류함 회사정보 미리보기에서 최초 등록은 실적 확인으로, 교체는 서류함으로 돌아간다", async t => {
+  const { FigmaDocuments } = await vite.ssrLoadModule("/src/features/reference-preview/figma-documents.tsx");
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const scene = frameId => React.createElement(PreviewProvider, { initialAlerts: [], initialProfile: data() },
+    React.createElement(FigmaDocuments, { key: frameId, frameId }));
+  const root = await mounted(t, scene("3135:75991"));
+  await click(button("다음"));
+  assert.match(document.body.textContent, /실적이/);
+  assert.doesNotMatch(document.body.textContent, /서류가 업데이트/);
+  await act(async () => root.render(scene("3135:82974")));
+  await click(button("다음"));
+  assert.match(document.body.textContent, /서류가 업데이트/);
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+});
