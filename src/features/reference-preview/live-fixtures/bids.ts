@@ -53,7 +53,7 @@ function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiRe
   let rows = mockSummaryRows(scenario, params.get("view") === "RESULT");
   const values = (key: string) => params.getAll(key).flatMap(value => value.split(",")).filter(Boolean);
   const keyword = (params.get("keyword") ?? "").trim().toLowerCase();
-  if (keyword) rows = rows.filter(row => [row.noticeName, row.bidNtceNo, row.noticeAgencyName, ...(params.get("view") === "RESULT" ? [row.resultSummary?.openingFirstPlace?.companyName] : [])].some(value => value?.toLowerCase().includes(keyword)));
+  if (keyword) rows = rows.filter(row => [row.noticeName, row.bidNtceNo, row.noticeAgencyName, row.demandAgencyName, ...(params.get("view") === "RESULT" ? [row.resultSummary?.openingFirstPlace?.companyName] : [])].some(value => value?.toLowerCase().includes(keyword)));
   for (const key of ["bidTypes", "contractMethods", "industryCodes", "regionCodes"] as const) {
     const selected = values(key);
     if (selected.length) rows = rows.filter(row => selected.includes(key === "bidTypes" ? row.bidType : key === "contractMethods" ? row.contractMethod ?? "" : key === "industryCodes" ? row.representativeIndustry?.code ?? "" : row.participationRegionDisplayName === "대전광역시" ? "30" : "48"));

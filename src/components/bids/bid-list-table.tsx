@@ -109,7 +109,7 @@ export function BidListTable({
               )}
             </tr>
           </thead>
-          <tbody className="text-grayscale-800 type-body-6">
+          <tbody className="text-grayscale-700 type-body-6">
             {rows.map((row, index) => (
               <tr
                 className={`h-20 [&>td:first-child]:rounded-l-[8px] [&>td:last-child]:rounded-r-[8px] ${index % 2 === 0 && !(plainFirstRow && index === 0) ? "[&>td]:bg-grayscale-50" : "[&>td]:bg-white"}`}
@@ -121,7 +121,7 @@ export function BidListTable({
                   </Link>
                 </Cell>
                 <Cell>
-                  <Link className="line-clamp-2 text-grayscale-800 hover:text-primary-400" href={row.detailHref}>
+                  <Link className="line-clamp-2 text-grayscale-700 hover:text-primary-400" href={row.detailHref}>
                     {row.title}
                   </Link>
                 </Cell>
