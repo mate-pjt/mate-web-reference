@@ -60,14 +60,20 @@ export function CompanyMembershipApplicationClient({
   readonly accessToken: string;
   readonly initialApplication?: {
     readonly context: CompanyMembershipApplicationContextResponse;
-    readonly onBack: () => void;
+    readonly draft?: Draft;
+    readonly onBack: (draft: Draft) => void;
   };
 }) {
   const router = useRouter();
-  const my = useSearchParams().get("entry") === "my";
-  const [screen, setScreen] = useState<Screen>(() => initialApplication
-    ? { step: "apply", context: initialApplication.context, draft: emptyDraft(initialApplication.context.company.companyId) }
-    : { step: "loading" });
+  const params = useSearchParams();
+  const my = params.get("entry") === "my";
+  const dismissedRequest = params.get("dismissedRequest");
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (!initialApplication) return { step: "loading" };
+    const { context, draft } = initialApplication;
+    const { companyId } = context.company;
+    return { step: "apply", context, draft: draft?.companyId === companyId ? draft : emptyDraft(companyId) };
+  });
   const [queryInput, setQueryInput] = useState("");
   const [search, setSearch] = useState<Search>({ state: "idle" });
   const searchSequenceRef = useRef(0);
@@ -87,7 +93,8 @@ export function CompanyMembershipApplicationClient({
         const request = await getMyCompanyMembershipRequest(accessToken);
         if (!active) return;
         if (request.status !== "PENDING" || request.requestId !== pendingRequestId) setError(null);
-        if (request.status === "CANCELED") {
+        // 다른 회사 찾기에서 이미 확인한 거절만 건너뛴다. 새 신청은 서버 상태대로 복원한다.
+        if (request.status === "CANCELED" || (request.status === "REJECTED" && dismissedRequest === String(request.requestId))) {
           setScreen({ step: "search", selection: null });
           return;
         }
@@ -104,7 +111,7 @@ export function CompanyMembershipApplicationClient({
     }
     void restore();
     return () => { active = false; };
-  }, [accessToken, pendingRequestId, restoring]);
+  }, [accessToken, dismissedRequest, pendingRequestId, restoring]);
 
   const runSearch = useCallback(async (query: string, page: number) => {
     const sequence = ++searchSequenceRef.current;
@@ -196,13 +203,13 @@ export function CompanyMembershipApplicationClient({
   if (screen.step === "status") {
     return <CompanyMembershipRequestStatus account={screen.account} cancelling={busy} error={error} my={my}
       onCancel={cancelApplication} onStartAgain={() => initialApplication
-        ? router.replace(my ? "/auth/company/find?entry=my" : "/auth/company/find")
+        ? router.replace(`/auth/company/find?${my ? "entry=my&" : ""}dismissedRequest=${screen.request.requestId}`)
         : editQuery("")} request={screen.request} />;
   }
   if (screen.step === "apply") {
     const { context, draft } = screen;
     function back(selection: Draft) {
-      if (initialApplication) return initialApplication.onBack();
+      if (initialApplication) return initialApplication.onBack(selection);
       setError(null);
       setScreen({ step: "search", selection });
     }

@@ -350,7 +350,7 @@ async function renderBusiness(t, ...responses) {
   });
   const root = createRoot(document.getElementById("root"));
   t.after(async () => { await act(async () => root.unmount()); });
-  const render = () => act(async () => root.render(React.createElement(BusinessAccess)));
+  const render = (access = BusinessAccess, key) => act(async () => root.render(React.createElement(access, { key })));
   await render();
   return { calls, render };
 }
@@ -762,4 +762,79 @@ test("조회 이후 같은 번호의 다른 인증 회사가 등록되면 회사
   await click("소속 신청하기");
   assert.match(document.body.textContent, /이 회사에 소속을/);
   assert.deepEqual(calls.map(call => call.method), ["GET", "POST", "GET", "GET"]);
+});
+
+for (const entry of ["", "?entry=my"]) {
+  test(`번호로 신청했다가 거절되면 다른 회사 찾기 한 번으로 빈 검색을 연다 (${entry || "가입"})`, async t => {
+    const before = window.location.href;
+    dom.reconfigure({ url: before + entry });
+    t.after(() => dom.reconfigure({ url: before }));
+    const pending = {
+      company: existingCompany, requestId: 7, version: 1, status: "PENDING",
+      requestedRepresentative: true, createdAt: "2026-10-01T00:00:00Z",
+    };
+    const rejected = { ...pending, status: "REJECTED", rejectionReason: "회사를 확인해 주세요." };
+    const { calls, render } = await renderBusiness(t, 404, "COMPANY_ALREADY_VERIFIED",
+      { content: [existingCompany] }, available, pending, rejected, available, rejected, { ...pending, requestId: 8 }, available);
+    await enterNumber(existingCompany.businessNumber);
+    await click("소속 신청하기");
+    await click("다음");
+    await click("대표자예요");
+    await click("다음");
+    await click("다음");
+    assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+    globalThis.__MATE_TEST_AUTH__.authentication.accessToken = "refreshed";
+    await render();
+    assert.match(document.body.textContent, /회사를 확인해 주세요/);
+    await click("다른 회사 찾기");
+    const target = new URL(globalThis.__MATE_TEST_REPLACES__.at(-1), before);
+    assert.equal(target.pathname, "/auth/company/find");
+    assert.equal(target.searchParams.get("entry"), entry ? "my" : null);
+    dom.reconfigure({ url: target.href });
+    const { CompanyMembershipApplicationAccess } = await vite.ssrLoadModule(
+      "/src/features/company-onboarding/company-membership-application-client.tsx",
+    );
+    await render(CompanyMembershipApplicationAccess);
+    assert.equal(document.querySelector('input[aria-label="회사명 또는 사업자등록번호"]')?.value, "");
+    assert.ok(businessButton("다음").disabled);
+    assert.doesNotMatch(document.body.textContent, /거절/);
+    await render(CompanyMembershipApplicationAccess, "reload");
+    assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+    assert.equal(calls.filter(call => call.path === "/api/v1/company-membership-requests").length, 1);
+  });
+}
+
+test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유지하고 다른 회사로 옮기지 않는다", async t => {
+  const other = { ...existingCompany, companyId: 91, companyName: "다른 회사", businessNumber: "1234567891" };
+  const positions = [{ positionId: 41, name: "대리" }];
+  await renderBusiness(t, 404,
+    "COMPANY_ALREADY_VERIFIED", { content: [existingCompany] }, { ...available, positions },
+    "COMPANY_ALREADY_VERIFIED", { content: [other] }, { ...available, company: other, positions });
+  await enterNumber(existingCompany.businessNumber);
+  await click("소속 신청하기");
+  await click("다음");
+  await click("팀원이에요");
+  await click("대리");
+  await click("다음");
+  await click("승인부탁드립니다.");
+  for (let i = 0; i < 3; i++) await click("뒤로가기");
+  assert.match(document.body.textContent, /이미 등록된 회사예요/);
+  await click("소속 신청하기");
+  await click("다음");
+  assert.equal(businessButton("팀원이에요").getAttribute("aria-pressed"), "true");
+  assert.equal(businessButton("대리").getAttribute("aria-pressed"), "true");
+  await click("다음");
+  assert.equal(document.querySelector("textarea").value, "승인부탁드립니다.");
+  for (let i = 0; i < 4; i++) await click("뒤로가기");
+  await click("입력값 지우기");
+  await enterNumber(other.businessNumber);
+  await click("소속 신청하기");
+  assert.match(document.body.textContent, /다른 회사/);
+  await click("다음");
+  assert.equal(businessButton("팀원이에요").getAttribute("aria-pressed"), "false");
+  await click("팀원이에요");
+  assert.equal(businessButton("대리").getAttribute("aria-pressed"), "false");
+  await click("대리");
+  await click("다음");
+  assert.equal(document.querySelector("textarea").value, "");
 });

@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { CompanyMembershipApplicationContextResponse } from "@/data/company-membership/api-types";
+import type { CompanyMembershipApplicationDraft } from "@/data/company-membership/application-form-state";
 import { getCompanyMembershipApplicationContext, searchCompanies } from "@/data/company-membership/client";
 import type {
   AccountBusinessConnectionResponse,
@@ -38,7 +39,13 @@ type Lookup = { readonly digits: string } & (
   | { state: "looking" | "missing"; connection?: AccountBusinessConnectionResponse }
   | { state: "found" | "confirm"; connection: AccountBusinessConnectionResponse }
   | { state: "closed"; connection: AccountBusinessConnectionResponse; step?: "summary" }
-  | { state: "verified"; context: CompanyMembershipApplicationContextResponse; connection?: AccountBusinessConnectionResponse; step?: "summary" | "apply" }
+  | {
+      state: "verified";
+      context: CompanyMembershipApplicationContextResponse;
+      connection?: AccountBusinessConnectionResponse;
+      step?: "summary" | "apply";
+      draft?: CompanyMembershipApplicationDraft;
+    }
   | { state: "error"; connection?: AccountBusinessConnectionResponse; error: string; retry?: "current" | { key: string } }
 );
 
@@ -309,7 +316,11 @@ export function BusinessNumberRegistrationClient({
   if (state === "verified" && lookup.step === "apply") {
     return <CompanyMembershipApplicationClient
       accessToken={accessToken}
-      initialApplication={{ context: lookup.context, onBack: () => setLookup({ ...lookup, step: undefined }) }}
+      initialApplication={{
+        context: lookup.context,
+        draft: lookup.draft,
+        onBack: draft => setLookup({ ...lookup, step: undefined, draft }),
+      }}
     />;
   }
 
