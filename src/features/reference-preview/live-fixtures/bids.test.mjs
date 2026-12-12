@@ -231,6 +231,28 @@ test("correction-round fixture keeps the backend contract for single and correct
   assert.equal(single.items.length, 1);
   assert.equal(single.items[0].current, true);
   const corrected = detailMapper.mapBidNoticeCorrectionRoundListResponse((await request(createBidsFixtureHandler("corrected"), "GET", "/api/v1/bid-notices/36/correction-rounds")).data);
-  assert.deepEqual(corrected.items.map(item => [item.bidNoticeId, item.bidNtceOrd, item.current]), [[36, "002", true], [1, "001", false], [2, "000", false]]);
+  assert.deepEqual(corrected.items.map(item => [item.bidNoticeId, item.bidNtceOrd, item.current]), [[34, "002", false], [35, "001", false], [36, "000", true]]);
   assert.equal((await request(createBidsFixtureHandler("corrected-section-error"), "GET", "/api/v1/bid-notices/1/correction-rounds")).status, 503);
+});
+
+test("정정 미리보기에서 이전 차수와 최초 공고를 열고 최신으로 돌아오면 같은 공고의 현재 차수만 바뀐다", async () => {
+  const handler = createBidsFixtureHandler("corrected");
+  const get = async path => (await request(handler, "GET", "/api/v1/bid-notices/" + path)).data;
+  const rounds = async id => detailMapper.mapBidNoticeCorrectionRoundListResponse(await get(id + "/correction-rounds")).items;
+  const initial = await rounds(1);
+  assert.deepEqual(initial.map(item => [item.bidNoticeId, item.bidNtceOrd]), [[1, "002"], [2, "001"], [3, "000"]]);
+  for (const index of [0, 1, 0, 2, 0]) {
+    const selected = initial[index];
+    const id = selected.bidNoticeId;
+    const items = await rounds(id);
+    assert.deepEqual(items, initial.map(item => ({ ...item, current: item.bidNoticeId === id })));
+    const detail = detailMapper.mapPublicBidDetailResponse(await get(id));
+    assert.equal(detail.id, id);
+    assert.deepEqual(detail.sourceKey, { bidNtceNo: initial[0].bidNtceNo, bidNtceOrd: selected.bidNtceOrd });
+    assert.equal(detail.schedule.noticePublishedAt, selected.noticePublishedAt);
+    assert.equal(detail.header.noticeChangedAt, selected.noticeChangedAt);
+    assert.equal(detail.header.changeReason, selected.changeReason);
+    assert.equal(detail.header.status, index === 2 ? "NORMAL" : "MODIFIED");
+    assert.deepEqual(createBidsFixtureData("corrected", id).detailProps.detail, detail);
+  }
 });

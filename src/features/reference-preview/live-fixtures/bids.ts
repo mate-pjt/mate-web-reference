@@ -28,14 +28,35 @@ const ok = (data: unknown) => Response.json({ isSuccess: true, data });
 const fail = (status: number, code: string, message: string) => Response.json({ isSuccess: false, code, message }, { status });
 const has = (scenario: string, name: string) => scenario.toLowerCase().includes(name);
 
+// 정정 예시에서 연속된 세 ID는 한 공고의 2차 정정, 1차 정정, 최초 공고다.
+const correctionDates = [
+  { noticeOrder: "002", noticePublishedAt: mockNow },
+  { noticeOrder: "001", noticePublishedAt: "2026-10-18T09:00:00+09:00" },
+  { noticeOrder: "000", noticePublishedAt: "2026-10-15T09:00:00+09:00" },
+];
+const correctedNotices = readReferenceBids().map(({ id }, index, rows) => {
+  const offset = index % correctionDates.length;
+  const latest = rows[index - offset];
+  const round = correctionDates[offset];
+  const original = round.noticeOrder === "000";
+  return {
+    ...latest, ...round, id, latestId: latest.id,
+    status: original ? "NORMAL" as const : "MODIFIED" as const,
+    noticeChangedAt: original ? null : round.noticePublishedAt,
+    changeReason: original ? null : "개찰일시 변경",
+  };
+});
+
 function mockSummaryRows(scenario: string, resultView = has(scenario, "result")): BidNoticeSummaryApiResponse[] {
   if (has(scenario, "empty")) return [];
   if (has(scenario, "figma")) return createFigmaBidSummaryRows(resultView);
-  return readReferenceBids().map(row => ({
+  const corrected = has(scenario, "corrected");
+  const rows = corrected ? correctedNotices : readReferenceBids();
+  return rows.map(row => ({
     id: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder, noticeName: row.noticeName,
-    bidType: row.bidType, status: has(scenario, "corrected") ? "MODIFIED" : row.status,
+    bidType: row.bidType, status: row.status,
     progressState: resultView ? "RESULT_AVAILABLE" : "OPEN",
-    ...mockSchedule, contractMethod: row.contractMethod, noticeAgencyName: row.noticeAgencyName,
+    ...mockSchedule, noticePublishedAt: corrected ? row.noticePublishedAt : mockSchedule.noticePublishedAt, contractMethod: row.contractMethod, noticeAgencyName: row.noticeAgencyName,
     demandAgencyName: row.demandAgencyName, budgetAmount: row.budgetAmount, estimatedPrice: row.estimatedPrice,
     basePrice: row.row.baseAmount, baseAmountPublicationStatus: row.baseAmountPublicationStatus,
     baseAmountCollectionState: row.baseAmountCollectionState, aValueAcquisitionStatus: row.aValueAcquisitionStatus,
@@ -99,20 +120,32 @@ function mockBidDetail(scenario: string, id: number) {
     agencies: { ...source.agencies, noticeAgency: { name: row.noticeAgencyName, officerName: null, officerPhone: null, officerEmail: null }, demandAgency: { name: null, officerEmail: null } },
     eligibility: { ...source.eligibility, industries: row.representativeIndustry ? [row.representativeIndustry] : [], participationRegionDisplayName: row.participationRegionDisplayName, participationRegions: row.participationRegions },
   };
-  return { ...source, schedule: mockSchedule, header: { ...source.header, status: has(scenario, "corrected") ? "MODIFIED" as const : "NORMAL" as const, noticeChangedAt: mockSchedule.noticePublishedAt, changeReason: has(scenario, "corrected") ? source.header.changeReason : null } };
+  const round = has(scenario, "corrected") && correctedNotices.find(item => item.id === id);
+  if (round) {
+    const latest = readReferenceBidDetail(round.latestId);
+    return {
+      ...latest, id, sourceKey: { bidNtceNo: round.noticeNumber, bidNtceOrd: round.noticeOrder },
+      schedule: { ...mockSchedule, noticePublishedAt: round.noticePublishedAt },
+      header: { ...latest.header, status: round.status, noticeChangedAt: round.noticeChangedAt, changeReason: round.changeReason },
+    };
+  }
+  return { ...source, schedule: mockSchedule, header: { ...source.header, status: "NORMAL" as const, noticeChangedAt: mockSchedule.noticePublishedAt, changeReason: null } };
 }
 
-/** corrected 시나리오는 현재 공고를 2차 정정으로 두고 이웃 목 공고를 1차 정정·최초 차수로 보여 준다. 그 밖에는 현재 차수 하나뿐이다. */
 function correctionRounds(scenario: string, detail: ReturnType<typeof mockBidDetail>): BidNoticeCorrectionRoundListApiResponse {
-  const round = (bidNoticeId: number, bidNtceOrd: string, day: number, current: boolean) => ({
-    bidNoticeId, bidNtceNo: detail.sourceKey.bidNtceNo, bidNtceOrd,
-    noticeChangedAt: bidNtceOrd === "000" ? null : `2026-10-${day}T09:00:00+09:00`,
-    changeReason: bidNtceOrd === "000" ? null : "개찰일시 변경",
-    noticePublishedAt: `2026-10-${day}T09:00:00+09:00`, current,
-  });
-  if (!has(scenario, "corrected")) return { items: [round(detail.id, detail.sourceKey.bidNtceOrd, 20, true)] };
-  const neighbor = (offset: number) => ((detail.id - 1 + offset) % 36) + 1;
-  return { items: [round(detail.id, "002", 20, true), round(neighbor(1), "001", 18, false), round(neighbor(2), "000", 15, false)] };
+  if (has(scenario, "corrected")) {
+    const items = correctedNotices.filter(row => row.noticeNumber === detail.sourceKey.bidNtceNo).map(row => ({
+      bidNoticeId: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder,
+      noticeChangedAt: row.noticeChangedAt, changeReason: row.changeReason,
+      noticePublishedAt: row.noticePublishedAt, current: row.id === detail.id,
+    }));
+    if (items.length) return { items };
+  }
+  const original = detail.sourceKey.bidNtceOrd === "000";
+  return { items: [{
+    bidNoticeId: detail.id, ...detail.sourceKey, current: true,
+    noticeChangedAt: original ? null : mockNow, changeReason: original ? null : "개찰일시 변경", noticePublishedAt: mockNow,
+  }] };
 }
 
 export function createBidsFixtureData(scenario = "default", noticeId?: number) {
