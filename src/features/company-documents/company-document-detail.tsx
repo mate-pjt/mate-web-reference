@@ -25,6 +25,7 @@ import {
   companyDocumentStatusClass,
   companyDocumentStatusLabel,
   formatCompanyDocumentDateTime,
+  formatCompanyDocumentListDate,
   formatCompanyDocumentSize,
 } from "./company-document-presentation";
 
@@ -136,7 +137,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
     }
   }
 
-  if (status === "loading") return <StatePanel label="문서 상세와 버전 이력을 불러오고 있어요." loading />;
+  if (status === "loading" || (document && document.documentId !== documentId)) return <StatePanel label="문서 상세와 버전 이력을 불러오고 있어요." loading />;
   if (status === "forbidden") return <StatePanel label="이 회사 문서를 볼 권한이 없어요." />;
   if (status === "not-found") return <StatePanel label="문서를 찾을 수 없어요." />;
   if (status === "error") {
@@ -147,8 +148,8 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   return <div className="w-full">
     {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
     <section className="rounded-[20px] bg-white p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-[14px] break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={() => { setUploaded(true); void load(); }} /></div>
-      <dl className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["업로드일", formatCompanyDocumentDateTime(document.uploadedAt)], ["최종수정", formatCompanyDocumentDateTime(document.modifiedAt ?? document.updatedAt)], ["파일크기", formatCompanyDocumentSize(document.sizeBytes)], ["업로드한 사람", document.uploaderDisplayName ?? "알 수 없음"]].map(([label, value]) => <div key={label} className="rounded-xl bg-grayscale-50 p-4"><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-5 text-base font-semibold leading-[22px]">{value}</dd></div>)}</dl>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-[14px] break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} verificationEvidence={document.verificationEvidence} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={() => { setUploaded(true); void load(); }} /></div>
+      <dl className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["업로드일", formatCompanyDocumentListDate(document.uploadedAt)], ["최종수정", formatCompanyDocumentListDate(document.modifiedAt ?? document.updatedAt)], ["파일크기", formatCompanyDocumentSize(document.sizeBytes)], ["업로드한 사람", document.uploaderDisplayName ?? "알 수 없음"]].map(([label, value]) => <div key={label} className="rounded-xl bg-grayscale-50 p-4"><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-5 text-base font-semibold leading-[22px]">{value}</dd></div>)}</dl>
     </section>
     {previewError && <p aria-live="polite" className="mt-4 rounded-lg bg-danger-surface px-4 py-3 text-sm text-danger">{previewError}</p>}
     <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,720fr)_minmax(280px,364fr)]">
@@ -168,7 +169,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
             {processingError && <p role="alert">{processingError}</p>}
           </div>}
         </section>
-        <section className="min-h-[324px] rounded-[20px] bg-white p-6"><h2 className="mb-6 text-lg font-bold leading-[25px]">버전기록</h2>{versions.length ? <ol className="space-y-4">{versions.map(version => <li key={version.versionId} className="relative pl-[22px] before:absolute before:left-1 before:top-2 before:size-1.5 before:rounded-full before:bg-primary-400"><button type="button" disabled={openingVersionId !== null} onClick={() => void openOriginal(version.versionId)} title={`${version.filename} · ${version.uploaderDisplayName ?? "업로더 미제공"}`} className="text-left text-base font-semibold leading-[22px] text-grayscale-900">v{version.versionNumber} {version.current ? "(현재)" : `· ${companyDocumentStatusLabel(version.status)}`}</button><p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">{formatCompanyDocumentDateTime(version.modifiedAt)}</p></li>)}</ol> : <p className="text-sm text-grayscale-500">표시할 버전 이력이 없어요.</p>}</section>
+        <section className="min-h-[324px] rounded-[20px] bg-white p-6"><h2 className="mb-6 text-lg font-bold leading-[25px]">버전기록</h2>{versions.length ? <ol className="space-y-4">{versions.map(version => <li key={version.versionId} className="relative pl-[22px] before:absolute before:left-1 before:top-2 before:size-1.5 before:rounded-full before:bg-primary-400"><button type="button" disabled={openingVersionId !== null} onClick={() => void openOriginal(version.versionId)} title={`${version.filename} · ${version.uploaderDisplayName ?? "업로더 미제공"}`} className="text-left text-base font-semibold leading-[22px] text-grayscale-900">v{version.versionNumber} {version.current ? "(현재)" : `· ${companyDocumentStatusLabel(version.status)}`}</button><p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">{version.current ? formatCompanyDocumentListDate(version.modifiedAt) : formatCompanyDocumentDateTime(version.modifiedAt)}</p></li>)}</ol> : <p className="text-sm text-grayscale-500">표시할 버전 이력이 없어요.</p>}</section>
         <section className="min-h-[321px] rounded-[20px] bg-white p-6"><h2 className="mb-6 text-lg font-bold leading-[25px]">최근활동</h2><p className="text-sm text-grayscale-500">최근활동 기록은 아직 제공되지 않아요.</p></section>
       </aside>
     </div>

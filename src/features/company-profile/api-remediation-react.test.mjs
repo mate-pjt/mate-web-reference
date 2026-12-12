@@ -338,3 +338,82 @@ test("acknowledged decision survives failed profile reads and recovery never res
  assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|정보가 새롭게 업데이트되었어요/);assert.equal(writes,1);
  failReads=false;await click(button("다시 불러오기"));assert.equal(writes,1);assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|결정은 저장했지만/);
 });
+
+for (const verificationRevoked of [false, true]) {
+  test(`서류 삭제는 명시적인 확인 후 한 번만 요청하고 실제 해제 결과(${verificationRevoked})만 한 번 안내한다`, async t => {
+    const routes = recordReplacements(t);
+    const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+    const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
+    const calls = [];
+    let finish;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      if (init.method !== "DELETE") return ok({ content: [], totalElements: 0 });
+      calls.push(new URL(url).pathname);
+      return new Promise(resolve => { finish = resolve; });
+    });
+    const root = await mounted(t, React.createElement(DocumentActions, { documentId: "d", verified: false, verificationEvidence: true }));
+    const confirm = () => document.querySelector('[role="dialog"] button:not([aria-label])');
+    await click(button("지우기"));
+    assert.match(document.body.textContent, /미인증 상태로 바뀌어요/);
+    await click(button("유지하기"));
+    await click(button("지우기"));
+    await click(button("닫기"));
+    assert.deepEqual(calls, []);
+    await click(button("지우기"));
+    await click(confirm());
+    assert.equal(confirm().disabled, true);
+    assert.deepEqual(routes, []);
+    await act(async () => finish(ok({ deletedAt: "2026-12-13", purgeAt: "2027-01-13", verificationRevoked })));
+    assert.deepEqual(calls, ["/api/v1/company-documents/d"]);
+    assert.deepEqual(routes, ["/my/documents"]);
+    await act(async () => root.render(React.createElement(CompanyDocumentBox)));
+    assert.equal(document.querySelector('[role="status"]').textContent,
+      verificationRevoked ? "서류가 삭제되어 미인증 상태로 바뀌었어요!" : "서류가 삭제되었어요!");
+    await act(async () => root.render(React.createElement(CompanyDocumentBox, { key: "refresh" })));
+    assert.equal(document.querySelector('[role="status"]'), null);
+  });
+}
+
+test("기존 개업일이 있는 미인증 회사는 인증 안내와 개업일을 보여 주고 날짜를 고치지 않는다", async t => {
+  const profile = { ...basic(), verificationStatus: "UNVERIFIED", openingDate: "2009-02-03" };
+  profileServer(t);
+  const fetchProfile = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init) =>
+    new URL(url).pathname.endsWith("/companies/77") ? ok(profile) : fetchProfile(url, init));
+  const root = await mounted(t, React.createElement(Controller));
+  assert.match(document.body.textContent, /첨부하러가기/);
+  assert.match(document.body.textContent, /인증필요/);
+  assert.match(document.body.textContent, /2009\.02/);
+  await act(async () => root.render(React.createElement(Screen, { view: "edit", data: { ...data(), basic: profile } })));
+  assert.match(document.body.textContent, /2009년 2월 3일/);
+  assert.equal(document.querySelector('[aria-label="개업 연도"]'), null);
+});
+
+test("인증 근거 외의 서류 삭제가 통합 검토 또는 번호 충돌로 거절되면 서류함으로 이동하지 않는다", async t => {
+  const routes = recordReplacements(t);
+  const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
+  const failures = ["COMPANY_MERGE_COMPANY_CHANGE_LOCKED", "C007"];
+  t.mock.method(globalThis, "fetch", async () => Response.json({ isSuccess: false, code: failures.shift() }, { status: 409 }));
+  await mounted(t, React.createElement(DocumentActions, { documentId: "d", verified: true, verificationEvidence: false }));
+
+  for (const message of [/회사 통합 검토 중/, /사업자등록번호나 인증 정보/]) {
+    await click(button("지우기"));
+    assert.doesNotMatch(document.body.textContent, /미인증 상태로 바뀌어요/);
+    await click(document.querySelector('[role="dialog"] button:not([aria-label])'));
+    assert.match(document.querySelector('[role="alert"]').textContent, message);
+    assert.deepEqual(routes, []);
+    await click(button("유지하기"));
+    assert.equal(document.querySelector('[role="alert"]'), null);
+  }
+});
+
+test("미인증 대시보드는 면허와 공공 인증의 미보유·미확인 응답을 구분한다", async t => {
+  const snapshot = data();
+  snapshot.basic.verificationStatus = "UNVERIFIED";
+  snapshot.capabilities.industries[0].assessments[0].representativeLicense = false;
+  snapshot.certifications = { items: [{ type: "WOMEN_OWNED", status: "NO" }] };
+  await mounted(t, React.createElement(Screen, { data: snapshot }));
+  assert.match(document.body.textContent, /대표면허미보유/);
+  assert.match(document.body.textContent, /여성기업해당 없음/);
+  assert.match(document.body.textContent, /장애인기업미확인/);
+});

@@ -3,6 +3,8 @@
 import Link from "@/components/ui/fixture-link";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { DocumentDeletionToast } from "./document-deletion-feedback";
+import { takeDeletionNotice } from "./document-deletion";
 import { DocumentGallery } from "./document-gallery";
 import { useEffect, useState } from "react";
 
@@ -22,8 +24,14 @@ const PAGE_SIZE = 20;
 
 type LoadStatus = "loading" | "ready" | "forbidden" | "error";
 
-export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
-  const { accessToken, companyId } = useCompanyTeamSession();
+export function CompanyDocumentBox() {
+  const { accessToken, accountId, companyId } = useCompanyTeamSession();
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
   const [uploadInfo, setUploadInfo] = useState(false);
   const [page, setPage] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
@@ -43,15 +51,19 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
         if (!active) return;
         setResult(null);
         setStatus(cause instanceof CompanyDocumentsApiError && cause.status === 403 ? "forbidden" : "error");
+      }).finally(() => {
+        if (!active) return;
+        const message = takeDeletionNotice(accountId, companyId);
+        if (message) setNotice(message);
       });
     return () => {
       active = false;
     };
-  }, [accessToken, companyId, page, reloadKey]);
+  }, [accessToken, accountId, companyId, page, reloadKey]);
 
   return (
     <div className="w-full rounded-[20px] bg-white p-6">
-      {deleted && <FigmaToast>서류가 삭제되었어요!</FigmaToast>}
+      {notice && <DocumentDeletionToast message={notice} />}
       {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
       <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">서류함</h1>
       {uploadInfo ? <ReferenceDialog title="서류 업로드 안내" onClose={() => setUploadInfo(false)}><p>새 서류를 회사 서류함에 추가하는 기능은 준비 중이에요. 기존 서류는 상세 화면에서 교체할 수 있어요.</p><p className="mt-3 text-sm">사업자등록증명으로 회사를 인증하려면 <Link className="text-primary-400 underline" href="/auth/company/register/document?entry=my">회사 인증 서류 제출</Link>에서 진행해 주세요.</p></ReferenceDialog> : null}

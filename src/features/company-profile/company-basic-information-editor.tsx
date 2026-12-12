@@ -72,8 +72,15 @@ function IndustryPicker({ draft, onChange, onSearch }: { readonly draft: BasicIn
 }
 
 function OpeningDatePicker({ draft, onChange }: { readonly draft: BasicInformationDraft; readonly onChange: (draft: BasicInformationDraft) => void }) {
-  // 인증 전 회사는 서버가 개업일을 받지 않는다. 인증 회사는 개업일을 비울 수 없다.
-  if (draft.verificationStatus === "UNVERIFIED") return <p className={`${fieldClass} flex items-center text-grayscale-500`}>사업자 인증을 마친 뒤 개업일을 입력할 수 있어요.</p>;
+  // 인증 서류 삭제 뒤 남은 개업일은 미인증 상태에서도 읽을 수 있다. 변경은 재인증 후 가능하다.
+  if (draft.verificationStatus === "UNVERIFIED") {
+    const { openingYear, openingMonth, openingDay } = draft;
+    return <p className={`${fieldClass} flex items-center text-grayscale-500`}>
+      {openingYear && openingMonth && openingDay
+        ? `${openingYear}년 ${openingMonth}월 ${openingDay}일 (사업자 인증 후 수정 가능)`
+        : "사업자 인증을 마친 뒤 개업일을 입력할 수 있어요."}
+    </p>;
+  }
   const clearable = draft.verificationStatus !== "VERIFIED";
   const thisYear = new Date().getFullYear();
   const years = Array.from({ length: thisYear - 1900 + 1 }, (_, i) => String(thisYear - i));

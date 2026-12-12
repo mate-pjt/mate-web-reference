@@ -18,6 +18,7 @@ export const companyFixtureIds = {
 export const companyFixtureScenarios = [
   "company-profile", "company-unverified", "company-updates", "company-large-amount", "company-empty-capabilities",
   "documents", "documents-empty", "document-detail", "document-ocr-error",
+  "document-delete-error", "document-delete-locked", "document-delete-conflict", "document-unrelated", "document-unverified",
   "team", "team-position-conflict", "team-empty", "team-viewer", "team-member", "team-invitations", "team-requests", "team-mixed",
   "merge", "merge-four-members", "merge-request", "merge-source", "merge-rejected", "merge-completed", "merge-empty",
   "onboarding-number", "onboarding-number-result", "onboarding-number-verified", "onboarding-number-closed", "onboarding-document", "onboarding-document-ocr", "onboarding-document-verification", "onboarding-find", "onboarding-find-empty",
@@ -105,6 +106,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     canRequestPositionChange: false, canRequestRemoval: false, canAppointSelfRepresentative: false,
   } }));
   let document: CompanyDocumentProcessingResponse = {
+    verificationEvidence: !unverified && scenario !== "document-unrelated" && !scenario.startsWith("onboarding"),
     documentId: companyFixtureIds.documentId, versionId: companyFixtureIds.versionId, versionNumber: 1, documentType: "BUSINESS_REGISTRATION",
     status: scenario === "document-ocr-error" ? "OCR_FAILED" : "VERIFIED", failureCode: scenario === "document-ocr-error" ? "OCR_TEMPORARY_FAILURE" : null,
     canRetry: scenario === "document-ocr-error", retryExpiresAt: future, proposalId: companyFixtureIds.proposalId, updatedAt: now,
@@ -198,7 +200,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path.endsWith("/basic-information") && method === "PUT") {
       const known = [...(basic.primaryIndustries ?? []), basicProfile.primaryIndustry!];
       const industries = (input.industryCodes as string[]).map(code => known.find(i => i.code === code) ?? { code, name: code });
-      basic = { ...basic, address: input.address as CompanyBasicProfileResponse["address"], openingDate: input.openingDate as string | null, primaryIndustries: industries, primaryIndustry: industries.find(i => i.code === input.primaryIndustryCode) ?? null, updatedAt: now };
+      basic = { ...basic, address: input.address as CompanyBasicProfileResponse["address"], openingDate: basic.verificationStatus === "UNVERIFIED" ? basic.openingDate : input.openingDate as string | null, primaryIndustries: industries, primaryIndustry: industries.find(i => i.code === input.primaryIndustryCode) ?? null, updatedAt: now };
       return ok(basic);
     }
     if (path.endsWith("/contact-information") && method === "PATCH") { basic = { ...basic, telephoneNumber: String(input.telephoneNumber), updatedAt: now }; return ok({ telephoneNumber: basic.telephoneNumber, updatedAt: now }); }
@@ -247,7 +249,15 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       return ok(page(documentDeleted ? [] : [item], url));
     }
     if (path === `/api/v1/company-documents/${companyFixtureIds.documentId}`) {
-      if (method === "DELETE") { if (documentDeleteFailure) { documentDeleteFailure = false; return failure("INTERNAL_SERVER_ERROR", 500); } documentDeleted = true; return ok({ deletedAt: now, purgeAt: future }); }
+      if (method === "DELETE") {
+        if (documentDeleteFailure) { documentDeleteFailure = false; return failure("INTERNAL_SERVER_ERROR", 500); }
+        if (scenario === "document-delete-locked") return failure("COMPANY_MERGE_COMPANY_CHANGE_LOCKED");
+        if (scenario === "document-delete-conflict") return failure("C007");
+        const verificationRevoked = !documentDeleted && document.verificationEvidence && basic.verificationStatus === "VERIFIED";
+        if (verificationRevoked) basic = { ...basic, verificationStatus: "UNVERIFIED" };
+        documentDeleted = true;
+        return ok({ deletedAt: now, purgeAt: future, verificationRevoked });
+      }
       if (method === "GET") return documentDeleted ? failure("NOT_FOUND", 404) : ok(document);
     }
     if (path === `/api/v1/company-documents/${companyFixtureIds.documentId}/versions` && method === "GET") {

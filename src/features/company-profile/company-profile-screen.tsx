@@ -54,7 +54,7 @@ export function profileDraft(data: ProfileScreenData): ProfileDraft {
     preference: data.preference,
   };
 }
-export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
+export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner: requestedBanner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
   presentationLabels?: { refresh?: string; preferredAmount?: string; spacedCertifications?: boolean; certificationTitles?: Record<string, string> };
   canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
@@ -75,6 +75,8 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   const [editConfirmationOpen, setEditConfirmationOpen] = useState(false);
   const prefix = preview ? "/preview" : "";
   const basic = data.basic;
+  const unverifiedDashboard = view === "dashboard" && basic.verificationStatus === "UNVERIFIED";
+  const banner = requestedBanner ?? (unverifiedDashboard ? "verify" : undefined);
   const assessments = data.capabilities?.industries.flatMap(i => i.assessments) ?? [];
   // The representative is selected by the server. Never add unrelated industry amounts together.
   const representative = assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
@@ -110,8 +112,23 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     </div>
     <CertificationStatus status={dataStatuses?.publicCertification} />
     <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-      <Metric icon="figma/license" title="대표면허 여부" value={representative?.representativeLicense === true ? "해당" : representative?.representativeLicense === false ? "미해당" : "미확인"} />
-      {Object.entries(certificationLabels).map(([type, label]) => { const item = data.certifications?.items.find(c => c.type === type); return <Metric key={type} icon={type === "SOCIAL_ENTERPRISE" ? "figma/society" : type === "WOMEN_OWNED" ? "figma/women" : "figma/obstacle"} title={presentationLabels.certificationTitles?.[type] ?? `${label} ${presentationLabels.spacedCertifications ? "인증 여부" : "인증여부"}`} value={item?.status === "YES" ? "해당" : item?.status === "NO" ? "미해당" : "미확인"} />; })}
+      <Metric
+        icon="figma/license"
+        title={unverifiedDashboard ? "대표면허" : "대표면허 여부"}
+        value={representative?.representativeLicense == null ? "미확인"
+          : unverifiedDashboard ? (representative.representativeLicense ? "보유" : "미보유")
+          : representative.representativeLicense ? "해당" : "미해당"}
+      />
+      {Object.entries(certificationLabels).map(([type, label]) => {
+        const item = data.certifications?.items.find(c => c.type === type);
+        const title = presentationLabels.certificationTitles?.[type] ?? `${label} ${presentationLabels.spacedCertifications ? "인증 여부" : "인증여부"}`;
+        return <Metric
+          key={type}
+          icon={type === "SOCIAL_ENTERPRISE" ? "figma/society" : type === "WOMEN_OWNED" ? "figma/women" : "figma/obstacle"}
+          title={unverifiedDashboard ? label : title}
+          value={item?.status === "YES" ? "해당" : item?.status === "NO" ? (unverifiedDashboard ? "해당 없음" : "미해당") : "미확인"}
+        />;
+      })}
     </div>
     </div>
     {view === "detail" && assessments.length > 1 ? <section className="mt-8"><h2 className="mb-4 font-semibold">업종별 시공능력평가액</h2><div className="divide-y divide-grayscale-100 rounded-xl bg-grayscale-50 px-6">{data.capabilities?.industries.map(i => i.assessments.map(a => <div key={a.assessmentId} className="flex justify-between gap-4 py-4 text-sm"><span>{i.industryName} · {a.assessmentSubjectName}</span><strong>{moneyLabel(a.amountKrw)}</strong></div>))}</div></section> : null}

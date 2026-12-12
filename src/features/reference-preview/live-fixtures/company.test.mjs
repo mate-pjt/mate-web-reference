@@ -198,16 +198,19 @@ test("document replacement candidate retains the old current until completion an
   }
 });
 
-test("document delete failure preserves the record; retry removes it without inventing company de-verification", async () => {
+test("인증 근거 서류 삭제 실패는 상태를 보존하고 재시도 성공 때만 미인증으로 변경한다", async () => {
   const handler = createCompanyFixtureHandler("document-delete-error"), base = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+  const profile = await payload(await request(handler, "/api/v1/companies/77"));
   assert.equal((await request(handler, base, "DELETE")).status, 500);
-  assert.equal((await request(handler, base)).status, 200);
-  assert.equal((await request(handler, base, "DELETE")).status, 200);
+  assert.equal((await payload(await request(handler, base))).verificationEvidence, true);
+  assert.deepEqual(await payload(await request(handler, "/api/v1/companies/77")), profile);
+  assert.equal((await payload(await request(handler, base, "DELETE"))).verificationRevoked, true);
+  assert.equal((await payload(await request(handler, base, "DELETE"))).verificationRevoked, false);
   assert.equal((await request(handler, base)).status, 404);
   assert.equal((await request(handler, `${base}/versions`)).status, 404);
   const list = await payload(await request(handler, "/api/v1/companies/77/documents?page=0&size=20"));
   assert.equal(list.totalElements, 0);
-  assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "VERIFIED");
+  assert.deepEqual(await payload(await request(handler, "/api/v1/companies/77")), { ...profile, verificationStatus: "UNVERIFIED" });
   assert.equal((await request(createCompanyFixtureHandler("document-detail"), base)).status, 200);
 });
 
@@ -306,4 +309,27 @@ test("기등록 회사는 인증 회사의 신청 정보를 반환하며 폐업 
   await request(closed, base + "/" + connection.connectionId, "DELETE");
   const next = await payload(await request(closed, base, "POST", { businessNumber: "1234567891" }));
   assert.equal(next.businessStatus, "ACTIVE");
+});
+
+test("인증 근거 외의 서류와 미인증 회사의 서류 삭제는 회사 정보를 바꾸지 않는다", async () => {
+  for (const state of ["document-unrelated", "document-unverified"]) {
+    const handler = createCompanyFixtureHandler(state);
+    const path = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+    const profile = await payload(await request(handler, "/api/v1/companies/77"));
+    assert.equal((await payload(await request(handler, path))).verificationEvidence, false);
+    assert.equal((await payload(await request(handler, path, "DELETE"))).verificationRevoked, false);
+    assert.deepEqual(await payload(await request(handler, "/api/v1/companies/77")), profile);
+  }
+});
+
+test("통합 검토와 인증 충돌 중에는 서류와 회사 인증이 그대로 남는다", async () => {
+  for (const [state, code] of [["document-delete-locked", "COMPANY_MERGE_COMPANY_CHANGE_LOCKED"], ["document-delete-conflict", "C007"]]) {
+    const handler = createCompanyFixtureHandler(state);
+    const path = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+    const response = await request(handler, path, "DELETE");
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, code);
+    assert.equal((await payload(await request(handler, path))).verificationEvidence, true);
+    assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "VERIFIED");
+  }
 });

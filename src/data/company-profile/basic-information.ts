@@ -10,7 +10,7 @@ import { companyPrimaryIndustries } from "./primary-industries.ts";
  * 개업일은 서버가 날짜 전체(yyyy-MM-dd)를 받으므로 연·월·일을 따로 고르게 하고 빈 값을 지어내지 않는다.
  */
 export type BasicInformationDraft = {
-  /** 개업일 규칙을 정하는 회사 인증 상태. VERIFIED는 개업일 필수, UNVERIFIED는 개업일을 가질 수 없다. */
+  /** 개업일 규칙을 정하는 회사 인증 상태. VERIFIED는 개업일 필수, UNVERIFIED는 서버가 기존 개업일을 보존하므로 편집하지 않는다. */
   readonly verificationStatus: string;
   readonly industries: readonly CompanyPrimaryIndustry[];
   readonly primaryIndustryCode: string;
