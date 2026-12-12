@@ -206,11 +206,28 @@ test("같은 1순위 낙찰자는 실제 낙찰금액과 개찰금액을 구분�
     assert.equal(document.querySelector("table"), null);
     await click(button("모든 참여업체 순위 보기"));
     assert.match(document.body.textContent, /참여업체 중 상위 5곳만 모아봤어요!/);
+    assert.equal(document.querySelector("thead th:last-child").textContent, "실격사유");
+    assert.match(document.querySelector("thead th:last-child").title, /정상/);
     assert.deepEqual([...document.querySelectorAll("tbody tr")].map(row => row.cells[0].textContent), ["2위", "3위", "4위", "5위"]);
     assert.equal(document.querySelector("tbody tr").cells[3].textContent, "2026.05.29");
     await click(button("모든 참여업체 순위 접기"));
     assert.equal(document.querySelector("table"), null);
   } finally { await settle(() => root.unmount()); }
+});
+
+test("상위 업체 표에 일반 비고 또는 미제공 값이 있으면 비고로 안내하고 원문을 유지한다", async () => {
+  for (const remark of ["적격심사 대상", null]) {
+    const { participants, result } = awardedResult();
+    participants[2].resultRemark = remark;
+    const root = await mount(ResultPanel, { bidNoticeId: 1, result, previewParticipants: participants });
+    try {
+      await click(button("모든 참여업체 순위 보기"));
+      const heading = document.querySelector("thead th:last-child");
+      assert.equal(heading.textContent, "비고");
+      assert.equal(heading.title, "");
+      assert.deepEqual([...document.querySelectorAll("tbody td:last-child")].map(cell => cell.textContent), ["정상", remark ?? "-", "정상", "정상"]);
+    } finally { await settle(() => root.unmount()); }
+  }
 });
 
 test("같은 이름이어도 서버의 낙찰 일치 확인과 1순위가 모두 있어야 낙찰자 정보를 함께 표시한다", async () => {
@@ -244,6 +261,7 @@ test("참여업체가 적으면 이미 표시한 1위만 제외하고 공동 순
     try {
       await click(button("모든 참여업체 순위 보기"));
       assert.deepEqual([...document.querySelectorAll("tbody tr")].map(row => row.cells[1].textContent), expected);
+      assert.equal(document.querySelector("thead th:last-child").textContent, "비고");
       assert.doesNotMatch(document.body.textContent, /상위 5곳만/);
     } finally { await settle(() => root.unmount()); }
   }

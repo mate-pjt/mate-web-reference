@@ -50,6 +50,10 @@ export function BidResultPanel({ bidNoticeId, result, previewParticipants, singl
   const podium = [participants.find(p => p.rank === "2"), firstPlace, participants.find(p => p.rank === "3")];
   const firstShownAbove = winner !== null && !more && participants.length === total && total > 1 && total <= 5 &&
     participants.every((participant, index) => participant.rank === String(index + 1));
+  const displayedParticipants = firstShownAbove ? participants.slice(1) : participants;
+  const topFive = firstShownAbove && total === 5;
+  // 원문 비고에는 심사 안내도 들어와서 시안의 2~5위가 모두 정상일 때만 시안 열 이름을 쓴다.
+  const allNormal = topFive && displayedParticipants.every(p => p.resultRemark === "정상");
   const status = ({ NOT_PUBLISHED: "미발표", OPENED: "개찰", AWARD_PENDING: "낙찰자 결정 중", AWARDED: "낙찰", UNSUCCESSFUL: "유찰", REBID: "재입찰" } as Record<string, string>)[result.resultStatus] ?? "결과 확인 중";
   return <section data-bid-results="true" className="flex min-w-0 flex-col gap-6">
     <div className={singleAward ? "sr-only" : "flex flex-wrap items-center justify-between gap-3"}>
@@ -95,16 +99,19 @@ export function BidResultPanel({ bidNoticeId, result, previewParticipants, singl
     {expanded && participants.length ? <div className="overflow-x-auto">
       <p className="mb-2.5 flex items-center justify-end gap-1 pr-2 text-sm font-semibold leading-5 text-grayscale-500">
         <InfoIcon aria-hidden className="size-4" />
-        {firstShownAbove && total === 5 ? "참여업체 중 상위 5곳만 모아봤어요!" : `참여업체 ${total.toLocaleString()}개사 중 ${participants.length.toLocaleString()}개사를 불러왔어요.`}
+        {topFive ? "참여업체 중 상위 5곳만 모아봤어요!" : `참여업체 ${total.toLocaleString()}개사 중 ${participants.length.toLocaleString()}개사를 불러왔어요.`}
       </p>
       <table className="w-full min-w-[900px] table-fixed border-separate border-spacing-0 text-left text-sm font-semibold leading-5 text-grayscale-700">
         <colgroup><col className="w-20" /><col className="w-80" /><col span={5} /></colgroup>
         <thead className="h-[46px] text-grayscale-600">
-          <tr>{["순위", "업체명", "대표자명", "입찰일", "입찰률", "입찰금액", "실격사유"].map((label, index) =>
+          <tr>{["순위", "업체명", "대표자명", "입찰일", "입찰률", "입찰금액"].map((label, index) =>
             <th key={label} scope="col" className={`px-2 font-medium ${index >= 2 ? "text-right" : ""}`}>{label}</th>)}
+            <th scope="col" className="px-2 text-right font-medium" title={allNormal ? "표에 나온 업체의 원문 비고가 모두 정상입니다." : undefined}>
+              {allNormal ? "실격사유" : "비고"}
+            </th>
           </tr>
         </thead>
-        <tbody>{(firstShownAbove ? participants.slice(1) : participants).map((p, i) =>
+        <tbody>{displayedParticipants.map((p, i) =>
           <tr key={`${p.rank}-${p.companyName}-${i}`} className="h-20 odd:[&>td]:bg-grayscale-50 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg">
             <td className="px-3 text-grayscale-600">{p.rank ? `${p.rank}위` : "-"}</td>
             <td className="break-words px-2">{p.companyName ?? "-"}</td>
