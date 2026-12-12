@@ -80,9 +80,22 @@ test("월별 마지막 날짜와 개업일 문구", () => {
   assert.equal(daysInMonth("2024", "2"), 29);
   assert.equal(daysInMonth("2023", "2"), 28);
   assert.equal(daysInMonth("", ""), 31);
-  assert.equal(openingDateLabel(profile), "2009년 2월 1일 개업");
-  assert.equal(openingDateLabel({ openingDate: null, establishedYear: 2019 }), "2019년 설립");
-  assert.equal(openingDateLabel({ establishedYear: null }), null);
+  assert.equal(openingDateLabel("2009-02-03"), "2009.02");
+  assert.equal(openingDateLabel("20090203"), "2009.02");
+  assert.equal(openingDateLabel("20241231"), "2024.12");
+  assert.equal(openingDateLabel("2009.02"), "2009.02");
+  for (const missing of [null, undefined, "", " ", "2009", "20091300", "2023-02-29"]) {
+    assert.equal(openingDateLabel(missing), "-");
+  }
+});
+
+test("개업일을 연월로 표시해도 회사 정보의 편집값과 저장 요청에는 일자가 남는다", () => {
+  const company = { ...profile, openingDate: "2009-02-03" };
+  assert.equal(openingDateLabel(company.openingDate), "2009.02");
+  const draft = basicInformationDraft(company);
+  assert.equal(draft.openingDay, "3");
+  const saved = basicInformationRequest({ ...draft, detailAddress: "2층" });
+  assert.equal(saved.request.openingDate, "2009-02-03");
 });
 
 test("인증 회사는 개업일을 비울 수 없고, 인증 전 회사는 개업일을 보내지 않는다", () => {

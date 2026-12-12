@@ -134,20 +134,21 @@ test("번호 조회 확인 화면은 조회된 주력업종을 표시하고 개�
     await act(async () => root.render(React.createElement(RegistrationFlow, {
       ...props, profile: { ...profile, openingDate: "2009-02-01" },
     })));
-    assert.match(document.body.textContent, /개업일2009-02-01/);
+    assert.match(document.body.textContent, /개업일2009\.02/);
     await click(button("다음"));
     assert.match(document.body.textContent, /공개정보 계속/);
   } finally { await act(async () => root.unmount()); }
 });
 
-test("서류 등록에서는 설립일과 업종을 유지하고 번호 조회에서 회사명이 없으면 진행을 막는다", async () => {
+test("서류 등록에서 개업일은 연월로 표시하고 번호 조회에서 회사명이 없으면 진행을 막는다", async () => {
   const root = createRoot(document.getElementById("root"));
   const props = { ...flowProps(), businessNumberCorrection: null, conflict: null };
-  const profile = { ...props.profile, businessNumberSource: "USER_INPUT", openingDate: "2009-02-01" };
+  const profile = { ...props.profile, businessNumberSource: "USER_INPUT", openingDate: "20090203" };
   try {
     await act(async () => root.render(React.createElement(RegistrationFlow, { ...props, profile })));
+    assert.equal(document.querySelector("h2").textContent, profile.companyName + "회사가 맞나요?");
     assert.match(document.body.textContent, /주력업종/);
-    assert.match(document.body.textContent, /설립일2009년 2월 설립/);
+    assert.match(document.body.textContent, /개업일2009\.02/);
     await act(async () => root.render(React.createElement(RegistrationFlow, {
       ...props, fromBusinessNumber: true, profile: { ...profile, companyName: null },
     })));

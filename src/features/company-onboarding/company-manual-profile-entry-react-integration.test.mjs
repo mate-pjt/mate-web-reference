@@ -105,6 +105,7 @@ test("Nara-unregistered verified company can continue with a manually entered pr
     assert.match(document.body.textContent, /나라장터에서 회사 정보를 찾지 못했어요/);
     assert.match(document.body.textContent, /305-81-78663/);
     assert.match(document.body.textContent, /김요한/);
+    assert.match(document.body.textContent, /개업일2009\.02/);
 
     await click(button("다음"));
     assert.match(document.body.textContent, /회사명을 입력해 주세요/);
@@ -135,7 +136,7 @@ function companyProfile() {
     companyName: null,
     representativeName: "김요한",
     representativeNameSource: "BUSINESS_REGISTRATION_CERTIFICATE",
-    openingDate: "2009-02-01",
+    openingDate: "20090203",
     openingDateSource: "BUSINESS_REGISTRATION_CERTIFICATE",
     baseAddress: null,
     detailAddress: null,
