@@ -11,12 +11,14 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 
-import type { AuthenticationResponse } from "@/data/auth/api-types";
+import type { AccountWithdrawalConfirmation, AuthenticationResponse } from "@/data/auth/api-types";
 import {
   logoutBrowserSession,
   refreshBrowserSession,
+  withdrawMyAccount,
 } from "@/data/auth/client";
 import { setAuthenticatedFetchSession } from "@/data/auth/authenticated-fetch";
+import { clearCompanyDocumentBrowserState } from "@/data/company-onboarding/document-session";
 import { shouldBootstrapBrowserSession } from "./session-bootstrap-policy";
 
 export type AuthSessionStatus =
@@ -33,6 +35,7 @@ export type AuthSessionContextValue = {
   ) => void;
   readonly refreshAuthentication: () => Promise<AuthenticationResponse>;
   readonly logout: () => Promise<void>;
+  readonly withdrawAccount: (input: AccountWithdrawalConfirmation) => Promise<boolean>;
 };
 
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null);
@@ -221,6 +224,21 @@ function AuthSessionStateProvider({
     await logoutBrowserSession();
   }, [expireAuthentication]);
 
+  const withdrawAccount = useCallback(async (input: AccountWithdrawalConfirmation) => {
+    if (!mountedRef.current || !authentication || authenticationRef.current !== authentication) return false;
+    const scope = generationRef.current;
+    await withdrawMyAccount(authentication.accessToken, input);
+    if (!mountedRef.current || scope !== generationRef.current) return false;
+    // 서버가 세션을 폐기했으므로 별도의 로그아웃을 보내지 않고 해당 계정의 인증만 정리한다.
+    expireAuthentication();
+    try {
+      clearCompanyDocumentBrowserState(window.sessionStorage, authentication.account.id);
+    } catch {
+      // 브라우저 저장소 접근이 차단돼도 서버가 완료한 탈퇴 결과는 유지한다.
+    }
+    return true;
+  }, [authentication, expireAuthentication]);
+
   const value = useMemo<AuthSessionContextValue>(
     () => ({
       status,
@@ -228,8 +246,9 @@ function AuthSessionStateProvider({
       acceptAuthentication,
       refreshAuthentication,
       logout,
+      withdrawAccount,
     }),
-    [acceptAuthentication, authentication, logout, refreshAuthentication, status],
+    [acceptAuthentication, authentication, logout, refreshAuthentication, status, withdrawAccount],
   );
 
   return (

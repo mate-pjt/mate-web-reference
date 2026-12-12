@@ -4,23 +4,15 @@ import Link from "@/components/ui/fixture-link";
 import { useRouter } from "@/lib/fixture-aware-router";
 import { RightArrowIcon } from "@/components/icons";
 import { useState } from "react";
-import { FigmaPageHeading, FigmaToast } from "@/components/ui/figma-page";
+import { FigmaPageHeading } from "@/components/ui/figma-page";
 import { MyPageShell } from "@/components/my-page-shell";
 import { ActionButton } from "@/components/ui/reference-controls";
-import { WithdrawalConfirmPopup } from "@/components/ui/popup";
+import { AccountWithdrawal } from "./account-withdrawal";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { FeedbackPanel } from "./feedback-panel";
 import { ServiceVersionInfo } from "./service-version-info";
 
-type WithdrawalPreview = "withdraw" | "agreed" | "confirmed" | "complete" | "stay";
-const accountPreviewStates = new Map<string, WithdrawalPreview>([
-  ["3139:53195", "withdraw"],
-  ["3139:56044", "agreed"],
-  ["3139:53295", "confirmed"],
-  ["3139:56270", "complete"],
-  ["3139:53395", "stay"],
-]);
 
 export function SettingsScreen({ page = "main", preview = false, initialModal, frameId }: {
   page?: "main" | "account" | "service";
@@ -30,14 +22,18 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
 }) {
   const router = useRouter();
   const { authentication, logout } = useAuthSession();
-  const [modal, setModal] = useState<"logout" | "service" | WithdrawalPreview | null>(() => {
+  const [modal, setModal] = useState<"logout" | "service" | "complete" | null>(() => {
     if (page === "account") {
-      return preview && frameId ? accountPreviewStates.get(frameId) ?? null : null;
+      return preview && frameId === "3139:56270" ? "complete" : null;
     }
     return initialModal ?? (page === "service" ? "service" : null);
   });
   const [error, setError] = useState("");
   const prefix = preview ? "/preview" : "";
+  function closeCompletion() {
+    setModal(null);
+    if (!preview) router.replace("/");
+  }
   const content = page !== "account" ? <>
     <FigmaPageHeading title={<span className="relative top-px text-[#212529]">설정을 관리해볼까요?</span>} description="서비스 이용에 필요한 모든 설정을 한곳에서 관리할 수 있어요." />
     <div className="mt-8 grid gap-4 sm:grid-cols-3">{[{ href: "account", icon: "figma/setting-colored", title: frameId === "3139:52557" ? "계정정보 관리" : "계정 관리", description: "계정을 더 안전하게 지킬 수 있어요." }, { href: "notifications", icon: "alarm_color", title: "알림 설정", description: "중요한 소식을 놓치지 설정할까요?" }, { href: "service", icon: "figma/question-colored", title: "서비스 이용안내", description: "서비스 이용안내를 확인해요." }].map(item => {
@@ -55,16 +51,9 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
     </div>
     <div className="mt-4 flex min-h-[71px] items-center justify-between border-t border-grayscale-200 text-grayscale-600">
       <span className="text-sm font-medium leading-5">메이트를 더이상 이용하지 않나요?</span>
-      <button
-        type="button"
-        disabled={!preview}
-        className="relative top-px shrink-0 px-4 py-2 text-base font-semibold leading-[22px] disabled:opacity-50"
-        onClick={() => setModal("withdraw")}
-      >
-        탈퇴하기
-      </button>
+      <AccountWithdrawal key={preview ? frameId : authentication?.account.id} preview={preview} frameId={frameId}
+        onComplete={() => setModal("complete")} />
     </div>
-    {!preview ? <p className="text-sm text-grayscale-600">회원 탈퇴는 준비 중이에요. 현재 이 화면에서 계정을 삭제할 수 없으며, Google 비밀번호를 입력할 필요가 없어요.</p> : null}
   </>;
   return <>
     {page !== "account" ? <MyPageShell current="settings" preview={preview} onLogout={() => setModal("logout")}>{content}</MyPageShell> : <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px]"><div className="mx-auto max-w-[1180px]"><p className="relative top-px mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href={`${prefix}/my`} className="w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="text-grayscale-700">계정 관리</strong></p><div className="min-h-[250px] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{content}</div></div></div>}
@@ -80,17 +69,7 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
       <ServiceVersionInfo preview={preview} />
     </ReferenceDialog> : null}
     {modal === "logout" ? <ReferenceDialog variant="notice" offsetY={2} title="정말 로그아웃하시겠어요?" onClose={() => setModal(null)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => { if (preview) { window.location.href = "/preview/home"; return; } void logout().then(() => { router.push("/"); }).catch(() => setError("로그아웃에 실패했어요. 다시 시도해 주세요.")); }}>로그아웃하기</button><ActionButton onClick={() => setModal(null)}>취소</ActionButton></>}>안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요!{error ? <p role="alert" className="mt-3 text-danger">{error}</p> : null}</ReferenceDialog> : null}
-    {preview && (modal === "withdraw" || modal === "agreed" || modal === "confirmed") && (
-      <WithdrawalConfirmPopup
-        dialog
-        defaultChecked={modal !== "withdraw"}
-        defaultConfirmation={modal === "confirmed" ? "확인했어요" : ""}
-        onClose={() => setModal(null)}
-        onCancel={() => setModal("stay")}
-        onConfirm={() => setModal("complete")}
-      />
-    )}
-    {preview && modal === "complete" && (
+    {modal === "complete" && (preview || !authentication) && (
       <ReferenceDialog
         variant="notice"
         icon="check_circle"
@@ -98,17 +77,14 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
         titleClassName="text-[#343a40]!"
         panelClassName="rounded-[20px]! inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700"
         footerGap={48}
-        onClose={() => setModal(null)}
-        footer={<ActionButton className="pb-2.5" onClick={() => setModal(null)}>확인</ActionButton>}
+        onClose={closeCompletion}
+        footer={<ActionButton className="pb-2.5" onClick={closeCompletion}>확인</ActionButton>}
       >
         <p className="relative top-px">
           회원 탈퇴가 완료되었어요.<br />
           더 나은 서비스로 다시 만나뵐 수 있도록 노력할게요.
         </p>
       </ReferenceDialog>
-    )}
-    {preview && modal === "stay" && (
-      <FigmaToast icon="heart_color" className="-ml-[0.5px] w-[355px] max-w-[calc(100vw-32px)] bg-[#212529]!">메이트와 다시 함께해주셔서 감사드려요!</FigmaToast>
     )}
   </>;
 }

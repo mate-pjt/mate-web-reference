@@ -9,7 +9,7 @@ import React, { act } from "react";
 import { createServer } from "vite";
 
 const project = fileURLToPath(new URL("../../../", import.meta.url));
-let dom, vite, cacheDir, createRoot, SettingsScreen;
+let dom, vite, cacheDir, createRoot, SettingsScreen, AuthSessionProvider, useAuthSession, authenticatedFetch;
 
 before(async () => {
   dom = new JSDOM("<body></body>", { url: "http://localhost/preview/my/settings/account" });
@@ -19,10 +19,12 @@ before(async () => {
   ({ createRoot } = await import("react-dom/client"));
   const stubs = {
     "next/image": "export default function Image() { return null; }",
-    "next/navigation": "export function useRouter() { return {}; }",
-    "@/components/ui/fixture-link": "export default function Link({children}) { return children; }",
+    "next/navigation": `
+      export function usePathname() { return window.location.pathname; }
+      export function useRouter() { return { replace: target => window.history.replaceState(null, "", target) }; }
+    `,
+    "@/components/ui/fixture-link": 'import React from "react"; export default function Link({children, href}) { return React.createElement("a", {href}, children); }',
     "@/components/my-page-shell": "export function MyPageShell({children}) { return children; }",
-    "@/features/auth/session/auth-session-provider": 'export function useAuthSession() { return { authentication: { account: { email: "account@example.invalid" } } }; }',
   };
   cacheDir = await mkdtemp(path.join(tmpdir(), "mate-withdrawal-"));
   vite = await createServer({
@@ -37,6 +39,8 @@ before(async () => {
       load(id) { return id.startsWith("\0virtual:") ? stubs[id.slice(9)] : null; },
     }],
   });
+  ({ AuthSessionProvider, useAuthSession } = await vite.ssrLoadModule("/src/features/auth/session/auth-session-provider.tsx"));
+  ({ authenticatedFetch } = await vite.ssrLoadModule("/src/data/auth/authenticated-fetch.ts"));
   ({ SettingsScreen } = await vite.ssrLoadModule("/src/features/settings/settings-screen.tsx"));
 });
 
@@ -49,7 +53,8 @@ after(async () => {
 function render(t, props = {}) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  act(() => root.render(React.createElement(SettingsScreen, { page: "account", preview: true, ...props })));
+  act(() => root.render(React.createElement(AuthSessionProvider, null,
+    React.createElement(SettingsScreen, { page: "account", preview: true, ...props }))));
   t.after(() => { act(() => root.unmount()); host.remove(); });
   return host;
 }
@@ -120,12 +125,171 @@ test("완료 직전 계속 이용하기를 선택하면 감사 문구를 표시�
   assert.equal(screen.querySelector('[role="status"]'), null);
 });
 
-test("실제 계정에서는 완료 시안 번호가 전달되어도 탈퇴 버튼이 비활성이고 완료 안내가 없다", t => {
+const authentication = (id = 17, accessToken = "sample-" + id) => ({
+  accessToken, tokenType: "Bearer", expiresInSeconds: 3600, account: { id, email: id + "@example.invalid" },
+});
+const success = () => Response.json({ isSuccess: true });
+const failure = (status, code) => Response.json({ isSuccess: false, code }, { status });
+const storageKey = "mate.company-onboarding.document-session.v2";
+
+async function renderAccount(t, respond = success, refresh = authentication()) {
+  dom.reconfigure({ url: "http://localhost/my/settings/account" });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const calls = [];
+  let session;
+  function Probe() {
+    session = useAuthSession();
+    return React.createElement(SettingsScreen, { page: "account", frameId: "3139:56270" });
+  }
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path === "/api/v1/auth/token/refresh") return Response.json({ isSuccess: true, data: refresh });
+    calls.push({ path, method: init.method, headers: new Headers(init.headers), body: init.body, credentials: init.credentials });
+    return respond();
+  });
+  t.after(() => {
+    act(() => root.unmount());
+    host.remove();
+    window.sessionStorage.clear();
+    dom.reconfigure({ url: "http://localhost/preview/my/settings/account" });
+  });
+  await act(async () => root.render(React.createElement(AuthSessionProvider, null, React.createElement(Probe))));
+  act(() => session.acceptAuthentication(authentication()));
+  assert.equal(host.querySelector('[role="dialog"]'), null);
+  return { host, calls, get session() { return session; } };
+}
+
+function open(host) {
+  click(button(host, "탈퇴하기"));
+  const dialog = host.querySelector('[role="dialog"]');
+  const check = dialog.querySelector('[role="checkbox"]');
+  const confirm = button(dialog, "탈퇴하기");
+  assert.ok(confirm.disabled);
+  click(check);
+  const input = dialog.querySelector("input");
+  fill(input, "확인했어요");
+  assert.ok(!confirm.disabled);
+  return { dialog, check, confirm, input };
+}
+
+test("로그인 전에는 완료 시안 번호가 전달돼도 탈퇴할 수 없다", t => {
   const screen = render(t, { preview: false, frameId: "3139:56270" });
   const withdraw = button(screen, "탈퇴하기");
   assert.ok(withdraw.disabled);
   click(withdraw);
-  assert.match(screen.textContent, /account@example\.invalid/);
+  assert.match(screen.textContent, /로그인이 필요해요/);
   assert.equal(screen.querySelector('[role="dialog"]'), null);
-  assert.doesNotMatch(screen.textContent, /탈퇴완료/);
+});
+
+test("실제 경로에서 확인 문구가 다르거나 동의를 해제하거나 창을 닫거나 계속 이용하면 요청이 없다", async t => {
+  const app = await renderAccount(t);
+  const { dialog, confirm, input, check } = open(app.host);
+  for (const value of ["", "확인했어요 ", " 확인했어요", "확인했어", "확인했어요."]) {
+    fill(input, value);
+    assert.ok(confirm.disabled);
+    click(confirm);
+  }
+  fill(input, "확인했어요");
+  click(check);
+  assert.ok(confirm.disabled);
+  assert.equal(dialog.querySelector("input"), null);
+  click(button(dialog, "닫기"));
+  const next = open(app.host);
+  click(button(next.dialog, "계속 이용하기"));
+  assert.match(app.host.textContent, /다시 함께해주셔서/);
+  assert.equal(app.calls.length, 0);
+  assert.equal(app.session.authentication.account.id, 17);
+});
+
+for (const label of ["확인", "닫기"]) {
+  test("본인 탈퇴를 한 번만 요청하고 완료 후 인증을 지우고 공개 첫 화면으로 이동한다. " + label, async t => {
+    const pending = Promise.withResolvers();
+    const app = await renderAccount(t, () => pending.promise);
+    const { dialog, confirm, input, check } = open(app.host);
+    const ownerAccountId = label === "확인" ? 17 : 19;
+    window.sessionStorage.setItem(storageKey, JSON.stringify({ ownerAccountId }));
+    act(() => { confirm.click(); confirm.click(); });
+    assert.ok(confirm.disabled && input.disabled && check.disabled);
+    assert.ok(button(dialog, "계속 이용하기").disabled);
+    click(button(dialog, "닫기"));
+    assert.ok(app.host.querySelector('[role="dialog"]'));
+    assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
+    assert.equal(app.session.status, "authenticated");
+    const [call] = app.calls;
+    assert.equal(call.path, "/api/v1/me/withdrawal");
+    assert.equal(call.method, "POST");
+    assert.equal(call.credentials, "include");
+    assert.equal(call.headers.get("Content-Type"), "application/json");
+    assert.equal(call.headers.get("Authorization"), "Bearer sample-17");
+    assert.deepEqual(JSON.parse(call.body), { acknowledged: true, confirmation: "확인했어요" });
+    await act(async () => pending.resolve(success()));
+    assert.equal(app.session.authentication, null);
+    assert.equal(app.session.status, "unauthenticated");
+    assert.equal(window.sessionStorage.getItem(storageKey) === null, ownerAccountId === 17);
+    assert.match(app.host.textContent, /회원 탈퇴가 완료되었어요/);
+    assert.doesNotMatch(app.host.textContent, /17@example/);
+    const old = await authenticatedFetch("http://localhost/api/v1/me", { headers: { Authorization: "Bearer sample-17" } });
+    assert.equal(old.status, 401);
+    assert.equal(app.calls.length, 1);
+    click(button(app.host, label));
+    assert.equal(window.location.pathname, "/");
+  });
+}
+
+test("마지막 관리자, 소속 충돌, 회사 통합 검토, 입력 및 권한 오류와 응답 유실은 성공 처리하지 않는다", async t => {
+  let response;
+  const app = await renderAccount(t, () => response());
+  const { confirm } = open(app.host);
+  for (const [result, message] of [
+    [() => failure(409, "CM006"), /관리자 권한을 넘긴 후/],
+    [() => failure(409, "CM002"), /소속 상태/],
+    [() => failure(409, "COMPANY_MERGE_COMPANY_CHANGE_LOCKED"), /통합 검토/],
+    [() => failure(400, "C001"), /확인 문구/],
+    [() => failure(403, "FORBIDDEN"), /권한/],
+    [() => failure(401, "UNAUTHORIZED"), /로그인/],
+    [() => failure(200, "UNKNOWN"), /결과를 확인하지 못했어요/],
+    [() => new Response(null, { status: 200 }), /결과를 확인하지 못했어요/],
+    [() => Response.json({ isSuccess: true }, { status: 202 }), /결과를 확인하지 못했어요/],
+    [() => { throw new TypeError("network"); }, /결과를 확인하지 못했어요/],
+  ]) {
+    response = result;
+    await act(async () => confirm.click());
+    assert.match(app.host.querySelector('[role="alert"]').textContent, message);
+    if (app.calls.length === 1) assert.ok(app.host.querySelector('a[href="/my/team"]'));
+    assert.equal(app.session.authentication.account.id, 17);
+    assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
+  }
+});
+
+test("진행 중 계정이 바뀌면 새 계정에서 이전 확인 문구와 늦은 완료를 볼 수 없다", async t => {
+  const pending = Promise.withResolvers();
+  const app = await renderAccount(t, () => pending.promise);
+  const stale = app.session.withdrawAccount;
+  click(open(app.host).confirm);
+  act(() => app.session.acceptAuthentication(authentication(18)));
+  assert.equal(app.host.querySelector('[role="dialog"]'), null);
+  await act(async () => pending.resolve(success()));
+  assert.match(app.host.textContent, /18@example/);
+  assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
+  assert.equal(await stale({ acknowledged: true, confirmation: "확인했어요" }), false);
+  assert.equal(app.calls.length, 1);
+  click(button(app.host, "탈퇴하기"));
+  assert.equal(app.host.querySelector('[role="checkbox"]').getAttribute("aria-checked"), "false");
+  assert.equal(app.host.querySelector("input"), null);
+});
+
+test("같은 계정의 토큰 만료는 한 번 갱신해 확인한 문구 그대로 재전송한다", async t => {
+  let first = true;
+  const app = await renderAccount(t, () => {
+    if (!first) return success();
+    first = false;
+    return failure(401, "ACCESS_TOKEN_INVALID");
+  }, authentication(17, "renewed"));
+  const { confirm } = open(app.host);
+  await act(async () => confirm.click());
+  assert.equal(app.calls.length, 2);
+  assert.equal(app.calls[0].body, app.calls[1].body);
+  assert.equal(app.calls[1].headers.get("Authorization"), "Bearer renewed");
+  assert.match(app.host.textContent, /탈퇴완료/);
 });
