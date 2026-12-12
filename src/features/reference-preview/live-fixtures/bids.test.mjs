@@ -243,6 +243,14 @@ test("취소 공고 미리보기에서 조회·해제·재등록 결과의 분�
   const page = await cancelled();
   assert.deepEqual(page.data.counts, { total: 6, general: 5, corrected: 0, closed: 0, resultCompleted: 0, cancelled: 1 });
   assert.deepEqual(page.data.content.map(row => row.bidNoticeId), [1]);
+  const alert = page.data.content[0];
+  const list = (await request(handler, "GET", "/api/v1/bid-notices?view=ALL&size=100")).data.items;
+  const summary = list.find(row => row.id === alert.bidNoticeId);
+  const detail = (await request(handler, "GET", `/api/v1/bid-notices/${alert.bidNoticeId}`)).data;
+  assert.deepEqual([alert.status, alert.progressState], ["CANCELLED", "CANCELLED"]);
+  assert.deepEqual([summary.status, summary.progressState], [alert.status, alert.progressState]);
+  assert.equal(detail.header.status, alert.status);
+  assert.deepEqual(list.filter(row => row.progressState === "CANCELLED").map(row => row.id), [1]);
   assert.equal((await request(handler, "GET", `${endpoint}?category=CLOSED`)).data.totalElements, 0);
   const released = await request(handler, "POST", "/api/v1/me/bid-notice-alert-releases", { scope: "SELECTED", bidNoticeIds: [1] });
   assert.deepEqual(released.data.counts, { ...page.data.counts, total: 5, cancelled: 0 });

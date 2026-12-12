@@ -28,6 +28,12 @@ const ok = (data: unknown) => Response.json({ isSuccess: true, data });
 const fail = (status: number, code: string, message: string) => Response.json({ isSuccess: false, code, message }, { status });
 const has = (scenario: string, name: string) => scenario.toLowerCase().includes(name);
 
+function cancelledNoticeState(scenario: string, id: number) {
+  if (scenario === "bid-alerts-cancelled" && id === 1) {
+    return { status: "CANCELLED", progressState: "CANCELLED" } as const;
+  }
+}
+
 function mockSummaryRows(scenario: string, resultView = has(scenario, "result")): BidNoticeSummaryApiResponse[] {
   if (has(scenario, "empty")) return [];
   if (has(scenario, "figma")) return createFigmaBidSummaryRows(resultView);
@@ -35,6 +41,7 @@ function mockSummaryRows(scenario: string, resultView = has(scenario, "result"))
     id: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder, noticeName: row.noticeName,
     bidType: row.bidType, status: has(scenario, "corrected") ? "MODIFIED" : row.status,
     progressState: resultView ? "RESULT_AVAILABLE" : "OPEN",
+    ...cancelledNoticeState(scenario, row.id),
     ...mockSchedule, contractMethod: row.contractMethod, noticeAgencyName: row.noticeAgencyName,
     demandAgencyName: row.demandAgencyName, budgetAmount: row.budgetAmount, estimatedPrice: row.estimatedPrice,
     basePrice: row.row.baseAmount, baseAmountPublicationStatus: row.baseAmountPublicationStatus,
@@ -76,9 +83,8 @@ function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiRe
 
 function mockAlert(scenario: string, id: number): BidAlert {
   const row = { ...readReferenceAlerts()[(id - 1) % 6], bidNoticeId: id };
-  return scenario === "bid-alerts-cancelled" && id === 1
-    ? { ...row, category: "CANCELLED", status: "CANCELLED", progressState: "CANCELLED" }
-    : row;
+  const cancelled = cancelledNoticeState(scenario, id);
+  return cancelled ? { ...row, ...cancelled, category: "CANCELLED" } : row;
 }
 
 function alertCounts(rows: BidAlert[]): AlertCounts {
