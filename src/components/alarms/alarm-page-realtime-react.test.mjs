@@ -338,6 +338,7 @@ async function clickAlarmButton(text) {
   await act(async () => { [...document.querySelectorAll("button")].find(button => button.textContent === text).click(); await flushEffects(40); });
 }
 const rowCount = () => document.querySelectorAll('ul[aria-label="받은 소식"] > li').length;
+const deletionNotice = () => document.querySelector('[role="status"]')?.textContent;
 const checkboxIds = () => [...document.querySelectorAll('[role="checkbox"]')].map(item => Number(/(\d+) 선택$/.exec(item.getAttribute("aria-label"))[1]));
 
 async function withDeletionPage(run, count = 45, hooks = {}) {
@@ -369,13 +370,28 @@ async function withDeletionPage(run, count = 45, hooks = {}) {
   } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
 }
 
-test("selected deletion fills offset holes and infinite scroll reaches every remaining id once with exact unread count", async () => {
+test("selected deletion fills offset holes and infinite scroll reaches every remaining id once with exact unread count", async t => {
   await withDeletionPage(async ({ calls, resyncs }) => {
+    const timers = t.mock.method(window, "setTimeout");
+    const topButton = () => document.querySelector('button[aria-label="페이지 상단으로 이동"]');
+    const firstRow = () => document.querySelector('ul[aria-label="받은 소식"] > li > div');
+    assert.ok(topButton());
+    assert.ok(firstRow().classList.contains("bg-grayscale-50"));
     await clickAlarmButton("편집");
     await act(async () => { const boxes = document.querySelectorAll('[role="checkbox"]'); boxes[0].click(); boxes[1].click(); });
     await clickAlarmButton("삭제");
     assert.deepEqual(calls.find(call => call.body).body, { scope: "SELECTED", notificationIds: [1, 2] });
     assert.equal(rowCount(), 20);
+    assert.equal(deletionNotice(), "선택한 소식을 삭제했어요!");
+    assert.equal(topButton(), null);
+    assert.ok(firstRow().classList.contains("bg-white"));
+    const dismiss = timers.mock.calls.find(call => call.arguments[1] === 3000).arguments[0];
+    await act(async () => { dismiss(); });
+    assert.equal(deletionNotice(), undefined);
+    assert.ok(topButton());
+    assert.ok(firstRow().classList.contains("bg-grayscale-50"));
+    assert.deepEqual(checkboxIds(), []);
+    await clickAlarmButton("편집");
     assert.deepEqual(checkboxIds(), Array.from({ length: 20 }, (_, i) => i + 3));
     assert.match(document.body.textContent, /읽지 않은 소식이 28개/);
     await act(async () => { reachListEnd(); await flushEffects(40); });
@@ -394,10 +410,24 @@ test("account ALL deletion removes unloaded pages and shows empty state with unr
     await clickAlarmButton("편집"); await clickAlarmButton("전체선택"); await clickAlarmButton("삭제");
     assert.deepEqual(calls.find(call => call.body).body, { scope: "ALL" });
     assert.equal(items().length, 0);
+    assert.equal(deletionNotice(), "소식을 삭제했어요!");
     assert.equal(rowCount(), 0);
     assert.equal(document.querySelector('[data-testid="notification-next-page"]'), null);
     assert.equal(resyncs(), 1);
   });
+});
+
+test("마지막 소식 한 건을 개별 삭제하면 빈 화면 안내가 뜨고 계정 전환 시 사라진다", async () => {
+  await withDeletionPage(async ({ root }) => {
+    await clickAlarmButton("편집");
+    await act(async () => { document.querySelector('[role="checkbox"]').click(); });
+    await clickAlarmButton("삭제");
+    assert.equal(rowCount(), 0);
+    assert.equal(deletionNotice(), "소식을 삭제했어요!");
+    globalThis.__MATE_ALARM_AUTH__ = authenticatedAlarmSession(43, "new-account");
+    await act(async () => { root.render(React.createElement(AlarmPageClient)); await flushEffects(40); });
+    assert.equal(deletionNotice(), undefined);
+  }, 1);
 });
 
 test("ALL selection includes appended rows and unchecking switches to explicit loaded ids", async () => {
@@ -423,6 +453,7 @@ test("failed deletion retains selection and can retry without hiding records", a
     assert.equal(items().length, 45);
     assert.equal(document.querySelector('[role="checkbox"]').getAttribute("aria-checked"), "true");
     assert.match(document.body.textContent, /선택을 유지/);
+    assert.equal(deletionNotice(), undefined);
     await clickAlarmButton("삭제");
     assert.equal(items().length, 44);
     assert.equal(rowCount(), 20);
@@ -462,6 +493,7 @@ test("confirmed deletion with failed reload is reported separately and list retr
     await act(async () => { document.querySelector('[role="checkbox"]').click(); });
     await clickAlarmButton("삭제");
     assert.match(document.body.textContent, /삭제는 완료됐지만 목록/);
+    assert.equal(deletionNotice(), undefined);
     await clickAlarmButton("다시 불러오기");
     assert.equal(rowCount(), 20);
     assert.equal(checkboxIds()[0], 2);
@@ -481,6 +513,7 @@ test("explicit selections over 1000 use bounded batches and retain only failed b
     await clickAlarmButton("삭제");
     assert.deepEqual(calls.filter(call => call.body).map(call => call.body.notificationIds.length), [1000, 100]);
     assert.equal(items().length, 101);
+    assert.equal(deletionNotice(), undefined);
     assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 100);
     await clickAlarmButton("삭제");
     assert.equal(calls.filter(call => call.body).at(-1).body.notificationIds.length, 100);
