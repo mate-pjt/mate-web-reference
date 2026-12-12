@@ -104,6 +104,10 @@ test("탈퇴 미리보기는 동의 후 정확한 확인 문구를 입력해야 
 
 test("완료 직전 계속 이용하기를 선택하면 감사 문구를 표시하고 다시 열 때 동의를 초기화한다", t => {
   const screen = render(t, { frameId: "3139:53295" });
+  const dialog = screen.querySelector('[role="dialog"]');
+  assert.equal(dialog.querySelector('[role="checkbox"]').getAttribute("aria-checked"), "true");
+  assert.equal(dialog.querySelector("input").value, "확인했어요");
+  assert.equal(button(dialog, "탈퇴하기").disabled, false);
   click(button(screen, "계속 이용하기"));
   assert.equal(screen.querySelector('[role="dialog"]'), null);
   assert.equal(screen.querySelector('[role="status"]').textContent, "메이트와 다시 함께해주셔서 감사드려요!");
