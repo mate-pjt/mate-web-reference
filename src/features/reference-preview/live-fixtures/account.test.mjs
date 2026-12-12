@@ -82,3 +82,24 @@ test("미리보기는 상세·야간 설정의 기본값과 부분 변경 계약
   assert.equal((await request(handler, "PATCH", path, { nightAlertsEnabled: true })).data.nightAlertsEnabled, true);
   assert.deepEqual((await request(handler, "GET", path)).data, { detailAlertsEnabled: false, nightAlertsEnabled: true });
 });
+
+test("의견 미리보기는 공백과 초과 입력을 거절하고 같은 요청 키에 다른 의견을 받지 않는다", async () => {
+  const handler = createAccountFixtureHandler("default");
+  const url = new URL("https://fixture.invalid/api/v1/feedback");
+  const submit = message => handler(url, {
+    method: "POST", body: JSON.stringify({ message }), headers: { "Idempotency-Key": "00000000-0000-4000-8000-000000000567" },
+  });
+  for (const message of [" ", "🙂".repeat(2001), 17, "\0", "\ud800"]) {
+    const response = await submit(message);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, "C001");
+  }
+  for (const message of [" 🙂", "🙂"]) {
+    const response = await submit(message);
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), { isSuccess: true });
+  }
+  const conflict = await submit("다른 의견");
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).code, "C007");
+});
