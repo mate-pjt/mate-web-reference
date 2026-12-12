@@ -492,7 +492,7 @@ async function attachDocument(t, scenario, intercept) {
   const writes = [];
   const restore = transport.installLiveFixtureTransport((url, init) => {
     if (init.method === "POST") writes.push([url.pathname, JSON.parse(init.body || "{}")]);
-    return intercept?.(url, init) ?? handler(url, init);
+    return intercept?.(url, init, () => handler(url, init)) ?? handler(url, init);
   });
   const auth = globalThis.__companyAuth;
   globalThis.__companyAuth = { authentication: { accessToken: "test-token", companyContext: { companyId: 77 } } };
@@ -551,30 +551,44 @@ for (const scenario of ["document-entry-retry", "document-entry-expired", "docum
 }
 
 test("서류함에서 새 회사를 등록하면 입찰공고로 이동하지 않고 등록된 목록과 완료 창을 보여 준다", async t => {
-  const { requests } = await attachDocument(t, "documents-empty");
+  const reload = Promise.withResolvers();
+  let reads = 0;
+  const { requests } = await attachDocument(t, "documents-empty", (url, init, respond) => {
+    if (url.pathname.endsWith("/documents") && ++reads === 2) return reload.promise.then(respond);
+  });
   for (const label of ["다음", "다음", "네, 대표자예요", "상관없어요!", "회사 등록하기"]) await click(button(label));
   assert.match(document.body.textContent, /회사 등록이 완료되었어요/);
   assert.deepEqual(globalThis.__companyReplacements, []);
   const registration = requests().findIndex(request => request.path === "/api/v1/company-registrations");
   assert.notEqual(registration, -1);
-  assert.ok(requests().slice(registration + 1).some(request => request.path.includes("/companies/77/documents")));
+  assert.equal(reads, 2);
   await click(button("확인"));
   assert.equal(document.querySelector("[role=dialog]"), null);
+  assert.match(document.body.textContent, /회사 서류를 불러오고 있어요/);
+  assert.doesNotMatch(document.body.textContent, /사업자등록증명서/);
+  await act(async () => reload.resolve());
+  assert.ok(requests().slice(registration + 1).some(request => request.path.includes("/companies/77/documents")));
   assert.match(document.body.textContent, /미리보기/);
 });
 
 test("서류함 등록 후 수기 실적 저장 실패를 복구한 다음에만 인증된 목록을 다시 불러온다", async t => {
-  let fail = true;
+  const saving = Promise.withResolvers();
+  let attempts = 0;
   const { requests } = await attachDocument(t, "documents-empty", url => {
-    if (fail && url.pathname.endsWith("/construction-capability-assessments")) {
-      return Response.json({ isSuccess: false, code: "INTERNAL_SERVER_ERROR" }, { status: 503 });
-    }
+    if (url.pathname.endsWith("/construction-capability-assessments") && ++attempts === 1) return saving.promise;
   });
   for (const label of ["다음", "직접 수정하기", "다음", "네, 대표자예요", "상관없어요!", "회사 등록하기"]) await click(button(label));
   const reads = () => requests().filter(request => request.path.includes("/companies/77/documents")).length;
   assert.equal(reads(), 1);
   assert.doesNotMatch(document.body.textContent, /회사 등록이 완료되었어요/);
-  fail = false;
+  const dialog = document.querySelector('[role="dialog"]');
+  await click(button("닫기"));
+  await act(async () => dialog.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  await act(async () => dialog.parentElement.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true })));
+  assert.match(dialog.textContent, /저장하고 있어요/);
+  assert.equal(reads(), 1);
+  await act(async () => saving.resolve(Response.json({ isSuccess: false, code: "INTERNAL_SERVER_ERROR" }, { status: 503 })));
+  assert.match(document.body.textContent, /저장되지 않은 항목/);
   await click(button("입력 정보 저장 재시도"));
   assert.match(document.body.textContent, /회사 등록이 완료되었어요/);
   assert.equal(reads(), 2);

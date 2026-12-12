@@ -512,10 +512,10 @@ export function CompanyDocumentRegistrationClient({
     }
   }
 
-  function documentStage(children: ReactNode) {
+  function documentStage(children: ReactNode, saving = false) {
     if (!onCloseDocumentBox) return children;
     return <DocumentEntryStage onClose={() => {
-      if (!registering) onCloseDocumentBox(phase === "confirmation" ? "leave" : "close");
+      if (!registering && !saving) onCloseDocumentBox(phase === "confirmation" ? "leave" : "close");
     }}>{children}</DocumentEntryStage>;
   }
 
@@ -598,8 +598,8 @@ export function CompanyDocumentRegistrationClient({
     if (onCloseDocumentBox) {
       const done = <DocumentEntryFinished onFinish={() => onCloseDocumentBox("registered")} />;
       if (!registrationResult || !manualPerformance) return done;
-      return documentStage(
-        <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance}>
+      return (
+        <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance} renderPending={documentStage}>
           {done}
         </RegistrationManualSave>
       );

@@ -58,6 +58,7 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       {entry === "registered" && <DocumentEntrySuccess onClose={() => setEntry(null)} />}
       {entry === "open" && canUpload && <DocumentEntry onClose={registered => {
         setEntry(registered ? "registered" : null);
+        if (registered) setStatus("loading");
         setReloadKey(current => current + 1);
       }} />}
       {status === "loading" ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}
