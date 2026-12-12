@@ -3,6 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { ButtonLink } from "@/components/ui/button";
+import { CompanyMembershipApiError, getMyCompanyMembershipRequest } from "@/data/company-membership/client";
+import { useRouter } from "@/lib/fixture-aware-router";
 import { getCurrentCompanyPermissions } from "@/data/company-team/client";
 import Image from "@/components/ui/figma-image";
 import { CompanyOnboardingNavigation } from "@/features/company-onboarding/company-onboarding-navigation";
@@ -88,7 +90,10 @@ function CompanyTeamAccessInner({
     );
   }
   if (!authentication.companyContext) {
-    return <CompanyOnboardingNavigation><div className="flex min-h-[calc(100dvh-116px)] items-center justify-center"><div className="w-[369px] max-w-full text-center"><Image src="/icon/figma/search-company.png" width={80} height={80} alt="" className="mx-auto" /><h1 className="mt-4 text-xl font-bold leading-7">우리 회사에 딱 맞는 입찰공고,<br />놓치지 않도록 챙겨드릴게요!</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 등록부터 통합까지<br />바로 시작해보세요.</p><ButtonLink className="mt-[50px] h-12! text-base! font-semibold! leading-[22px]!" href="/auth/company?entry=my" size="lg">우리 회사 등록 · 통합하기</ButtonLink></div></div></CompanyOnboardingNavigation>;
+    const empty = <CompanyOnboardingNavigation><div className="flex min-h-[calc(100dvh-116px)] items-center justify-center"><div className="w-[369px] max-w-full text-center"><Image src="/icon/figma/search-company.png" width={80} height={80} alt="" className="mx-auto" /><h1 className="mt-4 text-xl font-bold leading-7 text-[#343a40]">우리 회사에 딱 맞는 입찰공고,<br />놓치지 않도록 챙겨드릴게요!</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 등록부터 소속 신청까지<br />바로 시작해 보세요.</p><ButtonLink className="mt-[50px] h-12! text-base! font-semibold! leading-[22px]!" href="/auth/company?entry=my" size="lg">우리 회사 찾기</ButtonLink></div></div></CompanyOnboardingNavigation>;
+    return returnTo === "/my"
+      ? <MyCompanyRequestRedirect accessToken={authentication.accessToken}>{empty}</MyCompanyRequestRedirect>
+      : empty;
   }
   if (permissionCompanyId !== companyId || permissionStatus === "idle" || permissionStatus === "loading") {
     return <CenteredState label="회사 권한을 확인하고 있어요." loading />;
@@ -132,6 +137,47 @@ function CompanyTeamAccessInner({
       {children}
     </CompanyTeamContext.Provider>
   );
+}
+
+function MyCompanyRequestRedirect({ accessToken, children }: { accessToken: string; children: React.ReactNode }) {
+  const router = useRouter();
+  const { refreshAuthentication } = useAuthSession();
+  const [state, setState] = useState<"loading" | "refreshing" | "empty" | "error">("loading");
+  useEffect(() => {
+    if (state !== "loading") return;
+    let active = true;
+    void getMyCompanyMembershipRequest(accessToken).then(request => {
+      if (!active) return;
+      if (request.status === "PENDING" || request.status === "REJECTED") {
+        router.replace("/auth/company/find?entry=my");
+      } else if (request.status === "APPROVED") {
+        setState("refreshing");
+      } else {
+        setState("empty");
+      }
+    }).catch(caught => {
+      if (active) setState(caught instanceof CompanyMembershipApiError && caught.status === 404 ? "empty" : "error");
+    });
+    return () => { active = false; };
+  }, [accessToken, router, state]);
+
+  // 소속이 생기면 상위 화면이 교체된다. 과거 승인만 남았다면 토큰이 바뀌어도 재조회하지 않는다.
+  useEffect(() => {
+    if (state !== "refreshing") return;
+    let active = true;
+    void refreshAuthentication().then(() => {
+      if (active) setState("empty");
+    }).catch(() => {
+      if (active) setState("error");
+    });
+    return () => { active = false; };
+  }, [refreshAuthentication, state]);
+
+  if (state === "loading" || state === "refreshing") return <CenteredState label="진행 중인 소속 신청을 확인하고 있어요." loading />;
+  if (state === "error") return <CenteredState label="소속 신청 상태를 불러오지 못했어요.">
+    <button type="button" className="text-primary-400" onClick={() => setState("loading")}>다시 확인</button>
+  </CenteredState>;
+  return children;
 }
 
 export function useCompanyTeamSession(): CompanyTeamSession {

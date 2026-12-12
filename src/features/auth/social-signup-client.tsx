@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "@/lib/fixture-aware-router";
-import { showOnboardingWelcome } from "./onboarding-welcome";
-import Image from "@/components/ui/figma-image";
+import { CompanyOnboardingStart } from "@/features/company-onboarding/company-onboarding-start";
 import Link from "@/components/ui/fixture-link";
 import { StrokeLeftArrowIcon } from "@/components/icons";
 
@@ -247,7 +246,7 @@ function SocialSignupAttempt({
     }
   }
 
-  if (completed) return <SignupCompleted name={name.trim()} />;
+  if (completed) return <CompanyOnboardingStart name={name.trim()} />;
 
   if (loadingError) {
     return (
@@ -386,27 +385,6 @@ function AgreementCheckbox({
         {label}
       </span>
     </label>
-  );
-}
-
-function SignupCompleted({ name }: { name: string }) {
-  const choices = [
-    { href: "/auth/company/register", icon: "company", title: "우리 회사 등록하기", description: "우리 회사를 등록하고\n메이트 서비스를 사용해요!", recommend: true },
-    { href: "/auth/company/find", icon: "search_color", title: "기존 회사 찾기", description: "이미 메이트에 등록된 회사를\n찾고 통합 요청해요!" },
-    { href: "/bids", icon: "mate", title: "메이트 시작하기", description: "회사 정보 입력 없이 바로\n입찰공고를 둘러볼 수 있어요!" },
-  ];
-  return (
-    <section className="w-full max-w-[692px] rounded-[20px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-grayscale-200)]">
-      <h1 className="text-xl font-bold leading-7 text-grayscale-900">반가워요, {name}님!<br />메이트를 어떻게 시작할까요?</h1>
-      <div className="mt-6 grid gap-[10px] sm:grid-cols-3">
-        {choices.map(choice => <Link key={choice.href} href={choice.href} onClick={event => { if (choice.href === "/bids" && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) showOnboardingWelcome(); }} className="flex h-[234px] flex-col items-center rounded-3xl bg-grayscale-50 px-4 py-6 text-center hover:bg-grayscale-900 hover:text-white focus-visible:bg-grayscale-900 focus-visible:text-white">
-          <span className={`h-7 shrink-0 rounded-md bg-primary-50 px-2 py-1 text-sm font-semibold leading-5 text-primary-400 ${choice.recommend ? "" : "invisible"}`}>메이트 추천</span>
-          <Image src={`/icon/24dp/${choice.icon}.svg`} width={64} height={64} alt="" className="mt-2" />
-          <strong className="mt-4 whitespace-nowrap text-base font-bold leading-[22px]">{choice.title}</strong>
-          <p className="mt-2 whitespace-pre-line text-sm font-medium leading-5 text-grayscale-600">{choice.description}</p>
-        </Link>)}
-      </div>
-    </section>
   );
 }
 

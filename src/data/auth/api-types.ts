@@ -19,6 +19,7 @@ export type AuthenticationResponse = {
   readonly account: {
     readonly id: number;
     readonly email: string;
+    readonly nickname?: string | null;
   };
   readonly companyContext: {
     readonly companyId: number;
