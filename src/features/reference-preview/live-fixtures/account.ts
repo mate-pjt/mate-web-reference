@@ -9,6 +9,7 @@ const SETTINGS = "/api/v1/me/notification-email-settings";
 const VERIFICATIONS = "/api/v1/me/notification-email-verifications";
 const MATCHED = "/api/v1/me/matched-bid-notice-email-settings";
 const NOTIFICATION_SETTINGS = "/api/v1/me/notification-settings";
+const FEEDBACK = "/api/v1/feedback";
 const SIGNUP = "/api/v1/auth/social-signups";
 
 /** Isolated visual/interaction fixtures. No network, storage, real mail, or missing-API success. */
@@ -20,6 +21,7 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
   let nightAlertsEnabled = false;
   let verification: (NotificationEmailVerificationResponse & { email: string; failedAttempts: number }) | null = null;
   let verificationSequence = 0;
+  const opinions = new Map<string, string>();
   let failedOnce = false;
   let agreementVersion = "fixture-v1";
   let signupCompleted = false;
@@ -43,13 +45,23 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
   };
   return async (url, init) => {
     const method = (init.method ?? "GET").toUpperCase();
-    if (![SETTINGS, VERIFICATIONS, MATCHED, NOTIFICATION_SETTINGS, SIGNUP, `${SIGNUP}/current`].includes(url.pathname) && !url.pathname.startsWith(`${VERIFICATIONS}/`)) return null;
+    if (![SETTINGS, VERIFICATIONS, MATCHED, NOTIFICATION_SETTINGS, FEEDBACK, SIGNUP, `${SIGNUP}/current`].includes(url.pathname) && !url.pathname.startsWith(`${VERIFICATIONS}/`)) return null;
     let body: Record<string, unknown> = {};
     if (init.body !== undefined && init.body !== null) {
       if (typeof init.body !== "string") return error(400, "C001", "JSON 요청 본문이 필요합니다.");
       try { body = JSON.parse(init.body) as Record<string, unknown>; }
       catch { return error(400, "C001", "JSON 요청 본문이 올바르지 않습니다."); }
       if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "C001", "JSON 객체가 필요합니다.");
+    }
+    if (url.pathname === FEEDBACK && method === "POST") {
+      const message = typeof body.message === "string" ? body.message.trim() : "";
+      if (!message || Array.from(message).length > 2000 || message.includes("\0") || !message.isWellFormed()) return error(400, "C001", "의견 내용을 확인해 주세요.");
+      const key = new Headers(init.headers).get("Idempotency-Key");
+      if (key) {
+        if (opinions.has(key) && opinions.get(key) !== message) return error(409, "C007", "같은 요청 키로 보낸 의견이 다릅니다.");
+        opinions.set(key, message);
+      }
+      return Response.json({ isSuccess: true }, { status: 201 });
     }
     if (url.pathname === SETTINGS) {
       if (method === "GET") {
