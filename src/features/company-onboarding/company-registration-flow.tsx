@@ -53,6 +53,7 @@ type PrimaryIndustrySelection = {
 export function CompanyRegistrationFlow({
   allowManualProfile = false,
   fromBusinessNumber = false,
+  onDocumentBoxBack,
   initialResolvedIndustry,
   browseHref = "/bids",
   basicInformationSourceLabel,
@@ -74,6 +75,7 @@ export function CompanyRegistrationFlow({
 }: {
   readonly allowManualProfile?: boolean;
   readonly fromBusinessNumber?: boolean;
+  readonly onDocumentBoxBack?: () => void;
   readonly initialResolvedIndustry?: RegistrationManualProfile["resolvedIndustry"];
   readonly browseHref?: string;
   readonly basicInformationSourceLabel?: string;
@@ -219,12 +221,18 @@ export function CompanyRegistrationFlow({
   const title = !registrationAvailable
     ? "회사명을 확인하지 못했어요"
     : <>{profile.companyName}<br />회사가 맞나요?</>;
+  const next = <Button className="h-16 w-full rounded-2xl" disabled={submitting} onClick={() => setStep("PUBLIC_PROFILE")} size="lg">다음</Button>;
   const confirmation = (
     <CompanyRegistrationStep
-      onBack={onRestart}
+      onBack={onDocumentBoxBack ?? onRestart}
       disabled={submitting}
       title={title}
-      actions={registrationAvailable ? <Button className="h-16 w-full rounded-2xl" disabled={submitting} onClick={() => setStep("PUBLIC_PROFILE")} size="lg">다음</Button> : null}
+      actions={!registrationAvailable ? null : onDocumentBoxBack ? (
+        <div className="grid grid-cols-2 gap-2 [&>button]:pt-0 [&>button]:pb-px">
+          <Button className="h-16 rounded-2xl" variant="gray" disabled={submitting} onClick={onRestart} size="lg">다시 업로드하기</Button>
+          {next}
+        </div>
+      ) : next}
     >
       <CompanyInformationConfirmation
         fromBusinessNumber={numberConfirmation}

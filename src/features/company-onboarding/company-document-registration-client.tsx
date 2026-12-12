@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "@/components/ui/figma-image";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import {
+  DocumentEntryExit,
+  DocumentEntryNotice,
+  DocumentEntryPicker,
+  DocumentEntryProgress,
+  DocumentEntryStage,
+} from "@/features/company-documents/document-entry-dialog";
 import { CompanyRegistrationStep } from "./company-registration-step";
 import { PendingAwareBackLink } from "./pending-aware-back-link";
 import { CloseIcon } from "@/components/icons";
@@ -66,7 +73,7 @@ type Phase =
   | "already-verified"
   | "error"
   | "complete";
-type Recovery = "upload" | "status" | null;
+type Recovery = "upload" | "status" | "expired" | null;
 
 export function CompanyDocumentRegistrationAccess() {
   return (
@@ -87,20 +94,26 @@ export function CompanyDocumentRegistrationClient({
   accessToken,
   accountId,
   refreshAuthentication,
+  onCloseDocumentBox,
 }: {
   readonly accessToken: string;
   readonly accountId: number;
   readonly refreshAuthentication: () => Promise<unknown>;
+  readonly onCloseDocumentBox?: (confirm: boolean) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadLock = useRef(false);
+  const restoredAccount = useRef<number | null>(null);
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [fileError, setFileError] = useState<"type" | "size" | null>(null);
   const [phase, setPhase] = useState<Phase>("select");
   const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
   const [proposal, setProposal] = useState<CompanyRegistrationProposalResponse | null>(null);
   const [browserState, setBrowserState] = useState<CompanyDocumentBrowserState | null>(null);
   const [uploadInterrupted, setUploadInterrupted] = useState(false);
+  const [retryExpired, setRetryExpired] = useState(false);
   const [recovery, setRecovery] = useState<Recovery>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,13 +124,35 @@ export function CompanyDocumentRegistrationClient({
   const [registering, setRegistering] = useState(false);
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
 
-  const loadProcessing = useCallback(async (documentId: string) => {
+  const guardExit = phase === "select" ? Boolean(file)
+    : Boolean(onCloseDocumentBox) && (phase === "confirmation" || phase === "processing" || phase === "uploading");
+
+  useEffect(() => {
+    if (!guardExit) return;
+    const preventExit = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", preventExit);
+    return () => window.removeEventListener("beforeunload", preventExit);
+  }, [guardExit]);
+
+  const loadProcessing = useCallback(async (documentId: string, expired?: CompanyDocumentBrowserState | null) => {
     const next = await getCompanyDocumentProcessing(accessToken, documentId);
     setProcessing(next);
+    setRetryExpired(Boolean(next.retryExpiresAt && Date.parse(next.retryExpiresAt) <= Date.now()));
     setError(null);
     setRecovery(null);
 
     if (next.status === "UPLOAD_READY") {
+      if (expired?.state === "RESOLVED" && expired.versionId === next.versionId) {
+        // 같은 계정·서류 종류에는 활성 문서가 하나만 허용되므로 기존 문서에 새 판본을 올린다.
+        setFile(null);
+        setUploadInterrupted(false);
+        setNotice("업로드 기한이 지나서 새 파일을 첨부해야 해요.");
+        setPhase("select");
+        return;
+      }
       setUploadInterrupted(true);
       setNotice("업로드가 완료되지 않은 문서가 있어요. 같은 파일을 다시 선택하면 이어서 올립니다.");
       setPhase("select");
@@ -174,6 +209,8 @@ export function CompanyDocumentRegistrationClient({
   }, [accessToken]);
 
   useEffect(() => {
+    // 토큰 갱신은 진행 중인 업로드나 선택한 파일을 과거 세션으로 덮지 않는다.
+    if (restoredAccount.current === accountId) return;
     const restored = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
     if (!restored) return;
     let active = true;
@@ -189,6 +226,7 @@ export function CompanyDocumentRegistrationClient({
         }
         setPhase("processing");
         await loadProcessing(restored.documentId);
+        restoredAccount.current = accountId;
       })
       .catch((caught: unknown) => {
         if (!active) return;
@@ -247,12 +285,15 @@ export function CompanyDocumentRegistrationClient({
   }
 
   async function startUpload() {
-    if (!file || phase === "uploading") return;
+    if (!file || phase === "uploading" || uploadLock.current) return;
+    uploadLock.current = true;
+    restoredAccount.current = accountId;
     setPhase("uploading");
     setError(null);
     setNotice(null);
     setRecovery(null);
     let uploadSessionCreated = false;
+    let objectUploaded = false;
     let uploadedDocumentId: string | null = null;
     try {
       const metadata = {
@@ -281,17 +322,27 @@ export function CompanyDocumentRegistrationClient({
       uploadSessionCreated = true;
       uploadedDocumentId = created.documentId;
       await uploadCompanyDocumentObject(created.upload, file);
+      objectUploaded = true;
       await completeCompanyDocumentUpload(accessToken, created.documentId, created.versionId);
       setUploadInterrupted(false);
     } catch (caught) {
+      uploadLock.current = false;
       const storedState = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
+      if (onCloseDocumentBox && objectUploaded && storedState?.state === "RESOLVED") {
+        const expired = caught instanceof CompanyOnboardingApiError && caught.code === "COMPANY_DOCUMENT_UPLOAD_SESSION_EXPIRED";
+        setRecovery(expired ? "expired" : "status");
+        setError(expired ? "업로드 기한이 지났어요. 서류 상태를 확인한 후 다시 첨부해 주세요." : "파일 전송 후 완료 여부를 확인하지 못했어요.");
+        setPhase("error");
+        return;
+      }
+      const mismatch = caught instanceof CompanyDocumentMetadataMismatchError;
       const recoverable = uploadSessionCreated || uploadInterrupted || storedState?.state === "PENDING";
-      setError(caught instanceof CompanyDocumentMetadataMismatchError
+      setError(mismatch
         ? "이전 요청을 복구하려면 그때 선택한 것과 같은 파일을 올려 주세요."
         : "문서를 업로드하지 못했어요. 파일을 확인한 뒤 다시 시도해 주세요.");
       setBrowserState(storedState);
       setUploadInterrupted(recoverable);
-      setRecovery(recoverable ? "upload" : null);
+      setRecovery(recoverable && !mismatch ? "upload" : null);
       setPhase("error");
       return;
     }
@@ -301,11 +352,17 @@ export function CompanyDocumentRegistrationClient({
       setError("업로드는 완료됐지만 처리 상태를 불러오지 못했어요.");
       setRecovery("status");
       setPhase("error");
+    } finally {
+      uploadLock.current = false;
     }
   }
 
   async function retryCurrent() {
     if (!processing?.canRetry) return;
+    if (onCloseDocumentBox && processing.retryExpiresAt && Date.parse(processing.retryExpiresAt) <= Date.now()) {
+      setRetryExpired(true);
+      return;
+    }
     setPhase("processing");
     setError(null);
     setRecovery(null);
@@ -441,16 +498,23 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setRecovery(null);
     try {
-      await loadProcessing(documentId);
+      await loadProcessing(documentId, recovery === "expired" ? browserState : null);
     } catch {
       setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-      setRecovery("status");
+      setRecovery(recovery === "expired" ? "expired" : "status");
       setPhase("error");
     }
   }
 
+  function documentStage(children: ReactNode) {
+    if (!onCloseDocumentBox) return children;
+    return <DocumentEntryStage onClose={() => {
+      if (!registering) onCloseDocumentBox(phase === "confirmation");
+    }}>{children}</DocumentEntryStage>;
+  }
+
   if (phase === "already-verified") {
-    return (
+    return documentStage(
       <StatePanel
         title="이미 Mate에 인증된 회사예요"
         description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
@@ -463,8 +527,9 @@ export function CompanyDocumentRegistrationClient({
   }
 
   if (phase === "confirmation" && proposal) {
-    return (
+    return documentStage(
       <CompanyRegistrationFlow
+        onDocumentBoxBack={onCloseDocumentBox ? () => onCloseDocumentBox(true) : undefined}
         alternativeHref="/auth/company/register/business-number"
         alternativeLabel="사업자번호로 조회"
         basicInformationSourceLabel="서류와 공개정보로 확인한 회사 정보"
@@ -485,6 +550,7 @@ export function CompanyDocumentRegistrationClient({
         profile={{
           ...proposal.companyProfile,
           companyName: proposal.companyName,
+          openingDate: proposal.companyProfile.openingDate ?? proposal.openingDate,
           baseAddress: proposal.baseAddress,
           detailAddress: null,
           telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber,
@@ -501,7 +567,7 @@ export function CompanyDocumentRegistrationClient({
     if (registrationResult?.conflict) {
       const mergeCase = registrationResult.conflict;
       const crossCompany = mergeCase.type === "CROSS_COMPANY";
-      return (
+      return documentStage(
         <StatePanel
           title={crossCompany ? "새 인증 회사 등록이 완료됐어요" : "기존 회사 인증이 완료됐어요"}
           description={crossCompany
@@ -535,13 +601,18 @@ export function CompanyDocumentRegistrationClient({
         {registrationResult ? <RegistrationManualSave companyId={registrationResult.companyId} draft={manualPerformance}><ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink></RegistrationManualSave> : <ButtonLink href="/bids" size="lg">입찰공고 바로 확인하기</ButtonLink>}
       </StatePanel>
     );
-    return registrationResult && registrationResult.registrationMode !== "CONVERTED" ? <CompanyRegistrationComplete companyId={registrationResult.companyId} companyName={proposal?.companyName ?? null} draft={manualPerformance} sessionRefreshing={registering} /> : completion;
+    return documentStage(registrationResult && registrationResult.registrationMode !== "CONVERTED" ? <CompanyRegistrationComplete companyId={registrationResult.companyId} companyName={proposal?.companyName ?? null} draft={manualPerformance} sessionRefreshing={registering} /> : completion);
   }
 
   if (phase === "processing" || phase === "uploading") {
     const scanning = ["OCR_PENDING", "OCR_PROCESSING", "OCR_RETRY_WAIT"].includes(processing?.status ?? "");
     const companyName = processing?.extractedFields?.companyName?.trim();
     const title = phase === "uploading" ? "사업자등록증명서 업로드 중..." : scanning ? "사업자등록증명서 텍스트 스캔 중..." : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
+    if (onCloseDocumentBox) {
+      return <DocumentEntryProgress title={title} onClose={() => {
+        if (phase === "processing") onCloseDocumentBox(true);
+      }} />;
+    }
     return <div data-document-processing className="-translate-y-5 text-center" role="status">
       <Image src="/icon/figma/search-company.png" unoptimized width={80} height={80} alt="" className="mx-auto" />
       <h2 className="mt-4 text-xl font-bold leading-7 text-grayscale-900">{title}</h2>
@@ -554,6 +625,46 @@ export function CompanyDocumentRegistrationClient({
       : null;
     const sameFileRetryAvailable = failureRecovery === "SAME_FILE_RETRY" && recovery === null;
     const reuploadRequired = failureRecovery === "REUPLOAD" || processing === null;
+    if (onCloseDocumentBox) {
+      const close = () => onCloseDocumentBox(false);
+      if (pendingRecoveryUi) return (
+        <DocumentEntryNotice title="업로드 요청을 확인해 주세요" primaryLabel={pendingRecoveryUi.primaryLabel} onPrimary={preparePendingReplay} onClose={close}>
+          {error}
+        </DocumentEntryNotice>
+      );
+      if (recovery === "status" || recovery === "expired") return (
+        <DocumentEntryNotice title="처리 상태를 다시 확인해 주세요" primaryLabel="상태 다시 확인" onPrimary={retryStatus} onClose={close}>
+          {error}
+        </DocumentEntryNotice>
+      );
+      if (recovery === "upload" && file) return (
+        <DocumentEntryNotice title="업로드를 마치지 못했어요" primaryLabel="업로드 이어서 하기" onPrimary={startUpload} onClose={close}>
+          {error}
+        </DocumentEntryNotice>
+      );
+      if (sameFileRetryAvailable && retryExpired) {
+        return <DocumentEntryNotice title="재시도 기한이 지났어요" onPrimary={prepareReupload} onClose={close}>
+          사업자등록증명서 파일을 다시 첨부해 주세요.
+        </DocumentEntryNotice>;
+      }
+      if (sameFileRetryAvailable && processing) {
+        return <DocumentEntryNotice title="확인 시스템에 일시적인 문제가 있어요" primaryLabel="같은 파일로 다시 확인" onPrimary={retryCurrent} onClose={close}>
+          {failureMessage(processing)}
+        </DocumentEntryNotice>;
+      }
+      if (!error && processing?.status === "VERIFICATION_REJECTED") {
+        return <DocumentEntryNotice title="등록정보를 확인해 주세요" onPrimary={prepareReupload} onClose={close}>
+          {failureMessage(processing)}
+        </DocumentEntryNotice>;
+      }
+      return <DocumentEntryNotice
+        title={error ? "업로드를 마치지 못했어요" : "서류 정보를 불러오지 못했어요"}
+        onPrimary={uploadInterrupted ? () => { chooseFile(null); setPhase("select"); } : prepareReupload}
+        onClose={close}
+      >
+        {error ?? <>서류 확인이 어려워 정보를 불러오지 못했어요.<br />정확한 사업자등록증명서 파일을 다시 첨부해 주세요.</>}
+      </DocumentEntryNotice>;
+    }
     return (
       <StatePanel
         title={recovery
@@ -597,9 +708,26 @@ export function CompanyDocumentRegistrationClient({
     );
   }
 
+  if (onCloseDocumentBox) {
+    if (fileError) return <DocumentEntryNotice
+      title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"}
+      onPrimary={() => setFileError(null)}
+      onClose={() => onCloseDocumentBox(false)}
+    >
+      {fileError === "type"
+        ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로&nbsp;<br />변환해서 다시 올려주세요.</>
+        : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
+    </DocumentEntryNotice>;
+    return <DocumentEntryPicker file={file} notice={notice} onSelect={chooseFile} onUpload={startUpload} onClose={() => onCloseDocumentBox(Boolean(file))} />;
+  }
+
   return (
     <><CompanyRegistrationStep bodyHeight={620}
-      back={<PendingAwareBackLink hiddenWhenDocumentPending href="/auth/company/register" />}
+      back={<PendingAwareBackLink
+        hiddenWhenDocumentPending
+        href="/auth/company/register"
+        onBack={file ? () => setLeaving(true) : undefined}
+      />}
       title={<>사업자등록증명서 한 장만 올리면<br />회사 정보와 실적까지 한 번에 채워줘요!</>}
       actions={<Button className="h-16 w-full rounded-2xl" disabled={!file} onClick={() => void startUpload()} size="lg">{pendingRecoveryUi ? pendingRecoveryUi.primaryLabel : "정보 불러오기"}</Button>}
     >
@@ -631,6 +759,7 @@ export function CompanyDocumentRegistrationClient({
 
       <div className="mt-2 rounded-2xl bg-[#f8f9fa] p-6"><p className="flex items-center gap-1 text-sm font-semibold leading-5 text-grayscale-800"><Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />확인해주세요!</p><ul className="mt-4 space-y-4">{[["최근에 발급받은 서류인가요?", "정보가 바뀌었다면 최신본이 필요해요!"], ["서류의 모든 면이 다 보이나요?", "귀퉁이가 잘리면 승인이 어려워요."], ["글자가 흐릿하지 않고 선명한가요?", "글자가 흐리면 확인이 어려워요."], ["가급적 스캔한 PDF 파일을 추천드려요.", "다른 확장명은 업로드가 되지않을 수 있어요!"]].map(([title, text]) => <li key={title} className="relative pl-5 before:absolute before:left-[4.667px] before:top-[4.667px] before:size-[6.667px] before:rounded-full before:bg-primary-400"><p className="text-sm font-medium leading-5 text-grayscale-800">{title}</p><p className="text-xs font-medium leading-[17px] text-grayscale-600">- {text}</p></li>)}</ul></div>
     </CompanyRegistrationStep>
+    {leaving && <DocumentEntryExit onStay={() => setLeaving(false)} />}
     {fileError && <ReferenceDialog variant="notice" icon="warning" title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"} onClose={() => setFileError(null)} footer={<Button className="rounded-2xl!" onClick={() => setFileError(null)}>확인</Button>}>
       {fileError === "type" ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요!</> : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
     </ReferenceDialog>}

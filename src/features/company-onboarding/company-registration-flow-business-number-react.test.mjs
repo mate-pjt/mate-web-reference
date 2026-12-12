@@ -301,3 +301,20 @@ async function click(element) {
     element.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   });
 }
+
+test("서류함에서 회사 확인의 뒤로가기와 재업로드를 구분하며 다음 단계 전에는 등록하지 않는다", async () => {
+  const root = createRoot(document.getElementById("root"));
+  const calls = [];
+  try {
+    await act(async () => root.render(React.createElement(RegistrationFlow, {
+      ...flowProps(), businessNumberCorrection: null, conflict: null,
+      onDocumentBoxBack: () => calls.push("back"), onRestart: () => calls.push("upload"),
+      onSubmit: () => calls.push("submit"),
+    })));
+    await click(button("뒤로가기"));
+    await click(button("다시 업로드하기"));
+    await click(button("다음"));
+    assert.ok(button("공개정보 계속"));
+    assert.deepEqual(calls, ["back", "upload"]);
+  } finally { await act(async () => root.unmount()); }
+});

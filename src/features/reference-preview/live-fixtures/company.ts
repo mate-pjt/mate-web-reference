@@ -18,6 +18,7 @@ export const companyFixtureIds = {
 export const companyFixtureScenarios = [
   "company-profile", "company-unverified", "company-updates", "company-large-amount", "company-empty-capabilities",
   "documents", "documents-empty", "document-detail", "document-ocr-error",
+  "document-entry-unreadable", "document-entry-retry", "document-entry-expired", "document-entry-upload-error", "document-entry-read-error",
   "team", "team-position-conflict", "team-empty", "team-viewer", "team-member", "team-invitations", "team-requests", "team-mixed",
   "merge", "merge-four-members", "merge-request", "merge-source", "merge-rejected", "merge-completed", "merge-empty",
   "onboarding-number", "onboarding-number-result", "onboarding-number-verified", "onboarding-number-closed", "onboarding-document", "onboarding-document-ocr", "onboarding-document-verification", "onboarding-find", "onboarding-find-empty",
@@ -112,14 +113,18 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     filename: "사업자등록증명서_파인엠이에스_2024.pdf", contentType: "application/pdf", sizeBytes: 2516582, pageCount: 1, uploaderAccountId: 42, uploaderDisplayName: "파인엠이에스",
     uploadedAt: "2024-03-15T09:00:00+09:00", modifiedAt: "2024-03-20T09:00:00+09:00", validFrom: "2024-03-15", validUntil: null, current: true,
   };
-  let documentDeleted = scenario === "documents-empty";
+  const firstUpload = scenario === "documents-empty" || scenario.startsWith("document-entry-");
+  let documentDeleted = firstUpload;
+  let documentRegistered = !firstUpload;
+  let scanReads = 0;
+  let documentReadFailure = scenario === "document-entry-read-error";
   let documentHistory: CompanyDocumentProcessingResponse[] = [];
   if (scenario === "document-ocr-error") {
     documentHistory = [{ ...document, status: "VERIFIED", failureCode: null, canRetry: false }];
     document = { ...document, versionId: "44444444-4444-4444-8444-000000000002", versionNumber: 2, current: false };
   }
   let documentDeleteFailure = scenario === "document-delete-error";
-  let documentUploadFailure = scenario === "document-upload-error";
+  let documentUploadFailure = scenario === "document-upload-error" || scenario === "document-entry-upload-error";
   let invitations: CompanyInvitationResponse[] = ["team-invitations", "team-mixed"].includes(scenario) ? [{
     invitationId: 5, companyId: 77, companyName: basic.companyName, companyBusinessNumber: basic.businessNumber, invitedEmail: "invited@example.com",
     inviteeDisplayName: "이영희", registeredAccount: false, representative: false, position: { positionId: 2, name: "사원" }, role: "VIEWER",
@@ -244,10 +249,28 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path.endsWith("/public-procurement-performances") && method === "GET") return ok({ fromYear: 2023, toYear: 2025, items: [] });
     if (/\/companies\/\d+\/documents$/.test(path) && method === "GET") {
       const item = { ...document, filename: document.filename!, contentType: document.contentType!, sizeBytes: document.sizeBytes!, uploadedAt: document.uploadedAt!, modifiedAt: document.modifiedAt! } satisfies CompanyDocumentBoxItemResponse;
-      return ok(page(documentDeleted ? [] : [item], url));
+      return ok(page(documentDeleted || !documentRegistered ? [] : [item], url));
     }
     if (path === `/api/v1/company-documents/${companyFixtureIds.documentId}`) {
       if (method === "DELETE") { if (documentDeleteFailure) { documentDeleteFailure = false; return failure("INTERNAL_SERVER_ERROR", 500); } documentDeleted = true; return ok({ deletedAt: now, purgeAt: future }); }
+      if (method === "GET" && !documentRegistered && document.status === "OCR_PROCESSING") {
+        if (documentReadFailure) {
+          documentReadFailure = false;
+          return failure("INTERNAL_SERVER_ERROR", 503);
+        }
+        if (++scanReads > 1) {
+          const retry = scenario === "document-entry-retry" || scenario === "document-entry-expired";
+          const unreadable = scenario === "document-entry-unreadable";
+          const failed = document.versionNumber === 1 && (retry || unreadable);
+          document = {
+            ...document,
+            status: !failed ? "COMPANY_CONFIRMATION_REQUIRED" : retry ? "OCR_FAILED" : "REUPLOAD_REQUIRED",
+            failureCode: failed && retry ? "OCR_TEMPORARY_FAILURE" : null,
+            canRetry: failed && retry,
+            retryExpiresAt: scenario === "document-entry-expired" ? "2000-01-01T00:00:00Z" : future,
+          };
+        }
+      }
       if (method === "GET") return documentDeleted ? failure("NOT_FOUND", 404) : ok(document);
     }
     if (path === `/api/v1/company-documents/${companyFixtureIds.documentId}/versions` && method === "GET") {
@@ -270,14 +293,15 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path === "/preview/live/mock-files/company-upload" && method === "PUT") { if (documentUploadFailure) { documentUploadFailure = false; return new Response(null, { status: 503 }); } return new Response(null, { status: 200 }); }
     if (path.endsWith("/upload-completions") && path.includes("/company-documents/") && method === "POST") {
       documentHistory = documentHistory.map(version => ({ ...version, current: false, status: "REPLACED" }));
-      document = { ...document, current: true, status: scenario === "onboarding-document-ocr" ? "OCR_PROCESSING" : scenario === "onboarding-document-verification" ? "VERIFICATION_PENDING" : scenario.startsWith("onboarding") ? "COMPANY_CONFIRMATION_REQUIRED" : "VERIFIED" }; return ok({ status: document.status });
+      scanReads = 0;
+      document = { ...document, current: true, status: !documentRegistered || scenario === "onboarding-document-ocr" ? "OCR_PROCESSING" : scenario === "onboarding-document-verification" ? "VERIFICATION_PENDING" : scenario.startsWith("onboarding") ? "COMPANY_CONFIRMATION_REQUIRED" : "VERIFIED" }; return ok({ status: document.status });
     }
     if (path === `/api/v1/company-registration-proposals/${companyFixtureIds.proposalId}` && method === "GET") return ok({
       proposalId: companyFixtureIds.proposalId, revision: 1, documentId: document.documentId, versionId: document.versionId, businessNumber: basic.businessNumber,
       representativeName: basic.representativeName, openingDate: "20090203", companyName: basic.companyName, baseAddress: basic.address!.baseAddress, detailAddress: basic.address!.detailAddress, telephoneNumber: basic.telephoneNumber,
       primaryIndustry: basic.primaryIndustry, primaryIndustrySelectionRequired: false, publicInformationComparison: { source: "NARA_COMPANY", companyNameDiffers: false, businessAddressDiffers: false }, companyProfile: registrationProfile, conflict: null, businessNumberCorrection: null,
     });
-    if (/\/company-documents\/.+\/(?:ocr-attempts|verification-attempts)$/.test(path) && method === "POST") { documentHistory = documentHistory.map(version => ({ ...version, current: false, status: "REPLACED" })); document = { ...document, current: true, status: "VERIFIED", canRetry: false, failureCode: null }; return ok(document); }
+    if (/\/company-documents\/.+\/(?:ocr-attempts|verification-attempts)$/.test(path) && method === "POST") { documentHistory = documentHistory.map(version => ({ ...version, current: false, status: "REPLACED" })); document = { ...document, current: true, status: !documentRegistered ? "COMPANY_CONFIRMATION_REQUIRED" : "VERIFIED", canRetry: false, failureCode: null }; return ok(document); }
     if (/\/companies\/\d+\/positions$/.test(path)) {
       if (method === "GET") return ok(positions);
       if (method === "POST") { const next: CompanyPositionResponse = { id: Math.max(...positions.map(p => p.id)) + 1, name: String(input.name), type: "CUSTOM", system: false, version: 1, createdAt: now, updatedAt: now }; positions = [...positions, next]; return ok(next); }
@@ -374,6 +398,10 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
       if (path.includes("unverified") && connection?.businessStatus === "CLOSED") return failure("COMPANY_REGISTRATION_BUSINESS_CLOSED");
+      if (firstUpload && path === "/api/v1/company-registrations") {
+        documentRegistered = true;
+        document = { ...document, status: "VERIFIED" };
+      }
       basic = path.includes("unverified")
         ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
         : { ...basic, verificationStatus: "VERIFIED" };

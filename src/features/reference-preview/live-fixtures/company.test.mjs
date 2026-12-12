@@ -307,3 +307,36 @@ test("기등록 회사는 인증 회사의 신청 정보를 반환하며 폐업 
   const next = await payload(await request(closed, base, "POST", { businessNumber: "1234567891" }));
   assert.equal(next.businessStatus, "ACTIVE");
 });
+
+test("서류함 최초 첨부는 판독 전이나 회사 확인만으로 인증하지 않고, 같은 파일 재시도 시 판독 결과만 갱신한다", async () => {
+  for (const [scenario, expected] of [
+    ["documents-empty", "COMPANY_CONFIRMATION_REQUIRED"],
+    ["document-entry-unreadable", "REUPLOAD_REQUIRED"],
+    ["document-entry-retry", "OCR_FAILED"],
+    ["document-entry-expired", "OCR_FAILED"],
+  ]) {
+    const handler = createCompanyFixtureHandler(scenario);
+    const list = async () => (await payload(await request(handler, "/api/v1/companies/77/documents"))).content;
+    assert.deepEqual(await list(), []);
+    const session = await payload(await request(handler, "/api/v1/company-documents", "POST", {
+      documentType: "BUSINESS_REGISTRATION", originalFilename: "certificate.pdf",
+      contentType: "application/pdf", sizeBytes: 123, sha256: "b".repeat(64),
+    }));
+    const base = "/api/v1/company-documents/" + session.documentId;
+    const version = base + "/versions/" + session.versionId;
+    await request(handler, session.upload.url, "PUT");
+    await request(handler, version + "/upload-completions", "POST", {});
+    assert.equal((await payload(await request(handler, base))).status, "OCR_PROCESSING");
+    const scan = await payload(await request(handler, base));
+    assert.equal(scan.status, expected);
+    if (scenario === "document-entry-retry") {
+      assert.ok(scan.canRetry);
+      await request(handler, version + "/ocr-attempts", "POST", {});
+      const restored = await payload(await request(handler, base));
+      assert.equal(restored.status, "COMPANY_CONFIRMATION_REQUIRED");
+      assert.equal(restored.versionId, session.versionId);
+    }
+    if (scenario === "document-entry-expired") assert.ok(Date.parse(scan.retryExpiresAt) < Date.now());
+    assert.deepEqual(await list(), []);
+  }
+});

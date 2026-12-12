@@ -338,3 +338,142 @@ test("acknowledged decision survives failed profile reads and recovery never res
  assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|정보가 새롭게 업데이트되었어요/);assert.equal(writes,1);
  failReads=false;await click(button("다시 불러오기"));assert.equal(writes,1);assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|결정은 저장했지만/);
 });
+
+async function openDocumentBox(t, permitted = true) {
+  const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+  const session = globalThis.__companySession;
+  globalThis.__companySession = { ...session, hasPermission: code => permitted && code === "COMPANY_VERIFICATION_DOCUMENT_MANAGE" };
+  t.after(() => { globalThis.__companySession = session; window.sessionStorage.clear(); });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    calls.push(init.method ?? "GET");
+    return ok({ content: [], totalPages: 0, totalElements: 0 });
+  });
+  await mounted(t, React.createElement(CompanyDocumentBox));
+  return calls;
+}
+
+async function chooseDocument(type, size = 1024) {
+  const input = document.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { value: [{ name: "주식회사.pdf", type, size }], configurable: true });
+  await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+}
+
+test("서류함 최초 첨부는 관리 권한을 확인하고 열기만 해서는 문서를 만들지 않는다", async t => {
+  const calls = await openDocumentBox(t, false);
+  assert.match(document.body.textContent, /회사 관리자에게 권한을 요청/);
+  assert.doesNotMatch(document.body.textContent, /사업자등록증명서/);
+  assert.deepEqual(calls, ["GET"]);
+});
+
+test("지원하지 않는 형식과 빈 파일 및 10MB 초과는 요청 전에 차단하고 첨부 취소 후 같은 파일을 다시 고른다", async t => {
+  const calls = await openDocumentBox(t);
+  await click(button("사업자등록증명서"));
+  assert.ok(button("업로드하기").disabled);
+  for (const [type, size, message] of [["text/plain", 200, "파일 형식"], ["image/jpeg", 0, "파일 크기"], ["image/png", 10485761, "파일 크기"]]) {
+    await chooseDocument(type, size);
+    assert.ok(document.body.textContent.includes(message));
+    await click(button("다시 업로드하기"));
+    assert.ok(button("업로드하기").disabled);
+  }
+  await chooseDocument("application/pdf", 10485760);
+  assert.ok(!button("업로드하기").disabled);
+  await click(button("첨부 파일 삭제"));
+  assert.ok(button("업로드하기").disabled);
+  await chooseDocument("application/pdf", 10485760);
+  await click(button("닫기"));
+  assert.match(document.body.textContent, /금방 끝나요/);
+  await click(button("계속 진행하기"));
+  assert.ok(!button("업로드하기").disabled);
+  assert.match(document.body.textContent, /주식회사.pdf/);
+  await click(button("닫기"));
+  await click(button("돌아가기"));
+  assert.equal(document.querySelector("[role=dialog]"), null);
+  assert.ok(calls.every(method => method === "GET"));
+});
+
+test("등록 화면의 뒤로가기는 첨부가 있을 때만 이탈을 묻고 계속 진행하면 첨부를 보존한다", async t => {
+  const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
+  const auth = globalThis.__companyAuth;
+  globalThis.__companyAuth = { status: "authenticated", authentication: { account: { id: 42 } } };
+  t.after(() => { globalThis.__companyAuth = auth; });
+  await mounted(t, React.createElement(CompanyDocumentRegistrationClient, { accessToken: "test", accountId: 42 }));
+  assert.ok(document.querySelector('a[href="/auth/company/register"]'));
+  const file = { name: "보관.pdf", type: "application/pdf", size: 60 };
+  const input = document.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { value: { item: () => file } });
+  await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+  await click(button("뒤로가기"));
+  assert.ok(document.querySelector('[role=dialog] a[href="/auth/company/register"]'));
+  await click(button("계속 진행하기"));
+  assert.match(document.body.textContent, /보관.pdf/);
+  await click(button("첨부 파일 삭제"));
+  assert.ok(document.querySelector('a[href="/auth/company/register"]'));
+});
+
+test("최초 첨부를 연달아 눌러도 한 번만 올리고 판독 상태 읽기 실패는 전송 없이 재조회한다", async t => {
+  const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+  const { createCompanyFixtureHandler, companyFixtureIds } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/company.ts");
+  const transport = await vite.ssrLoadModule("/src/data/reference-preview/live-transport.ts");
+  const handler = createCompanyFixtureHandler("document-entry-read-error");
+  const original = window.location.href;
+  dom.reconfigure({ url: "http://localhost/preview/live/my/documents?state=document-entry-read-error" });
+  const restore = transport.installLiveFixtureTransport(handler);
+  t.after(() => { restore(); dom.reconfigure({ url: original }); });
+  await mounted(t, React.createElement(CompanyDocumentBox));
+  await click(button("사업자등록증명서"));
+  const input = document.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { value: [new File(["자료"], "사업자.pdf", { type: "application/pdf" })] });
+  await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+  const upload = button("업로드하기");
+  await act(async () => { upload.click(); upload.click(); });
+  for (let i = 0; i < 50 && !document.body.textContent.includes("상태 다시 확인"); i++) await settle();
+  await click(button("상태 다시 확인"));
+  const base = "/api/v1/company-documents/" + companyFixtureIds.documentId;
+  assert.deepEqual(transport.readLiveFixtureRequests().map(request => request.method + " " + request.path.split("?")[0]), [
+    "GET /api/v1/companies/77/documents",
+    "POST /api/v1/company-documents",
+    "PUT /preview/live/mock-files/company-upload",
+    "POST " + base + "/versions/" + companyFixtureIds.versionId + "/upload-completions",
+    "GET " + base,
+    "GET " + base,
+  ]);
+  assert.match(document.body.textContent, /텍스트 스캔 중/);
+});
+
+test("업로드 기한이 지난 경우 이전 판본이 실제로 대기 중인지 확인한 다음 새 키로 다시 첨부한다", async t => {
+  const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+  const { createCompanyFixtureHandler } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/company.ts");
+  const transport = await vite.ssrLoadModule("/src/data/reference-preview/live-transport.ts");
+  const handler = createCompanyFixtureHandler("documents-empty");
+  const original = window.location.href;
+  dom.reconfigure({ url: "http://localhost/preview/live/my/documents?state=document-entry-expiring-session" });
+  const keys = [];
+  const restore = transport.installLiveFixtureTransport((url, init) => {
+    if (url.pathname === "/api/v1/company-documents" || url.pathname.endsWith("/versions")) keys.push(init.headers.get("Idempotency-Key"));
+    if (url.pathname.endsWith("/upload-completions") && keys.length === 1) {
+      return Response.json({ isSuccess: false, code: "COMPANY_DOCUMENT_UPLOAD_SESSION_EXPIRED" }, { status: 409 });
+    }
+    return handler(url, init);
+  });
+  t.after(() => { restore(); dom.reconfigure({ url: original }); });
+  await mounted(t, React.createElement(CompanyDocumentBox));
+  await click(button("사업자등록증명서"));
+  for (const fileName of ["서류.pdf", "새서류.pdf"]) {
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { value: [new File(["자료"], fileName, { type: "application/pdf" })] });
+    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+    await click(button("업로드하기"));
+    for (let i = 0; i < 50 && !/상태 다시 확인|텍스트 스캔 중/.test(document.body.textContent); i++) await settle();
+    if (fileName === "서류.pdf") {
+      assert.match(document.body.textContent, /업로드 기한이 지났어요/);
+      await click(button("상태 다시 확인"));
+      assert.equal(transport.readLiveFixtureRequests().at(-1).method, "GET");
+      assert.ok(button("업로드하기").disabled);
+    }
+  }
+  assert.equal(keys.length, 2);
+  assert.equal(transport.readLiveFixtureRequests().filter(request => request.path.endsWith("/versions")).length, 1);
+  assert.notEqual(keys[0], keys[1]);
+  assert.match(document.body.textContent, /텍스트 스캔 중/);
+});

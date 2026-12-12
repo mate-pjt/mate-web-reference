@@ -11,9 +11,11 @@ import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 export function PendingAwareBackLink({
   hiddenWhenDocumentPending,
   href,
+  onBack,
 }: {
   readonly hiddenWhenDocumentPending: boolean;
   readonly href: string;
+  readonly onBack?: () => void;
 }) {
   const { authentication, status } = useAuthSession();
   const [checked, setChecked] = useState<{
@@ -52,9 +54,9 @@ export function PendingAwareBackLink({
     ))
   );
   if (hidden) return null;
-  return (
-    <Link className="flex h-[22px] items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600 hover:text-grayscale-800" href={href}>
-      <StrokeLeftArrowIcon aria-hidden className="size-4" />뒤로가기
-    </Link>
-  );
+  const className = "flex h-[22px] items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600 hover:text-grayscale-800";
+  const label = <><StrokeLeftArrowIcon aria-hidden className="size-4" />뒤로가기</>;
+  return onBack
+    ? <button type="button" className={className} onClick={onBack}>{label}</button>
+    : <Link className={className} href={href}>{label}</Link>;
 }
