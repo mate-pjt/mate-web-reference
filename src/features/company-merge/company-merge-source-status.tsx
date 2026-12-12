@@ -303,7 +303,7 @@ function ContactComposer({
 export function CaseHeading({ mergeCase, review = false }: { readonly mergeCase: CompanyMergeCaseResponse; readonly review?: boolean }) {
   return (
     <div>
-      <h1 className="px-2 pt-2 text-[32px] font-bold leading-[1.4] text-[#121212]">{review ? "들어온 통합 요청을 검토해 주세요!" : "우리 회사의 통합 요청을 확인해 주세요!"}</h1>
+      <h1 className={`px-2 pt-2 text-[32px] font-bold leading-[1.4] ${review ? "text-[#212529]" : "text-[#121212]"}`}>{review ? "들어온 통합 요청을 검토해 주세요!" : "우리 회사의 통합 요청을 확인해 주세요!"}</h1>
       <p className="mt-2.5 px-2 pb-2 text-lg font-medium leading-[1.4] text-grayscale-600">{review ? "탭별 정보를 확인하고 승인하면 하나의 회사로 통합해요." : "회사의 통합 진행 상태를 확인할 수 있어요."}</p>
       {!review ? <p className="mt-4 text-base font-semibold text-grayscale-800">{mergeCase.sourceCompanyName} <span className="text-primary-400">→</span> {mergeCase.verifiedCompanyName}</p> : null}
       {!review || mergeCase.type === "IN_PLACE_MEMBER_REVIEW" ? <p className="mt-2 type-body-8 text-grayscale-600">

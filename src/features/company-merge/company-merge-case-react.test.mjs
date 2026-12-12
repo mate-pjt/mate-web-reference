@@ -276,6 +276,55 @@ function reviewResponse(url, state) {
 }
 function tab(label) { return [...document.querySelectorAll("nav button")].find(node => node.textContent.startsWith(label)); }
 
+test("팀원 목록은 연락처 이메일, 검토창은 해당 팀원의 Google 확인 이메일만 표시한다", async () => {
+  const members = [
+    { ...reviewMember, email: "lead@example.invalid", googleVerifiedEmail: "verified@example.invalid" },
+    { ...reviewMember, sourceMembershipId: 8, displayName: "박사원", sourcePositionType: "CUSTOM", sourcePositionName: "사원",
+      email: "staff@example.invalid", googleVerifiedEmail: null },
+  ];
+  let state = { ...reviewCase, members };
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") return reviewResponse(url, state);
+    assert.deepEqual(JSON.parse(init.body), { expectedRevision: 5, decision: "REJECT", draft: null });
+    state = { ...state, revision: 6, members: [{ ...members[0], decision: "REJECTED" }, members[1]] };
+    return success(state);
+  }, 20, async () => {
+    const emails = () => [...document.querySelectorAll("tbody tr td:nth-child(3)")].map(node => node.textContent);
+    assert.deepEqual(emails(), ["lead@example.invalid", "staff@example.invalid"]);
+    assert.doesNotMatch(document.body.textContent, /verified@/);
+    await click(document.querySelector('button[aria-label="김대표 검토"]'));
+    const dialog = () => document.querySelector('[role="dialog"]').textContent;
+    assert.match(dialog(), /Google확인 이메일verified@example.invalid/);
+    assert.doesNotMatch(dialog(), /lead@|staff@/);
+    await click(button("팀원"));
+    assert.match(dialog(), /Google확인 이메일verified@example.invalid/);
+    assert.equal(button("승인하기").disabled, true);
+    assert.equal(button("거절하기").disabled, true);
+    await click(button("대표자"));
+    await click(button("거절하기"));
+    assert.deepEqual(emails(), ["lead@example.invalid", "staff@example.invalid"]);
+    await click(document.querySelector('button[aria-label="박사원 검토"]'));
+    assert.match(dialog(), /Google확인 이메일제공되지 않음/);
+    assert.doesNotMatch(dialog(), /@/);
+  });
+});
+
+test("연락처가 비어 있으면 확인 이메일로 대체하지 않고 검토 권한이 없는 화면에는 이메일을 표시하지 않는다", async () => {
+  const member = { ...reviewMember, email: null, googleVerifiedEmail: "verified@example.invalid" };
+  const state = { ...reviewCase, members: [member] };
+  await mount(async (url) => reviewResponse(url, state), 20, async () => {
+    assert.equal(document.querySelector("tbody td:nth-child(3)").textContent, "제공되지 않음");
+    await click(document.querySelector('button[aria-label="김대표 검토"]'));
+    assert.match(document.querySelector('[role="dialog"]').textContent, /verified@example.invalid/);
+  });
+  for (const actions of [{ canRequest: null, canReview: false }, { canRequest: false, canReview: null }]) {
+    const restricted = { ...state, actions, members: [{ ...member, email: "lead@example.invalid" }] };
+    await mount(async (url) => reviewResponse(url, restricted), actions.canRequest === null ? 20 : 10, async () => {
+      assert.doesNotMatch(document.body.textContent, /@example\.invalid/);
+    });
+  }
+});
+
 test("member review keeps explicit representative choice and sends the canonical ADMIN draft once", async () => {
   let state = reviewCase;
   const posts = [];
@@ -419,7 +468,7 @@ test("position bulk approval also retains its editor after failure and sends the
     if (posts.length === 1) return failure(503, "SERVICE_UNAVAILABLE");
     state = { ...state, revision: 6, members: sourceMembers.map(member => ({
       ...member, decision: "APPROVED", targetRepresentative: false, targetPositionId: 2,
-      targetPositionName: "사원", permissionPreset: "AGENT",
+      targetPositionName: null, permissionPreset: "AGENT",
     })) };
     return success(state);
   }, 20, async () => {

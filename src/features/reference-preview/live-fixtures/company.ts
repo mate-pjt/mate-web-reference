@@ -19,7 +19,7 @@ export const companyFixtureScenarios = [
   "company-profile", "company-unverified", "company-updates", "company-large-amount", "company-empty-capabilities",
   "documents", "documents-empty", "document-detail", "document-ocr-error",
   "team", "team-position-conflict", "team-empty", "team-viewer", "team-member", "team-invitations", "team-requests", "team-mixed",
-  "merge", "merge-request", "merge-source", "merge-rejected", "merge-completed", "merge-empty",
+  "merge", "merge-four-members", "merge-request", "merge-source", "merge-rejected", "merge-completed", "merge-empty",
   "onboarding-number", "onboarding-number-result", "onboarding-document", "onboarding-document-ocr", "onboarding-document-verification", "onboarding-find", "onboarding-find-empty",
   "onboarding-invitation", "onboarding-invitation-wrong-account", "onboarding-pending", "onboarding-rejected", "onboarding-invitation-pending",
 ] as const;
@@ -131,6 +131,14 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     capabilities: { canReview: true, canEditPosition: true, canManagePermissions: true, canApproveRepresentative: true }, createdAt: now, updatedAt: now, completedAt: null,
   }] : [];
   const mergeSourceView = ["merge-request", "merge-source", "merge-rejected"].includes(scenario);
+  const mergeMembers = [
+    { ...initialMembers[0], contactEmail: "lead@example.invalid", googleVerifiedEmail: "g522@example.invalid" },
+    { ...initialMembers[1], contactEmail: "team@example.invalid", googleVerifiedEmail: "g523@example.invalid" },
+    ...scenario === "merge-four-members" ? [
+      { ...initialMembers[1], membershipId: 14, accountId: 44, displayName: "이혜원", contactEmail: "staff@example.invalid", googleVerifiedEmail: "g534@example.invalid" },
+      { ...initialMembers[1], membershipId: 15, accountId: 45, displayName: "홍지훈", contactEmail: "worker@example.invalid", googleVerifiedEmail: null },
+    ] : [],
+  ];
   let mergeCase: CompanyMergeCaseResponse = {
     caseId: 3, type: "CROSS_COMPANY", status: scenario === "merge-rejected" ? "REJECTED" : scenario === "merge-completed" ? "FINALIZED" : "REVIEW_PENDING",
     verifiedCompanyId: mergeSourceView ? 88 : 77, verifiedCompanyName: basic.companyName, sourceCompanyId: mergeSourceView ? 77 : 88, sourceCompanyName: "파인엠이이에스(미인증)",
@@ -139,11 +147,18 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     rejectionOrigin: scenario === "merge-rejected" ? "TARGET_REVIEW_REJECTED" : null, rejectionReason: scenario === "merge-rejected" ? "제출한 사업자 정보와 구성원 명단을 확인할 수 없어 거절합니다." : null,
     appealSubmittedAt: null, finalizedAt: scenario === "merge-completed" ? now : null, finalizedMemberCount: scenario === "merge-completed" ? 2 : null, cleanupStartedAt: null, cleanupCompletedAt: null,
     actions: { canPropose: false, canRespondToProposal: mergeSourceView ? false : null, canRequest: mergeSourceView ? false : null, canReview: mergeSourceView ? null : true, canEditPosition: true, canManagePermissions: true, canAssignRepresentative: true, canDecideManualSettings: true, canApproveRepresentatives: true, canReject: true, canFinalize: false, canAppeal: mergeSourceView ? scenario === "merge-rejected" : null, canSubmitInquiry: mergeSourceView ? true : null, representativeApprovalState: "NOT_REQUIRED" },
-    members: initialMembers.map(member => ({ sourceMembershipId: member.membershipId, sourceAccountId: member.accountId, displayName: member.displayName!, sourcePositionId: member.positionId, sourcePositionType: member.positionType, sourcePositionName: member.positionName, sourcePermissions: member.permissions, decision: scenario === "merge-completed" ? "APPROVED" : "PENDING", targetRepresentative: scenario === "merge-completed" ? member.positionType === "REPRESENTATIVE" : null, targetPositionId: scenario === "merge-completed" && member.positionType !== "REPRESENTATIVE" ? member.positionId : null, targetPositionName: scenario === "merge-completed" ? member.positionName : null, permissionPreset: scenario === "merge-completed" ? member.positionType === "REPRESENTATIVE" ? "ADMIN" : "VIEWER" : null, extraPermissions: [] })),
+    members: mergeMembers.map(member => ({
+      sourceMembershipId: member.membershipId, sourceAccountId: member.accountId, displayName: member.displayName!,
+      email: member.contactEmail,
+      googleVerifiedEmail: member.googleVerifiedEmail,
+      sourcePositionId: member.positionId, sourcePositionType: member.positionType, sourcePositionName: member.positionName, sourcePermissions: member.permissions, decision: scenario === "merge-completed" ? "APPROVED" : "PENDING", targetRepresentative: scenario === "merge-completed" ? member.positionType === "REPRESENTATIVE" : null, targetPositionId: scenario === "merge-completed" && member.positionType !== "REPRESENTATIVE" ? member.positionId : null, targetPositionName: scenario === "merge-completed" ? member.positionName : null, permissionPreset: scenario === "merge-completed" ? member.positionType === "REPRESENTATIVE" ? "ADMIN" : "VIEWER" : null, extraPermissions: [] })),
     manualSettings: { userConfirmedIndustryCount: 1, manualCapabilityCount: 1, manualCertificationCount: 3, hasBidNoticePreference: true },
   };
   function refreshMergeActions() {
     const active = mergeCase.status === "REVIEW_PENDING";
+    if (mergeSourceView || !active) {
+      mergeCase = { ...mergeCase, members: mergeCase.members.map(member => ({ ...member, email: null, googleVerifiedEmail: null })) };
+    }
     const representativeSelected = mergeCase.members.some(member => member.decision === "APPROVED" && member.targetRepresentative);
     const representativeApprovalState = representativeSelected
       ? mergeCase.actions.representativeApprovalState === "APPROVED" || mergeCase.status === "FINALIZED" ? "APPROVED" : "REQUIRED"

@@ -73,8 +73,8 @@ export const mockCompanyMergeCase: CompanyMergeCaseResponse = {
     representativeApprovalState: "NOT_REQUIRED",
   },
   members: [
-    { sourceMembershipId: 4001, sourceAccountId: 5001, displayName: "김민수", sourcePositionId: 20021, sourcePositionType: "CUSTOM", sourcePositionName: "사원", sourcePermissions: ["COMPANY_INFORMATION_VIEW", "COMPANY_MEMBER_LIST_VIEW"], decision: "PENDING", targetRepresentative: null, targetPositionId: null, targetPositionName: null, permissionPreset: null, extraPermissions: [] },
-    { sourceMembershipId: 4002, sourceAccountId: 5002, displayName: "박지은", sourcePositionId: 20022, sourcePositionType: "CUSTOM", sourcePositionName: "부장", sourcePermissions: ["COMPANY_INFORMATION_VIEW", "COMPANY_MEMBER_LIST_VIEW", "COMPANY_MEMBER_INVITE"], decision: "PENDING", targetRepresentative: null, targetPositionId: null, targetPositionName: null, permissionPreset: null, extraPermissions: [] },
+    { sourceMembershipId: 4001, sourceAccountId: 5001, email: "staff@example.invalid", googleVerifiedEmail: "staff-google@example.invalid", displayName: "김민수", sourcePositionId: 20021, sourcePositionType: "CUSTOM", sourcePositionName: "사원", sourcePermissions: ["COMPANY_INFORMATION_VIEW", "COMPANY_MEMBER_LIST_VIEW"], decision: "PENDING", targetRepresentative: null, targetPositionId: null, targetPositionName: null, permissionPreset: null, extraPermissions: [] },
+    { sourceMembershipId: 4002, sourceAccountId: 5002, email: "manager@example.invalid", googleVerifiedEmail: null, displayName: "박지은", sourcePositionId: 20022, sourcePositionType: "CUSTOM", sourcePositionName: "부장", sourcePermissions: ["COMPANY_INFORMATION_VIEW", "COMPANY_MEMBER_LIST_VIEW", "COMPANY_MEMBER_INVITE"], decision: "PENDING", targetRepresentative: null, targetPositionId: null, targetPositionName: null, permissionPreset: null, extraPermissions: [] },
   ],
   manualSettings: {
     userConfirmedIndustryCount: 2,
