@@ -34,10 +34,11 @@ function withdrawalError(error: unknown) {
   return "탈퇴 결과를 확인하지 못했어요. 새로고침 후 계정 상태를 다시 확인해 주세요.";
 }
 
-export function AccountWithdrawal({ preview, frameId, onComplete }: {
+export function AccountWithdrawal({ preview, frameId, onComplete, onExpired }: {
   preview: boolean;
   frameId?: string;
   onComplete: () => void;
+  onExpired: () => void;
 }) {
   const { authentication, withdrawAccount } = useAuthSession();
   const [step, setStep] = useState<Step | null>(() => preview && frameId ? previewStates.get(frameId) ?? null : null);
@@ -66,6 +67,7 @@ export function AccountWithdrawal({ preview, frameId, onComplete }: {
       if (await withdrawAccount(input)) onComplete();
       else setStep(null);
     } catch (cause) {
+      if (cause instanceof AuthApiError && (cause.status === 401 || cause.code === "AUTHENTICATION_ACCOUNT_NOT_ACTIVE")) onExpired();
       setError(withdrawalError(cause));
     } finally {
       pending.current = false;

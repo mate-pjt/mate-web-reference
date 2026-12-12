@@ -14,7 +14,7 @@ const WITHDRAWAL = "/api/v1/me/withdrawal";
 const SIGNUP = "/api/v1/auth/social-signups";
 
 /** Isolated visual/interaction fixtures. No network, storage, real mail, or missing-API success. */
-export function createAccountFixtureHandler(scenario: string): LiveFixtureHandler {
+export function createAccountFixtureHandler(scenario: string, requiresManagerTransfer: () => boolean = () => false): LiveFixtureHandler {
   let alternateEmail = scenario === "email-alternate" ? "alternate@example.com" : null;
   let recipientType: NotificationEmailSettingResponse["recipientType"] = alternateEmail ? "ALTERNATE_EMAIL" : "SIGNUP_EMAIL";
   let matched = scenario !== "matched-off";
@@ -66,6 +66,7 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
     }
     if (url.pathname === WITHDRAWAL && method === "POST") {
       if (Object.keys(body).length !== 2 || body.acknowledged !== true || body.confirmation !== "확인했어요") return error(400, "C001", "탈퇴 확인 문구를 확인해 주세요.");
+      if (requiresManagerTransfer()) return error(409, "CM006", "다른 팀원에게 관리자 권한을 넘겨 주세요.");
       return Response.json({ isSuccess: true });
     }
     if (url.pathname === SETTINGS) {

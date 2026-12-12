@@ -52,8 +52,10 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
     <div className="mt-4 flex min-h-[71px] items-center justify-between border-t border-grayscale-200 text-grayscale-600">
       <span className="text-sm font-medium leading-5">메이트를 더이상 이용하지 않나요?</span>
       <AccountWithdrawal key={preview ? frameId : authentication?.account.id} preview={preview} frameId={frameId}
-        onComplete={() => setModal("complete")} />
+        onExpired={() => setError("탈퇴 요청 중 로그인이 만료됐어요. 다시 로그인해 주세요.")}
+        onComplete={() => { setError(""); setModal("complete"); }} />
     </div>
+    {!preview && !authentication && error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
   </>;
   return <>
     {page !== "account" ? <MyPageShell current="settings" preview={preview} onLogout={() => setModal("logout")}>{content}</MyPageShell> : <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px]"><div className="mx-auto max-w-[1180px]"><p className="relative top-px mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href={`${prefix}/my`} className="w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="text-grayscale-700">계정 관리</strong></p><div className="min-h-[250px] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{content}</div></div></div>}

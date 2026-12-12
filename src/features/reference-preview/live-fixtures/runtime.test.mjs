@@ -104,3 +104,20 @@ test("deletion reload outage fixture preserves server deletion and recovers on l
   const restored = (await (await request(session, "GET", "/api/v1/me/notifications")).json()).data;
   assert.equal(restored.totalElements, 39); assert.equal(restored.content[0].notificationId, 2);
 });
+
+test("소속 회사의 마지막 관리자는 팀원에게 관리자 권한을 넘겨야 탈퇴할 수 있다", async () => {
+  const session = runtime.createLiveFixtureRuntime("default");
+  const withdraw = () => request(session, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" });
+  const denied = await withdraw();
+  assert.equal(denied.status, 409);
+  assert.equal((await denied.json()).code, "CM006");
+  const permissions = await (await request(session, "GET", "/api/v1/company-permission-definitions")).json();
+  const admin = permissions.data.presets.find(p => p.role === "ADMIN");
+  const updated = await request(session, "PATCH", "/api/v1/company-memberships/13/permissions", {
+    expectedVersion: 1, permissionCodes: admin.permissionCodes,
+  });
+  assert.equal(updated.status, 200);
+  assert.equal((await withdraw()).status, 200);
+  const solo = runtime.createLiveFixtureRuntime("unregistered");
+  assert.equal((await request(solo, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" })).status, 200);
+});

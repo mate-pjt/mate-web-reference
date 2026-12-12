@@ -144,9 +144,9 @@ async function renderAccount(t, respond = success, refresh = authentication()) {
   }
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const path = new URL(url).pathname;
-    if (path === "/api/v1/auth/token/refresh") return Response.json({ isSuccess: true, data: refresh });
+    if (path === "/api/v1/auth/token/refresh") return Response.json({ isSuccess: true, data: await refresh });
     calls.push({ path, method: init.method, headers: new Headers(init.headers), body: init.body, credentials: init.credentials });
-    return respond();
+    return respond(path);
   });
   t.after(() => {
     act(() => root.unmount());
@@ -292,4 +292,55 @@ test("같은 계정의 토큰 만료는 한 번 갱신해 확인한 문구 그�
   assert.equal(app.calls[0].body, app.calls[1].body);
   assert.equal(app.calls[1].headers.get("Authorization"), "Bearer renewed");
   assert.match(app.host.textContent, /탈퇴완료/);
+});
+
+test("탈퇴 성공보다 알림의 세션 종료 응답이 먼저 오면 즉시 로그아웃하고 뒤늦은 성공과 본인 문서 정리를 반영한다", async t => {
+  const pending = Promise.withResolvers();
+  const app = await renderAccount(t, path => path.endsWith("withdrawal") ? pending.promise : failure(401, "SESSION_INVALID"));
+  window.sessionStorage.setItem(storageKey, JSON.stringify({ ownerAccountId: 17 }));
+  click(open(app.host).confirm);
+  await act(async () => {
+    await authenticatedFetch("http://localhost/api/v1/me/notifications", { headers: { Authorization: "Bearer sample-17" } });
+  });
+  assert.equal(app.session.authentication, null);
+  assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
+  await act(async () => pending.resolve(success()));
+  assert.match(app.host.textContent, /회원 탈퇴가 완료되었어요/);
+  assert.equal(window.sessionStorage.getItem(storageKey), null);
+});
+
+for (const code of ["SESSION_INVALID", "SESSION_REPLACED"]) {
+  test("탈퇴가 거절되어 확인창이 사라져도 만료 안내를 남긴다. " + code, async t => {
+    const app = await renderAccount(t, () => failure(401, code));
+    const { confirm } = open(app.host);
+    await act(async () => confirm.click());
+    assert.equal(app.session.authentication, null);
+    assert.equal(app.host.querySelector('[role="dialog"]'), null);
+    assert.match(app.host.querySelector('[role="alert"]').textContent, /다시 로그인해 주세요/);
+    assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
+    act(() => app.session.acceptAuthentication(authentication(18)));
+    assert.equal(app.host.querySelector('[role="alert"]'), null);
+  });
+}
+
+test("토큰 갱신이 계속되면 탈퇴만 제한 시간에 풀며 늦은 갱신도 탈퇴를 다시 보내지 않는다", async t => {
+  const pending = Promise.withResolvers();
+  const app = await renderAccount(t, () => failure(401, "ACCESS_TOKEN_INVALID"), pending.promise);
+  const stop = new AbortController();
+  t.mock.method(AbortSignal, "timeout", ms => { assert.equal(ms, 30_000); return stop.signal; });
+  const { confirm, dialog } = open(app.host);
+  await act(async () => confirm.click());
+  assert.ok(confirm.disabled);
+  const shared = app.session.refreshAuthentication();
+  await act(async () => stop.abort());
+  assert.ok(!confirm.disabled);
+  assert.match(app.host.querySelector('[role="alert"]').textContent, /결과를 확인하지 못했어요/);
+  click(button(dialog, "닫기"));
+  await act(async () => {
+    pending.resolve(authentication(17, "renewed"));
+    assert.equal((await shared).accessToken, "renewed");
+  });
+  assert.equal(app.calls.length, 1);
+  assert.equal(app.session.authentication.accessToken, "renewed");
+  assert.doesNotMatch(app.host.textContent, /탈퇴완료/);
 });

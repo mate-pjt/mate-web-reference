@@ -151,7 +151,7 @@ export async function withdrawMyAccount(accessToken: string, input: AccountWithd
     },
     body: JSON.stringify(input),
     signal: AbortSignal.timeout(30_000),
-  });
+  }, "withdrawal");
   const body: CommonResponse<void> | null = await response.json().catch(() => null);
   if (response.status !== 200 || body?.isSuccess !== true) {
     throw new AuthApiError(response.status, body?.code);

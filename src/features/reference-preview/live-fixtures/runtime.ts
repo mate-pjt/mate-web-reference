@@ -21,7 +21,10 @@ function initialAuthentication(scenario: string): AuthenticationResponse | null 
 /** One in-memory server/session per scenario, retained while navigating within that scenario. */
 export function createLiveFixtureRuntime(scenario: string) {
   let authentication = initialAuthentication(scenario);
-  const handlers = [createNotificationFixtureHandler(scenario), createAccountFixtureHandler(scenario), createCompanyFixtureHandler(scenario), createBidsFixtureHandler(scenario, () => authentication?.companyContext != null)];
+  const company = createCompanyFixtureHandler(scenario);
+  const account = createAccountFixtureHandler(scenario, () =>
+    Boolean(authentication?.companyContext && company.requiresManagerTransfer(authentication.account.id)));
+  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidsFixtureHandler(scenario, () => authentication?.companyContext != null)];
   const handler: LiveFixtureHandler = async (url, init) => {
     for (const handle of handlers) {
       const response = await handle(url, init);

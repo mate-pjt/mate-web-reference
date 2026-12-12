@@ -80,7 +80,7 @@ function page<T>(content: readonly T[], url: URL) {
 }
 function body(init: RequestInit): Record<string, unknown> { return typeof init.body === "string" ? JSON.parse(init.body) : {}; }
 
-export function createCompanyFixtureHandler(scenario: string): (url: URL, init: RequestInit) => Promise<Response | null> {
+export function createCompanyFixtureHandler(scenario: string) {
   const viewer = scenario === "team-viewer";
   const unverified = scenario.split("-").includes("unverified");
   let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
@@ -190,7 +190,12 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     const businessStatus = scenario === "onboarding-number-closed" && businessNumber === basic.businessNumber ? "CLOSED" : "ACTIVE";
     return { connectionId: `connection-preview-${++connectionSequence}`, businessNumber, businessStatus, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
   }
-  return async (url, init) => {
+  function requiresManagerTransfer(accountId: number) {
+    const isAdmin = (member: CompanyTeamMemberResponse) => codes.every(code => member.permissions.includes(code));
+    return members.length > 1 && members.some(member => member.accountId === accountId && isAdmin(member))
+      && !members.some(member => member.accountId !== accountId && isAdmin(member));
+  }
+  const handler = async (url: URL, init: RequestInit) => {
     const path = url.pathname, method = init.method?.toUpperCase() ?? "GET", input = body(init);
     if (path === "/api/v1/company-permission-definitions" && method === "GET") return ok(definitions);
     if (/\/companies\/\d+\/memberships\/me$/.test(path) && method === "GET") return ok({ membershipId: 12, companyId: 77, permissionCodes: viewer ? [codes[0], codes[4]] : codes });
@@ -401,4 +406,5 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     // Other writes intentionally remain unhandled. The preview boundary must fail closed.
     return null;
   };
+  return Object.assign(handler, { requiresManagerTransfer });
 }

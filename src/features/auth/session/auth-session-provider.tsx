@@ -110,13 +110,15 @@ function AuthSessionStateProvider({
 
   const authenticationRef = useRef<AuthenticationResponse | null>(null);
   const generationRef = useRef(0);
+  const expiredGeneration = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const refreshRef = useRef<Promise<AuthenticationResponse> | null>(null);
   const refreshCallbackRef = useRef<() => Promise<AuthenticationResponse>>(async () => { throw new Error("Session is not initialized"); });
   const [expiresAt, setExpiresAt] = useState(0);
 
-  const expireAuthentication = useCallback(() => {
+  const expireAuthentication = useCallback((expired = true) => {
     if (!mountedRef.current) return;
+    expiredGeneration.current = expired ? generationRef.current : null;
     generationRef.current += 1;
     authenticationRef.current = null;
     refreshRef.current = null;
@@ -150,7 +152,7 @@ function AuthSessionStateProvider({
     const pending = refreshBrowserSession().then((result) => {
       if (!mountedRef.current || scope !== generationRef.current) throw new Error("Session changed during refresh");
       if (before && result.account.id !== before.account.id) {
-        expireAuthentication();
+        expireAuthentication(false);
         throw new Error("Session account changed during refresh");
       }
       // An explicit authentication accepted while refresh was in flight wins.
@@ -220,17 +222,26 @@ function AuthSessionStateProvider({
   const logout = useCallback(async () => {
     if (!mountedRef.current) return;
     // Prevent pending API responses from surviving the logout intent.
-    expireAuthentication();
+    expireAuthentication(false);
     await logoutBrowserSession();
   }, [expireAuthentication]);
 
   const withdrawAccount = useCallback(async (input: AccountWithdrawalConfirmation) => {
     if (!mountedRef.current || !authentication || authenticationRef.current !== authentication) return false;
     const scope = generationRef.current;
-    await withdrawMyAccount(authentication.accessToken, input);
-    if (!mountedRef.current || scope !== generationRef.current) return false;
-    // 서버가 세션을 폐기했으므로 별도의 로그아웃을 보내지 않고 해당 계정의 인증만 정리한다.
-    expireAuthentication();
+    const applies = () => mountedRef.current && (
+      scope === generationRef.current ||
+      (scope === expiredGeneration.current && generationRef.current === scope + 1 && !authenticationRef.current)
+    );
+    try {
+      await withdrawMyAccount(authentication.accessToken, input);
+    } catch (cause) {
+      if (!applies()) return false;
+      throw cause;
+    }
+    if (!applies()) return false;
+    // 알림 조회가 먼저 세션 만료를 알렸다면 종료 처리를 반복하지 않는다.
+    if (authenticationRef.current) expireAuthentication(false);
     try {
       clearCompanyDocumentBrowserState(window.sessionStorage, authentication.account.id);
     } catch {
