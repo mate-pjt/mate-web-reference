@@ -37,7 +37,9 @@ function cancelledNoticeState(scenario: string, id: number) {
 function mockSummaryRows(scenario: string, resultView = has(scenario, "result")): BidNoticeSummaryApiResponse[] {
   if (has(scenario, "empty")) return [];
   if (has(scenario, "figma")) return createFigmaBidSummaryRows(resultView);
-  return readReferenceBids().map(row => ({
+  const rows = readReferenceBids();
+  const listed = resultView ? rows.filter(row => !cancelledNoticeState(scenario, row.id)) : rows;
+  return listed.map(row => ({
     id: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder, noticeName: row.noticeName,
     bidType: row.bidType, status: has(scenario, "corrected") ? "MODIFIED" : row.status,
     progressState: resultView ? "RESULT_AVAILABLE" : "OPEN",

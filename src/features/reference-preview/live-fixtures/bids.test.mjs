@@ -236,6 +236,19 @@ test("correction-round fixture keeps the backend contract for single and correct
   assert.equal((await request(createBidsFixtureHandler("corrected-section-error"), "GET", "/api/v1/bid-notices/1/correction-rounds")).status, 503);
 });
 
+test("개찰 결과가 없는 취소 공고는 전체 목록에만 남고 개찰 목록과 건수에서는 빠진다", async () => {
+  const handler = createBidsFixtureHandler("bid-alerts-cancelled");
+  const endpoint = "/api/v1/bid-notices?view=RESULT&page=0&size=100";
+  const detail = (await request(handler, "GET", "/api/v1/bid-notices/1/bid-results")).data;
+  assert.equal(detail.completeness, "NOT_PUBLISHED");
+  const all = (await request(handler, "GET", "/api/v1/bid-notices?view=ALL&size=100")).data;
+  assert.equal(all.items.find(row => row.id === 1).resultSummary, null);
+  const base = (await request(createBidsFixtureHandler("default"), "GET", endpoint)).data;
+  const result = (await request(handler, "GET", endpoint)).data;
+  assert.deepEqual(result.items.map(row => row.id), base.items.filter(row => row.id !== 1).map(row => row.id));
+  assert.equal(result.totalElements, base.totalElements - 1);
+});
+
 test("취소 공고 미리보기에서 조회·해제·재등록 결과의 분류별 건수가 일치한다", async () => {
   const handler = createBidsFixtureHandler("bid-alerts-cancelled");
   const endpoint = "/api/v1/me/bid-notice-alerts";
