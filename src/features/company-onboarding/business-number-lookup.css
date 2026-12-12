@@ -1,3 +1,4 @@
+/* data-business-number-confirm은 번호 조회와 서류 등록의 회사 확인 화면에서 함께 사용한다. */
 [data-company-entry="signup"]:has([data-business-number-lookup], [data-business-number-confirm]) > header span,
 header:has(+ * [data-company-entry="my"] :is([data-business-number-lookup], [data-business-number-confirm])) a:has(img[alt="Mate"]) span {
   color: #343a40;

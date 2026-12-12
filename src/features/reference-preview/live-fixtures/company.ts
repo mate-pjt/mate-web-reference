@@ -353,7 +353,9 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path === "/api/v1/account-business-connections" && method === "POST") { connection = createConnection(String(input.businessNumber)); return ok(connection); }
     if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
-      basic = { ...basic, verificationStatus: path.includes("unverified") ? "UNVERIFIED" : "VERIFIED" };
+      basic = path.includes("unverified")
+        ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
+        : { ...basic, verificationStatus: "VERIFIED" };
       return ok({ companyId: 77, membershipId: 12, role: "ADMIN", verificationStatus: basic.verificationStatus, documentStatus: "VERIFIED", registrationMode: "CREATED", positionId: input.representative ? 1 : 2, positionName: input.representative ? "대표" : String(input.positionName ?? "사원"), representative: Boolean(input.representative), conflict: null });
     }
     if (/\/company-membership-invitations\/(?:preview|resume|acceptance|decline)$/.test(path) && method === "POST") {
