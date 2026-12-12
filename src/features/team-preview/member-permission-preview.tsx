@@ -156,16 +156,22 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, r
       }
       intent.current = null; setUncertain(false);
       if (applied) {
-        setNotice(removed ? "팀원 내보내기가 적용되었습니다." : "팀원 정보 변경이 적용되었습니다.");
         setEnded(removed);
         const keepPosition = command.kind === "PERMISSIONS" && Number(positionId) !== operation.beforePositionId;
         const [clear, updated] = await Promise.all([loadPending(), removed ? null : load(keepPosition)]);
+        const matchingPermissions = command.kind === "PERMISSIONS" && updated && updated.membershipId === memberId
+          && [...updated.permissions].sort().join() === command.permissionCodes.join();
+        if (operation.direct && command.kind === "PERMISSIONS" && !removed) {
+          if (updated && !matchingPermissions) setError("다시 조회한 권한이 저장한 내용과 달라요. 현재 권한을 확인해 주세요.");
+          if (matchingPermissions) setNotice("팀원 정보 변경이 적용되었습니다.");
+        } else if (operation.direct) {
+          setNotice(removed ? "팀원 내보내기가 적용되었습니다." : "팀원 정보 변경이 적용되었습니다.");
+        }
         try { await refreshContext(); } catch {
           setError("변경은 적용되었지만 내 회사 권한 갱신에 실패했습니다. 최신 상태 다시 확인을 눌러 주세요.");
           return;
         }
-        if (command.kind === "PERMISSIONS" && !operation.self && !keepPosition && mounted.current && clear && updated
-          && updated.membershipId === memberId && [...updated.permissions].sort().join() === command.permissionCodes.join()) {
+        if (operation.direct && matchingPermissions && !operation.self && !keepPosition && mounted.current && clear) {
           onPermissionsApplied?.(updated.displayName);
         }
       } else await loadPending();

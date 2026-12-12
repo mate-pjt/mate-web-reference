@@ -145,13 +145,43 @@ test("수정할 수 없는 대표자에게는 권한 전체 선택과 변경 제
   } finally { await ctx.dispose(); }
 });
 
-for (const outcome of ["저장 성공", "동의 대기", "세션 오류", "재조회 오류", "미저장 직급"]) {
+test("권한 변경 동의 재시도에서 적용된 요청을 다시 받으면 상세와 처리 내역 링크를 유지한다", async () => {
+  const attempts = [];
+  const ctx = setup((path, init) => {
+    if (path.endsWith("/members/2") && attempts.length === 2) {
+      return success({ ...member(), version: 8, role: "VIEWER", permissions: ["VIEW"] });
+    }
+    if (path.endsWith("/2/change-requests") && init.method === "POST") {
+      attempts.push(JSON.parse(init.body));
+      if (attempts.length === 1) throw new TypeError("응답 유실");
+      return success({ outcome: "REUSED", membership: null, request: {
+        ...request(), kind: "PERMISSIONS", status: "APPLIED", proposedPermissionCodes: ["VIEW"], appliedMembershipVersion: 8,
+      } });
+    }
+  });
+  try {
+    await render(ctx.root, Editor, { memberId: 2, fullPage: true });
+    await click(button("뷰어"));
+    await click(button("권한 저장"));
+    await click(button("같은 요청 재시도"));
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(attempts[1], attempts[0]);
+    assert.equal(document.querySelector('a[href="/my/team/change-requests/31"]').textContent, "요청 #31 처리 내역 확인");
+    assert.match(document.querySelector("h1").textContent, /동의 대상님 뷰어/);
+    assert.match(document.body.textContent, /기존 요청의 현재 처리 결과: 적용 완료/);
+    assert.deepEqual(globalThis.__changeTeam.paths, []);
+    assert.deepEqual(globalThis.__changeTeam.messages, []);
+  } finally { await ctx.dispose(); }
+});
+
+for (const outcome of ["저장 성공", "동의 대기", "세션 오류", "재조회 오류", "재조회 불일치", "미저장 직급"]) {
   test(`권한 변경 후 목록 복귀 조건을 확인한다 · ${outcome}`, async () => {
     const waiting = outcome === "동의 대기";
     let saved = false;
     const ctx = setup((path, init) => {
       if (path.endsWith("/members/2")) {
         if (saved && outcome === "재조회 오류") return failure(500, "SERVER_ERROR");
+        if (saved && outcome === "재조회 불일치") return success({ ...member(), version: 9 });
         return success({ ...member(), permissions: saved ? ["VIEW"] : member().permissions,
           capabilities: { ...member().capabilities, canChangePermissions: !waiting } });
       }
@@ -177,9 +207,40 @@ for (const outcome of ["저장 성공", "동의 대기", "세션 오류", "재�
         await render(ctx.root, Editor, { memberId: 2, fullPage: true });
         assert.equal(document.querySelector("select").value, "9");
       }
+      if (outcome === "재조회 불일치") {
+        assert.equal(ctx.calls.filter(call => call.pathname.endsWith("/members/2")).length, 2);
+        assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+        assert.match(document.body.textContent, /다시 조회한 권한이 저장한 내용과 달라요/);
+        assert.doesNotMatch(document.body.textContent, /변경이 적용되었습니다|성공적으로 변경했어요/);
+      }
       if (outcome === "세션 오류") assert.match(document.body.textContent, /갱신에 실패/);
       assert.deepEqual(globalThis.__changeTeam.paths, outcome === "저장 성공" ? ["/my/team"] : []);
       assert.deepEqual(globalThis.__changeTeam.messages, outcome === "저장 성공" ? ["동의 대상님 권한을 성공적으로 변경했어요!"] : []);
+    } finally { await ctx.dispose(); }
+  });
+}
+
+for (const frameId of ["3137:54443", "3137:54779"]) {
+  test(`권한 요약은 시안 최초 진입에만 예시 문구를 쓰고 조작과 재진입 뒤에는 선택한 수를 표시한다 · ${frameId}`, async () => {
+    const ctx = setup();
+    const team = () => document.querySelectorAll("button[aria-expanded][aria-controls]")[1];
+    try {
+      await render(ctx.root, Preview, { frameId });
+      assert.match(team().textContent, /1개의 권한을 선택했어요!/);
+      assert.equal(document.getElementById(team().getAttribute("aria-controls")).querySelectorAll("input:checked").length, 4);
+      if (frameId === "3137:54443") {
+        await click(team());
+        assert.match(team().textContent, /4개의 권한을 선택했어요!/);
+        await click(team());
+      } else {
+        await position("대리");
+      }
+      assert.match(team().textContent, /4개의 권한을 선택했어요!/);
+      await click(button("목록으로 돌아가기"));
+      await click(button("편집"));
+      assert.match(team().textContent, /4개의 권한을 선택했어요!/);
+      await click(document.querySelector('input[aria-label="팀원 초대"]'));
+      assert.match(team().textContent, /3개의 권한을 선택했어요!/);
     } finally { await ctx.dispose(); }
   });
 }
@@ -197,6 +258,14 @@ test("정적 팀원 미리보기에서 저장 전 선택을 확인하고 저장�
     assert.match(document.body.textContent, /김인중님 권한을 성공적으로 변경했어요!/);
     await click(button("편집"));
     assert.equal(button("대리인").getAttribute("aria-pressed"), "true");
+    const groups = [...document.querySelectorAll("button[aria-expanded][aria-controls]")];
+    assert.equal(groups.length, 2);
+    for (const [index, count] of [4, 1].entries()) {
+      const group = groups[index];
+      const items = document.getElementById(group.getAttribute("aria-controls"));
+      assert.equal(items.querySelectorAll("input:checked").length, count);
+      assert.ok(group.textContent.includes(`${count}개의 권한을 선택했어요!`));
+    }
     assert.equal(button("권한 저장하기").disabled, true);
     assert.equal(ctx.calls.length, 0);
   } finally { await ctx.dispose(); }
@@ -207,6 +276,8 @@ test("본인 미리보기에서는 사진 선택과 목록 복귀만 가능하�
   try {
     await render(ctx.root, Preview, { frameId: "3137:54225" });
     assert.match(document.body.textContent, /사진 바꾸기/);
+    assert.equal(document.querySelectorAll("input:checked").length, 2);
+    assert.equal(document.body.textContent.match(/1개의 권한이 있어요!/g)?.length, 2);
     assert.ok(document.querySelector("input[type=file]"));
     assert.doesNotMatch(document.body.textContent, /권한 저장하기/);
     await click(button("목록으로 돌아가기"));

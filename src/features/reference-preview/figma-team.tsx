@@ -20,9 +20,9 @@ export function FigmaTeam({ frameId = "3137:52278" }: { frameId?: string }) {
   const [detail, setDetail] = useState(detailIds.includes(frameId));
   const [representative, setRepresentative] = useState(["3137:53331", "3137:53557"].includes(frameId));
   const [position, setPosition] = useState("사원");
-  const [savedMember, setSavedMember] = useState(initialPreviewMember);
+  const [savedMember, setSavedMember] = useState(() => initialPreviewMember(frameId));
   const [memberPhoto, setMemberPhoto] = useState<string | null>(null);
-  const [changed, setChanged] = useState(frameId === "3137:54779");
+  const [initialDetail, setInitialDetail] = useState(detailIds.includes(frameId));
   const [modal, setModal] = useState<TeamModal>(frameId === "3137:52847" ? "invite" : frameId === "3137:52911" ? "resend" : frameId === "3137:52990" ? "cancel" : frameId === "3137:53154" ? "review" : null);
   const [invites, setInvites] = useState(["3137:52873", "3137:52911", "3137:52951", "3137:52990", "3137:53030", "3137:53069"].includes(frameId));
   const [request, setRequest] = useState(["3137:53069", "3137:53117", "3137:53154"].includes(frameId));
@@ -40,13 +40,13 @@ export function FigmaTeam({ frameId = "3137:52278" }: { frameId?: string }) {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 5000); return () => clearTimeout(t); }, [toast]);
   function openMember(isRepresentative: boolean) {
     setRepresentative(isRepresentative);
-    setChanged(false);
+    setInitialDetail(false);
     setToast("");
     setDetail(true);
   }
   function openInvite() { setInviteName(""); setEmail(""); setInviteRole("VIEWER"); setInvitePosition(""); setModal("invite"); }
   const main = detail ? <FigmaMemberDetail frameId={frameId} representative={representative} viewer={viewer}
-    saved={savedMember} changed={changed} photo={memberPhoto} onPhoto={setMemberPhoto}
+    saved={savedMember} initialDetail={initialDetail} photo={memberPhoto} onPhoto={setMemberPhoto}
     onBack={() => setDetail(false)} onSave={member => {
       setSavedMember(member);
       setDetail(false);
