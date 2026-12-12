@@ -23,7 +23,7 @@ export function ReferenceDialog({ title, children, onClose, footer, wide = false
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ ...(offsetY ? { transform: `translateY(${offsetY}px)` } : {}), ...(paddingBottom !== undefined ? { paddingBottom } : {}) }} className={`${panelClassName} relative max-h-[90dvh] w-full overflow-y-auto bg-white outline-none ${variant === "notice" ? "max-w-[420px] rounded-3xl px-6 pb-6 pt-[58px]" : variant === "flow" ? "max-w-[640px] rounded-[20px] p-6 pr-[22px]" : variant === "form" ? `rounded-3xl px-6 pb-6 pt-[58px] ${wide ? "max-w-[640px]" : "max-w-[458px]"}` : `rounded-2xl p-6 shadow-xl sm:p-8 ${wide ? "max-w-[760px]" : "max-w-[480px]"}`}`} onKeyDown={e => {
       if (e.key === "Escape") { e.stopPropagation(); close.current(); }
       if (e.key !== "Tab") return;
-      const elements = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? []).filter(el => el.getClientRects().length);
+      const elements = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? []).filter(el => !el.closest("[inert]") && el.getClientRects().length);
       const first = elements[0], last = elements.at(-1);
       if (!first) { e.preventDefault(); return; }
       if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last?.focus(); }

@@ -684,10 +684,27 @@ test("소속 없는 신청자는 신청·취소 중 창이 닫히지 않고 실�
   assert.match(document.body.textContent, /소속 신청을 보냈어요/);
   await click(button("소속 신청 취소하기"));
   assert.equal(document.querySelector('[aria-label="소속 신청 완료 화면 닫기"]').hasAttribute("inert"), true);
+  // JSDOM은 화면에 보이는 링크도 크기가 없으므로 실제처럼 탭 이동 후보에 포함한다.
+  t.mock.method(HTMLElement.prototype, "getClientRects", () => [{}]);
+  const close = button("닫기");
+  close.focus();
+  function tab(shiftKey) {
+    const event = new window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+  }
+  for (const shift of [false, true]) {
+    tab(shift);
+    assert.equal(document.activeElement, close);
+  }
   await attemptClose();
   await act(async () => cancel.resolve(failure()));
   assert.match(document.body.textContent, /처리 실패/);
   assert.match(document.body.textContent, /승인부탁드립니다/);
+  tab(true);
+  assert.equal(document.activeElement.textContent, "입찰공고 보러가기");
+  tab(false);
+  assert.equal(document.activeElement, close);
   await click(button("닫기"));
   assert.equal(closes, 1);
 });
