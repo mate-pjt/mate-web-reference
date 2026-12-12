@@ -3,6 +3,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { CompanyMembershipApplicationContextResponse } from "@/data/company-membership/api-types";
+import type { CompanyMembershipApplicationDraft } from "@/data/company-membership/application-form-state";
+import { getCompanyMembershipApplicationContext, searchCompanies } from "@/data/company-membership/client";
 import type {
   AccountBusinessConnectionResponse,
   UnverifiedCompanyRegistrationResponse,
@@ -23,6 +26,8 @@ import {
   resolveBusinessEnrichmentOutcome,
 } from "@/data/company-onboarding/status";
 import { BusinessNumberLookup } from "./business-number-lookup";
+import { BusinessNumberResult } from "./business-number-result";
+import { CompanyMembershipApplicationClient, availabilityMessage } from "./company-membership-application-client";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
 import { CompanyRegistrationFlow, type CompanyRegistrationSubmission } from "./company-registration-flow";
 import { CompanyRegistrationComplete } from "./company-registration-complete";
@@ -33,6 +38,14 @@ type Lookup = { readonly digits: string } & (
   | { state: "input"; connection?: never }
   | { state: "looking" | "missing"; connection?: AccountBusinessConnectionResponse }
   | { state: "found" | "confirm"; connection: AccountBusinessConnectionResponse }
+  | { state: "closed"; connection: AccountBusinessConnectionResponse; step?: "summary" }
+  | {
+      state: "verified";
+      context: CompanyMembershipApplicationContextResponse;
+      connection?: AccountBusinessConnectionResponse;
+      step?: "summary" | "apply";
+      draft?: CompanyMembershipApplicationDraft;
+    }
   | { state: "error"; connection?: AccountBusinessConnectionResponse; error: string; retry?: "current" | { key: string } }
 );
 
@@ -56,6 +69,7 @@ function lookupResult(connection: AccountBusinessConnectionResponse, expected?: 
     return { state: "error", digits, connection, error: "회사 정보 조회가 취소됐어요." };
   }
   if (outcome === "POLLING") return { state: "looking", digits, connection };
+  if (connection.businessStatus === "CLOSED") return { state: "closed", digits, connection };
   if (connection.companyProfile.companyName?.trim()) return { state: "found", digits, connection };
   const failed = connection.enrichmentRun.steps.some(({ type, status }) =>
     type.startsWith("NARA_") && status === "PERMANENT_FAILURE");
@@ -63,6 +77,28 @@ function lookupResult(connection: AccountBusinessConnectionResponse, expected?: 
     return { state: "error", digits, connection, error: "나라장터에서 회사 정보를 불러오지 못했어요." };
   }
   return { state: "missing", digits, connection };
+}
+
+// 같은 번호의 기존 회사가 모두 인증된 회사는 아니다. 검색과 신청 정보에서 회사 식별자와 신청 가능 여부를 검증한다.
+async function findVerifiedCompany(accessToken: string, digits: string): Promise<Extract<Lookup, { state: "verified" | "error" }>> {
+  const unavailable = "해당 사업자번호로 소속 신청이 가능한 인증 회사를 찾지 못했어요.";
+  try {
+    const page = await searchCompanies(accessToken, digits, 0, 5);
+    const matched = page.content.find(company =>
+      company.verificationStatus === "VERIFIED" && normalizeBusinessNumber(company.businessNumber) === digits);
+    if (!matched) return { state: "error", digits, error: unavailable };
+
+    const context = await getCompanyMembershipApplicationContext(accessToken, matched.companyId);
+    const { company, availability } = context;
+    if (company.companyId !== matched.companyId || company.verificationStatus !== "VERIFIED" ||
+        normalizeBusinessNumber(company.businessNumber) !== digits) {
+      return { state: "error", digits, error: unavailable };
+    }
+    if (availability !== "AVAILABLE") return { state: "error", digits, error: availabilityMessage(availability) };
+    return { state: "verified", digits, context };
+  } catch {
+    return { state: "error", digits, error: "기존 회사의 소속 신청 정보를 확인하지 못했어요. 잠시 후 다시 조회해 주세요." };
+  }
 }
 
 export function BusinessNumberRegistrationAccess() {
@@ -147,12 +183,12 @@ export function BusinessNumberRegistrationClient({
       const { status, code } = caught instanceof CompanyOnboardingApiError ? caught : {};
       if (status === 400) {
         setLookup({ state: "missing", digits: number });
+      } else if (status === 409 && code === "COMPANY_ALREADY_VERIFIED") {
+        setLookup(await findVerifiedCompany(accessToken, number));
       } else if (status === 409 && code !== "ACCOUNT_BUSINESS_CONNECTION_CONFLICT") {
-        const error = code === "COMPANY_ALREADY_VERIFIED"
-          ? "이미 인증된 회사예요. 회사 찾기에서 가입을 신청해 주세요."
-          : code === "ACCOUNT_ALREADY_HAS_COMPANY"
-            ? "이미 회사에 소속된 계정이에요. 마이페이지에서 소속 회사를 확인해 주세요."
-            : "조회 요청이 충돌했어요. 번호를 다시 입력해 주세요.";
+        const error = code === "ACCOUNT_ALREADY_HAS_COMPANY"
+          ? "이미 회사에 소속된 계정이에요. 마이페이지에서 소속 회사를 확인해 주세요."
+          : "조회 요청이 충돌했어요. 번호를 다시 입력해 주세요.";
         setLookup({ state: "error", digits: number, error });
       } else {
         setLookup({
@@ -246,6 +282,18 @@ export function BusinessNumberRegistrationClient({
         // 인증을 다시 시도할 수 있도록 등록 결과와 직접 입력한 값을 유지한다.
       }
     } catch (caught) {
+      if (caught instanceof CompanyOnboardingApiError && caught.status === 409) {
+        if (caught.code === "COMPANY_REGISTRATION_BUSINESS_CLOSED") {
+          setLookup({ state: "closed", digits, connection });
+          return;
+        }
+        if (caught.code === "COMPANY_ALREADY_EXISTS") {
+          const existing = await findVerifiedCompany(accessToken, digits);
+          if (existing.state === "verified") setLookup({ ...existing, connection });
+          else setRegistrationError(existing.error);
+          return;
+        }
+      }
       setRegistrationError(registrationErrorMessage(caught));
     } finally {
       setRegistering(false);
@@ -263,6 +311,29 @@ export function BusinessNumberRegistrationClient({
         <Button onClick={() => setRestore("loading")} size="lg">다시 확인</Button>
       </CenteredMessage>
     );
+  }
+
+  if (state === "verified" && lookup.step === "apply") {
+    return <CompanyMembershipApplicationClient
+      accessToken={accessToken}
+      initialApplication={{
+        context: lookup.context,
+        draft: lookup.draft,
+        onBack: draft => setLookup({ ...lookup, step: undefined, draft }),
+      }}
+    />;
+  }
+
+  if ((state === "closed" || state === "verified") && lookup.step !== "summary") {
+    return <BusinessNumberResult
+      result={state === "closed" ? lookup : { state, company: lookup.context.company }}
+      busy={busy}
+      onBack={() => setLookup({ ...lookup, step: "summary" })}
+      onAction={() => {
+        if (state === "closed") void clearAndReset();
+        else setLookup({ ...lookup, step: "apply" });
+      }}
+    />;
   }
 
   if (state === "confirm") {
@@ -293,11 +364,15 @@ export function BusinessNumberRegistrationClient({
   }
 
   const retry = state === "error" ? lookup.retry : undefined;
+  const summary = state === "closed" || state === "verified";
+  const profile = state === "verified"
+    ? { ...lookup.context.company, representativeName: lookup.context.company.maskedRepresentativeName }
+    : state === "found" || state === "closed" || state === "missing" ? connection?.companyProfile ?? null : null;
   return (
     <BusinessNumberLookup
       digits={digits}
-      state={state}
-      profile={state === "found" || state === "missing" ? connection?.companyProfile ?? null : null}
+      state={summary ? "found" : state}
+      profile={profile}
       error={state === "error" ? lookup.error : null}
       busy={busy}
       onChange={changeNumber}
@@ -308,7 +383,9 @@ export function BusinessNumberRegistrationClient({
         else void createConnection(digits, retry.key);
       })}
       onNext={() => {
-        if (state === "found" && !mutating.current) setLookup({ state: "confirm", digits, connection });
+        if (mutating.current) return;
+        if (summary) setLookup({ ...lookup, step: undefined });
+        else if (state === "found") setLookup({ state: "confirm", digits, connection });
       }}
     />
   );

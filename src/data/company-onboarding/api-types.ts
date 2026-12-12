@@ -253,6 +253,7 @@ export type AccountBusinessConnectionResponse = {
   readonly connectionId: string;
   readonly businessNumber: string;
   readonly connectionStatus: string;
+  readonly businessStatus: "ACTIVE" | "SUSPENDED" | "CLOSED" | null;
   readonly verificationStatus: string;
   readonly enrichmentStatus: string;
   readonly primaryIndustry: {

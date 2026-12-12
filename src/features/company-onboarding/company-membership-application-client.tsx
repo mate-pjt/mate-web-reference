@@ -55,12 +55,25 @@ export function CompanyMembershipApplicationAccess() {
 
 export function CompanyMembershipApplicationClient({
   accessToken,
+  initialApplication,
 }: {
   readonly accessToken: string;
+  readonly initialApplication?: {
+    readonly context: CompanyMembershipApplicationContextResponse;
+    readonly draft?: Draft;
+    readonly onBack: (draft: Draft) => void;
+  };
 }) {
   const router = useRouter();
-  const my = useSearchParams().get("entry") === "my";
-  const [screen, setScreen] = useState<Screen>({ step: "loading" });
+  const params = useSearchParams();
+  const my = params.get("entry") === "my";
+  const dismissedRequest = params.get("dismissedRequest");
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (!initialApplication) return { step: "loading" };
+    const { context, draft } = initialApplication;
+    const { companyId } = context.company;
+    return { step: "apply", context, draft: draft?.companyId === companyId ? draft : emptyDraft(companyId) };
+  });
   const [queryInput, setQueryInput] = useState("");
   const [search, setSearch] = useState<Search>({ state: "idle" });
   const searchSequenceRef = useRef(0);
@@ -80,7 +93,9 @@ export function CompanyMembershipApplicationClient({
         const request = await getMyCompanyMembershipRequest(accessToken);
         if (!active) return;
         if (request.status !== "PENDING" || request.requestId !== pendingRequestId) setError(null);
-        if (request.status === "CANCELED") {
+        // 다른 회사 찾기에서 이미 확인한 승인·거절 결과만 건너뛴다. 새 신청은 서버 상태대로 복원한다.
+        const decided = request.status === "REJECTED" || request.status === "APPROVED";
+        if (request.status === "CANCELED" || (decided && dismissedRequest === String(request.requestId))) {
           setScreen({ step: "search", selection: null });
           return;
         }
@@ -97,7 +112,7 @@ export function CompanyMembershipApplicationClient({
     }
     void restore();
     return () => { active = false; };
-  }, [accessToken, pendingRequestId, restoring]);
+  }, [accessToken, dismissedRequest, pendingRequestId, restoring]);
 
   const runSearch = useCallback(async (query: string, page: number) => {
     const sequence = ++searchSequenceRef.current;
@@ -174,6 +189,7 @@ export function CompanyMembershipApplicationClient({
       showToast("성공적으로  소속 신청을 취소했어요!", { duration: 5000 });
       editQuery("");
       if (my) router.replace("/my");
+      else if (initialApplication) router.replace("/auth/company/find");
     }, "소속 신청을 취소하지 못했어요.");
   }
 
@@ -187,11 +203,14 @@ export function CompanyMembershipApplicationClient({
   }
   if (screen.step === "status") {
     return <CompanyMembershipRequestStatus account={screen.account} cancelling={busy} error={error} my={my}
-      onCancel={cancelApplication} onStartAgain={() => editQuery("")} request={screen.request} />;
+      onCancel={cancelApplication} onStartAgain={() => initialApplication
+        ? router.replace(`/auth/company/find?${my ? "entry=my&" : ""}dismissedRequest=${screen.request.requestId}`)
+        : editQuery("")} request={screen.request} />;
   }
   if (screen.step === "apply") {
     const { context, draft } = screen;
     function back(selection: Draft) {
+      if (initialApplication) return initialApplication.onBack(selection);
       setError(null);
       setScreen({ step: "search", selection });
     }
@@ -246,7 +265,7 @@ export function CompanyMembershipApplicationClient({
             onPageChange={page => void runSearch(search.query, page)}
             onSelect={companyId => {
               setError(null);
-              if (companyId !== selection?.companyId) setScreen({ step: "search", selection: { companyId, representative: null, position: { kind: "NONE" }, message: "" } });
+              if (companyId !== selection?.companyId) setScreen({ step: "search", selection: emptyDraft(companyId) });
             }}
             page={search.page} />}
           {busy && <p className="mt-2 text-center text-sm text-grayscale-600" role="status">소속 신청 정보를 확인하고 있어요.</p>}
@@ -284,7 +303,11 @@ function companyMembershipErrorMessage(caught: unknown, fallback: string): strin
   return caught.message || fallback;
 }
 
-function availabilityMessage(
+function emptyDraft(companyId: number): Draft {
+  return { companyId, representative: null, position: { kind: "NONE" }, message: "" };
+}
+
+export function availabilityMessage(
   availability: CompanyMembershipApplicationContextResponse["availability"],
 ): string {
   return {
