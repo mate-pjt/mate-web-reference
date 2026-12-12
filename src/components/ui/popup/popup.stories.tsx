@@ -80,7 +80,8 @@ export const WithdrawalConfirm: Story = {
     render: () => (
         <div className="flex flex-col gap-5">
             <WithdrawalConfirmPopup />
-            <WithdrawalConfirmPopup checked />
+            <WithdrawalConfirmPopup defaultChecked />
+            <WithdrawalConfirmPopup defaultChecked defaultConfirmation="확인했어요" />
         </div>
     ),
 };

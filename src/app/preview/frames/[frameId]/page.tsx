@@ -35,7 +35,7 @@ export default async function FigmaFramePage({ params }: { params: Promise<{ fra
   if (frameId === "3139:52523") return <SettingsScreen page="service" preview />;
   if (frameId === "3139:52557") return <SettingsScreen initialModal="logout" preview frameId={frameId} />;
   if (findFigmaFrame(frameId)?.name.startsWith("9.2.")) return <FigmaNotificationSettings key={frameId} frameId={frameId} />;
-  if (findFigmaFrame(frameId)?.name.startsWith("9.1.")) return <SettingsScreen key={frameId} page="account" preview frameId={frameId} initialModal={frameId === "3139:56270" ? "complete" : ["3139:53195", "3139:56044", "3139:53295"].includes(frameId) ? "withdraw" : undefined} />;
+  if (findFigmaFrame(frameId)?.name.startsWith("9.1.")) return <SettingsScreen key={frameId} page="account" preview frameId={frameId} />;
   if (qnaFrames.includes(frameId)) return <div data-figma-screen={frameId}><QnaScreen key={frameId} items={mockQnaItems} initialOpen={frameId === "2314:90163"} preview /></div>;
   if (frameId === "3111:132163") return <NewsArticleScreen article={readNews()[0]} preview />;
   if (newsFrames.includes(frameId)) return <NewsFeed key={frameId} articles={readNews()} preview initialTab={frameId === "3111:131858" ? "UPDATE" : frameId === "3111:132005" ? "NOTICE" : "ALL"} />;
