@@ -2,7 +2,9 @@
 
 import { CompanyMembershipLeave } from "./company-membership-leave";
 import Link from "@/components/ui/fixture-link";
-import Image from "next/image";
+import { showToast } from "@/components/ui/toast";
+import { useRouter } from "@/lib/fixture-aware-router";
+import { TeamMemberActions, TeamMemberProfile } from "./team-member-detail";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CompanySubpage } from "@/features/company-profile/company-subpage";
@@ -17,20 +19,35 @@ import { changeErrorMessage, ChangeRequestSummary } from "./membership-change-re
 type EditorData = { member: CompanyTeamMemberResponse; definitions: CompanyPermissionDefinitionResponse; positions: readonly CompanyPositionResponse[] };
 type Intent = { command: MembershipChangeCommand; direct: boolean; self: boolean; selfDemotion: boolean; beforePositionId: number; beforePermissions: readonly string[]; wasRepresentative: boolean };
 
-function displayDate(value: string | null | undefined, time = false) {
-  const date = value ? new Date(value) : null;
-  return date && Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", ...(time ? { hour: "numeric", minute: "2-digit" } as const : {}) }).format(date) : "기록 없음";
-}
-
 export function MemberPermissionPreviewConnected({ memberId, fullPage = false }: { readonly memberId: number; readonly fullPage?: boolean }) {
   const session = useCompanyTeamSession();
-  return <MemberPermissionEditor {...session} memberId={memberId} fullPage={fullPage} key={`${session.accountId}:${session.companyId}:${memberId}`} />;
+  const key = `${session.accountId}:${session.companyId}:${memberId}`;
+  return fullPage ? <MemberPermissionPage {...session} memberId={memberId} key={key} /> : <MemberPermissionEditor {...session} memberId={memberId} key={key} />;
 }
 
-function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, fullPage, refreshContext }: { readonly accessToken: string; readonly accountId: number; readonly companyId: number; readonly memberId: number; readonly fullPage: boolean; readonly refreshContext: () => Promise<void> }) {
+type EditorProps = {
+  accessToken: string;
+  accountId: number;
+  companyId: number;
+  memberId: number;
+  refreshContext: () => Promise<void>;
+  onPermissionsApplied?: (name: string | null) => void;
+};
+
+function MemberPermissionPage(props: EditorProps) {
+  const router = useRouter();
+  return <MemberPermissionEditor {...props} onPermissionsApplied={name => {
+    router.replace("/my/team");
+    showToast(`${name ? name + "님" : "팀원"} 권한을 성공적으로 변경했어요!`, { backgroundColor: "#212529" });
+  }} />;
+}
+
+function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, refreshContext, onPermissionsApplied }: EditorProps) {
+  const fullPage = Boolean(onPermissionsApplied);
   const [data, setData] = useState<EditorData | null>(null);
   const [permissions, setPermissions] = useState<ReadonlySet<string>>(new Set());
-  const [positionId, setPositionId] = useState("");
+  const [positionDraft, setPositionDraft] = useState("");
+  const positionId = positionDraft || String(data?.member.positionId ?? "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -42,6 +59,8 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
   const [cancelUncertain, setCancelUncertain] = useState(false);
   const [removeConfirmed, setRemoveConfirmed] = useState(false);
   const [ended, setEnded] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const lock = useRef(false);
   const generation = useRef(0);
   const pendingGeneration = useRef(0);
@@ -55,21 +74,22 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
       if (current !== pendingGeneration.current) return;
       setPending(page.content[0] ?? null);
       setPendingError(null);
+      return page.content.length === 0;
     } catch (cause) { if (current === pendingGeneration.current) { setPending(null); setPendingError(changeErrorMessage(cause)); } }
   }, [accessToken, companyId, memberId]);
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepPosition = false) => {
     const current = ++generation.current;
     try {
       const [member, definitions, positions] = await Promise.all([getCompanyMember(accessToken, companyId, memberId), getCompanyPermissionDefinitions(accessToken), getCompanyPositions(accessToken, companyId)]);
       if (current !== generation.current) return false;
       setData({ member, definitions, positions });
       setPermissions(new Set(member.permissions));
-      setPositionId(String(member.positionId));
-      return true;
+      setPositionDraft(current => keepPosition && positions.some(position => String(position.id) === current) ? current : "");
+      return member;
     } catch (cause) { if (current === generation.current) { setData(null); setError(changeErrorMessage(cause)); } return false; }
     finally { if (current === generation.current) setLoading(false); }
   }, [accessToken, companyId, memberId]);
-  useEffect(() => { void Promise.resolve().then(load); void Promise.resolve().then(loadPending); return () => { generation.current += 1; pendingGeneration.current += 1; }; }, [load, loadPending]);
+  useEffect(() => { void Promise.resolve().then(() => load(true)); void Promise.resolve().then(loadPending); return () => { generation.current += 1; pendingGeneration.current += 1; }; }, [load, loadPending]);
 
   async function save(kind: MembershipChangeKind, retry = false) {
     if (lock.current || (uncertain && !retry) || cancelUncertain) return;
@@ -138,8 +158,16 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
       if (applied) {
         setNotice(removed ? "팀원 내보내기가 적용되었습니다." : "팀원 정보 변경이 적용되었습니다.");
         setEnded(removed);
-        await Promise.all([loadPending(), removed ? Promise.resolve() : load()]);
-        try { await refreshContext(); } catch { setError("변경은 적용되었지만 내 회사 권한 갱신에 실패했습니다. 최신 상태 다시 확인을 눌러 주세요."); }
+        const keepPosition = command.kind === "PERMISSIONS" && Number(positionId) !== operation.beforePositionId;
+        const [clear, updated] = await Promise.all([loadPending(), removed ? null : load(keepPosition)]);
+        try { await refreshContext(); } catch {
+          setError("변경은 적용되었지만 내 회사 권한 갱신에 실패했습니다. 최신 상태 다시 확인을 눌러 주세요.");
+          return;
+        }
+        if (command.kind === "PERMISSIONS" && !operation.self && !keepPosition && mounted.current && clear && updated
+          && updated.membershipId === memberId && [...updated.permissions].sort().join() === command.permissionCodes.join()) {
+          onPermissionsApplied?.(updated.displayName);
+        }
       } else await loadPending();
     } catch (cause) {
       const ambiguous = !(cause instanceof CompanyTeamApiError) || cause.status >= 500;
@@ -176,7 +204,7 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
   const caps = data?.member.capabilities;
   const canPosition = Boolean(caps && (caps.canChangePosition || caps.canRequestPositionChange || (data?.member.positionType === "REPRESENTATIVE" && caps.canSelfDemote) || caps.canAppointSelfRepresentative));
   const canPermissions = Boolean(caps && (caps.canChangePermissions || caps.canRequestPermissionChange || caps.canSelfDemote));
-  const renderPage = (content: ReactNode) => fullPage ? <CompanySubpage contentClassName={data && !canPosition && !canPermissions ? "xl:-translate-x-[41px]" : ""} breadcrumbs={[{ label: "함께하는 팀원", href: "/my/team" }, { label: data?.member.displayName ? `${data.member.displayName}님 정보` : "팀원 정보" }]}>{content}</CompanySubpage> : content;
+  const renderPage = (content: ReactNode) => fullPage ? <CompanySubpage contentClassName="max-w-[760px]! pb-14" breadcrumbs={[{ label: "함께하는 팀원", href: "/my/team" }, { label: data?.member.displayName ? `${data.member.displayName}님 정보` : "팀원 정보" }]}>{content}</CompanySubpage> : content;
   if (loading && !uncertain && !cancelUncertain) return renderPage(<p role="status">팀원 정보와 편집 권한을 불러오고 있어요.</p>);
   if (!data || !caps) return renderPage(<div><p role="alert">{error}</p>{recoveryControls}<Button disabled={busy || uncertain || cancelUncertain} onClick={() => void load()}>다시 불러오기</Button></div>);
   const { member, definitions, positions } = data;
@@ -185,8 +213,8 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
   const disabled = busy || uncertain || ended;
   const selectedRepresentative = positions.find((position) => position.id === Number(positionId))?.type === "REPRESENTATIVE";
   const selectable = caps.canAppointSelfRepresentative ? positions.filter((position) => position.id === member.positionId || position.type === "REPRESENTATIVE") : positions.filter((position) => position.type !== "REPRESENTATIVE" || position.id === member.positionId || caps.canRequestPositionChange);
-  return renderPage(<div className="group/member-editor space-y-4">
-    <section className="rounded-[20px] bg-white p-6 shadow-[0_0_40px_#0000000a]"><div className="flex min-h-20 items-center gap-6"><div className="grid size-20 shrink-0 place-items-center rounded-full bg-grayscale-50"><Image src="/icon/24dp/ceo.svg" width={60} height={60} alt="" /></div><div><h1 className="flex items-center gap-2 text-2xl font-bold leading-[34px]">{member.displayName ? `${member.displayName}님` : "이름 미제공"} <span className={`inline-flex h-[29px] w-[66px] items-center justify-center rounded-md ${resolvePermissionPreset(new Set(member.permissions), definitions.presets) === "VIEWER" ? "bg-grayscale-50 text-grayscale-800" : "bg-primary-50 text-primary-400"} text-base font-semibold leading-[22px]`}>{({ VIEWER: "뷰어", AGENT: "대리인", ADMIN: "관리자" })[resolvePermissionPreset(new Set(member.permissions), definitions.presets)]}</span></h1><p className="mt-2 text-sm font-medium leading-5 text-grayscale-500">{member.contactEmail}</p></div></div><div className="mt-6 grid gap-2 sm:grid-cols-2">{[["마지막 로그인", displayDate(member.lastLoginAt, true)], ["가입일", displayDate(member.joinedAt)], ["생년월일", "미제공"], ["핸드폰번호", "미제공"]].map(([label, value]) => <div key={label} className="min-h-[94px] rounded-xl bg-grayscale-50 p-4"><p className="text-sm font-medium leading-5 text-grayscale-600">{label}</p><p className="mt-5 text-base font-semibold leading-[22px]">{value}</p></div>)}</div></section>
+  return renderPage(<div className="space-y-4">
+    <TeamMemberProfile member={member} lockedRepresentative={member.positionType === "REPRESENTATIVE" && !canPosition && !canPermissions} />
     {notice && <p role="status" className="rounded-lg bg-success-surface p-4">{notice}</p>}
     {error && <p role="alert" className="rounded-lg bg-grayscale-50 p-4">{error}</p>}
     {recoveryControls}
@@ -196,15 +224,18 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
     {!canPosition && !canPermissions && <p className="sr-only">현재 계정은 이 팀원의 직급이나 권한을 변경할 수 없습니다.</p>}
     <section className="rounded-[20px] bg-white p-6 shadow-[0_0_40px_#0000000a]"><h2 className="mb-6 text-lg font-bold leading-[25px]">직급설정</h2>
       {positionDirty && <p aria-label="현재 직급" className="mb-2 text-sm text-grayscale-600">현재 직급 {member.positionName}</p>}
-      <label className="block text-base font-medium leading-[22px]">직급<Select className="mt-2 flex! w-full" boxClassName="h-12! w-full justify-between! px-3! text-base! font-medium! leading-[22px]! text-grayscale-800! disabled:bg-white!" menuClassName="w-full" ariaLabel="직급" disabled={!canPosition || disabled} onValueChange={setPositionId} options={selectable.map((position) => ({ label: position.name, value: String(position.id) }))} value={positionId} /></label>
-      {selectedRepresentative && <p className="mt-3">대표자 지정에는 모든 관리자 권한이 함께 적용됩니다. 다른 팀원은 본인이 수락해야 하며 기존 대표자의 추가 승인은 필요하지 않습니다.</p>}
+      <label className="block text-base font-medium leading-[22px]">직급<Select className="mt-2 flex! w-full" boxClassName="h-12! w-full justify-between! px-3! text-base! font-medium! leading-[22px]! text-grayscale-800! disabled:bg-white!" menuClassName="w-full" ariaLabel="직급" disabled={!canPosition || disabled} onValueChange={value => setPositionDraft(value === String(member.positionId) ? "" : value)} options={selectable.map((position) => ({ label: position.name, value: String(position.id) }))} value={positionId} /></label>
+      {selectedRepresentative && positionDirty && <p className="mt-3">대표자 지정에는 모든 관리자 권한이 함께 적용됩니다. 다른 팀원은 본인이 수락해야 하며 기존 대표자의 추가 승인은 필요하지 않습니다.</p>}
       {caps.canSelfDemote && member.positionType === "REPRESENTATIVE" && <p>일반 직급을 선택하면 관리자 권한을 유지한 채 대표자에서 내려올 수 있습니다.</p>}
     </section>
     <section className="rounded-[20px] bg-white p-6 shadow-[0_0_40px_#0000000a]"><h2 className="mb-6 text-lg font-bold leading-[25px]">역할설정</h2>
-      <CompanyPermissionSelector expandedGroupSpacing readOnlyMessageHidden roleLabel="부여된 역할" canManagePermissions={canPermissions} definitions={definitions} disabled={disabled || !canPermissions} exactPermissionCodes={permissions} onExactPermissionChange={setPermissions} extraPermissionCodes={permissions} preset={resolvePermissionPreset(permissions, definitions.presets)} onSelectionChange={(preset, extras) => setPermissions(new Set([...permissionCodesForPreset(definitions.presets, preset), ...extras]))} readOnlyMessage="이 팀원의 권한을 변경할 권한이 없습니다." />
+      <CompanyPermissionSelector viewingPermissions={!canPermissions && member.positionType !== "REPRESENTATIVE"} expandedGroupSpacing readOnlyMessageHidden roleLabel="부여된 역할" canManagePermissions={canPermissions} definitions={definitions} disabled={disabled || !canPermissions} exactPermissionCodes={permissions} onExactPermissionChange={setPermissions} extraPermissionCodes={permissions} preset={resolvePermissionPreset(permissions, definitions.presets)} onSelectionChange={(preset, extras) => setPermissions(new Set([...permissionCodesForPreset(definitions.presets, preset), ...extras]))} readOnlyMessage="이 팀원의 권한을 변경할 권한이 없습니다." />
 
     </section>
-    <div className="flex flex-wrap justify-end gap-2 group-has-[[aria-expanded=true]]/member-editor:pt-2"><Link href="/my/team" className="flex h-12 w-[151px] items-center justify-center rounded-xl bg-grayscale-50 text-base font-semibold leading-[22px]">목록으로 돌아가기</Link>{canPosition && positionDirty && <Button className="h-12! text-base! leading-[22px]!" disabled={disabled || cancelUncertain} onClick={() => void save("POSITION")}>직급 저장</Button>}{canPermissions && <Button className="h-12! w-[123px] rounded-xl! text-base! leading-[22px]! group-has-[[aria-expanded=true]]/member-editor:w-[151px]" aria-label="권한 저장" disabled={disabled || !permissionsDirty || cancelUncertain} onClick={() => void save("PERMISSIONS")}>권한 저장하기</Button>}</div>
+    <TeamMemberActions fullPage={fullPage}>
+      {canPermissions && <button type="button" className="h-16 max-w-[200px] flex-1 rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white disabled:opacity-40" aria-label="권한 저장" disabled={disabled || !permissionsDirty || cancelUncertain} onClick={() => void save("PERMISSIONS")}>권한 저장하기</button>}
+    </TeamMemberActions>
+    {canPosition && positionDirty && <Button className="h-12! text-base! leading-[22px]!" disabled={disabled || cancelUncertain} onClick={() => void save("POSITION")}>직급 저장</Button>}
     {canPosition && canPermissions && positionDirty && permissionsDirty && <Button disabled={disabled || !positionDirty || !permissionsDirty || cancelUncertain} onClick={() => void save("POSITION_AND_PERMISSIONS")}>직급과 권한 함께 요청</Button>}
     <div className="flex flex-wrap items-center gap-4 border-t border-grayscale-100 pt-4"><Link className="text-primary-700 underline" href="/my/team/change-requests">구성원 변경 요청 목록</Link><Button variant="outline" disabled={disabled || cancelUncertain} onClick={async () => { setError(null); await load(); await loadPending(); try { await refreshContext(); } catch { setError("내 회사 권한 갱신에 실패했습니다. 다시 시도해 주세요."); } }}>최신 상태 다시 확인</Button></div>
     <CompanyMembershipLeave member={member} accountId={accountId} accessToken={accessToken} refreshContext={refreshContext} reload={load} />

@@ -307,3 +307,22 @@ test("기등록 회사는 인증 회사의 신청 정보를 반환하며 폐업 
   const next = await payload(await request(closed, base, "POST", { businessNumber: "1234567891" }));
   assert.equal(next.businessStatus, "ACTIVE");
 });
+
+test("팀원 권한 변경 뒤 다시 연 목록과 상세가 같은 역할과 연락처를 보여 준다", async () => {
+  const handler = createCompanyFixtureHandler("default");
+  const base = "/api/v1/companies/77/members";
+  const before = await payload(await request(handler, base + "/13"));
+  assert.equal(before.role, "VIEWER");
+  const permissions = await payload(await request(handler, "/api/v1/company-permission-definitions"));
+  const permissionCodes = permissions.presets.find(preset => preset.role === "AGENT").permissionCodes;
+  const changed = await request(handler, "/api/v1/company-memberships/13/permissions", "PATCH", {
+    expectedVersion: before.version, permissionCodes,
+  });
+  assert.equal(changed.status, 200);
+  const detail = await payload(await request(handler, base + "/13"));
+  const list = await payload(await request(handler, base));
+  const row = list.content.find(item => item.membershipId === 13);
+  assert.equal(row.role, "AGENT");
+  assert.equal(row.mobilePhone, "01000000000");
+  assert.deepEqual(row, detail);
+});
