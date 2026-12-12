@@ -71,11 +71,14 @@ test("signup fixture exercises stale agreement recovery and rejects a consumed f
   assert.equal((await request(handler, "GET", currentPath)).status, 410);
 });
 
-test("account fixtures answer the night alert setting with the real GET/PATCH contract", async () => {
+test("미리보기는 상세·야간 설정의 기본값과 부분 변경 계약을 따른다", async () => {
   const handler = createAccountFixtureHandler("default");
   const path = "/api/v1/me/notification-settings";
-  assert.equal((await request(handler, "GET", path)).data.nightAlertsEnabled, false);
+  assert.deepEqual((await request(handler, "GET", path)).data, { detailAlertsEnabled: true, nightAlertsEnabled: false });
+  assert.equal((await request(handler, "PATCH", path, {})).code, "C001");
+  assert.equal((await request(handler, "PATCH", path, { detailAlertsEnabled: null })).code, "C001");
+  assert.deepEqual((await request(handler, "PATCH", path, { detailAlertsEnabled: false })).data, { detailAlertsEnabled: false, nightAlertsEnabled: false });
   assert.equal((await request(handler, "PATCH", path, { nightAlertsEnabled: "yes" })).code, "C001");
   assert.equal((await request(handler, "PATCH", path, { nightAlertsEnabled: true })).data.nightAlertsEnabled, true);
-  assert.equal((await request(handler, "GET", path)).data.nightAlertsEnabled, true);
+  assert.deepEqual((await request(handler, "GET", path)).data, { detailAlertsEnabled: false, nightAlertsEnabled: true });
 });
