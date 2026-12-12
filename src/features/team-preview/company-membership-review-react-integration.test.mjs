@@ -434,31 +434,30 @@ test("팀원 승인 직후 새로고침 없이 팀원 탭에 서버 인원수가
   const { TeamSectionTabs } = await vite.ssrLoadModule("/src/features/team-preview/team-section-tabs.tsx");
   const { TeamMembershipRequestReviewConnected } = await vite.ssrLoadModule("/src/features/team-preview/team-membership-request-review.tsx");
   const completed = [];
-  let totalElements = 1;
+  const { createCompanyFixtureHandler } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/company.ts");
+  const handler = createCompanyFixtureHandler("team-mixed");
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    const { pathname } = new URL(url);
-    if (pathname.endsWith("/memberships/me")) return success({ permissionCodes: ["COMPANY_MEMBER_LIST_VIEW", "COMPANY_MEMBERSHIP_REQUEST_REVIEW"] });
-    if (pathname.endsWith("/members")) return success({ content: [], totalElements });
-    if (pathname.endsWith("/membership-requests/101")) return success(reviewRequest({ requestedPositionId: 8, requestedPositionName: "사원" }));
-    if (pathname.endsWith("/company-permission-definitions")) return success(definitions());
-    if (pathname.endsWith("/positions")) return success([position(8, "사원")]);
-    if (pathname.endsWith("/approval") && init.method === "POST") {
-      totalElements = 2;
-      return success(reviewRequest({ status: "APPROVED", completedAt: NOW, version: 4 }));
-    }
-    throw new Error("예상하지 않은 요청 " + pathname);
+    const response = await handler(new URL(url), init);
+    assert.ok(response, "예상하지 않은 요청 " + new URL(url).pathname);
+    return response;
   });
   const root = createRoot(document.getElementById("root"));
   t.after(async () => { await act(async () => root.unmount()); });
   const label = () => document.querySelector('a[href="/my/team"]')?.textContent;
   await act(async () => root.render(React.createElement(CompanyTeamAccess, null,
     React.createElement(TeamSectionTabs, { current: "requests" }),
-    React.createElement(TeamMembershipRequestReviewConnected, { requestId: 101, presentation: "dialog", onProcessed: status => completed.push(status) }),
+    React.createElement(TeamMembershipRequestReviewConnected, { requestId: 6, presentation: "dialog", onProcessed: status => completed.push(status) }),
   )));
   await flushEffects();
-  assert.equal(label(), "팀원 1");
+  assert.equal(label(), "팀원 2");
   await click(button("승인하기"));
   await flushEffects();
   assert.deepEqual(completed, ["APPROVED"]);
-  assert.equal(label(), "팀원 2");
+  assert.equal(label(), "팀원 3");
+  const response = await handler(new URL("http://localhost/api/v1/companies/77/members"), { method: "GET" });
+  const { data } = await response.json();
+  const member = data.content.find(item => item.accountId === 44);
+  assert.equal(member.displayName, "이영희");
+  assert.equal(member.positionName, "사원");
+  assert.equal(member.role, "VIEWER");
 });
