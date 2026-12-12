@@ -27,7 +27,10 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [performance, setPerformance] = useState(() => previewSummary(frameId));
   const [preference, setPreference] = useState(1);
   const [number, setNumber] = useState(initial.numberFilled || initial.numberResult ? initial.numberError ? "305-81-786" : "305-81-78663" : "");
-  const [numberResult, setNumberResult] = useState(initial.numberResult);
+  const [registrationMethod, setRegistrationMethod] = useState<"number" | "upload">(() =>
+    initial.step === "number" || initial.numberResult || ["3988:75756", "4061:66748", "4051:75331", "4051:75412", "4051:75523", "4051:75551", "4051:75621"].includes(frameId)
+      ? "number" : "upload",
+  );
   const [numberError, setNumberError] = useState(initial.numberError);
   const [keyword, setKeyword] = useState(initial.searched ? "파인" : "");
   const [searched, setSearched] = useState(initial.searched);
@@ -45,12 +48,16 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => { window.scrollTo({ top: 0 }); scroll.current?.scrollTo({ top: 0 }); }, [step]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 5000); return () => clearTimeout(timer); }, [toast]);
-  const go = (next: OnboardingStep) => { setSelected(-1); setStep(next); };
+  const go = (next: OnboardingStep) => {
+    if (next === "number" || next === "upload") setRegistrationMethod(next);
+    setSelected(-1);
+    setStep(next);
+  };
   const finish = () => {
     setProfile(current => ({ ...applyPreviewPerformance(current, performance), preference: (["BELOW_100_MILLION", "FROM_100_MILLION_TO_500_MILLION", "FROM_500_MILLION_TO_1_BILLION", "FROM_1_BILLION_TO_5_BILLION", "AT_LEAST_5_BILLION", "ANY"] as const)[preference] }));
     go("complete");
   };
-  const back = () => { const previous: Partial<Record<OnboardingStep, OnboardingStep>> = { signup: "login", start: signup ? "signup" : "empty", method: "start", upload: "method", number: "method", company: file ? "upload" : "number", performance: "company", manual: "performance", final: "performance", find: "start", join: "find", invitation: "signup" }; go(previous[step] ?? "start"); };
+  const back = () => { const previous: Partial<Record<OnboardingStep, OnboardingStep>> = { signup: "login", start: signup ? "signup" : "empty", method: "start", upload: "method", number: "method", company: registrationMethod, performance: "company", manual: "performance", final: "performance", find: "start", join: "find", invitation: "signup" }; go(previous[step] ?? "start"); };
   if (step === "bids") return <><FigmaBidList frameId="3140:121033" /><FigmaToast icon="figma/confetti-toast" bottom={44}>반가워요! 꼭 필요한 맞춤공고만 모아서 준비했어요.</FigmaToast></>;
   const centered = ["empty", "complete", "loading", "login", "wrong-account", "accepted"].includes(step);
   const showSidebar = !signup && ["empty", "pending", "rejected"].includes(step);
@@ -72,25 +79,24 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   if (step === "loading") content = <div className="-translate-y-5 text-center"><Image unoptimized loading="eager" src="/icon/figma/search-company.png" width={80} height={80} alt="" className="mx-auto" /><h1 className="mt-4 text-xl font-bold leading-7">{initial.loadingSecond ? "파인엠이에스 회사 정보 확인 중..." : "사업자등록증명서 텍스트 스캔 중..."}</h1></div>;
   if (step === "number") {
     title = signup ? <>우리 회사를<br />사업자등록번호로 조회 해볼까요?</> : <>반가워요 사장님!<br />사업자등록번호로 우리 회사를 찾아보세요.</>;
-    content = <><form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (number.replace(/\D/g, "").length !== 10) setNumberError(true); else { setNumberResult(true); go("company"); } }}><SearchInput aria-label="사업자등록번호" inputMode="numeric" showSearchIcon={false} variant="default" value={number} onValueChange={value => { setNumber(value.replace(/[^\d-]/g, "").slice(0, 12)); setNumberError(false); }} className={`h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] ${frameId === "3141:52809" ? "[&_input]:text-grayscale-900" : "[&_input]:text-grayscale-800"}`} placeholder={frameId === "3141:52692" ? "사업자등록번호를 10자리를 입력해주세요." : "사업자등록번호 10자리를 입력해주세요."} /><button type="submit" disabled={!number} className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white disabled:bg-[#adcdfb]">조회하기</button></form>{numberError && <p className="mt-2 pl-2 text-sm font-normal text-[#e65555]">{frameId === "3141:52809" ? "올바른 사업자등록번호 10자리를 입력해 주세요!" : "올바른 사업자등록번호 10자리를 입력해주세요!"}</p>}{initial.lookupFailed ? <div className="mt-4 flex items-center gap-4 rounded-2xl bg-grayscale-50 p-6"><Image unoptimized loading="eager" src="/icon/24dp/warning.svg" width={48} height={48} alt="" /><div><strong className="text-lg leading-[25px] text-grayscale-800">회사를 찾을 수 없어요!</strong><p className="mt-1 text-base font-medium leading-[22px] text-grayscale-600">번호가 틀렸거나 신규 사업자라면 검색되지 않을 수 있어요.</p></div></div> : <div className="mt-4 rounded-2xl bg-grayscale-50 p-6"><p className="text-sm font-medium leading-5 text-grayscale-600">예시 사업자등록번호:</p><span className="mt-2 inline-block rounded-lg border border-grayscale-200 bg-white px-3 py-[5px] text-sm font-medium leading-5 text-grayscale-800">123-45-67890</span></div>}</>;
+    content = <><form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (number.replace(/\D/g, "").length !== 10) setNumberError(true); else go("company"); }}><SearchInput aria-label="사업자등록번호" inputMode="numeric" showSearchIcon={false} variant="default" value={number} onValueChange={value => { setNumber(value.replace(/[^\d-]/g, "").slice(0, 12)); setNumberError(false); }} className={`h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] ${frameId === "3141:52809" ? "[&_input]:text-grayscale-900" : "[&_input]:text-grayscale-800"}`} placeholder={frameId === "3141:52692" ? "사업자등록번호를 10자리를 입력해주세요." : "사업자등록번호 10자리를 입력해주세요."} /><button type="submit" disabled={!number} className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white disabled:bg-[#adcdfb]">조회하기</button></form>{numberError && <p className="mt-2 pl-2 text-sm font-normal text-[#e65555]">{frameId === "3141:52809" ? "올바른 사업자등록번호 10자리를 입력해 주세요!" : "올바른 사업자등록번호 10자리를 입력해주세요!"}</p>}{initial.lookupFailed ? <div className="mt-4 flex items-center gap-4 rounded-2xl bg-grayscale-50 p-6"><Image unoptimized loading="eager" src="/icon/24dp/warning.svg" width={48} height={48} alt="" /><div><strong className="text-lg leading-[25px] text-grayscale-800">회사를 찾을 수 없어요!</strong><p className="mt-1 text-base font-medium leading-[22px] text-grayscale-600">번호가 틀렸거나 신규 사업자라면 검색되지 않을 수 있어요.</p></div></div> : <div className="mt-4 rounded-2xl bg-grayscale-50 p-6"><p className="text-sm font-medium leading-5 text-grayscale-600">예시 사업자등록번호:</p><span className="mt-2 inline-block rounded-lg border border-grayscale-200 bg-white px-3 py-[5px] text-sm font-medium leading-5 text-grayscale-800">123-45-67890</span></div>}</>;
   }
   if (step === "company") {
     title = verified ? <>{signup ? "김용찬님!" : "사장님!"}<br />이미 인증된 회사 정보가 있어요!</> : <>(주)파인엠이에스<br />회사가 맞나요?</>;
     content = <>
-      {numberResult && !signup && <form className="mb-4 flex gap-2" onSubmit={e => { e.preventDefault(); setNumberError(number.replace(/\D/g, "").length !== 10); }}><SearchInput aria-label="사업자등록번호" showSearchIcon={false} variant="default" className={`h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] ${frameId === "3141:52809" ? "[&_input]:text-grayscale-900" : "[&_input]:text-grayscale-800"}`} value={number} onValueChange={setNumber} /><button className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white">조회하기</button></form>}
+      {registrationMethod === "number" && !signup && <form className="mb-4 flex gap-2" onSubmit={e => { e.preventDefault(); setNumberError(number.replace(/\D/g, "").length !== 10); }}><SearchInput aria-label="사업자등록번호" showSearchIcon={false} variant="default" className={`h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] ${frameId === "3141:52809" ? "[&_input]:text-grayscale-900" : "[&_input]:text-grayscale-800"}`} value={number} onValueChange={setNumber} /><button className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white">조회하기</button></form>}
       <CompanySummary />
       {verified && <div className="mt-2"><OnboardingHint blue icon="check_circle">서류 검증이 완료된 회사로 {signup ? "통합요청이" : "통합 요청이"} 필요해요.</OnboardingHint></div>}
     </>;
     footer = verified ? <><OnboardingButton secondary onClick={() => setToast("문의 내용을 확인할 수 있는 도움말로 이동해 주세요.")}>메이트 문의하기</OnboardingButton><OnboardingButton onClick={() => go("join")}>{signup ? "팀원으로 합류하기" : "통합 요청하기"}</OnboardingButton></> : <OnboardingButton onClick={() => go("performance")}>다음</OnboardingButton>;
   }
   if (step === "performance" || step === "manual") {
-    const fromBusinessNumber = numberResult || ["3988:75756", "4061:66748", "4051:75331", "4051:75412", "4051:75523", "4051:75551", "4051:75621"].includes(frameId);
     return <div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} data-company-entry={signup ? "signup" : "my"}
       className={signup ? "figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center p-4" : "mx-auto w-full max-w-[594px] px-4 pt-[142px] sm:px-0"}>
       <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6" : ""}>
         <FigmaPerformance frameId={frameId} manual={step === "manual"} draft={performance} onBack={back}
           onEdit={() => go("manual")} onSave={draft => { setPerformance(draft); go("performance"); }}
-          fromBusinessNumber={fromBusinessNumber} onNext={() => go("final")} onRetry={() => go(fromBusinessNumber ? "number" : "upload")} />
+          fromBusinessNumber={registrationMethod === "number"} onNext={() => go("final")} onRetry={() => go(registrationMethod)} />
       </section>
     </div>;
   }

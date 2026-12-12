@@ -456,13 +456,39 @@ test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아�
   const render = frameId => act(async () => root.render(React.createElement(
     PreviewProvider, { key: frameId }, React.createElement(FigmaOnboarding, { frameId }),
   )));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const choose = async label => {
+    await click("뒤로가기");
+    const button = [...document.querySelectorAll("button")].find(item => item.textContent.includes(label));
+    assert.ok(button, label);
+    await act(async () => button.click());
+  };
+  const retryDocument = async () => {
+    await choose("사업자등록증명서로 등록하기");
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { value: [new window.File(["서류"], "등록증.pdf", { type: "application/pdf" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await click("정보 불러오기");
+    await act(async () => t.mock.timers.tick(1200));
+    await click("다음");
+    await click("다시 올리기");
+    assert.ok(document.querySelector('input[type="file"]'));
+  };
   await render("4051:75331");
   assert.match(document.body.textContent, /다시 올리거나 직접 입력해 주세요!/);
   await click("다시 올리기");
   assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+  await retryDocument();
   await render("3141:54055");
   await click("다시 올리기");
   assert.ok(document.querySelector('input[type="file"]'));
+  await choose("사업자등록번호로 조회하기");
+  await enterNumber("3058178663");
+  await click("조회하기");
+  await click("다음");
+  await click("다시 올리기");
+  assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+  await retryDocument();
   await render("4051:75412");
   assert.deepEqual([...document.querySelectorAll("dl > dd:first-of-type")].map(e => e.textContent),
     ["34.7억 원", "보유", "해당 없음", "해당 없음", "해당 없음"]);
