@@ -31,8 +31,8 @@ header:has(+ * [data-registration-performance]) a:has(img[alt="Mate"]) span {
     translate: 0 -28px;
   }
 
-  [data-company-entry="signup"] section:has([data-registration-performance="summary"]),
-  [data-figma-screen="4051:75331"] section:has([data-registration-performance="profile"]) {
+  [data-company-entry="signup"] section:has([data-registration-performance="summary"]:not([data-number-performance])),
+  [data-company-entry="signup"] section:has([data-number-performance="retry"]) {
     translate: 0 29px;
   }
 }

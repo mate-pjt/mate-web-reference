@@ -84,12 +84,13 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     footer = verified ? <><OnboardingButton secondary onClick={() => setToast("문의 내용을 확인할 수 있는 도움말로 이동해 주세요.")}>메이트 문의하기</OnboardingButton><OnboardingButton onClick={() => go("join")}>{signup ? "팀원으로 합류하기" : "통합 요청하기"}</OnboardingButton></> : <OnboardingButton onClick={() => go("performance")}>다음</OnboardingButton>;
   }
   if (step === "performance" || step === "manual") {
+    const fromBusinessNumber = numberResult || ["3988:75756", "4061:66748", "4051:75331", "4051:75412", "4051:75523", "4051:75551", "4051:75621"].includes(frameId);
     return <div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} data-company-entry={signup ? "signup" : "my"}
       className={signup ? "figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center p-4" : "mx-auto w-full max-w-[594px] px-4 pt-[142px] sm:px-0"}>
       <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6" : ""}>
         <FigmaPerformance frameId={frameId} manual={step === "manual"} draft={performance} onBack={back}
           onEdit={() => go("manual")} onSave={draft => { setPerformance(draft); go("performance"); }}
-          onNext={() => go("final")} onRetry={() => go("upload")} />
+          fromBusinessNumber={fromBusinessNumber} onNext={() => go("final")} onRetry={() => go(fromBusinessNumber ? "number" : "upload")} />
       </section>
     </div>;
   }

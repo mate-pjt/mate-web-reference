@@ -444,6 +444,30 @@ test("연결 생성 실패 후 같은 키로 재시도하고 다른 회사 응�
   assert.equal(document.querySelector("input").value, "");
 });
 
+test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아가고 번호 등록의 수기 요약을 표시한다", async t => {
+  resetBrowser();
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  t.mock.method(window, "scrollTo", () => {});
+  window.HTMLElement.prototype.scrollTo = () => {};
+  t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
+  const render = frameId => act(async () => root.render(React.createElement(
+    PreviewProvider, { key: frameId }, React.createElement(FigmaOnboarding, { frameId }),
+  )));
+  await render("4051:75331");
+  assert.match(document.body.textContent, /다시 올리거나 직접 입력해 주세요!/);
+  await click("다시 올리기");
+  assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+  await render("3141:54055");
+  await click("다시 올리기");
+  assert.ok(document.querySelector('input[type="file"]'));
+  await render("4051:75412");
+  assert.deepEqual([...document.querySelectorAll("dl > dd:first-of-type")].map(e => e.textContent),
+    ["34.7억 원", "보유", "해당 없음", "해당 없음", "해당 없음"]);
+});
+
 function performanceConnection(type, status) {
   const step = { ...connection.enrichmentRun.steps[0], type, status };
   return {
@@ -459,7 +483,8 @@ for (const type of ["G2B_CAPABILITY_REPORT", "PUBLIC_PROCUREMENT_CONSTRUCTION_PE
     await click("다음");
     await click("다음");
     assert.match(document.body.textContent, /실적 정보를 불러오지 못했어요/);
-    await click("다시 조회하기");
+    assert.match(document.body.textContent, /다시 올리거나 직접 입력해 주세요!/);
+    await click("다시 올리기");
     assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE", "POST"]);
     assert.equal(JSON.parse(calls[2].body).businessNumber, connection.businessNumber);
     await click("다음");
