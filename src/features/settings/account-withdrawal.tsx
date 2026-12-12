@@ -25,6 +25,7 @@ function withdrawalError(error: unknown) {
     if (error.status === 403) return "탈퇴 요청을 처리할 권한이 없어요.";
     if (error.status === 400 && error.code === "C001") return "동의 여부와 확인 문구를 다시 확인해 주세요.";
     if (error.status === 409) {
+      if (error.code === "C007") return "로그인 처리와 겹쳐 탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.";
       if (error.code === "CM006") {
         return <>회사의 마지막 관리자예요. 다른 팀원에게 관리자 권한을 넘긴 후 탈퇴해 주세요.{" "}
           <Link href="/my/team" className="underline">팀원 관리로 이동</Link></>;

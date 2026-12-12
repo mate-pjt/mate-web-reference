@@ -244,6 +244,8 @@ test("마지막 관리자, 소속 충돌, 회사 통합 검토, 입력 및 권�
   for (const [result, message] of [
     [() => failure(409, "CM006"), /관리자 권한을 넘긴 후/],
     [() => failure(409, "CM002"), /소속 상태/],
+    [() => failure(409, "C007"), /로그인.*잠시 후 다시 시도해 주세요/],
+    [() => failure(500, "C007"), /결과를 확인하지 못했어요/],
     [() => failure(409, "COMPANY_MERGE_COMPANY_CHANGE_LOCKED"), /통합 검토/],
     [() => failure(400, "C001"), /확인 문구/],
     [() => failure(403, "FORBIDDEN"), /권한/],
