@@ -83,6 +83,36 @@ test("invitation dialog requires an explicit position and preserves the API perm
   const create = calls.find(call => call.path.endsWith("/membership-invitations") && call.init.method === "POST");
   assert.deepEqual(JSON.parse(create.init.body), { email: "new.member@example.com", inviteeDisplayName: "새 팀원", representative: false, positionId: 2, preset: "AGENT", extraPermissionCodes: [] });
 });
+test("직급 미리보기에서 삭제한 직급의 편집만 종료하고 다른 입력은 유지한다", async t => {
+  const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+  const { host } = await mount(t, "team", React.createElement(FigmaTeam, { frameId: "3137:53288" }));
+  const field = host.querySelector('input[aria-label="직급 이름"]');
+  const row = name => [...host.querySelectorAll("strong")].find(node => node.textContent === name)?.parentElement;
+  const action = (name, label) => [...row(name).querySelectorAll("button")].find(node => node.textContent === label);
+
+  await input(field, "대리");
+  await click(action("사원", "삭제"));
+  assert.equal(field.value, "대리");
+  await click(button("직급 추가"));
+  await input(field, "과장");
+  await click(button("직급 추가"));
+
+  await click(action("과장", "이름변경"));
+  await input(field, "차장");
+  await click(action("대리", "삭제"));
+  assert.equal(field.value, "차장");
+  await click(button("이름 저장"));
+  assert.ok(row("차장"));
+  assert.equal(row("과장"), undefined);
+
+  await click(action("차장", "이름변경"));
+  await input(field, "부장");
+  await click(action("차장", "삭제"));
+  assert.equal(field.value, "");
+  assert.equal(button("직급 추가").disabled, true);
+  assert.equal(row("차장"), undefined);
+});
+
 test("permission accordion counts real selected leaves and retains unknown backend groups", async t => {
   const definitions = { catalogVersion: "test", categories: [{ code: "COMPANY_INFORMATION", name: "회사 정보", permissions: [{ code: "COMPANY_INFORMATION_VIEW", name: "조회", description: "조회 설명" }] }, { code: "COMPANY_VERIFICATION_AND_MERGE", name: "합치기", permissions: [{ code: "COMPANY_MERGE_REQUEST", name: "합치기", description: "합치기 설명" }] }, { code: "FUTURE", name: "서버의 새 분류", permissions: [{ code: "FUTURE_PERMISSION", name: "서버의 새 권한", description: "서버의 새 설명" }] }], presets: [{ role: "VIEWER", permissionCodes: ["COMPANY_INFORMATION_VIEW"] }] };
   let next;

@@ -28,7 +28,7 @@ export function FigmaTeam({ frameId = "3137:52278" }: { frameId?: string }) {
   const [empty, setEmpty] = useState(["3137:52823", "3137:52847", "3137:53193"].includes(frameId));
   const [positions, setPositions] = useState(frameId === "3137:53288" ? ["대표자", "사원"] : ["대표자"]);
   const [newPosition, setNewPosition] = useState(frameId === "3137:53254" ? "사원" : "");
-  const [renaming, setRenaming] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [toast, setToast] = useState(frameId === "3137:52419" ? "김인중님 권한을 성공적으로 변경했어요!" : frameId === "3137:52951" ? "초대를 다시 보냈어요!" : frameId === "3137:53030" ? "보낸 초대를 취소했어요!" : frameId === "3137:53193" ? "팀원 합류 신청을 거절했어요!" : frameId === "3137:53288" ? "새로운 직급이 추가됐어요!" : "");
   const [inviteName, setInviteName] = useState(modal === "resend" ? "김인중" : "");
   const [email, setEmail] = useState(modal === "resend" ? "injoong928@gmail.com" : "");
@@ -45,18 +45,20 @@ export function FigmaTeam({ frameId = "3137:52278" }: { frameId?: string }) {
       <PositionForm value={newPosition} onChange={setNewPosition} label={renaming !== null ? "이름 저장" : "직급 추가"} onSubmit={() => {
         const name = newPosition.trim();
         if (!name || positions.includes(name)) return;
-        if (renaming !== null) setPositions(v => v.map((p, i) => i === renaming ? name : p));
+        if (renaming !== null) setPositions(v => v.map(p => p === renaming ? name : p));
         else setPositions(v => [...v, name]);
         setToast(renaming !== null ? "직급 이름을 변경했어요!" : "새로운 직급이 추가됐어요!");
         setRenaming(null);
         setNewPosition("");
       }} />
       <div className="mt-4 space-y-2">{positions.map((p, i) => <PositionRow key={p} name={p} system={i === 0}
-        onRename={() => { setRenaming(i); setNewPosition(p); }}
+        onRename={() => { setRenaming(p); setNewPosition(p); }}
         onDelete={() => {
-          setPositions(v => v.filter((_, j) => i !== j));
-          setRenaming(null);
-          setNewPosition("");
+          setPositions(v => v.filter(position => position !== p));
+          if (renaming === p) {
+            setRenaming(null);
+            setNewPosition("");
+          }
           setToast("직급을 삭제했어요!");
         }} />)}</div>
     </div> : empty ? <div className={`absolute left-1/2 w-[369px] -translate-x-1/2 text-center ${frameId === "3137:52847" ? "top-[495px]" : "top-[515px]"}`}><Image unoptimized loading="eager" src="/icon/figma/letter.png" width={frameId === "3137:52847" ? 120 : 80} height={frameId === "3137:52847" ? 120 : 80} alt="" className="mx-auto" /><h2 className="mt-4 text-xl font-bold leading-7">{frameId === "3137:52847" ? <>아직 대기 중인<br />초대한 팀원이나 신청이 없어요!</> : <>아직 대기 중인 초대한 팀원이나<br />합류 신청이 없어요.</>}</h2><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">새로운 팀원을 초대하고<br />함께 일을 시작해 보세요.</p><button className={`${frameId === "3137:52847" ? "mt-[52px]" : "mt-[50px]"} h-12 rounded-xl bg-primary-400 px-[18px] text-base font-semibold text-white`} onClick={openInvite}>팀원 초대하기</button></div> : invites || request ? <div className="mt-6"><div className="flex h-[112px] items-center gap-4 rounded-2xl bg-grayscale-50 p-6"><Image unoptimized loading="eager" src={invites && request ? "/icon/24dp/check_circle.svg" : request ? "/icon/figma/shakehand.png" : "/icon/figma/hourglass.png"} width={64} height={64} alt="" /><div><p className="flex items-center gap-2 text-lg font-bold leading-[25px]">{invites && request ? "보낸 초대와 들어온 신청을 한곳에 모아뒀어요!" : request ? "우리 팀 합류를 원하는 팀원이 있어요!" : "초대한 팀원이 수락을 기다리고 있어요!"}<span className="text-primary-400">{invites && request ? "2명" : "1명"}</span></p><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{invites && request ? "내가 초대한 팀원과 우리 팀에 들어온 신청이에요." : request ? "신청 정보를 확인하고 승인해 팀원으로 맞아주세요." : "상대가 이메일을 확인하고 수락하면 팀원으로 합류해요."}</p></div><button className="ml-auto h-12 rounded-xl bg-primary-400 px-[18px] text-base font-semibold leading-[22px] text-white" onClick={openInvite}>새 팀원 초대하기</button></div><div className={`mt-6 grid gap-4 ${invites && request ? "grid-cols-2" : ""}`}>{invites && <RequestRow onCancel={() => setModal("cancel")} onAction={() => { setInviteName("김인중"); setEmail("injoong928@gmail.com"); setInvitePosition("+직접 추가하기"); setInviteRole("ADMIN"); setModal("resend"); }} />}{request && <RequestRow request onAction={() => { setInvitePosition("+직접 추가하기"); setInviteRole("VIEWER"); setModal("review"); }} />}</div></div> : <div className="mt-6 overflow-x-auto"><table className="w-full min-w-[1000px] table-fixed border-separate border-spacing-0 whitespace-nowrap text-left text-base font-medium text-grayscale-800 leading-[22px]"><colgroup>{[90, 431, 90, 90, 112, 159, 208].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup><thead><tr className="h-[46px] text-grayscale-600">{["이름", "이메일", "직급", "역할", "가입일", "마지막 로그인", "작업"].map((label, i) => <th key={label} className={`px-4 font-semibold ${i === 4 || i === 5 ? "pr-2!" : ""} ${i > 2 ? "text-right" : ""}`}>{label}</th>)}</tr></thead><tbody>{(frameId === "3137:52702" ? [true] : [true, false]).map(isRepresentative => <tr key={String(isRepresentative)} className={`h-[60px] ${isRepresentative ? "[&>td]:bg-grayscale-50" : ""}`}><td className="rounded-l-lg px-4">{isRepresentative ? "김용찬" : "김인중"}</td><td className="px-4">{isRepresentative ? "finemes09@gmail.com" : "injoong928@gmail.com"}</td><td className="px-4">{isRepresentative ? "대표" : "사원"}</td><td className="px-2"><span className={`inline-flex w-[66px] justify-center rounded-md px-1 py-1 font-semibold ${isRepresentative ? "bg-primary-50 text-primary-400" : "bg-grayscale-50 text-grayscale-800"}`}>{isRepresentative ? "관리자" : "뷰어"}</span></td><td className="px-4 pr-2! text-right">2024-03-15</td><td className="px-4 pr-2! text-right">2026-03-24 14:32</td><td className="rounded-r-lg px-4 text-right"><button className="h-9 rounded-lg bg-primary-50 px-6 font-semibold text-primary-400" onClick={() => openMember(isRepresentative)}>{isRepresentative || frameId === "3137:52561" ? "보기" : "편집"}</button></td></tr>)}</tbody></table></div>}
