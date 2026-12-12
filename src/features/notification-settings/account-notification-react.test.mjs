@@ -64,10 +64,10 @@ function setup() {
     read: async () => ({ ...notification(), readAt: "2026-10-19T01:00:00Z" }),
     getEmails: async token => settings(token),
     setEmail: async token => ({ ...settings(token), recipientType: "ALTERNATE_EMAIL" }),
-    getMatched: async () => ({ enabled: false }),
+    getMatched: async () => ({ enabled: false, changedAt: null }),
     setMatched: async (_token, enabled) => ({ enabled }),
     nightCalls: [],
-    getSetting: async () => ({ detailAlertsEnabled: true, nightAlertsEnabled: false }),
+    getSetting: async () => ({ detailAlertsEnabled: true, nightAlertsEnabled: false, detailAlertsChangedAt: null, nightAlertsChangedAt: null }),
     setNight: async (token, enabled) => { state.nightCalls.push([token, enabled]); return { detailAlertsEnabled: true, nightAlertsEnabled: enabled }; },
     startVerification: async () => ({ verificationId: "id", expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAvailableAt: new Date(Date.now() + 60_000).toISOString() }),
   };
@@ -75,7 +75,13 @@ function setup() {
   return state;
 }
 function otherAccount(state) { state.auth = { status: "authenticated", authentication: { accessToken: "B", account: { id: 2, email: "B@example.com" } } }; }
-function button(label) { const result = [...document.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === label || el.textContent.trim() === label); assert.ok(result, label); return result; }
+function button(label) {
+  const buttons = [...document.querySelectorAll("button")];
+  const result = buttons.find(el => el.getAttribute("aria-label") === label)
+    ?? buttons.find(el => el.textContent.trim() === label);
+  assert.ok(result, label);
+  return result;
+}
 async function click(el) { await act(async () => { el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true })); }); }
 async function flush() { for (let i=0; i<4; i++) await act(async () => new Promise(resolve => setImmediate(resolve))); }
 async function render(root, Component, props = {}) { await act(async () => root.render(React.createElement(Component, props))); await flush(); }
@@ -249,6 +255,7 @@ for (const [label, save] of [["입찰공고 상세 알림", "setDetail"], ["실�
     const root = createRoot(document.getElementById("root"));
     const detail = () => button("입찰공고 상세 알림");
     const night = () => button("실시간 알림 야간 수신 동의");
+    state.getSetting = async () => ({ detailAlertsEnabled: true, nightAlertsEnabled: false, detailAlertsChangedAt: "2026-02-01T01:02:03Z", nightAlertsChangedAt: null });
     let writes = 0;
     state[save] = async () => { writes++; throw new Error("저장 응답 유실"); };
     try {
@@ -263,10 +270,12 @@ for (const [label, save] of [["입찰공고 상세 알림", "setDetail"], ["실�
       assert.ok(detail().disabled && night().disabled);
       assert.equal(button("나에게 맞는 입찰공고 알림").disabled, false);
 
+      assert.deepEqual(preferenceTimes(), [null, "2026.02.01 10:02:03", null]);
       state.getSetting = () => retry.promise;
       await click(button("알림 설정 다시 시도"));
       assert.ok(detail().disabled && night().disabled);
-      await act(async () => retry.resolve({ detailAlertsEnabled: false, nightAlertsEnabled: true }));
+      await act(async () => retry.resolve({ detailAlertsEnabled: false, nightAlertsEnabled: true, detailAlertsChangedAt: null, nightAlertsChangedAt: "2026-03-02T03:04:05Z" }));
+      assert.deepEqual(preferenceTimes(), [null, null, "2026.03.02 12:04:05"]);
       assert.equal(detail().getAttribute("aria-checked"), "false");
       assert.equal(night().getAttribute("aria-checked"), "true");
       assert.equal(detail().disabled, false);
@@ -354,10 +363,80 @@ test("preview preference copy and interactive switches remain unchanged", async 
   try {
     await render(root, NotificationPreferences, { preview: true });
     assert.match(document.body.textContent, /공고를 찾아 실시간으로/);
+    assert.ok(document.body.textContent.includes("야간 수신 미동의시 오후 9시 ~ 오전 9시 사이엔 실시간 알림이 발송되지 않으며, 오전 9시 일괄 알림드릴게요!"));
+    assert.equal(document.body.textContent.split("2022.00.00 00:00:00").length - 1, 3);
     assert.equal(button("입찰공고 상세 알림").disabled, false);
     assert.equal(button("실시간 알림 야간 수신 동의").disabled, false);
     assert.equal(button("입찰공고 상세 알림").getAttribute("aria-checked"), "true");
     await click(button("입찰공고 상세 알림"));
     assert.equal(button("입찰공고 상세 알림").getAttribute("aria-checked"), "false");
+  } finally { await act(async () => root.unmount()); }
+});
+
+const preferenceTimes = () => [...document.querySelectorAll("button[aria-expanded]")].map(row => row.querySelector("time")?.textContent ?? null);
+
+test("세 알림의 변경 시각은 각각 서버 응답을 한국 시각으로 표시하고 다시 열어도 일치한다", async () => {
+  const state = setup();
+  let matched = { enabled: true, changedAt: null };
+  let settings = { detailAlertsEnabled: true, nightAlertsEnabled: false, detailAlertsChangedAt: null, nightAlertsChangedAt: null };
+  state.getMatched = async () => matched;
+  state.getSetting = async () => settings;
+  state.setMatched = async (_, enabled) => matched = { enabled, changedAt: "2026-12-31T15:00:09.083Z" };
+  state.setDetail = async (_, enabled) => settings = { ...settings, detailAlertsEnabled: enabled, detailAlertsChangedAt: "2027-01-04T15:07:08+09:00" };
+  state.setNight = async (_, enabled) => settings = { ...settings, nightAlertsEnabled: enabled, nightAlertsChangedAt: "2027-01-05T07:03:45-05:00" };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences);
+    assert.deepEqual(preferenceTimes(), [null, null, null]);
+    assert.doesNotMatch(document.body.textContent, /2022.00.00|알림 수신 설정/);
+    const detail = "마감 직전 공고부터 바뀐 내용까지,놓치지 않게 실시간으로 알려드릴게요!";
+    assert.ok(document.body.textContent.includes(detail));
+    await click(document.querySelectorAll("button[aria-expanded]")[1]);
+    assert.equal(document.body.textContent.includes(detail), false);
+    await click(button("나에게 맞는 입찰공고 알림"));
+    assert.deepEqual(preferenceTimes(), ["2027.01.01 00:00:09", null, null]);
+    await click(button("입찰공고 상세 알림"));
+    assert.deepEqual(preferenceTimes(), ["2027.01.01 00:00:09", "2027.01.04 15:07:08", null]);
+    assert.equal(document.body.textContent.includes(detail), false);
+    await click(button("실시간 알림 야간 수신 동의"));
+    const expected = ["2027.01.01 00:00:09", "2027.01.04 15:07:08", "2027.01.05 21:03:45"];
+    assert.deepEqual(preferenceTimes(), expected);
+    await act(async () => root.render(null));
+    await render(root, NotificationPreferences);
+    assert.deepEqual(preferenceTimes(), expected);
+    otherAccount(state);
+    state.getMatched = async () => ({ enabled: true, changedAt: "unknown" });
+    state.getSetting = async () => ({ detailAlertsEnabled: true, nightAlertsEnabled: true, detailAlertsChangedAt: null, nightAlertsChangedAt: null });
+    await render(root, NotificationPreferences);
+    assert.deepEqual(preferenceTimes(), [null, null, null]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("맞춤 공고 저장 응답 유실과 재조회 실패 때 마지막 시각과 선택을 지키고 재조회하면 함께 갱신한다", async () => {
+  const state = setup();
+  state.getMatched = async () => ({ enabled: false, changedAt: "2026-03-02T16:41:15Z" });
+  state.setMatched = async () => { throw new Error("저장 응답 유실"); };
+  const root = createRoot(document.getElementById("root"));
+  const matched = () => button("나에게 맞는 입찰공고 알림");
+  try {
+    await render(root, NotificationPreferences);
+    await click(matched());
+    assert.equal(preferenceTimes()[0], "2026.03.03 01:41:15");
+    assert.equal(matched().getAttribute("aria-checked"), "false");
+    assert.match(document.body.textContent, /저장하지 못했어요/);
+    state.getMatched = async () => { throw new Error("재조회 실패"); };
+    await click(matched());
+    assert.equal(matched().disabled, true);
+    assert.equal(preferenceTimes()[0], "2026.03.03 01:41:15");
+    state.getMatched = async () => ({ enabled: true, changedAt: "2026-03-03T10:06:09Z" });
+    await click(button("다시 시도"));
+    assert.equal(matched().disabled, false);
+    assert.equal(matched().getAttribute("aria-checked"), "true");
+    assert.equal(preferenceTimes()[0], "2026.03.03 19:06:09");
+    state.getMatched = async () => ({ enabled: false, changedAt: "2026-03-03T10:06:10Z" });
+    await click(matched());
+    assert.match(document.body.textContent, /현재 설정을 다시 불러왔어요/);
+    assert.equal(matched().getAttribute("aria-checked"), "false");
+    assert.equal(preferenceTimes()[0], "2026.03.03 19:06:10");
   } finally { await act(async () => root.unmount()); }
 });
