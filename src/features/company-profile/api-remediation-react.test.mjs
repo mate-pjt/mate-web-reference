@@ -636,6 +636,15 @@ test("서류함 회사정보 미리보기에서 최초 등록은 실적 확인�
   assert.equal(document.querySelector('[role="dialog"]'), null);
 });
 
+test("등록 후 24시간이 지나기 전에도 한국 날짜가 바뀌면 최근활동의 날짜를 갱신한다", async () => {
+  const { registrationActivity } = await vite.ssrLoadModule("/src/features/company-documents/document-history.tsx");
+  const now = Date.parse("2026-01-01T09:00:00+09:00");
+  assert.equal(registrationActivity("2025-12-31T14:59:59Z", now).label, "1일 전");
+  assert.equal(registrationActivity("2025-12-31T15:00:00Z", now).label, "오늘");
+  assert.equal(registrationActivity("2025-12-25T23:00:00+09:00", now).label, "1주 전");
+  assert.equal(registrationActivity("2026-01-01T09:00:01+09:00", now), null);
+});
+
 test("서류 등록 시각과 버전 목록으로 이력을 표시하고 다른 판본의 원본을 연다", async t => {
   const versions = [4, 3, 2, 1].map(n => ({
     versionId: "v" + n, versionNumber: n, current: n === 4, filename: "문서" + n + ".pdf",

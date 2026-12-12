@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Image from "@/components/ui/figma-image";
+import { formatCompanyDate } from "@/data/shared/company-date";
 import { formatCompanyDocumentDate } from "./company-document-presentation";
 
 type HistoryItem = { id: string; label: string; date: string; title?: string };
@@ -11,7 +12,9 @@ export function registrationActivity(uploadedAt: string | null, now = Date.now()
   if (!uploadedAt) return null;
   const age = now - Date.parse(uploadedAt);
   if (!Number.isFinite(age) || age < 0) return null;
-  const days = Math.floor(age / 86_400_000);
+  const today = formatCompanyDate(new Date(now).toISOString());
+  const registered = formatCompanyDate(uploadedAt);
+  const days = (Date.parse(today) - Date.parse(registered)) / 86_400_000;
   const label = days >= 35 ? formatCompanyDocumentDate(uploadedAt)
     : days >= 7 ? Math.floor(days / 7) + "주 전" : days ? days + "일 전" : "오늘";
   return { uploadedAt, label };
