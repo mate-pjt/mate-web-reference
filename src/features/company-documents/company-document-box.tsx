@@ -27,6 +27,7 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
   const [uploadInfo, setUploadInfo] = useState(false);
   const [page, setPage] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
+  const [refreshingIds, setRefreshingIds] = useState<string[]>([]);
   const [result, setResult] = useState<CompanyDocumentBoxPageResponse | null>(null);
   const [status, setStatus] = useState<LoadStatus>("loading");
   const [uploaded, setUploaded] = useState(false);
@@ -37,11 +38,15 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       .then((next) => {
         if (!active) return;
         setResult(next);
+        setRefreshingIds([]);
         setStatus("ready");
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setResult(null);
+        if (cause instanceof CompanyDocumentsApiError && cause.status < 500) {
+          setResult(null);
+          setRefreshingIds([]);
+        }
         setStatus(cause instanceof CompanyDocumentsApiError && cause.status === 403 ? "forbidden" : "error");
       });
     return () => {
@@ -49,7 +54,10 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
     };
   }, [accessToken, companyId, page, reloadKey]);
 
-  function reload() {
+  const refreshing = refreshingIds.length > 0;
+
+  function reload(documentId?: string) {
+    if (documentId) setRefreshingIds(ids => [...ids, documentId]);
     setStatus("loading");
     setReloadKey(current => current + 1);
   }
@@ -60,26 +68,27 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
       <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">서류함</h1>
       {uploadInfo ? <ReferenceDialog title="서류 업로드 안내" onClose={() => setUploadInfo(false)}><p>새 서류를 회사 서류함에 추가하는 기능은 준비 중이에요. 기존 서류는 상세 화면에서 교체할 수 있어요.</p><p className="mt-3 text-sm">사업자등록증명으로 회사를 인증하려면 <Link className="text-primary-400 underline" href="/auth/company/register/document?entry=my">회사 인증 서류 제출</Link>에서 진행해 주세요.</p></ReferenceDialog> : null}
-      {status === "loading" ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}
+      {status === "loading" && !refreshing ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}
       {status === "forbidden" ? (
         <StatePanel label="회사 서류를 관리할 권한이 없어요. 회사 관리자에게 권한을 요청해 주세요." />
       ) : null}
       {status === "error" ? (
         <StatePanel label="회사 서류를 불러오지 못했어요.">
-          <Button onClick={reload} size="sm">다시 불러오기</Button>
+          <Button onClick={() => reload()} size="sm">다시 불러오기</Button>
         </StatePanel>
       ) : null}
       {status === "ready" && result?.content.length === 0 ? (
         <DocumentGallery documents={[]} onUpload={() => setUploadInfo(true)} />
       ) : null}
-      {status === "ready" && result && result.content.length > 0 ? (
+      {(status === "ready" || refreshing) && result && result.content.length > 0 ? (
         <section aria-label="회사 서류 목록">
-          <DocumentGallery documents={result.content} onChanged={verified => { setUploaded(verified); reload(); }} />
+          <DocumentGallery documents={result.content} refreshingIds={refreshingIds} onChanged={(documentId, verified) => { setUploaded(verified); reload(documentId); }} />
           {result.totalPages > 1 ? (
             <div className="mt-8 flex justify-center">
               <Pagination
                 ariaLabel="회사 서류 페이지"
                 onPageChange={(nextPage) => {
+                  setRefreshingIds([]);
                   setStatus("loading");
                   setPage(nextPage - 1);
                 }}

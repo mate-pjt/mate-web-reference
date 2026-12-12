@@ -14,7 +14,7 @@ type Action = "replace" | "delete" | null
   | { step: "upload"; current: string; reviewed?: boolean }
   | { step: "review"; current: string; candidate: string; dismissed?: boolean };
 
-export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, replaceOnly = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; replaceOnly?: boolean; onChanged: (verified: boolean) => void | Promise<void> }) {
+export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, replaceOnly = false, refreshing = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; replaceOnly?: boolean; refreshing?: boolean; onChanged: (verified: boolean) => void | Promise<void> }) {
   const router = useRouter();
   const { accessToken } = useCompanyTeamSession();
   const [modal, setModal] = useState<Action>(initialReplace ? "replace" : null);
@@ -68,7 +68,7 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
         catch { setError("다운로드 링크를 만들지 못했어요."); }
         finally { setBusy(false); }
       }}>다운로드</button>}
-      {!(active?.step === "review" && active.dismissed) && <button className={replaceClass} disabled={busy || active?.step === "review"} onClick={() => { setError(""); setModal("replace"); }}>다시 업로드</button>}
+      {!(active?.step === "review" && active.dismissed) && <button className={replaceClass} disabled={busy || refreshing || active?.step === "review"} onClick={() => { setError(""); setModal("replace"); }}>다시 업로드</button>}
     </div>
     {error && modal !== "delete" ? <p role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
     {modal === "replace" && <ReferenceDialog variant="notice" title={verified ? "이미 인증이 완료된 서류예요.\n새로운 서류로 변경할까요?" : "새로운 서류로 변경할까요?"} onClose={() => setModal(null)}

@@ -415,10 +415,14 @@ test("서류함 목록과 상세·버전기록에 같은 한국 날짜를 연월
   assert.equal(formatCompanyDocumentDate(null), "미제공");
 });
 
-async function uploadReplacement(name) {
+async function selectReplacement(name) {
   const input = document.querySelector('input[type="file"]');
   Object.defineProperty(input, "files", { value: [new File(["자료"], name, { type: "application/pdf" })] });
   await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+}
+
+async function uploadReplacement(name) {
+  await selectReplacement(name);
   await click(button("업로드하기"));
   for (let i = 0; i < 50 && document.querySelector('input[type="file"]'); i++) await settle();
 }
@@ -473,6 +477,54 @@ for (const surface of ["목록", "상세"]) {
     assert.deepEqual(replaced, ["v1", "v2"]);
   });
 }
+
+test("목록에서 판독을 마치면 다른 서류의 첨부 파일을 유지하고 갱신한 판본만 다시 교체한다", async t => {
+  const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+  const first = replacementResult({ versionId:"v1", documentType:"BUSINESS_REGISTRATION" });
+  const other = { ...first, documentId:"other", versionId:"other-1" };
+  const replaced = [];
+  let poll, refresh, verified = false;
+  t.mock.method(window, "setTimeout", callback => { poll = callback; return 1; });
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/companies/77")) return ok(basic());
+    if (path.endsWith("/documents")) {
+      if (!verified) return ok({ content:[first, other], totalPages:1 });
+      return new Promise(resolve => { refresh = () => resolve(ok({ content:[other, { ...first, versionId:"v2" }], totalPages:1 })); });
+    }
+    if (path.endsWith("/versions")) {
+      replaced.push(JSON.parse(init.body).replacesVersionId);
+      return ok({ documentId:"d", versionId:"v" + (replaced.length + 1), upload:{ url:"https://example.invalid/upload", method:"PUT" } });
+    }
+    if (init.method === "PUT" || path.endsWith("/upload-completions")) return ok({});
+    return ok(verified ? replacementResult() : replacementResult({ status:"OCR_PROCESSING", current:false }));
+  });
+  await mounted(t, React.createElement(CompanyDocumentBox));
+  const replace = id => document.querySelector('a[href$="/documents/' + id + '"]').parentElement.querySelector("button");
+  await click(replace("d"));
+  await click(button("다시 업로드하기"));
+  await uploadReplacement("인증대기.pdf");
+  await click(button("닫기"));
+  await click(replace("other"));
+  await click(button("다시 업로드하기"));
+  await selectReplacement("선택유지.pdf");
+  const dialog = document.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, /선택유지.pdf/);
+  verified = true;
+  await act(async () => poll());
+  assert.equal(typeof refresh, "function");
+  assert.equal(dialog.isConnected, true);
+  assert.equal(replace("d").disabled, true);
+  await act(async () => refresh());
+  assert.equal(dialog.isConnected, true);
+  assert.match(dialog.textContent, /선택유지.pdf/);
+  assert.equal(button("업로드하기").disabled, false);
+  await click(button("닫기"));
+  await click(replace("d"));
+  await click(button("다시 업로드하기"));
+  await uploadReplacement("다음교체.pdf");
+  assert.deepEqual(replaced, ["v1", "v2"]);
+});
 
 async function replacementActions(t, { failure = false, pending = false, failOnce = false, unavailable = null } = {}) {
   const { DocumentActions } = await vite.ssrLoadModule("/src/features/company-documents/document-actions.tsx");
