@@ -11,18 +11,14 @@ import { createServer } from "vite";
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const virtualModules = {
+  "next/image": "export default function Image() { return null; }",
+  "next/link": 'import React from "react"; export default function Link(props) { return React.createElement("a", props); }',
   "./company-business-number-correction-step": `
     import React from "react";
     export function CompanyBusinessNumberCorrectionStep({ onConfirm }) {
       return React.createElement("button", {
         onClick: () => onConfirm("CORRECT_CURRENT_UNVERIFIED"),
       }, "번호 확인 계속");
-    }
-  `,
-  "./company-information-confirmation": `
-    import React from "react";
-    export function CompanyInformationConfirmation({ onConfirm }) {
-      return React.createElement("button", { onClick: onConfirm }, "기본정보 계속");
     }
   `,
   "./company-public-profile-confirmation": `
@@ -110,6 +106,56 @@ after(async () => {
   dom?.window.close();
 });
 
+test("번호 조회 확인 화면은 조회된 주력업종을 표시하고 개업일이 없을 때만 하이픈을 표시한다", async () => {
+  const root = createRoot(document.getElementById("root"));
+  let restarted = false;
+  const profile = {
+    ...flowProps().profile, representativeName: "김용찬", primaryIndustry: { code: "42", name: "기존 업종" },
+    baseAddress: "대전광역시 대덕구", telephoneNumber: "042-475-7731", openingDate: null,
+  };
+  const props = {
+    ...flowProps(), profile, fromBusinessNumber: true, businessNumberCorrection: null, conflict: null,
+    onRestart() { restarted = true; },
+  };
+  try {
+    await act(async () => root.render(React.createElement(RegistrationFlow, props)));
+    assert.equal(document.querySelector("h2").textContent, "기존 메이트회사가 맞나요?");
+    assert.deepEqual([...document.querySelectorAll("dl > div")].map(row => row.textContent), [
+      "대표자명김용찬", "사업자등록번호222-22-22222", "주력업종기존 업종", "주소대전광역시 대덕구", "전화번호042-475-7731", "개업일-",
+    ]);
+    await act(async () => root.render(React.createElement(RegistrationFlow, {
+      ...props, profile: { ...profile, primaryIndustry: null },
+    })));
+    assert.deepEqual([...document.querySelectorAll("dl > div")].map(row => row.textContent), [
+      "대표자명김용찬", "사업자등록번호222-22-22222", "주소대전광역시 대덕구", "개업일-", "전화번호042-475-7731",
+    ]);
+    await click(button("뒤로가기"));
+    assert.equal(restarted, true);
+    await act(async () => root.render(React.createElement(RegistrationFlow, {
+      ...props, profile: { ...profile, openingDate: "2009-02-01" },
+    })));
+    assert.match(document.body.textContent, /개업일2009-02-01/);
+    await click(button("다음"));
+    assert.match(document.body.textContent, /공개정보 계속/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("서류 등록에서는 설립일과 업종을 유지하고 번호 조회에서 회사명이 없으면 진행을 막는다", async () => {
+  const root = createRoot(document.getElementById("root"));
+  const props = { ...flowProps(), businessNumberCorrection: null, conflict: null };
+  const profile = { ...props.profile, businessNumberSource: "USER_INPUT", openingDate: "2009-02-01" };
+  try {
+    await act(async () => root.render(React.createElement(RegistrationFlow, { ...props, profile })));
+    assert.match(document.body.textContent, /주력업종/);
+    assert.match(document.body.textContent, /설립일2009년 2월 설립/);
+    await act(async () => root.render(React.createElement(RegistrationFlow, {
+      ...props, fromBusinessNumber: true, profile: { ...profile, companyName: null },
+    })));
+    assert.match(document.body.textContent, /회사명을 확인하지 못했어요/);
+    assert.equal(button("다음").disabled, true);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("number correction precedes registration and never mixes with same-number conflict choice", async () => {
   document.getElementById("root").replaceChildren();
   const submissions = [];
@@ -122,7 +168,7 @@ test("number correction precedes registration and never mixes with same-number c
 
     assert.match(document.body.textContent, /번호 확인 계속/);
     await click(button("번호 확인 계속"));
-    await click(button("기본정보 계속"));
+    await click(button("다음"));
     await click(button("공개정보 계속"));
     assert.doesNotMatch(document.body.textContent, /같은 번호 충돌 선택/);
     await click(button("등록 선택 완료"));
@@ -148,7 +194,7 @@ test("certification-only draft does not require a capability industry ID", async
     }
     try {
       await act(async () => root.render(React.createElement(Harness)));
-      await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("인증만 입력 완료"));
+      await click(button("다음")); await click(button("수기 입력")); await click(button("인증만 입력 완료"));
       if (required) { assert.equal(button("업종 선택 완료").getAttribute("data-id-required"), "false"); await click(button("업종 선택 완료")); }
       await click(button("등록 선택 완료"));
       assert.equal(submissions[0].manualPerformance.amountKrw, ""); assert.equal(submissions[0].manualPerformance.certifications.WOMEN_OWNED, true);
@@ -171,7 +217,7 @@ test("manual capability selects the real industry once and sends the same draft 
     }
     try {
       await act(async () => root.render(React.createElement(Harness)));
-      await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+      await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
       assert.equal(button("업종 선택 완료").getAttribute("data-id-required"), "true");
       await click(button("업종 선택 완료")); await click(button("등록 선택 완료"));
       assert.deepEqual(submissions[0].manualPerformance, { amountKrw: "99999999999999999999", assessmentYear: null, representativeLicense: true, primaryIndustryCode: "4991", resolvedIndustry: { industryId: 8, code: "4991", name: "지붕판금" }, certifications: { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: null } });
@@ -189,7 +235,7 @@ test("document primary-industry selection does not replace an existing reported 
   }
   try {
     await act(async () => root.render(React.createElement(Harness)));
-    await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+    await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
     await click(button("업종 선택 완료")); await click(button("등록 선택 완료"));
     assert.equal(submissions[0].manualPerformance.primaryIndustryCode, "42");
     assert.equal(submissions[0].manualPerformance.resolvedIndustry, null);
@@ -206,7 +252,7 @@ test("changing the selected industry after going back keeps the new code and ID 
   }
   try {
     await act(async () => root.render(React.createElement(Harness)));
-    await click(button("기본정보 계속")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+    await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
     await click(button("업종 선택 완료")); await click(button("등록 이전")); await click(button("다른 업종 선택")); await click(button("등록 선택 완료"));
     assert.equal(submissions[0].manualPerformance.primaryIndustryCode, "0037");
     assert.deepEqual(submissions[0].manualPerformance.resolvedIndustry, { industryId: 9, code: "0037", name: "전기공사업" });

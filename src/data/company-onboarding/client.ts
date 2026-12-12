@@ -52,6 +52,8 @@ async function request<T>(
       ...init?.headers,
     },
   });
+  // 연결 ID로 삭제하는 경로가 없는 서버는 본문 없이 404를 반환할 수 있다.
+  if (init?.method === "DELETE" && response.status === 404) throw new CompanyOnboardingApiError(404);
   const body = (await readLosslessJson(response)) as CommonResponse<T>;
 
   if (!response.ok || !body.isSuccess || (requireData && body.data === undefined)) {
@@ -196,8 +198,8 @@ export function getCurrentAccountBusinessConnection(
   return request(accessToken, "/api/v1/account-business-connections/current");
 }
 
-export function clearCurrentAccountBusinessConnection(accessToken: string): Promise<void> {
-  return request(accessToken, "/api/v1/account-business-connections/current", {
+export function clearAccountBusinessConnection(accessToken: string, connectionId: string): Promise<void> {
+  return request(accessToken, `/api/v1/account-business-connections/${encodeURIComponent(connectionId)}`, {
     method: "DELETE",
   }, false);
 }

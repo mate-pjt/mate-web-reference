@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  clearCurrentAccountBusinessConnection,
+  clearAccountBusinessConnection,
   completeCompanyDocumentUpload,
   createCompanyDocument,
   createCompanyDocumentVersion,
@@ -103,20 +103,20 @@ test("reupload creates a replacement version against the current version before 
   assert.equal(new URL(calls[2].url).pathname, "/api/v1/company-documents/document-1/versions/version-2/upload-completions");
 });
 
-test("business-number lifecycle restores the current run and clears it before another number", async () => {
+test("현재 연결을 복원하고 복원한 연결 ID로만 삭제한다", async () => {
   const calls = [];
   await withFetchMock(async (url, init = {}) => {
     calls.push({ url: String(url), init });
     if (init.method === "DELETE") return apiSuccess(undefined);
     return apiSuccess({ connectionId: "connection-1" });
   }, async () => {
-    assert.equal((await getCurrentAccountBusinessConnection("mate-token")).connectionId, "connection-1");
-    await clearCurrentAccountBusinessConnection("mate-token");
+    const current = await getCurrentAccountBusinessConnection("mate-token");
+    await clearAccountBusinessConnection("mate-token", current.connectionId);
   });
 
   assert.deepEqual(calls.map(({ url, init }) => [new URL(url).pathname, init.method ?? "GET"]), [
     ["/api/v1/account-business-connections/current", "GET"],
-    ["/api/v1/account-business-connections/current", "DELETE"],
+    ["/api/v1/account-business-connections/connection-1", "DELETE"],
   ]);
 });
 

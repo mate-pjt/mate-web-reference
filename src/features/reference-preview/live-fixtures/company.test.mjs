@@ -122,13 +122,32 @@ test("fixture replacement session replays the same idempotency key and completes
   const document = await payload(await request(handler, base));
   assert.equal(document.filename, "new.pdf");assert.equal(document.status, "VERIFIED");assert.equal(document.versionNumber, 2);
 });
-test("fixture number connection retains stable industry ID and registration returns actual fields", async () => {
+test("번호 조회와 복원 시 입력한 번호를 유지하고 업종과 등록 정보를 반환한다", async () => {
   const handler = createCompanyFixtureHandler("onboarding-number");
   assert.equal((await request(handler, "/api/v1/account-business-connections/current")).status, 404);
-  const connection = await payload(await request(handler, "/api/v1/account-business-connections", "POST", { businessNumber: "1234567890" }));
+  const connection = await payload(await request(handler, "/api/v1/account-business-connections", "POST", { businessNumber: "1234567891" }));
+  assert.equal(connection.businessNumber, "1234567891");
+  assert.equal(connection.companyProfile.businessNumber, "1234567891");
+  assert.equal(connection.companyProfile.openingDate, null);
+  assert.equal(connection.companyProfile.openingDateSource, null);
+  const restored = await payload(await request(handler, "/api/v1/account-business-connections/current"));
+  assert.deepEqual(restored, connection);
   assert.equal(connection.primaryIndustry.industryId, 8);
   const result = await payload(await request(handler, "/api/v1/unverified-company-registrations", "POST", { connectionId: connection.connectionId, representative: false, positionName: "이사", preferredBidNoticeAmountRange: "ANY" }));
   assert.equal(result.companyId, 77);assert.equal(result.role, "ADMIN");assert.equal(result.positionName, "이사");
+});
+test("미리보기에서도 이전 연결 ID로 새 연결을 지울 수 없다", async () => {
+  const handler = createCompanyFixtureHandler("onboarding-number-result");
+  const base = "/api/v1/account-business-connections";
+  const first = await payload(await request(handler, `${base}/current`));
+  const path = `${base}/${first.connectionId}`;
+  assert.equal((await request(handler, path, "DELETE")).status, 200);
+  assert.equal((await request(handler, path, "DELETE")).status, 200);
+  const next = await payload(await request(handler, base, "POST", { businessNumber: "1234567891" }));
+  const stale = await request(handler, path, "DELETE");
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "ACCOUNT_BUSINESS_CONNECTION_CONFLICT");
+  assert.deepEqual(await payload(await request(handler, `${base}/current`)), next);
 });
 test("fixture invitation mismatch returns an error and acceptance is explicit", async () => {
   const wrong = createCompanyFixtureHandler("onboarding-invitation-wrong-account");

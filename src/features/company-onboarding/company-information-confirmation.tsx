@@ -24,6 +24,7 @@ export function CompanyInformationConfirmation({
   alternativeHref = "/auth/company/register/business-number",
   alternativeLabel = "사업자번호로 조회",
   reuploadLabel = "재업로드",
+  fromBusinessNumber = false,
   showEnrichmentFields = true,
   showAlternative = true,
   confirmDisabled = false,
@@ -42,6 +43,7 @@ export function CompanyInformationConfirmation({
   readonly alternativeHref?: string;
   readonly alternativeLabel?: string;
   readonly reuploadLabel?: string;
+  readonly fromBusinessNumber?: boolean;
   readonly showEnrichmentFields?: boolean;
   readonly showAlternative?: boolean;
   readonly confirmDisabled?: boolean;
@@ -50,23 +52,28 @@ export function CompanyInformationConfirmation({
   readonly registrationStep?: boolean;
   readonly hideActions?: boolean;
 }) {
+  const showIndustry = showEnrichmentFields && (!fromBusinessNumber || Boolean(company.primaryIndustryName?.trim()));
+  const telephone = showEnrichmentFields ? <Information label="전화번호" value={company.telephoneNumber} /> : null;
   return (
     <div>
       <div className="rounded-2xl bg-grayscale-50 p-6" title={registrationStep ? [basicInformationSourceLabel, description].filter(Boolean).join(" · ") : undefined}>
         {basicInformationSourceLabel && !registrationStep ? (
           <p className="mb-4 type-caption-1 text-primary-500">{basicInformationSourceLabel}</p>
         ) : null}
-        <div className="inline-flex items-center gap-2 rounded-lg bg-grayscale-900 px-3 py-2 text-base font-semibold leading-[22px] text-white">
+        <div className={`items-center gap-2 rounded-lg bg-grayscale-900 px-3 py-2 text-base leading-[22px] text-white ${fromBusinessNumber ? "flex w-fit font-bold" : "inline-flex font-semibold"}`}>
           <Image aria-hidden alt="" unoptimized height={24} src="/icon/24dp/company.svg" width={24} />
           {company.companyName ?? "회사명 미제공"}
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-x-[47px] gap-y-4">
           <Information label="대표자명" value={company.representativeName} />
           <Information label="사업자등록번호" value={formatBusinessNumber(company.businessNumber)} />
-          {showEnrichmentFields ? <Information label="주력업종" value={company.primaryIndustryName} /> : null}
+          {showIndustry ? <Information label="주력업종" value={company.primaryIndustryName} /> : null}
           <Information label="주소" value={company.address} />
-          {showEnrichmentFields ? <Information label="전화번호" value={company.telephoneNumber} /> : null}
-          <Information label="설립일" value={company.openingDate?.match(/^\d{4}-\d{2}/) ? `${company.openingDate.slice(0, 4)}년 ${Number(company.openingDate.slice(5, 7))}월 설립` : company.openingDate} />
+          {showIndustry ? telephone : null}
+          {fromBusinessNumber
+            ? <Information label="개업일" value={company.openingDate?.trim() || "-"} />
+            : <Information label="설립일" value={company.openingDate?.match(/^\d{4}-\d{2}/) ? `${company.openingDate.slice(0, 4)}년 ${Number(company.openingDate.slice(5, 7))}월 설립` : company.openingDate} />}
+          {!showIndustry ? telephone : null}
           {company.issueDate !== undefined ? (
             <Information label="증명 발급일" value={company.issueDate} />
           ) : null}

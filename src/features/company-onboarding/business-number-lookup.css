@@ -1,0 +1,39 @@
+[data-company-entry="signup"]:has([data-business-number-lookup], [data-business-number-confirm]) > header span,
+header:has(+ * [data-company-entry="my"] :is([data-business-number-lookup], [data-business-number-confirm])) a:has(img[alt="Mate"]) span {
+  color: #343a40;
+}
+
+header:has(+ * [data-company-entry="my"] :is([data-business-number-lookup], [data-business-number-confirm])) a[href$="/my"],
+[data-company-entry="signup"]:has([data-business-number-lookup], [data-business-number-confirm]) > header a {
+  color: var(--grayscale-700);
+}
+
+[data-company-entry="my"]:has([data-business-number-lookup]) {
+  align-items: flex-start;
+  padding-top: 142px;
+}
+
+[data-company-entry="signup"] section:has([data-business-number-lookup], [data-business-number-confirm]) {
+  position: relative;
+  padding-right: 24px;
+}
+
+[data-company-entry="signup"] section:has([data-business-number-lookup]) > a {
+  align-items: flex-start;
+}
+
+[data-company-entry="signup"] section:has([data-business-number-lookup], [data-business-number-confirm])::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 112px;
+  pointer-events: none;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 0 40px rgb(49 130 246 / 4%);
+}
+
+/* 가입 첫 화면만 상단 메뉴를 포함한 전체 화면 가운데에 놓인다. */
+@media (min-height: 800px) {
+  [data-company-entry="signup"] section:has([data-business-number-lookup="empty"]) {
+    translate: 0 -28px;
+  }
+}

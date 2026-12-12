@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { TextInput } from "@/components/ui/input";
 import type {
   AccountBusinessConnectionResponse,
   UnverifiedCompanyRegistrationResponse,
@@ -12,7 +11,7 @@ import type {
 import { resolveBusinessNumberRegistrationView } from "@/data/company-onboarding/business-number-registration-state";
 import {
   CompanyOnboardingApiError,
-  clearCurrentAccountBusinessConnection,
+  clearAccountBusinessConnection,
   createAccountBusinessConnection,
   getCurrentAccountBusinessConnection,
   registerUnverifiedCompany,
@@ -23,11 +22,48 @@ import {
   normalizeBusinessNumber,
   resolveBusinessEnrichmentOutcome,
 } from "@/data/company-onboarding/status";
+import { BusinessNumberLookup } from "./business-number-lookup";
 import { CompanyOnboardingAccess } from "./company-onboarding-access";
 import { CompanyRegistrationFlow, type CompanyRegistrationSubmission } from "./company-registration-flow";
 import { CompanyRegistrationComplete } from "./company-registration-complete";
 import { getManualProfileRegistrationErrorMessage } from "./company-registration-error-message";
 import { splitRegistrationManualProfile, type RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
+
+type Lookup = { readonly digits: string } & (
+  | { state: "input"; connection?: never }
+  | { state: "looking" | "missing"; connection?: AccountBusinessConnectionResponse }
+  | { state: "found" | "confirm"; connection: AccountBusinessConnectionResponse }
+  | { state: "error"; connection?: AccountBusinessConnectionResponse; error: string; retry?: "current" | { key: string } }
+);
+
+const emptyLookup: Lookup = { state: "input", digits: "" };
+
+function changedConnection(connection: AccountBusinessConnectionResponse): Lookup {
+  return {
+    state: "error", digits: normalizeBusinessNumber(connection.businessNumber), connection,
+    error: "다른 조회가 진행 중이에요. 현재 연결된 번호를 위에서 확인한 뒤 지워 주세요.",
+  };
+}
+
+function lookupResult(connection: AccountBusinessConnectionResponse, expected?: string): Lookup {
+  const digits = normalizeBusinessNumber(connection.businessNumber);
+  if (expected && digits !== expected) return changedConnection(connection);
+  const outcome = resolveBusinessEnrichmentOutcome(connection);
+  if (outcome === "IDENTITY_MISMATCH" || normalizeBusinessNumber(connection.companyProfile.businessNumber) !== digits) {
+    return { state: "error", digits, connection, error: "조회한 회사 정보가 입력한 사업자번호와 일치하지 않아요." };
+  }
+  if (outcome === "CANCELLED") {
+    return { state: "error", digits, connection, error: "회사 정보 조회가 취소됐어요." };
+  }
+  if (outcome === "POLLING") return { state: "looking", digits, connection };
+  if (connection.companyProfile.companyName?.trim()) return { state: "found", digits, connection };
+  const failed = connection.enrichmentRun.steps.some(({ type, status }) =>
+    type.startsWith("NARA_") && status === "PERMANENT_FAILURE");
+  if (failed) {
+    return { state: "error", digits, connection, error: "나라장터에서 회사 정보를 불러오지 못했어요." };
+  }
+  return { state: "missing", digits, connection };
+}
 
 export function BusinessNumberRegistrationAccess() {
   return (
@@ -51,151 +87,135 @@ export function BusinessNumberRegistrationClient({
   readonly refreshAuthentication: () => Promise<unknown>;
 }) {
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
-  const [businessNumber, setBusinessNumber] = useState("");
-  const [connection, setConnection] = useState<AccountBusinessConnectionResponse | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [loadingCurrent, setLoadingCurrent] = useState(true);
-  const [pollingPaused, setPollingPaused] = useState(false);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [lookup, setLookup] = useState<Lookup>(emptyLookup);
+  const { state, digits, connection } = lookup;
+  const [restore, setRestore] = useState<"loading" | "failed" | "ready">("loading");
+  const [busy, setBusy] = useState(false);
+  const mutating = useRef(false);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] = useState<UnverifiedCompanyRegistrationResponse | null>(null);
   const [registering, setRegistering] = useState(false);
 
-  const run = connection?.enrichmentRun;
-  const outcome = connection ? resolveBusinessEnrichmentOutcome(connection) : null;
-  const polling = outcome === "POLLING" && !pollingPaused;
   const view = resolveBusinessNumberRegistrationView({
-    hasConnection: connection !== null,
-    loadingCurrent,
-    restoreFailed: restoreError !== null,
+    hasConnection: Boolean(connection),
+    loadingCurrent: restore === "loading",
+    restoreFailed: restore === "failed",
   });
 
-  const restoreCurrent = useCallback(async () => {
-    setLoadingCurrent(true);
-    setRestoreError(null);
-    try {
-      setConnection(await getCurrentAccountBusinessConnection(accessToken));
-      setPollingPaused(false);
-    } catch (caught) {
-      if (caught instanceof CompanyOnboardingApiError && caught.status === 404) {
-        setConnection(null);
-      } else {
-        setRestoreError("진행 중인 회사 정보 조회를 불러오지 못했어요.");
-      }
-    } finally {
-      setLoadingCurrent(false);
-    }
-  }, [accessToken]);
-
+  // 계정이 바뀌면 상위 key로 다시 마운트한다. 같은 계정의 토큰 갱신은 진행 중인 조회를 덮어쓰지 않는다.
+  const readCurrent = useEffectEvent(() => getCurrentAccountBusinessConnection(accessToken));
   useEffect(() => {
+    if (busy || (restore !== "loading" && state !== "looking")) return;
     let active = true;
-    void getCurrentAccountBusinessConnection(accessToken)
-      .then((next) => {
+    async function read() {
+      try {
+        const next = await readCurrent();
         if (!active) return;
-        setConnection(next);
-        setPollingPaused(false);
-        setRestoreError(null);
-      })
-      .catch((caught) => {
+        setLookup(lookupResult(next, digits));
+        setRestore("ready");
+      } catch (caught) {
         if (!active) return;
-        if (caught instanceof CompanyOnboardingApiError && caught.status === 404) {
-          setConnection(null);
+        const absent = caught instanceof CompanyOnboardingApiError && caught.status === 404;
+        if (restore === "loading") {
+          setRestore(absent ? "ready" : "failed");
+        } else if (absent) {
+          setLookup({ state: "error", digits, error: "진행 중인 조회가 없어요. 다시 조회해 주세요.", retry: { key: crypto.randomUUID() } });
         } else {
-          setRestoreError("진행 중인 회사 정보 조회를 불러오지 못했어요.");
+          setLookup({ state: "error", digits, connection, error: "회사 정보 진행 상태를 불러오지 못했어요.", retry: "current" });
         }
-      })
-      .finally(() => {
-        if (active) setLoadingCurrent(false);
-      });
+      }
+    }
+    const timer = connection ? window.setTimeout(read, 1_000) : undefined;
+    if (!connection) void read();
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [accessToken]);
+  }, [busy, connection, digits, state, restore]);
 
-  useEffect(() => {
-    if (!polling) return;
-    const timer = window.setTimeout(() => {
-      void getCurrentAccountBusinessConnection(accessToken)
-        .then((next) => {
-          setConnection(next);
-          setConnectionError(null);
-        })
-        .catch(() => {
-          setPollingPaused(true);
-          setConnectionError("회사 정보 진행 상태를 불러오지 못했어요.");
-        });
-    }, 1_000);
-    return () => window.clearTimeout(timer);
-  }, [accessToken, connection, polling]);
-
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const normalized = normalizeBusinessNumber(businessNumber);
-    const validationError = getBusinessNumberValidationError(normalized);
-    if (validationError === "FORMAT") {
-      setFormError("사업자등록번호 10자리를 입력해 주세요.");
-      return;
-    }
-    if (validationError === "CHECKSUM") {
-      setFormError("유효하지 않은 사업자등록번호입니다. 번호를 다시 확인해 주세요.");
-      return;
-    }
-    setSubmitting(true);
-    setFormError(null);
+  async function createConnection(number: string, key: string = crypto.randomUUID()) {
+    if (mutating.current) return;
+    mutating.current = true;
+    setBusy(true);
+    setLookup({ state: "looking", digits: number });
     try {
-      setConnection(
-        await createAccountBusinessConnection(accessToken, crypto.randomUUID(), normalized),
-      );
-      setSelectedPrimaryIndustry(null);
-      setPollingPaused(false);
+      const next = await createAccountBusinessConnection(accessToken, key, number);
+      setLookup(lookupResult(next, number));
     } catch (caught) {
-      setFormError(
-        getBusinessConnectionCreationErrorMessage(
-          caught instanceof CompanyOnboardingApiError ? caught.status : undefined,
-        ),
-      );
+      const { status, code } = caught instanceof CompanyOnboardingApiError ? caught : {};
+      if (status === 400) {
+        setLookup({ state: "missing", digits: number });
+      } else if (status === 409 && code !== "ACCOUNT_BUSINESS_CONNECTION_CONFLICT") {
+        const error = code === "COMPANY_ALREADY_VERIFIED"
+          ? "이미 인증된 회사예요. 회사 찾기에서 가입을 신청해 주세요."
+          : code === "ACCOUNT_ALREADY_HAS_COMPANY"
+            ? "이미 회사에 소속된 계정이에요. 마이페이지에서 소속 회사를 확인해 주세요."
+            : "조회 요청이 충돌했어요. 번호를 다시 입력해 주세요.";
+        setLookup({ state: "error", digits: number, error });
+      } else {
+        setLookup({
+          state: "error", digits: number, error: getBusinessConnectionCreationErrorMessage(status),
+          retry: status === 409 ? "current" : { key },
+        });
+      }
     } finally {
-      setSubmitting(false);
+      mutating.current = false;
+      setBusy(false);
     }
   }
 
-  async function retryPolling() {
-    setConnectionError(null);
-    try {
-      setConnection(await getCurrentAccountBusinessConnection(accessToken));
-      setPollingPaused(false);
-    } catch {
-      setConnectionError("회사 정보 진행 상태를 아직 불러오지 못했어요.");
-      setPollingPaused(true);
+  function changeNumber(next: string) {
+    if (mutating.current || connection || next === digits) return;
+    if (next.length !== 10) {
+      setLookup({ state: "input", digits: next });
+    } else if (getBusinessNumberValidationError(next)) {
+      setLookup({ state: "missing", digits: next });
+    } else {
+      void createConnection(next);
     }
   }
 
   async function clearAndReset() {
-    setSubmitting(true);
-    setConnectionError(null);
-    try {
-      await clearCurrentAccountBusinessConnection(accessToken);
-      setConnection(null);
-      setBusinessNumber("");
-      setRegistrationError(null);
-      setRegistrationResult(null);
-      setSelectedPrimaryIndustry(null);
-      setPollingPaused(false);
-    } catch (caught) {
-      if (caught instanceof CompanyOnboardingApiError && caught.status === 404) {
-        setConnection(null);
-        setSelectedPrimaryIndustry(null);
-        setPollingPaused(false);
-      } else {
-        setConnectionError("기존 사업자번호 조회를 정리하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    if (mutating.current) return;
+    if (connection) {
+      mutating.current = true;
+      setBusy(true);
+      try {
+        await clearAccountBusinessConnection(accessToken, connection.connectionId);
+      } catch (caught) {
+        const failure: Lookup = { state: "error", digits, connection, error: "기존 사업자번호 조회를 정리하지 못했어요. 잠시 후 다시 삭제해 주세요." };
+        const { status, code } = caught instanceof CompanyOnboardingApiError ? caught : {};
+        const conflict = status === 409 && code === "ACCOUNT_BUSINESS_CONNECTION_CONFLICT";
+        if (status !== 404 && !conflict) {
+          setLookup(failure);
+          return;
+        }
+        // 충돌했거나 삭제 경로가 없는 경우 현재 연결만 확인한다. 변경된 연결은 자동으로 지우지 않는다.
+        try {
+          const current = await getCurrentAccountBusinessConnection(accessToken);
+          const changed = current.connectionId !== connection.connectionId || normalizeBusinessNumber(current.businessNumber) !== digits;
+          setLookup(changed ? changedConnection(current) : failure);
+          return;
+        } catch (readError) {
+          const absent = readError instanceof CompanyOnboardingApiError && readError.status === 404
+            && readError.code === "ACCOUNT_BUSINESS_CONNECTION_NOT_FOUND";
+          if (!absent) {
+            setLookup({ ...failure, error: "현재 연결 상태를 확인하지 못했어요.", retry: "current" });
+            return;
+          }
+        }
+      } finally {
+        mutating.current = false;
+        setBusy(false);
       }
-    } finally {
-      setSubmitting(false);
     }
+    setLookup(emptyLookup);
+    setSelectedPrimaryIndustry(null);
+    setRegistrationError(null);
+    setManualPerformance(null);
+    registrationAttemptRef.current = null;
   }
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
@@ -223,7 +243,7 @@ export function BusinessNumberRegistrationClient({
       try {
         await refreshAuthentication();
       } catch {
-        // Keep the completed registration and its manual draft for session retry.
+        // 인증을 다시 시도할 수 있도록 등록 결과와 직접 입력한 값을 유지한다.
       }
     } catch (caught) {
       setRegistrationError(registrationErrorMessage(caught));
@@ -239,71 +259,30 @@ export function BusinessNumberRegistrationClient({
   if (view === "RESTORE_ERROR") {
     return (
       <CenteredMessage title="회사 정보 조회 상태를 불러오지 못했어요">
-        <p className="mb-5 type-body-8 text-grayscale-600">{restoreError}</p>
-        <Button onClick={() => void restoreCurrent()} size="lg">다시 확인</Button>
+        <p className="mb-5 type-body-8 text-grayscale-600">진행 중인 회사 정보 조회를 불러오지 못했어요.</p>
+        <Button onClick={() => setRestore("loading")} size="lg">다시 확인</Button>
       </CenteredMessage>
     );
   }
 
-  if (connection) {
+  if (state === "confirm") {
     if (registrationResult) {
       return (
         <CompanyRegistrationComplete companyId={registrationResult.companyId} companyName={connection.companyProfile.companyName} draft={manualPerformance} sessionRefreshing={registering} />
       );
     }
 
-    if (outcome === "POLLING" && pollingPaused) {
-      return (
-        <CenteredMessage title={connectionError ?? "회사 정보 진행 상태를 불러오지 못했어요"}>
-          <div className="flex justify-center gap-3">
-            <Button onClick={() => void retryPolling()} size="lg">상태 다시 확인</Button>
-            <Button onClick={() => void clearAndReset()} size="lg" variant="secondary">다른 번호 입력</Button>
-          </div>
-        </CenteredMessage>
-      );
-    }
-
-    if (polling) {
-      return (
-        <div className="py-12 text-center">
-          <span aria-hidden className="mx-auto mb-6 block size-10 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400" />
-          <h2 className="type-heading-7 text-grayscale-900">회사 정보를 불러오고 있어요</h2>
-          <p className="mt-3 type-body-8 text-grayscale-600">
-            {run?.completedSteps ?? 0}/{run?.totalSteps ?? 3}개 정보 출처 확인 완료
-          </p>
-          <div className="mx-auto mt-6 max-w-md space-y-2 text-left">
-            {run?.steps.map((step) => (
-              <div className="flex justify-between rounded-lg bg-grayscale-50 px-4 py-3 type-body-8" key={step.type}>
-                <span className="text-grayscale-700">{stepLabel(step.type)}</span>
-                <span className="text-grayscale-600">{stepStatusLabel(step.status)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      );
-    }
-
-    if (outcome === "CANCELLED" || outcome === "IDENTITY_MISMATCH") {
-      const message = outcome === "IDENTITY_MISMATCH"
-        ? "조회한 회사 정보가 입력한 사업자번호와 일치하지 않아요."
-        : "회사 정보 조회가 취소됐어요.";
-      return (
-        <CenteredMessage title={message}>
-          <Button onClick={() => void clearAndReset()} size="lg">다른 번호로 다시 조회</Button>
-        </CenteredMessage>
-      );
-    }
-
     return (
       <CompanyRegistrationFlow
+        fromBusinessNumber
         initialResolvedIndustry={connection.primaryIndustry}
         alternativeHref="/auth/company/register/document"
         alternativeLabel="사업자등록증명으로 등록"
-        description={outcome === "PARTIAL"
+        description={resolveBusinessEnrichmentOutcome(connection) === "PARTIAL"
           ? "일부 공개 정보를 확인하지 못했습니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."
           : "사업자번호를 기반으로 불러온 정보입니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."}
         error={registrationError}
-        onRestart={() => void clearAndReset()}
+        onRestart={() => setLookup({ state: "found", digits, connection })}
         onSubmit={(selection) => void registerCompany(selection)}
         primaryIndustrySelection={{ accessToken, selected: selectedPrimaryIndustry, onSelect: setSelectedPrimaryIndustry }}
         profile={connection.companyProfile}
@@ -313,35 +292,25 @@ export function BusinessNumberRegistrationClient({
     );
   }
 
+  const retry = state === "error" ? lookup.retry : undefined;
   return (
-    <form onSubmit={submit}>
-      <div className="flex items-start gap-2">
-        <TextInput
-          aria-label="사업자등록번호"
-          autoComplete="off"
-          className="!w-auto min-w-0 flex-1"
-          clearable={false}
-          inputMode="numeric"
-          maxLength={12}
-          onValueChange={(value) => {
-            const digits = normalizeBusinessNumber(value).slice(0, 10);
-            setBusinessNumber(digits.length > 5 ? `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}` : digits.length > 3 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits);
-            setFormError(null);
-          }}
-          placeholder="사업자등록번호를 10자리를 입력해주세요."
-          status={formError ? "error" : "default"}
-          value={businessNumber}
-        />
-        <Button className="h-12 min-w-[106px] shrink-0" disabled={submitting || !businessNumber} type="submit">
-          {submitting ? "조회 중..." : "조회하기"}
-        </Button>
-      </div>
-      {formError ? <p className="mt-3 type-body-8 text-danger" role="alert">{formError}</p> : null}
-      <div className="mt-4 rounded-2xl bg-grayscale-50 p-6 text-sm font-medium leading-5 text-grayscale-600">
-        <p>예시 사업자등록번호:</p>
-        <p className="mt-2 inline-block rounded-lg border border-grayscale-200 bg-white px-3 py-[5px] text-grayscale-700">123-45-67890</p>
-      </div>
-    </form>
+    <BusinessNumberLookup
+      digits={digits}
+      state={state}
+      profile={state === "found" || state === "missing" ? connection?.companyProfile ?? null : null}
+      error={state === "error" ? lookup.error : null}
+      busy={busy}
+      onChange={changeNumber}
+      onClear={() => void clearAndReset()}
+      onRetry={retry && (() => {
+        if (mutating.current) return;
+        if (retry === "current") setLookup({ state: "looking", digits, connection });
+        else void createConnection(digits, retry.key);
+      })}
+      onNext={() => {
+        if (state === "found" && !mutating.current) setLookup({ state: "confirm", digits, connection });
+      }}
+    />
   );
 }
 
@@ -358,23 +327,6 @@ function registrationErrorMessage(caught: unknown): string {
     return "회사 정보가 아직 등록 가능한 상태가 아니에요. 조회 결과를 다시 확인해 주세요.";
   }
   return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
-}
-
-function stepLabel(type: string): string {
-  const labels: Readonly<Record<string, string>> = {
-    NARA_REGISTERED_INDUSTRIES: "나라장터 등록 업종",
-    G2B_CAPABILITY_REPORT: "조달업체 정보",
-    PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 공사실적",
-  };
-  return labels[type] ?? type;
-}
-
-function stepStatusLabel(status: string): string {
-  if (["SUCCESS", "NO_DATA"].includes(status)) return "확인 완료";
-  if (["IDENTITY_MISMATCH", "PERMANENT_FAILURE"].includes(status)) return "확인 실패";
-  if (status === "CANCELLED") return "취소됨";
-  if (status === "TRANSIENT_FAILURE") return "재시도 대기";
-  return "확인 중";
 }
 
 function CenteredMessage({

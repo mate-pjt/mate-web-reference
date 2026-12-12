@@ -12,8 +12,8 @@ export default function BusinessNumberRegistrationPage() {
     <PendingDocumentRouteGuard>
       <CompanyOnboardingShell
         backHref="/auth/company/register"
-        title={"우리 회사를\n사업자등록번호로 조회 해볼까요?"}
-        >
+        title={"우리 회사를\n사업자등록번호로 조회해 볼까요?"}
+      >
         <BusinessNumberRegistrationAccess />
       </CompanyOnboardingShell>
     </PendingDocumentRouteGuard>

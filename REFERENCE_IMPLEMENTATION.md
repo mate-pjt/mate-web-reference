@@ -172,7 +172,8 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - `GET /api/v1/company-documents/{documentId}`를 1초 간격으로 polling하며 OCR·검증 진행, 재업로드 필요, 일시 실패, 회사 확인 상태를 분기한다.
 - `POST /api/v1/company-documents/{documentId}/versions/{versionId}/ocr-attempts`와 `/verification-attempts`는 Backend가 `canRetry=true`로 반환한 경우에만 노출한다.
 - `GET /api/v1/company-registration-proposals/{proposalId}`로 사용자 확인용 회사명·대표자·사업자번호·개업일·주소·전화·주력업종을 조회한다.
-- `POST /api/v1/account-business-connections`와 `GET /api/v1/account-business-connections/current`로 사업자번호 기반 보강 진행률을 조회한다. 다른 번호로 바꿀 때는 `DELETE /current`로 현재 연결을 먼저 해제한다.
+- 유효한 사업자등록번호 열 자리를 입력하면 `POST /api/v1/account-business-connections`로 조회를 시작한다. `GET /api/v1/account-business-connections/current`로 진행 상태와 결과를 확인한다.
+- 번호를 지울 때는 화면에서 확인한 연결 ID로 `DELETE /api/v1/account-business-connections/{connectionId}`를 요청한다. 다른 탭에서 연결을 바꿔 `409 ACCOUNT_BUSINESS_CONNECTION_CONFLICT`가 반환되면 현재 연결을 다시 조회해 표시한다. 새 연결을 자동으로 해제하지 않는다.
 - `GET /api/v1/company-permission-definitions`의 `categories[].permissions[]`와 `presets[]`를 권한 이름·설명·최소 집합의 단일 원천으로 사용한다.
 - `GET/POST /api/v1/companies/{companyId}/positions`, `PATCH/DELETE /api/v1/companies/{companyId}/positions/{positionId}`로 회사 직급을 관리한다. 이름 변경·삭제에는 화면이 보유한 최신 `expectedVersion`을 전송하고 성공 응답의 새 version을 반영한다.
 - 보호 API는 메모리의 access token을 `Authorization: Bearer`로 전달한다. presigned object PUT에는 Mate cookie나 access token을 보내지 않는다.
