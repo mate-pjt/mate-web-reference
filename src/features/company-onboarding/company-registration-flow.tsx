@@ -64,6 +64,7 @@ export function CompanyRegistrationFlow({
   alternativeHref,
   alternativeLabel,
   onRestart,
+  onRetryPerformance,
   onSubmit,
   primaryIndustrySelection,
   profile,
@@ -85,6 +86,7 @@ export function CompanyRegistrationFlow({
   readonly alternativeHref: string;
   readonly alternativeLabel: string;
   readonly onRestart: () => void;
+  readonly onRetryPerformance?: () => void;
   readonly onSubmit: (selection: CompanyRegistrationSubmission) => void;
   readonly primaryIndustrySelection?: PrimaryIndustrySelection;
   readonly profile: CompanyRegistrationProfileResponse;
@@ -157,6 +159,8 @@ export function CompanyRegistrationFlow({
       <CompanyPublicProfileConfirmation
         browseHref={browseHref}
         description={publicProfileDescription}
+        onRetry={onRetryPerformance}
+        fromBusinessNumber={fromBusinessNumber}
         onEdit={() => setStep("MANUAL_PERFORMANCE")}
         onBack={() => setStep("BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}

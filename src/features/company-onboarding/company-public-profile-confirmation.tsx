@@ -17,6 +17,7 @@ export function CompanyPublicProfileConfirmation({
   onEdit,
   onConfirm,
   onRetry,
+  fromBusinessNumber = false,
   profile,
   draft,
   showCompanyInformation = false,
@@ -28,6 +29,7 @@ export function CompanyPublicProfileConfirmation({
   readonly onBack: () => void;
   readonly onConfirm: () => void;
   readonly onRetry?: () => void;
+  readonly fromBusinessNumber?: boolean;
   readonly profile: CompanyRegistrationProfileResponse;
   readonly draft?: RegistrationManualProfile | null;
   readonly showCompanyInformation?: boolean;
@@ -35,16 +37,16 @@ export function CompanyPublicProfileConfirmation({
 }) {
   const retry = draft ? undefined : onRetry;
   const title = draft ? <>직접 입력하신<br />실적 정보를 확인해 주세요!</>
-    : retry ? <>실적 정보를 불러오지 못했어요.<br />다시 올리거나 직접 입력해 주세요!</>
+    : retry ? <>실적 정보를 불러오지 못했어요.<br />{fromBusinessNumber ? "다시 조회하거나" : "다시 올리거나"} 직접 입력해 주세요!</>
     : <>{profile.companyName || "우리 회사"}의<br />실적이 맞나요?</>;
-  const amount = draft ? draft.amountKrw : profile.capability.amountKrw;
-  const year = draft ? draft.assessmentYear : profile.capability.assessmentYear;
+  const assessment = draft?.amountKrw ? draft : profile.capability;
+  const { amountKrw: amount, assessmentYear: year } = assessment;
   return (
     <div data-registration-performance={draft ? "summary" : "profile"}>
       <CompanyRegistrationStep onBack={onBack} title={title} actions={
         <div className={onEdit ? "grid grid-cols-2 gap-2 [[data-company-entry=my]_&]:gap-2.5 [[data-company-entry=my]_&]:w-[calc(100%+2px)]" : "grid"}>
           {onEdit && <Button className="h-16" onClick={onEdit} size="lg" variant="gray">직접 입력하기</Button>}
-          <Button className="h-16" onClick={retry ?? onConfirm} size="lg">{retry ? "다시 올리기" : "다음"}</Button>
+          <Button className="h-16" onClick={retry ?? onConfirm} size="lg">{retry ? fromBusinessNumber ? "다시 조회하기" : "다시 올리기" : "다음"}</Button>
         </div>
       }>
         {showCompanyInformation && (
@@ -55,7 +57,7 @@ export function CompanyPublicProfileConfirmation({
         )}
         <div className="grid grid-cols-2 gap-[10px] [:is([data-company-entry=signup],[data-company-entry=documents])_&]:-translate-x-px [[data-company-entry=my]_&]:gap-4" title={description}>
           <ProfileFact icon="/icon/24dp/crane.svg" label={year ? `${String(year).slice(-2)}년 시공능력평가액` : "시공능력평가액"}
-            source={draft ? "USER_INPUT" : profile.capability.source} snapshot={draft ? null : profile.capability.sourceSnapshotDate}
+            source={draft?.amountKrw ? "USER_INPUT" : profile.capability.source} snapshot={draft?.amountKrw ? null : profile.capability.sourceSnapshotDate}
             amount value={amount === null || amount === "" ? "-" : moneyLabel(amount)} />
           <ProfileFact icon="/icon/figma/license.png" label={detailedLabels ? "대표면허 여부" : "대표면허"} source={draft ? "USER_INPUT" : profile.capability.source}
             value={statusLabel(draft ? factStatus(draft.representativeLicense) : profile.capability.representativeLicenseStatus, true)} />

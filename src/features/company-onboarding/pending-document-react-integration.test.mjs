@@ -444,6 +444,40 @@ test("연결 생성 실패 후 같은 키로 재시도하고 다른 회사 응�
   assert.equal(document.querySelector("input").value, "");
 });
 
+function performanceConnection(type, status) {
+  const step = { ...connection.enrichmentRun.steps[0], type, status };
+  return {
+    ...connection,
+    companyProfile: { ...connection.companyProfile, capability: { ...connection.companyProfile.capability, amountKrw: null } },
+    enrichmentRun: { ...connection.enrichmentRun, steps: [step] },
+  };
+}
+
+for (const type of ["G2B_CAPABILITY_REPORT", "PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE"]) {
+  test(type + " 조회 실패일 때 같은 사업자번호로 재조회하고 새 결과를 보여 준다", async t => {
+    const { calls } = await renderBusiness(t, performanceConnection(type, "PERMANENT_FAILURE"), null, connection);
+    await click("다음");
+    await click("다음");
+    assert.match(document.body.textContent, /실적 정보를 불러오지 못했어요/);
+    await click("다시 조회하기");
+    assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE", "POST"]);
+    assert.equal(JSON.parse(calls[2].body).businessNumber, connection.businessNumber);
+    await click("다음");
+    await click("다음");
+    assert.match(document.body.textContent, /34.7억 원/);
+  });
+}
+
+test("실적 조회는 성공했지만 자료가 없으면 재조회 없이 다음으로 이동한다", async t => {
+  const { calls } = await renderBusiness(t, performanceConnection("G2B_CAPABILITY_REPORT", "NO_DATA"));
+  await click("다음");
+  await click("다음");
+  assert.doesNotMatch(document.body.textContent, /실적 정보를 불러오지 못했어요/);
+  await click("다음");
+  assert.match(document.body.textContent, /네, 대표자예요/);
+  assert.equal(calls.length, 1);
+});
+
 test("나라장터 조회 자체가 실패하면 미등록으로 단정하지 않고 명시적으로 지운다", async (t) => {
   const step = { ...connection.enrichmentRun.steps[0], type: "NARA_REGISTERED_INDUSTRIES", status: "PERMANENT_FAILURE" };
   const failed = {

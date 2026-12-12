@@ -213,12 +213,13 @@ export function BusinessNumberRegistrationClient({
     }
   }
 
-  async function clearAndReset() {
+  async function clearAndReset(retryLookup = false) {
     if (mutating.current) return;
     if (connection) {
       mutating.current = true;
       setBusy(true);
       try {
+        if (retryLookup) setLookup({ state: "looking", digits, connection });
         await clearAccountBusinessConnection(accessToken, connection.connectionId);
       } catch (caught) {
         const failure: Lookup = { state: "error", digits, connection, error: "기존 사업자번호 조회를 정리하지 못했어요. 잠시 후 다시 삭제해 주세요." };
@@ -247,7 +248,8 @@ export function BusinessNumberRegistrationClient({
         setBusy(false);
       }
     }
-    setLookup(emptyLookup);
+    if (retryLookup) void createConnection(digits);
+    else setLookup(emptyLookup);
     setSelectedPrimaryIndustry(null);
     setRegistrationError(null);
     setManualPerformance(null);
@@ -343,6 +345,10 @@ export function BusinessNumberRegistrationClient({
       );
     }
 
+    const performanceFailed = connection.companyProfile.capability.amountKrw === null &&
+      connection.enrichmentRun.steps.some(({ type, status }) =>
+        (type === "G2B_CAPABILITY_REPORT" || type === "PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE") &&
+        status === "PERMANENT_FAILURE");
     return (
       <CompanyRegistrationFlow
         fromBusinessNumber
@@ -354,6 +360,7 @@ export function BusinessNumberRegistrationClient({
           : "사업자번호를 기반으로 불러온 정보입니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."}
         error={registrationError}
         onRestart={() => setLookup({ state: "found", digits, connection })}
+        onRetryPerformance={performanceFailed ? () => void clearAndReset(true) : undefined}
         onSubmit={(selection) => void registerCompany(selection)}
         primaryIndustrySelection={{ accessToken, selected: selectedPrimaryIndustry, onSelect: setSelectedPrimaryIndustry }}
         profile={connection.companyProfile}

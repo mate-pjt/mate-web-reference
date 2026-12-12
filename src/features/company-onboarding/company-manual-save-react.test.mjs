@@ -151,6 +151,20 @@ test("report values initialize the manual draft without losing 20-digit precisio
   } finally { await act(async () => root.unmount()); }
 });
 
+test("조회된 기업 유형이 모두 NO인 경우만 처음부터 해당 없음으로 진행할 수 있다", async () => {
+  const root = createRoot(document.getElementById("root"));
+  try {
+    for (const status of ["NO", "UNKNOWN"]) {
+      const certifications = { WOMEN_OWNED: { status: "NO" }, DISABLED_OWNED: { status: "NO" }, SOCIAL_ENTERPRISE: { status } };
+      await act(async () => root.render(React.createElement(Entry, {
+        key: status, profile: { ...emptyProfile, certifications }, initial: null, initialStep: "certifications", onBack() {}, onConfirm() {},
+      })));
+      assert.equal(button("해당 없어요").getAttribute("aria-pressed"), String(status === "NO"));
+      assert.equal(next().disabled, status !== "NO");
+    }
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("직접 입력 요약은 면허와 인증을 표시하고 금액 모름을 0원으로 오인하지 않는다", async () => {
   const root = createRoot(document.getElementById("root"));
   const draft = {
@@ -159,13 +173,19 @@ test("직접 입력 요약은 면허와 인증을 표시하고 금액 모름을 
   };
   let edited = false;
   let confirmed = false;
-  const show = value => act(async () => root.render(React.createElement(Summary, {
-    profile: emptyProfile, draft: value, onBack() {}, onEdit() { edited = true; }, onConfirm() { confirmed = true; },
+  const show = (value, profile = emptyProfile) => act(async () => root.render(React.createElement(Summary, {
+    profile, draft: value, onBack() {}, onEdit() { edited = true; }, onConfirm() { confirmed = true; },
   })));
   const values = () => [...document.querySelectorAll("dl > dd:first-of-type")].map(element => element.textContent);
   try {
     await show(draft);
     assert.deepEqual(values(), ["-", "보유", "해당", "해당 없음", "-"]);
+    await show(draft, {
+      ...emptyProfile, capability: { ...emptyProfile.capability, amountKrw: 3470000000, assessmentYear: 2024, source: "G2B_REPORT", sourceSnapshotDate: "2024-07-31" },
+    });
+    assert.deepEqual(values().slice(0, 2), ["34.7억 원", "보유"]);
+    assert.equal(document.querySelector("dl dt").textContent, "24년 시공능력평가액");
+    assert.equal(document.querySelector("dl").title, "조달청 공개자료 · 2024-07-31");
     await click(button("직접 입력하기"));
     assert.equal(edited, true);
     assert.equal(confirmed, false);

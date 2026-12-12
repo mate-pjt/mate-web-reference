@@ -110,7 +110,7 @@ export function ManualPerformanceEntry({ profile, initial, initialStep = "amount
     certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, fact.status === "UNKNOWN" ? null : fact.status === "YES"])),
   });
   const [deferred, setDeferred] = useState(initial?.amountKrw === "");
-  const [none, setNone] = useState(() => !!initial && companyTypes.every(([type]) => initial.certifications[type] === false));
+  const [none, setNone] = useState(() => companyTypes.every(([type]) => draft.certifications[type] === false));
   const hasSelection = none || companyTypes.some(([type]) => draft.certifications[type]);
   const disabled = step === "amount" ? !deferred && (!draft.amountKrw || !!amountError(draft.amountKrw))
     : step === "license" ? draft.representativeLicense === null : !hasSelection;
