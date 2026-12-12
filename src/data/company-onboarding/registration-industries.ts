@@ -36,7 +36,10 @@ export function industryTarget(industry?: RegistrationIndustry): RegistrationMan
 /** 주력이 바뀌어도 수기로 작성한 시평액은 입력 당시 업종에 남는다. 업종을 제외하면 해당 실적만 비운다. */
 export function retainIndustryPerformance(draft: RegistrationManualProfile | null, industries: RegistrationIndustries) {
   if (!draft) return null;
-  if (draft.amountKrw === "") return { ...draft, primaryIndustryCode: null, resolvedIndustry: null };
-  if (!draft.primaryIndustryCode || industries.items.some(item => item.code === draft.primaryIndustryCode)) return draft;
+  // 금액을 지운 뒤 새 업종에 입력할 때 이전 업종의 평가연도와 대표면허가 따라가지 않게 한다.
+  const keepTarget = draft.amountKrw === ""
+    ? draft.primaryIndustryCode === industries.primaryIndustryCode
+    : !draft.primaryIndustryCode || industries.items.some(item => item.code === draft.primaryIndustryCode);
+  if (keepTarget) return draft;
   return { ...draft, amountKrw: "", assessmentYear: null, representativeLicense: null, primaryIndustryCode: null, resolvedIndustry: null };
 }

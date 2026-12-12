@@ -56,9 +56,11 @@ const virtualModules = {
 before(async () => {
   dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
     url: "http://localhost/auth/company/register/business-number",
+    pretendToBeVisual: true,
   });
   Object.defineProperties(globalThis, {
     window: { configurable: true, value: dom.window },
+    requestAnimationFrame: { configurable: true, value: dom.window.requestAnimationFrame },
     document: { configurable: true, value: dom.window.document },
     HTMLElement: { configurable: true, value: dom.window.HTMLElement },
     Event: { configurable: true, value: dom.window.Event },
@@ -861,34 +863,45 @@ test("인증만 편집한 후 주력을 바꾸면 처음 입력한 시평액을 
   assert.equal(posted.manualProfile.constructionCapability.amountKrw, "170000000");
 });
 
-test("조회된 시평액의 업종을 제외하면 편집과 등록 뒤 저장은 남은 주력 업종을 사용한다", async t => {
-  const companyProfile = {
-    ...connection.companyProfile, primaryIndustry: metal, registeredIndustries: [metal, interior],
-    capability: { ...connection.companyProfile.capability, amountKrw: "340000000", assessmentYear: 2025, representativeLicenseStatus: "YES" },
-  };
-  const registration = Promise.withResolvers();
-  const { calls } = await renderBusiness(t, { ...connection, primaryIndustry: metal, companyProfile },
-    registration.promise, { industries: [{ industryCode: metal.code, assessments: [{ assessmentId: 1 }] }] }, {}, { items: [] });
-  await click("다음");
-  await click("다음");
-  await click("금속창호공사업 삭제");
-  await click("다음");
-  await click("직접 수정하기");
-  assert.equal(document.querySelector("input").value, "");
-  await enterNumber("170000000");
-  await click("다음");
-  await finishRegistration();
-  globalThis.__MATE_TEST_AUTH__.authentication.companyContext = { companyId: 77 };
-  await act(async () => registration.resolve({ companyId: 77 }));
-  await flushEffects();
-  const write = calls.find(call => call.path.endsWith("/construction-capability-assessments") && call.method === "POST");
-  assert.ok(write, JSON.stringify(calls.map(c => [c.method, c.path])));
-  assert.deepEqual(JSON.parse(write.body), {
-    industryId: interior.industryId, assessmentSubjectName: interior.name, amountKrw: "170000000",
-    assessmentYear: null, representativeLicense: null,
+for (const clearAmount of [false, true]) {
+  test(clearAmount ? "조회한 금액을 지우고 업종을 제외한 뒤 입력한 새 금액에 이전 연도와 대표면허를 저장하지 않는다" : "조회된 시평액의 업종을 제외하면 편집과 등록 뒤 저장은 남은 주력 업종을 사용한다", async t => {
+    const companyProfile = {
+      ...connection.companyProfile, primaryIndustry: metal, registeredIndustries: [metal, interior],
+      capability: { ...connection.companyProfile.capability, amountKrw: "340000000", assessmentYear: 2025, representativeLicenseStatus: "YES" },
+    };
+    const registration = Promise.withResolvers();
+    const { calls } = await renderBusiness(t, { ...connection, primaryIndustry: metal, companyProfile },
+      registration.promise, { industries: [{ industryCode: metal.code, assessments: [{ assessmentId: 1 }] }] }, {}, { items: [] });
+    await click("다음");
+    await click("다음");
+    if (clearAmount) {
+      await click("다음");
+      await click("직접 수정하기");
+      await enterNumber("");
+      assert.equal(document.querySelector("input").value, "");
+      await click("다음");
+      await click("뒤로가기");
+      await click("뒤로가기");
+    }
+    await click("금속창호공사업 삭제");
+    await click("다음");
+    await click("직접 수정하기");
+    assert.equal(document.querySelector("input").value, "");
+    await enterNumber("170000000");
+    await click("다음");
+    await finishRegistration();
+    globalThis.__MATE_TEST_AUTH__.authentication.companyContext = { companyId: 77 };
+    await act(async () => registration.resolve({ companyId: 77 }));
+    await flushEffects();
+    const write = calls.find(call => call.path.endsWith("/construction-capability-assessments") && call.method === "POST");
+    assert.ok(write, JSON.stringify(calls.map(c => [c.method, c.path])));
+    assert.deepEqual(JSON.parse(write.body), {
+      industryId: interior.industryId, assessmentSubjectName: interior.name, amountKrw: "170000000",
+      assessmentYear: null, representativeLicense: null,
+    });
+    assert.equal(calls.some(call => call.method === "PUT"), false);
   });
-  assert.equal(calls.some(call => call.method === "PUT"), false);
-});
+}
 
 test("서류에 주력 코드만 있으면 일치하는 식별자를 찾은 뒤에만 다음 단계와 시평액 전송을 허용한다", async t => {
   const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
