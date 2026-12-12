@@ -31,11 +31,12 @@ const groups: [OnboardingStep, string[]][] = [
 export const onboardingFrameIds = groups.flatMap(([, ids]) => ids);
 export function onboardingState(id: string) {
   const name = findFigmaFrame(id)?.name ?? "";
-  // 시안에서 가입 13.3과 마이페이지 3.2는 번호 조회로 등록하는 흐름이다.
-  const registrationMethod: "number" | "upload" = name.startsWith("13.3.") || name.startsWith("3.2.") ? "number" : "upload";
+  const step = groups.find(([, ids]) => ids.includes(id))?.[0] ?? "start";
+  // 번호 입력으로 시작하는 조회 불가 시안은 이름이 14.3으로 시작한다.
+  const registrationMethod: "number" | "upload" = step === "number" || name.startsWith("13.3.") || name.startsWith("3.2.") ? "number" : "upload";
   return {
     registrationMethod,
-    step: groups.find(([, ids]) => ids.includes(id))?.[0] ?? "start",
+    step,
     signup: findFigmaFrame(id)?.category === "13",
     selectedChoice: id === "3140:120942" ? 2 : id === "3140:121614" ? 1 : ["3140:122322", "3140:122589", "3162:51335"].includes(id) ? 0 : id === "3140:123776" ? 1 : -1,
     attached: ["3162:51414", "3140:122773"].includes(id),

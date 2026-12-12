@@ -471,6 +471,19 @@ for (const [frameId, steps] of [
   });
 }
 
+test("조회 불가 시안에서 다시 조회하고 뒤로가면 입력했던 사업자등록번호를 유지한다", async t => {
+  const render = await mountOnboardingPreview(t);
+  await render("3141:53001");
+  const input = () => document.querySelector('input[aria-label="사업자등록번호"]');
+  const previous = input().value;
+  assert.equal(previous.replace(/\D/g, "").length, 10);
+  await click("조회하기");
+  assert.match(document.body.textContent, /회사가 맞나요/);
+  await click("뒤로가기");
+  assert.equal(input()?.value, previous);
+  assert.equal(document.querySelector('input[type="file"]'), null);
+});
+
 test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아가고 번호 등록의 수기 요약을 표시한다", async t => {
   const render = await mountOnboardingPreview(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
