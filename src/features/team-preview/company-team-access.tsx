@@ -141,7 +141,8 @@ function CompanyTeamAccessInner({
 
 function MyCompanyRequestRedirect({ accessToken, children }: { accessToken: string; children: React.ReactNode }) {
   const router = useRouter();
-  const [state, setState] = useState<"loading" | "empty" | "error">("loading");
+  const { refreshAuthentication } = useAuthSession();
+  const [state, setState] = useState<"loading" | "refreshing" | "empty" | "error">("loading");
   useEffect(() => {
     if (state !== "loading") return;
     let active = true;
@@ -149,6 +150,8 @@ function MyCompanyRequestRedirect({ accessToken, children }: { accessToken: stri
       if (!active) return;
       if (request.status === "PENDING" || request.status === "REJECTED") {
         router.replace("/auth/company/find?entry=my");
+      } else if (request.status === "APPROVED") {
+        setState("refreshing");
       } else {
         setState("empty");
       }
@@ -158,7 +161,19 @@ function MyCompanyRequestRedirect({ accessToken, children }: { accessToken: stri
     return () => { active = false; };
   }, [accessToken, router, state]);
 
-  if (state === "loading") return <CenteredState label="진행 중인 소속 신청을 확인하고 있어요." loading />;
+  // 소속이 생기면 상위 화면이 교체된다. 과거 승인만 남았다면 토큰이 바뀌어도 재조회하지 않는다.
+  useEffect(() => {
+    if (state !== "refreshing") return;
+    let active = true;
+    void refreshAuthentication().then(() => {
+      if (active) setState("empty");
+    }).catch(() => {
+      if (active) setState("error");
+    });
+    return () => { active = false; };
+  }, [refreshAuthentication, state]);
+
+  if (state === "loading" || state === "refreshing") return <CenteredState label="진행 중인 소속 신청을 확인하고 있어요." loading />;
   if (state === "error") return <CenteredState label="소속 신청 상태를 불러오지 못했어요.">
     <button type="button" className="text-primary-400" onClick={() => setState("loading")}>다시 확인</button>
   </CenteredState>;

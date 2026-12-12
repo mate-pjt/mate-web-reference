@@ -35,7 +35,7 @@ type Screen =
   | { step: "error" }
   | { step: "search"; selection: Draft | null }
   | { step: "apply"; context: CompanyMembershipApplicationContextResponse; draft: Draft }
-  | { step: "status"; request: CompanyMembershipRequestResponse; account: Pick<CompanyMembershipApplicationContextResponse, "accountName" | "googleVerifiedEmail"> | null };
+  | { step: "status"; accessToken: string; request: CompanyMembershipRequestResponse; account: Pick<CompanyMembershipApplicationContextResponse, "accountName" | "googleVerifiedEmail"> | null };
 
 type Search =
   | { state: "idle" }
@@ -67,21 +67,24 @@ export function CompanyMembershipApplicationClient({
   const actionRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const restoring = screen.step === "loading" ||
+    (screen.step === "status" && screen.request.status === "PENDING" && screen.accessToken !== accessToken && !busy);
 
   useEffect(() => {
-    if (screen.step !== "loading") return;
+    if (!restoring) return;
     let active = true;
     async function restore() {
       try {
         const request = await getMyCompanyMembershipRequest(accessToken);
         if (!active) return;
+        setError(null);
         if (request.status === "CANCELED") {
           setScreen({ step: "search", selection: null });
           return;
         }
         // 재진입할 때 본인 신청 응답에 없는 신청자 이름과 이메일을 보충한다.
         const account = await getCompanyMembershipApplicationContext(accessToken, request.company.companyId).catch(() => null);
-        if (active) setScreen({ step: "status", request, account });
+        if (active) setScreen({ step: "status", accessToken, request, account });
       } catch (caught) {
         if (!active) return;
         setScreen(caught instanceof CompanyMembershipApiError && caught.status === 404
@@ -91,7 +94,7 @@ export function CompanyMembershipApplicationClient({
     }
     void restore();
     return () => { active = false; };
-  }, [accessToken, screen.step]);
+  }, [accessToken, restoring]);
 
   const runSearch = useCallback(async (query: string, page: number) => {
     const sequence = ++searchSequenceRef.current;
@@ -114,9 +117,8 @@ export function CompanyMembershipApplicationClient({
     return () => clearTimeout(timer);
   }, [search, runSearch]);
 
-  function editQuery(next: string) {
+  function editQuery(value: string) {
     ++searchSequenceRef.current;
-    const value = companySearchEdit(queryInput, next);
     const normalized = normalizeCompanySearchQuery(value);
     setQueryInput(value);
     setScreen({ step: "search", selection: null });
@@ -157,7 +159,7 @@ export function CompanyMembershipApplicationClient({
     if (screen.step !== "apply") return;
     void perform(async () => {
       const request = await createCompanyMembershipRequest(accessToken, command);
-      setScreen({ step: "status", request, account: screen.context });
+      setScreen({ step: "status", accessToken, request, account: screen.context });
       if (my) showToast("관리자에게 소속 신청을 보냈어요!", { duration: 5000 });
     }, "소속을 신청하지 못했어요.");
   }
@@ -172,7 +174,7 @@ export function CompanyMembershipApplicationClient({
     }, "소속 신청을 취소하지 못했어요.");
   }
 
-  if (screen.step === "loading") {
+  if (restoring) {
     return <CenteredState label="진행 중인 소속 신청을 확인하고 있어요." loading />;
   }
   if (screen.step === "error") {
@@ -210,10 +212,17 @@ export function CompanyMembershipApplicationClient({
           <form onSubmit={submitSearch}>
             <TextInput aria-label="회사명 또는 사업자등록번호" autoComplete="off"
               className="flex! w-full! [&>div]:px-[11px] [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] [&_input]:text-grayscale-700"
-              onValueChange={editQuery} placeholder={my ? "회사 이름 또는 사업자번호 10자리를 입력해 주세요." : "회사 이름 또는 사업자번호 10자리를 입력해주세요."} value={companySearchDisplay(queryInput)} />
+              onPaste={event => {
+                const { value, selectionStart, selectionEnd } = event.currentTarget;
+                if (value === queryInput || selectionStart !== 0 || selectionEnd !== value.length) return;
+                event.preventDefault();
+                editQuery(event.clipboardData.getData("text/plain").replace(/[\r\n]/g, ""));
+              }}
+              onValueChange={next => editQuery(companySearchEdit(queryInput, next))}
+              placeholder={my ? "회사 이름 또는 사업자번호 10자리를 입력해 주세요." : "회사 이름 또는 사업자번호 10자리를 입력해주세요."} value={companySearchDisplay(queryInput)} />
             <p className="mt-2 min-h-5 pl-2 text-sm font-semibold leading-5 text-grayscale-600" aria-live="polite">
               {empty || (loading && !my) ? null : !input ? "띄어쓰기 없이 붙여 써도 비슷한 회사를 찾아 드려요."
-                : search.state === "idle" ? /^[\d-]+$/.test(input)
+                : search.state === "idle" ? /^[\d\s-]+$/.test(input)
                   ? <><span className="text-primary-400">{input.replace(/\D/g, "").length}/10</span> 자리를 입력했어요.</>
                   : "두 글자 이상 입력해 주세요."
                 : search.state !== "failed" && "아래 목록에서 내 회사를 선택해 주세요."}

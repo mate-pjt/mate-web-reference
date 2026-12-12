@@ -229,11 +229,14 @@ test("가입 시 회사 선택 후에만 신청 정보를 조회하고 최종 �
   }
 });
 
-test("마이페이지는 대기 중인 신청 정보를 복구하고 검색과 입찰공고 이동을 숨긴다", async () => {
+for (const result of ["REJECTED", "APPROVED", "CANCELED"]) test(`마이페이지에서 대기 중 인증이 갱신되면 최신 신청 상태를 표시한다 (${result})`, async () => {
   resetDom();
   dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => success(pendingRequest());
+  let status = "PENDING";
+  globalThis.fetch = async url => url.endsWith("/me")
+    ? success({ ...pendingRequest(), status })
+    : success({ accountName: "신청자", googleVerifiedEmail: "test@example.com", company: COMPANY, positions: [], availability: "PENDING_REQUEST_EXISTS" });
   const root = createRoot(document.getElementById("root"));
   try {
     act(() => flushSync(() => root.render(
@@ -243,6 +246,12 @@ test("마이페이지는 대기 중인 신청 정보를 복구하고 검색과 �
     assert.match(document.body.textContent, /검토 중/);
     assert.equal(document.querySelector('a[href="/bids"]'), null);
     assert.equal(document.querySelector("input[aria-label='회사명 또는 사업자등록번호']"), null);
+    assert.ok(button("소속 신청 취소하기"));
+    status = result;
+    await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "renewed" })));
+    assert.doesNotMatch(document.body.textContent, /소속 신청 취소하기/);
+    if (result === "CANCELED") assert.ok(document.querySelector("input"));
+    else assert.match(document.body.textContent, result === "REJECTED" ? /거절했어요/ : /승인됐어요/);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
@@ -354,11 +363,14 @@ test("직접 입력한 직급을 뒤로 가기 후 복구하고 기존 직급으
     await click(button("직접 입력"));
     assert.equal(button("다음").disabled, true);
     await setInput(document.querySelector("input[aria-label='새 직급 이름']"), "개발팀장");
+    await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "renewed" })));
+    assert.equal(document.querySelector("input[aria-label='새 직급 이름']").value, "개발팀장");
     await click(button("다음"));
     assert.equal(document.querySelector("textarea").maxLength, 150);
     await click(button("뒤로가기"));
     await click(button("뒤로가기"));
     await click(button("뒤로가기"));
+    await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "renewed-again" })));
     assert.equal(document.querySelector("input").value, "파인엠");
     assert.equal(companyButton().getAttribute("aria-pressed"), "true");
     await click(button("다음"));
@@ -470,9 +482,10 @@ for (const allowed of [true, false]) test(`My-page cancellation ${allowed ? "ret
   resetDom(); dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
   globalThis.__membershipCancelNavigation = []; globalThis.__membershipCancelToasts = [];
   const originalFetch = globalThis.fetch, calls = [];
+  let finishDeletion;
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: new URL(url), init });
-    if (init.method === "DELETE") return allowed ? success({ ...pendingRequest(), status: "CANCELED", version: 5 }) : failure(409, "CR004");
+    if (init.method === "DELETE") return allowed ? new Promise(resolve => { finishDeletion = resolve; }) : failure(409, "CR004");
     if (String(url).includes("membership-application-context")) return success({ accountName: "박상훈", googleVerifiedEmail: "shoon@example.com", company: COMPANY, positions: [], availability: "PENDING_REQUEST_EXISTS" });
     return success(pendingRequest());
   };
@@ -480,6 +493,13 @@ for (const allowed of [true, false]) test(`My-page cancellation ${allowed ? "ret
   try {
     act(() => flushSync(() => root.render(React.createElement(ApplicationClient, { accessToken: "mate-token" }))));
     await flushEffects(); await click(button("소속 신청 취소하기"));
+    if (allowed) {
+      await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "renewed" })));
+      await act(async () => finishDeletion(success({ ...pendingRequest(), status: "CANCELED", version: 5 })));
+      await act(async () => root.render(React.createElement(ApplicationClient, { accessToken: "renewed-again" })));
+      assert.equal(calls.filter(call => call.url.pathname.endsWith("/me")).length, 1);
+      assert.ok(document.querySelector("input"));
+    }
     const deletions = calls.filter(call => call.init.method === "DELETE");
     assert.equal(deletions.length, 1); assert.equal(deletions[0].url.searchParams.get("expectedVersion"), "4");
     assert.deepEqual(globalThis.__membershipCancelNavigation, allowed ? ["/my"] : []);
@@ -526,6 +546,8 @@ test("잘못된 입력은 조회하지 않고 자동 검색이 끝나기 전에 
     await setInput(input, "파");
     await submitSearch();
     assert.match(document.body.textContent, /두 글자 이상/);
+    await setInput(input, "305 81");
+    assert.match(document.body.textContent, /5\/10/);
     await setInput(input, "30581");
     await submitSearch();
     assert.match(document.body.textContent, /5\/10/);
@@ -639,11 +661,58 @@ test("숫자로 시작하는 회사명은 자동으로 표시한 구분자만 �
       await submitSearch();
       assert.match(document.body.textContent, /검색한 회사를 찾지 못했어요/);
     }
-    assert.deepEqual(queries, ["2026건설", "202-6건설", "2026-건설"]);
+    await setInput(input, "2026");
+    assert.equal(input.value, "202-6");
+    input.select();
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    const pasted = "202-6건설";
+    Object.defineProperty(paste, "clipboardData", { value: { getData: () => pasted } });
+    await act(async () => {
+      if (input.dispatchEvent(paste)) await setInput(input, pasted);
+    });
+    assert.equal(input.value, pasted);
+    await submitSearch();
+    assert.deepEqual(queries, ["2026건설", "202-6건설", "2026-건설", "202-6건설"]);
   } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
 });
 
-for (const result of ["PENDING", "REJECTED", "CANCELED", "APPROVED", 404, 500]) test(`소속 없는 회원이 마이페이지로 돌아오면 신청 상태에 맞게 이동한다 (${result})`, async () => {
+for (const joined of [true, false]) test(`마이페이지에서 승인 이력이 있으면 세션을 한 번 갱신해 ${joined ? "가입한 회사" : "미소속 안내"}를 표시한다`, async () => {
+  resetDom();
+  dom.reconfigure({ url: "http://localhost/my" });
+  const auth = globalThis.__MATE_TEST_AUTH__;
+  const originalFetch = globalThis.fetch;
+  const root = createRoot(document.getElementById("root"));
+  const render = () => root.render(React.createElement(CompanyTeamAccess, { returnTo: "/my" }, "가입한 회사"));
+  let refreshes = 0;
+  globalThis.__MATE_TEST_AUTH__ = {
+    ...auth,
+    async refreshAuthentication() {
+      assert.equal(++refreshes, 1);
+      await Promise.resolve();
+      const authentication = { ...auth.authentication, accessToken: "renewed", companyContext: joined ? { companyId: 77 } : null };
+      globalThis.__MATE_TEST_AUTH__.authentication = authentication;
+      flushSync(render);
+      return authentication;
+    },
+  };
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(new URL(url).pathname);
+    return url.endsWith("/memberships/me") ? success({ permissionCodes: [] }) : success({ ...pendingRequest(), status: "APPROVED" });
+  };
+  try {
+    await act(async () => render());
+    assert.equal(refreshes, 1);
+    assert.match(document.body.textContent, joined ? /가입한 회사/ : /우리 회사 찾기/);
+    assert.deepEqual(calls, ["/api/v1/company-membership-requests/me", ...(joined ? ["/api/v1/companies/77/memberships/me"] : [])]);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.__MATE_TEST_AUTH__ = auth;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+for (const result of ["PENDING", "REJECTED", "CANCELED", 404, 500]) test(`소속 없는 회원이 마이페이지로 돌아오면 신청 상태에 맞게 이동한다 (${result})`, async () => {
   resetDom();
   dom.reconfigure({ url: "http://localhost/my" });
   globalThis.__membershipCancelNavigation = [];
