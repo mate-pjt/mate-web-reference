@@ -1,0 +1,54 @@
+[data-registration-options] {
+  --grayscale-900: #343a40;
+}
+
+[data-company-entry="signup"]:has([data-registration-options]) > header span,
+header:has(+ * [data-registration-options]) a:has(img[alt="Mate"]) span {
+  color: #343a40;
+}
+
+[data-company-entry="signup"] [data-registration-options] [data-registration-scroll] {
+  min-height: 434px;
+}
+
+[data-company-entry="signup"] [data-registration-options] [data-onboarding-step-title] {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+[data-company-entry="signup"] [data-registration-options] [data-registration-actions] {
+  margin-top: 48px;
+}
+
+[data-company-entry="signup"]:not([data-figma-screen="4000:68009"]) [data-preference-hint] {
+  margin-right: -2px;
+}
+
+[data-figma-screen="4000:68009"] [data-preference-hint] {
+  translate: 0 -0.5px;
+}
+
+[data-company-entry="signup"] section:has([data-registration-options]) {
+  box-shadow: inset 0 0 0 1px #e9ecef, 0 0 40px #3182f60a;
+}
+
+@media (min-height: 800px) {
+  [data-company-entry="signup"] section:has([data-registration-options]) {
+    translate: 0 -27.5px;
+  }
+
+  :is([data-figma-screen="4000:68009"], [data-figma-screen="4026:68993"]) section:has([data-registration-options]) {
+    translate: 0 -28px;
+  }
+}
+
+[data-company-entry="signup"] [data-registration-options]:not([data-registration-options="amount"]) [data-registration-scroll] > div {
+  position: relative;
+  top: -0.5px;
+}
+
+@media (min-width: 768px) {
+  [data-company-entry="my"] [data-registration-options="team"] [data-registration-scroll] {
+    translate: 16px 0;
+  }
+}

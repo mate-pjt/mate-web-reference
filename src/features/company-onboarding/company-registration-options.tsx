@@ -1,19 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import Image from "@/components/ui/figma-image";
 import { Button } from "@/components/ui/button";
-import { CompanyRegistrationStep } from "./company-registration-step";
 import { TextInput } from "@/components/ui/input";
-import type {
-  CompanyRegistrationSelection,
-  PreferredBidNoticeAmountRange,
-} from "@/data/company-onboarding/api-types";
-import {
-  buildCompanyRegistrationSelection,
-  preferredBidNoticeAmountOptions,
-} from "@/data/company-onboarding/company-registration-selection";
+import type { CompanyRegistrationSelection, PreferredBidNoticeAmountRange } from "@/data/company-onboarding/api-types";
+import { buildCompanyRegistrationSelection, positionNameError, preferredBidNoticeAmountOptions } from "@/data/company-onboarding/company-registration-selection";
+import { CompanyRegistrationStep } from "./company-registration-step";
+import "./company-registration-options.css";
 
 export type CompanyRegistrationOptionsDraft = {
   readonly representative: boolean | null;
@@ -21,13 +16,12 @@ export type CompanyRegistrationOptionsDraft = {
   readonly preferredRange: PreferredBidNoticeAmountRange | null;
 };
 
+const positions = ["사원", "대리", "과장", "차장", "부장", "이사", "실장"];
+const positionClass = "min-h-12 rounded-xl bg-grayscale-50 text-base font-semibold leading-[22px] text-grayscale-700 aria-pressed:bg-[#f6faff] aria-pressed:text-primary-400";
+type RoleStep = "role" | "positions" | "custom";
+
 export function CompanyRegistrationOptions({
-  draft,
-  onDraftChange,
-  error,
-  onBack,
-  onSubmit,
-  submitting,
+  draft, onDraftChange, error, onBack, onSubmit, submitting, fromBusinessNumber, initialStep,
 }: {
   readonly draft: CompanyRegistrationOptionsDraft;
   readonly onDraftChange: (draft: CompanyRegistrationOptionsDraft) => void;
@@ -36,128 +30,105 @@ export function CompanyRegistrationOptions({
   readonly onBack: () => void;
   readonly onSubmit: (selection: CompanyRegistrationSelection) => void;
   readonly submitting: boolean;
+  readonly fromBusinessNumber?: boolean;
+  readonly initialStep?: RoleStep | "amount";
 }) {
   const { representative, positionName, preferredRange } = draft;
-  const [validationVisible, setValidationVisible] = useState(false);
-
-  const selection = buildCompanyRegistrationSelection({
-    positionName,
-    preferredBidNoticeAmountRange: preferredRange,
-    representative,
+  const [amount, setAmount] = useState(initialStep === "amount");
+  const [role, setRole] = useState<RoleStep>(() => {
+    if (initialStep && initialStep !== "amount") return initialStep;
+    if (representative !== false) return "role";
+    return positionName && !positions.includes(positionName) ? "custom" : "positions";
   });
+  const customName = useRef(role === "custom" ? positionName : "");
+  const posting = useRef(false);
+  const team = representative === false && role !== "role";
+  const positionError = positionNameError(positionName);
+  const selection = buildCompanyRegistrationSelection({ positionName, preferredBidNoticeAmountRange: preferredRange, representative });
+  const canContinue = representative === true || (team && !positionError);
 
-  return (
-    <CompanyRegistrationStep onBack={onBack} disabled={submitting} title={<>몇 가지만 확인할까요?<br />이제 마지막이에요!</>} actions={
-      <div>
-        <Button
-          className="h-16 w-full rounded-2xl"
-          title="첫 구성원은 선택한 직급과 관계없이 관리자 권한으로 등록됩니다."
-          disabled={submitting}
-          onClick={() => {
-            if (!selection) {
-              setValidationVisible(true);
-              return;
-            }
-            onSubmit(selection);
-          }}
-          size="lg"
-        >
-          {submitting ? "등록 중..." : <><span className="[[data-company-entry=my]_&]:hidden">메이트 시작하기</span><span className="hidden [[data-company-entry=my]_&]:inline">회사 등록하기</span></>}
-        </Button>
-      </div>
+  function chooseRepresentative(isRepresentative: boolean) {
+    onDraftChange({ ...draft, representative: isRepresentative });
+    if (!isRepresentative && role === "role") {
+      setRole(positionName && !positions.includes(positionName) ? "custom" : "positions");
+    }
+  }
+
+  async function next() {
+    if (posting.current || submitting || !canContinue) return;
+    if (!amount) {
+      setAmount(true);
+      return;
+    }
+    if (!selection) return;
+    posting.current = true;
+    try {
+      await onSubmit(selection);
+    } finally {
+      posting.current = false;
+    }
+  }
+
+  const title = amount ? <>마지막이에요!<br />희망하시는 입찰공고 금액대가 있나요?</>
+    : <>회사에서 어떤 {team
+      ? <><span className="[[data-company-entry=my]_&]:hidden">역할로</span><span className="hidden [[data-company-entry=my]_&]:inline">직급으로</span></>
+      : "직급으로"}<br />일하고 있나요?</>;
+
+  return <div data-registration-options={amount ? "amount" : representative === false ? "team" : "role"}>
+    <CompanyRegistrationStep disabled={submitting} title={title} onBack={amount ? () => setAmount(false) : onBack} actions={
+      <Button className="h-16 w-full" size="lg" disabled={submitting || (amount ? !selection : !canContinue)}
+        title="첫 구성원은 선택한 직급과 관계없이 관리자 권한으로 등록됩니다." onClick={next}>
+        {!amount ? "다음" : submitting ? "등록 중..." : fromBusinessNumber
+          ? <><span className="[[data-company-entry=my]_&]:hidden">메이트 시작하기</span><span className="hidden [[data-company-entry=my]_&]:inline">회사 등록하기</span></>
+          : "회사 등록하기"}
+      </Button>
     }>
-      <div className="flex items-center gap-1 rounded-xl bg-grayscale-50 p-6 text-sm font-semibold leading-5 text-grayscale-800">
-        <Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />
-        주로 참여하시는 입찰공고 금액을 알려주세요!
-      </div>
-
-      <fieldset className="mt-6" disabled={submitting}>
-        <legend className="text-lg font-bold leading-[25px] text-grayscale-800">대표자이신가요?</legend>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <ChoiceButton
-            label="네, 대표자예요"
-            onClick={() => {
-              onDraftChange({ ...draft, representative: true, positionName: "" });
-              setValidationVisible(false);
-            }}
-            selected={representative === true}
-          />
-          <ChoiceButton
-            label="아니요"
-            onClick={() => {
-              onDraftChange({ ...draft, representative: false });
-              setValidationVisible(false);
-            }}
-            selected={representative === false}
-          />
-        </div>
-      </fieldset>
-
-      {representative === false ? (
-        <label className="mt-4 block">
-          <span className="mb-2 block text-base font-medium leading-[22px] text-grayscale-800">직급</span>
-          <TextInput
-            className="h-12 w-full text-base font-medium leading-[22px]"
-            onValueChange={(value) => {
-              onDraftChange({ ...draft, positionName: value });
-              setValidationVisible(false);
-            }}
-            placeholder="예) 사원, 주임, 대리"
-            value={positionName}
-          />
-        </label>
-      ) : null}
-
-      <fieldset className="mt-6" disabled={submitting}>
-        <legend className="text-lg font-bold leading-[25px] text-grayscale-800">희망하는 입찰공고 금액대가 있나요?</legend>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {preferredBidNoticeAmountOptions.map((option) => (
-            <ChoiceButton
-              key={option.value}
-              label={option.value === "BELOW_100_MILLION" ? "~ 1억 원 미만" : option.value === "ANY" ? "상관없어요!" : option.label}
-              onClick={() => {
-                onDraftChange({ ...draft, preferredRange: option.value });
-                setValidationVisible(false);
-              }}
-              selected={preferredRange === option.value}
-            />
+      {amount ? <>
+        <div className="grid grid-cols-2 gap-2">
+          {preferredBidNoticeAmountOptions.map(option => (
+            <button type="button" key={option.value} aria-pressed={preferredRange === option.value} disabled={submitting}
+              className="h-14 rounded-[14px] border border-grayscale-200 bg-white text-base font-semibold leading-[22px] text-grayscale-700 aria-pressed:border-primary-400 aria-pressed:text-primary-400"
+              onClick={() => onDraftChange({ ...draft, preferredRange: option.value })}>
+              {option.value === "BELOW_100_MILLION" ? "~ " : ""}{option.label}
+            </button>
           ))}
         </div>
-      </fieldset>
-
-      {validationVisible && !selection ? (
-        <p className="mt-4 type-body-8 text-danger" role="alert">
-          대표자 여부와 직급, 희망 금액대를 모두 확인해 주세요.
-        </p>
-      ) : null}
-      {error ? <p className="mt-4 type-body-8 text-danger" role="alert">{error}</p> : null}
-
-
+        <div data-preference-hint className="mt-4 flex items-center gap-1 rounded-2xl bg-[#f8f9fa] p-6 text-sm font-semibold leading-5 text-grayscale-700">
+          <Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />
+          주로 참여하시는 입찰공고 금액을 알려주세요.
+        </div>
+        {error && <p className="mt-4 type-body-8 text-danger" role="alert">{error}</p>}
+      </> : <>
+        <div className={`grid grid-cols-2 gap-4 ${team ? "[[data-company-entry=my]_&]:gap-[18px]" : ""}`}>
+          {[true, false].map(value => <button key={String(value)} type="button" aria-pressed={value === representative}
+            className={`flex items-center justify-center rounded-3xl bg-grayscale-50 text-xl font-bold leading-7 text-[#343a40] aria-pressed:bg-[#343a40] aria-pressed:text-white motion-safe:transition-[height] ${team ? "h-[88px] gap-2" : "h-72 flex-col gap-4"}`}
+            onClick={() => chooseRepresentative(value)}>
+            <Image unoptimized alt="" width={team ? 40 : 100} height={team ? 40 : 100}
+              src={value ? "/icon/figma/membership-representative.png" : "/icon/figma/membership-teammate.png"} />
+            <span className="w-[87px]">{value ? "대표자예요" : "팀원이에요"}</span>
+          </button>)}
+        </div>
+        {team && <fieldset className={`mt-6 ${role === "custom" ? "[[data-company-entry=my]_&]:mt-[26px]" : ""}`}>
+          <legend className="sr-only">직급</legend>
+          <div className="grid grid-cols-4 gap-2">
+            {positions.map(name => <button type="button" key={name} className={positionClass}
+              aria-pressed={role === "positions" && positionName === name} onClick={() => {
+                setRole("positions");
+                onDraftChange({ ...draft, positionName: name });
+              }}>{name}</button>)}
+            <button type="button" className={positionClass} aria-pressed={role === "custom"} onClick={() => {
+              setRole("custom");
+              onDraftChange({ ...draft, positionName: customName.current });
+            }}>직접 입력</button>
+          </div>
+          {role === "custom" && <>
+            <TextInput aria-label="직급" className="mt-4 w-full! [&>div]:rounded-xl [&>div]:px-[15px] [&_input]:text-lg [&_input]:font-medium [&_input]:leading-[25px] [&_input]:text-grayscale-700"
+              placeholder={fromBusinessNumber ? "예) 매니저, 팀장" : "예)매니저, 팀장"} value={positionName} clearable={false}
+              onValueChange={name => { customName.current = name; onDraftChange({ ...draft, positionName: name }); }} />
+            {positionName && positionError && <p role="alert" className="mt-2 text-sm text-danger">{positionError}</p>}
+          </>}
+        </fieldset>}
+      </>}
     </CompanyRegistrationStep>
-  );
-}
-
-function ChoiceButton({
-  label,
-  onClick,
-  selected,
-}: {
-  readonly label: string;
-  readonly onClick: () => void;
-  readonly selected: boolean;
-}) {
-  return (
-    <button
-      aria-pressed={selected}
-      className={`min-h-12 rounded-xl border px-4 py-3 text-base font-semibold leading-[22px] transition-colors ${
-        selected
-          ? "border-primary-400 bg-white text-primary-400"
-          : "border-grayscale-200 bg-white text-grayscale-800 hover:border-primary-300"
-      }`}
-      onClick={onClick}
-      type="button"
-    >
-      {label}
-    </button>
-  );
+  </div>;
 }
