@@ -185,6 +185,7 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyRegistrationOptions
         draft={optionsDraft}
+        fromBusinessNumber={fromBusinessNumber}
         onDraftChange={setOptionsDraft}
         browseHref={browseHref}
         error={error}
