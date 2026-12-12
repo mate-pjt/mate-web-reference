@@ -291,6 +291,8 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 ## MAT-214: 기존 구성원 변경과 본인 동의
 
+- `/my/team/members/{membershipId}`의 팀원 상세는 조회 응답의 `profileImageUrl`을 그대로 표시한다. 나와 조회한 팀원의 `accountId`가 같을 때만 ‘사진 바꾸기’를 제공한다. 계정 사진 변경은 회사 프로필이나 직급·권한 편집에 영향을 주지 않는다.
+- 본인 사진은 5MB 이하 JPG·PNG를 고르면 즉시 저장한다. `POST /api/v1/me/profile-photo/upload-sessions`에 `{contentType,sizeBytes,sha256}`을 보내고 `upload.url`에 인증 쿠키 없이 지정된 헤더와 파일을 PUT한 뒤, `PUT /api/v1/me/profile-photo`에 `{uploadId}`를 보낸다. 확정한 `profileImageUrl`로만 사진을 교체하고 서명 주소는 별도로 저장하지 않는다. 실패하면 기존 사진을 유지하고 같은 파일을 다시 선택할 수 있다.
 - `/my/team/members/{membershipId}`는 팀원 조회의 `canChange*`, `canRequest*`, `canSelfDemote`, `canAppointSelfRepresentative`를 사용한다. Backend가 반환한 직급과 권한 정의를 편집하며, 기존 `CompanyPermissionSelector`의 선택적 exact-set 모드로 최소 VIEWER 권한을 강제하지 않는다. 초대·소속 승인 화면의 기존 프리셋 최소 권한 동작은 유지한다.
 - 직급·권한·내보내기의 직접 경로는 기존 PATCH `/api/v1/company-memberships/{id}/position`, `/permissions`, DELETE `/api/v1/company-memberships/{id}?expectedVersion=...`를 사용한다. `CM008`은 아래 동의 요청으로 전환한다. 요청 경로의 `CMC007`은 단일 변경만 직접 경로로 전환한다. 직급과 권한을 함께 직접 변경하는 원자적 endpoint는 없으므로 combined `CMC007`은 각각 저장 안내를 표시하며 두 PATCH를 자동 실행하지 않는다.
 - POST `/api/v1/company-memberships/{id}/change-requests`: `{requestKey,expectedMembershipVersion,kind}`에 POSITION은 `positionId`, PERMISSIONS는 최종 전체 `permissionCodes`, POSITION_AND_PERMISSIONS는 둘 다, REMOVE는 둘 다 생략한다. `CREATED`/`REUSED`의 request는 반환된 실제 상태와 고정 전후 snapshot을 표시한다. 재시도 중 이미 처리된 요청은 적용·거절·취소·무효 결과로 표시하며 대기라고 안내하지 않는다. `NO_CHANGE`는 membership만 있는 실제 무변경으로 표시하고 요청을 만들었다고 안내하지 않는다. 동의 대기 중 팀원 정보는 바꾸지 않는다.

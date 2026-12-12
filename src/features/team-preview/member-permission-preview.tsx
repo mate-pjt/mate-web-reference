@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountPhotoEditor } from "./account-photo-editor";
 import { CompanyMembershipLeave } from "./company-membership-leave";
 import Link from "@/components/ui/fixture-link";
 import Image from "next/image";
@@ -186,7 +187,21 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
   const selectedRepresentative = positions.find((position) => position.id === Number(positionId))?.type === "REPRESENTATIVE";
   const selectable = caps.canAppointSelfRepresentative ? positions.filter((position) => position.id === member.positionId || position.type === "REPRESENTATIVE") : positions.filter((position) => position.type !== "REPRESENTATIVE" || position.id === member.positionId || caps.canRequestPositionChange);
   return renderPage(<div className="group/member-editor space-y-4">
-    <section className="rounded-[20px] bg-white p-6 shadow-[0_0_40px_#0000000a]"><div className="flex min-h-20 items-center gap-6"><div className="grid size-20 shrink-0 place-items-center rounded-full bg-grayscale-50"><Image src="/icon/24dp/ceo.svg" width={60} height={60} alt="" /></div><div><h1 className="flex items-center gap-2 text-2xl font-bold leading-[34px]">{member.displayName ? `${member.displayName}님` : "이름 미제공"} <span className={`inline-flex h-[29px] w-[66px] items-center justify-center rounded-md ${resolvePermissionPreset(new Set(member.permissions), definitions.presets) === "VIEWER" ? "bg-grayscale-50 text-grayscale-800" : "bg-primary-50 text-primary-400"} text-base font-semibold leading-[22px]`}>{({ VIEWER: "뷰어", AGENT: "대리인", ADMIN: "관리자" })[resolvePermissionPreset(new Set(member.permissions), definitions.presets)]}</span></h1><p className="mt-2 text-sm font-medium leading-5 text-grayscale-500">{member.contactEmail}</p></div></div><div className="mt-6 grid gap-2 sm:grid-cols-2">{[["마지막 로그인", displayDate(member.lastLoginAt, true)], ["가입일", displayDate(member.joinedAt)], ["생년월일", "미제공"], ["핸드폰번호", "미제공"]].map(([label, value]) => <div key={label} className="min-h-[94px] rounded-xl bg-grayscale-50 p-4"><p className="text-sm font-medium leading-5 text-grayscale-600">{label}</p><p className="mt-5 text-base font-semibold leading-[22px]">{value}</p></div>)}</div></section>
+    <section className="rounded-[20px] bg-white p-6 shadow-[0_0_40px_#0000000a]">
+      <div className="flex min-h-20 items-center gap-6">
+        <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-full bg-grayscale-50">
+          {member.profileImageUrl
+            ? <Image src={member.profileImageUrl} unoptimized referrerPolicy="no-referrer" width={80} height={80} className="size-full object-cover" alt="" />
+            : <Image src="/icon/24dp/ceo.svg" width={60} height={60} alt="" />}
+        </div>
+        <div className="min-w-0 break-all"><h1 className="flex items-center gap-2 text-2xl font-bold leading-[34px]">{member.displayName ? `${member.displayName}님` : "이름 미제공"} <span className={`inline-flex h-[29px] w-[66px] items-center justify-center rounded-md ${resolvePermissionPreset(new Set(member.permissions), definitions.presets) === "VIEWER" ? "bg-grayscale-50 text-grayscale-800" : "bg-primary-50 text-primary-400"} text-base font-semibold leading-[22px]`}>{({ VIEWER: "뷰어", AGENT: "대리인", ADMIN: "관리자" })[resolvePermissionPreset(new Set(member.permissions), definitions.presets)]}</span></h1><p className="mt-2 text-sm font-medium leading-5 text-grayscale-500">{member.contactEmail}</p></div>
+        {member.accountId === accountId && <AccountPhotoEditor accessToken={accessToken} onSaved={profileImageUrl => {
+          setData(current => current?.member.accountId === accountId
+            ? { ...current, member: { ...current.member, profileImageUrl } }
+            : current);
+        }} />}
+      </div>
+      <div className="mt-6 grid gap-2 sm:grid-cols-2">{[["마지막 로그인", displayDate(member.lastLoginAt, true)], ["가입일", displayDate(member.joinedAt)], ["생년월일", "미제공"], ["핸드폰번호", "미제공"]].map(([label, value]) => <div key={label} className="min-h-[94px] rounded-xl bg-grayscale-50 p-4"><p className="text-sm font-medium leading-5 text-grayscale-600">{label}</p><p className="mt-5 text-base font-semibold leading-[22px]">{value}</p></div>)}</div></section>
     {notice && <p role="status" className="rounded-lg bg-success-surface p-4">{notice}</p>}
     {error && <p role="alert" className="rounded-lg bg-grayscale-50 p-4">{error}</p>}
     {recoveryControls}
