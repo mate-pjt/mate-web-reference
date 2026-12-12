@@ -45,7 +45,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
   const qnaPage = category === "11" || pathname === "/qna" || pathname === "/preview/qna";
   const newsListPage = category === "12" || pathname === "/news" || pathname === "/preview/news";
   const newsArticlePage = pathname.startsWith("/news/") || pathname.startsWith("/preview/news/");
-  const companyGreeting = pathname.startsWith("/preview/bids") || category === "01" || (category === "02" && !detailFrameState(frameId ?? "").unverified) || pathname.startsWith("/preview/my") || !!category && Number(category) >= 4 && Number(category) <= 9;
+  const companyGreeting = pathname.startsWith("/preview/bids") || category === "01" || (category === "02" && !detailFrameState(frameId ?? "").genericGreeting) || pathname.startsWith("/preview/my") || !!category && Number(category) >= 4 && Number(category) <= 9;
   const homeFrame = !!frameId && (notificationPopoverFrames.includes(frameId) || category === "00");
   const homePage = homeFrame || pathname === "/" || pathname === "/preview/home";
 
