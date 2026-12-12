@@ -18,6 +18,11 @@ let RequestList;
 let RequestReview;
 
 const virtualModules = {
+  "@/features/auth/session/auth-session-provider": `
+    export function useAuthSession() {
+      return { status: "authenticated", authentication: { account: { id: 42 }, accessToken: "mate-token", companyContext: { companyId: 77 } } };
+    }
+  `,
   "next/image": `
     import React from "react";
     export default function Image({ unoptimized, priority, fill, src, alt = "", ...props }) {
@@ -91,21 +96,15 @@ before(async () => {
     plugins: [{
       name: "mate-membership-review-react-mocks",
       enforce: "pre",
-      resolveId(source, importer) {
+      resolveId(source) {
         const prefix = "virtual:mate-review:";
         if (source.startsWith(prefix)) return `\0mate-review:${source.slice(prefix.length)}`;
-        if (source === "./company-team-access" && importer?.includes("team-membership-request")) {
-          return "\0mate-review:company-team-access";
-        }
         return null;
       },
       load(id) {
         const prefix = "\0mate-review:";
         if (!id.startsWith(prefix)) return null;
         const key = id.slice(prefix.length);
-        if (key === "company-team-access") {
-          return `export function useCompanyTeamSession() { throw new Error("connected wrapper is not used in this test"); }`;
-        }
         return virtualModules[key];
       },
     }],
@@ -375,3 +374,91 @@ async function flushEffects() {
 function tick() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
+
+test("대표자 신청을 팀원으로 검토할 때만 직급을 편집하고 원래 신청으로 되돌리면 거절할 수 있다", async t => {
+  resetDom();
+  const submissions = [];
+  const request = reviewRequest({
+    requestedRepresentative: true, proposedPositionName: null,
+    capabilities: capabilities({ canApproveRepresentative: true }),
+  });
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (path === "/api/v1/companies/77/membership-requests/101") return success(request);
+    if (path === "/api/v1/company-permission-definitions") return success(definitions());
+    if (path === "/api/v1/companies/77/positions") return success([]);
+    if (path.endsWith("/approval") && init.method === "POST") {
+      submissions.push(JSON.parse(init.body));
+      return success({ ...request, status: "APPROVED", version: 4, completedAt: NOW });
+    }
+    throw new Error("예상하지 않은 요청 " + path);
+  });
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  await act(async () => root.render(React.createElement(RequestReview, {
+    accessToken: "mate-token", accountId: 42, companyId: 77, requestId: 101, presentation: "dialog",
+  })));
+  await flushEffects();
+  assert.match(document.body.textContent, /관리자 전체 권한이 자동으로 적용돼요/);
+  assert.equal(button("거절하기").disabled, false);
+  await click(button("팀원"));
+  assert.doesNotMatch(document.body.textContent, /관리자 전체 권한이 자동으로 적용돼요/);
+  assert.equal(document.querySelector("select").value, "new");
+  assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+  assert.equal(button("거절하기").disabled, true);
+  assert.equal(button("승인하기").disabled, true);
+  const positionInput = document.querySelector("input");
+  await act(async () => {
+    positionInput.value = "사원";
+    positionInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  assert.equal(button("승인하기").disabled, false);
+  await click(button("대표자"));
+  assert.equal(document.querySelector("select"), null);
+  assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+  await click(button("거절하기"));
+  assert.equal(button("신청 거절").disabled, true);
+  await click(button("돌아가기"));
+  await click(button("팀원"));
+  assert.equal(document.querySelector("input").value, "사원");
+  assert.deepEqual(submissions, []);
+  await click(button("승인하기"));
+  assert.deepEqual(submissions, [
+    { expectedVersion: 3, representative: false, positionName: "사원", preset: "VIEWER", extraPermissionCodes: [] },
+  ]);
+});
+
+test("팀원 승인 직후 새로고침 없이 팀원 탭에 서버 인원수가 반영된다", async t => {
+  resetDom();
+  const { CompanyTeamAccess } = await vite.ssrLoadModule("/src/features/team-preview/company-team-access.tsx");
+  const { TeamSectionTabs } = await vite.ssrLoadModule("/src/features/team-preview/team-section-tabs.tsx");
+  const { TeamMembershipRequestReviewConnected } = await vite.ssrLoadModule("/src/features/team-preview/team-membership-request-review.tsx");
+  const completed = [];
+  let totalElements = 1;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const { pathname } = new URL(url);
+    if (pathname.endsWith("/memberships/me")) return success({ permissionCodes: ["COMPANY_MEMBER_LIST_VIEW", "COMPANY_MEMBERSHIP_REQUEST_REVIEW"] });
+    if (pathname.endsWith("/members")) return success({ content: [], totalElements });
+    if (pathname.endsWith("/membership-requests/101")) return success(reviewRequest({ requestedPositionId: 8, requestedPositionName: "사원" }));
+    if (pathname.endsWith("/company-permission-definitions")) return success(definitions());
+    if (pathname.endsWith("/positions")) return success([position(8, "사원")]);
+    if (pathname.endsWith("/approval") && init.method === "POST") {
+      totalElements = 2;
+      return success(reviewRequest({ status: "APPROVED", completedAt: NOW, version: 4 }));
+    }
+    throw new Error("예상하지 않은 요청 " + pathname);
+  });
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  const label = () => document.querySelector('a[href="/my/team"]')?.textContent;
+  await act(async () => root.render(React.createElement(CompanyTeamAccess, null,
+    React.createElement(TeamSectionTabs, { current: "requests" }),
+    React.createElement(TeamMembershipRequestReviewConnected, { requestId: 101, presentation: "dialog", onProcessed: status => completed.push(status) }),
+  )));
+  await flushEffects();
+  assert.equal(label(), "팀원 1");
+  await click(button("승인하기"));
+  await flushEffects();
+  assert.deepEqual(completed, ["APPROVED"]);
+  assert.equal(label(), "팀원 2");
+});

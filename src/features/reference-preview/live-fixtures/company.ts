@@ -42,6 +42,8 @@ const definitions: CompanyPermissionDefinitionResponse = {
   presets: [{ role: "VIEWER", permissionCodes: [codes[0], codes[4]] }, { role: "AGENT", permissionCodes: [...codes.slice(0, 4), codes[4]] }, { role: "ADMIN", permissionCodes: codes }],
 };
 
+export { definitions as previewPermissionDefinitions };
+
 const basicProfile: CompanyBasicProfileResponse = {
   companyId: 77, companyName: "(주)파인엠이에스", businessNumber: "3058178663", representativeName: "김용찬", verificationStatus: "VERIFIED",
   address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null },

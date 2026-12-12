@@ -21,7 +21,7 @@ before(async () => {
   dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/my/team/requests" });
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, Event: dom.window.Event, MouseEvent: dom.window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
   ({ createRoot } = await import("react-dom/client"));
-  globalThis.__teamFidelity = { accountId: 42, companyId: 77, accessToken: "test", hasPermission: () => true };
+  globalThis.__teamFidelity = { accountId: 42, companyId: 77, accessToken: "test", hasPermission: () => true, refreshMemberCount: () => {} };
   vite = await createServer({ root: rootDir, cacheDir, appType: "custom", logLevel: "silent", server: { middlewareMode: true }, resolve: { alias: [...Object.keys(stubs).map(find => ({ find, replacement: `virtual:team:${find}` })), { find: "@", replacement: path.join(rootDir, "src") }] }, plugins: [{ name: "team-fixture-test", enforce: "pre", resolveId(id) { return id.startsWith("virtual:team:") ? `\0${id}` : null; }, load(id) { return id.startsWith("\0virtual:team:") ? stubs[id.slice("\0virtual:team:".length)] : null; } }] });
   ({ TeamSectionTabs: Tabs } = await vite.ssrLoadModule("/src/features/team-preview/team-section-tabs.tsx"));
   ({ TeamJoinRequests: Join } = await vite.ssrLoadModule("/src/features/team-preview/team-join-requests.tsx"));
