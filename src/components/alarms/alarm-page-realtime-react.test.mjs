@@ -417,6 +417,31 @@ test("account ALL deletion removes unloaded pages and shows empty state with unr
   });
 });
 
+test("전체 삭제 후 실시간 재조회가 진행되는 동안에도 빈 화면과 완료 안내를 유지한다", async () => {
+  let release;
+  await withDeletionPage(async ({ root, calls, resyncs }) => {
+    await clickAlarmButton("편집");
+    await clickAlarmButton("전체선택");
+    await clickAlarmButton("삭제");
+    assert.equal(resyncs(), 1);
+    const beforeRefresh = calls.length;
+    globalThis.__MATE_ALARM_REALTIME__ = { ...globalThis.__MATE_ALARM_REALTIME__, resyncRevision: 1 };
+    await act(async () => { root.render(React.createElement(AlarmPageClient)); await flushEffects(); });
+    assert.deepEqual(calls.slice(beforeRefresh).map(({ method, page }) => [method, page]), [["GET", 0]]);
+    assert.ok(document.getElementById("alarm-empty-title"));
+    assert.equal(deletionNotice(), "소식을 삭제했어요!");
+    await act(async () => { release(); await flushEffects(40); });
+    assert.ok(document.getElementById("alarm-empty-title"));
+    assert.equal(deletionNotice(), "소식을 삭제했어요!");
+  }, 2, {
+    fetch({ snapshot }) {
+      if (globalThis.__MATE_ALARM_REALTIME__.resyncRevision === 1) {
+        return new Promise(resolve => { release = () => resolve(success(snapshot)); });
+      }
+    },
+  });
+});
+
 test("마지막 소식 한 건을 개별 삭제하면 빈 화면 안내가 뜨고 계정 전환 시 사라진다", async () => {
   await withDeletionPage(async ({ root }) => {
     await clickAlarmButton("편집");
