@@ -127,7 +127,39 @@ test("업종 ID를 모르는 평가액은 등록 뒤 저장 경로에 남기고 
   assert.deepEqual(split.manualProfile, { publicCertifications: { WOMEN_OWNED: true } });
   assert.deepEqual(split.afterRegistration, { ...draft, resolvedIndustry: null, certifications: {} });
 });
-test("조회 값과 같은 인증만 있고 평가액이 없으면 등록 요청에 수기 블록을 넣지 않는다", () => {
-  const split = splitRegistrationManualProfile({ ...draft, amountKrw: "", certifications: { WOMEN_OWNED: null, DISABLED_OWNED: null } }, lookupFailed);
+test("금액을 모르면 시평액을 만들지 않고 대표 면허 선택과 달라진 인증만 등록 요청에 싣는다", () => {
+  for (const representativeLicense of [true, false]) {
+    const split = splitRegistrationManualProfile({ ...draft, amountKrw: "", representativeLicense }, lookupFailed);
+    assert.deepEqual(split, {
+      manualProfile: { representativeLicense, publicCertifications: { WOMEN_OWNED: true } },
+      afterRegistration: null,
+    });
+    assert.deepEqual(splitRegistrationManualProfile({ ...draft, amountKrw: "", representativeLicense, certifications: {} }, lookupFailed), {
+      manualProfile: { representativeLicense }, afterRegistration: null,
+    });
+  }
+});
+test("기존 회사와 평가액이 조회된 회사도 금액을 모르면 등록 때 면허 답변만 보내고 원래 평가를 보존한다", async t => {
+  const calls = server(t);
+  for (const [profile, selection] of [
+    [lookupFound, {}],
+    [lookupFailed, { conflictChoice: "REUSE_EXISTING" }],
+    [lookupFound, { businessNumberCorrectionChoice: "CORRECT_CURRENT_UNVERIFIED" }],
+  ]) {
+    const options = { existingCompany: registersIntoExistingCompany(selection) };
+    const answer = { ...draft, amountKrw: "", representativeLicense: false };
+    const split = splitRegistrationManualProfile(answer, profile, options);
+    assert.deepEqual(split.manualProfile, { representativeLicense: false });
+    assert.deepEqual(split.afterRegistration, { ...answer, representativeLicense: null });
+    await saveRegistrationManualProfile("test-token", 42, split.afterRegistration);
+    assert.deepEqual(splitRegistrationManualProfile({ ...answer, certifications: {} }, profile, options), {
+      manualProfile: { representativeLicense: false }, afterRegistration: null,
+    });
+  }
+  assert.ok(calls.every(call => call.path.includes("public-certifications")));
+  assert.equal(calls.filter(call => call.method === "PATCH").length, 1);
+});
+test("조회 값과 같은 인증만 있고 평가액과 면허 답변이 없으면 등록 요청에 수기 블록을 넣지 않는다", () => {
+  const split = splitRegistrationManualProfile({ ...draft, amountKrw: "", representativeLicense: null, certifications: { WOMEN_OWNED: null, DISABLED_OWNED: null } }, lookupFailed);
   assert.deepEqual(split, { afterRegistration: null });
 });

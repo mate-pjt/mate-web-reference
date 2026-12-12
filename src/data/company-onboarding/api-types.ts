@@ -192,10 +192,12 @@ export type UnverifiedCompanyRegistrationRequest = {
 } & CompanyRegistrationSelection;
 
 /**
- * 공개 실적 조회가 비어 직접 입력한 값이다. 회사 등록 요청에 함께 보내면 서버가 회사 생성과 같은 transaction에서 저장한다.
+ * 등록 중 직접 입력한 실적이나 금액 없이 답한 면허 여부다. 서버가 회사 등록과 같은 트랜잭션에서 저장한다.
  * 하나라도 저장하지 못하면 회사도 만들어지지 않는다(400 값 오류, 404 업종 없음, 409 중복).
  */
 export type CompanyRegistrationManualProfileRequest = {
+  /** 시평액을 모르는 경우에만 면허 답변을 따로 보낸다. */
+  readonly representativeLicense?: boolean;
   readonly constructionCapability?: {
     readonly industryId: number;
     readonly assessmentSubjectName: string;

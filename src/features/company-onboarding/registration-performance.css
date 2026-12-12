@@ -1,0 +1,52 @@
+[data-company-entry="signup"]:has([data-registration-performance]) > header span,
+header:has(+ * [data-registration-performance]) a:has(img[alt="Mate"]) span {
+  color: #343a40;
+}
+
+[data-registration-performance] {
+  --grayscale-900: #343a40;
+}
+
+/* 가입과 서류함은 버튼을 제외한 내용 영역의 높이를 유지한다. */
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-performance] [data-registration-scroll] {
+  min-height: 434px;
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-performance] [data-onboarding-step-title] {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-performance] [data-registration-actions] {
+  margin: 48px 2px 0 0;
+}
+
+[data-company-entry="signup"] section:has([data-registration-performance]) {
+  padding-right: 22px;
+  box-shadow: inset 0 0 0 1px #e9ecef, 0 0 40px #3182f60a;
+}
+
+@media (min-height: 800px) {
+  [data-company-entry="signup"] section:has([data-registration-performance]) {
+    translate: 0 -28px;
+  }
+
+  [data-company-entry="signup"] section:has([data-registration-performance="summary"]),
+  [data-figma-screen="4051:75331"] section:has([data-registration-performance="profile"]) {
+    translate: 0 29px;
+  }
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) :is([data-registration-performance="license"], [data-registration-performance="certifications"]) {
+  position: relative;
+  top: 0.5px;
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-performance="certifications"] [data-registration-scroll] > div {
+  position: relative;
+  bottom: 0.5px;
+}
+
+[data-figma-screen="4052:67081"] [data-registration-performance="certifications"] {
+  top: 0;
+}

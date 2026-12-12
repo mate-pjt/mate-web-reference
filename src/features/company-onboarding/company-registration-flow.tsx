@@ -137,7 +137,20 @@ export function CompanyRegistrationFlow({
     );
   }
 
-  if (step === "MANUAL_PERFORMANCE") return <ManualPerformanceEntry profile={profile} initial={manualPerformance} onBack={() => setStep("PUBLIC_PROFILE")} onConfirm={draft => { const initialValid = initialResolvedIndustry && Number.isSafeInteger(initialResolvedIndustry.industryId) && initialResolvedIndustry.industryId > 0 && (!draft.primaryIndustryCode || draft.primaryIndustryCode === initialResolvedIndustry.code); const resolved = draft.resolvedIndustry ?? (initialValid ? initialResolvedIndustry : null); const next = { ...draft, primaryIndustryCode: draft.primaryIndustryCode ?? resolved?.code ?? null, resolvedIndustry: resolved }; setManualPerformance(next); setStep(nextStepAfterProfile(next)); }} />;
+  if (step === "MANUAL_PERFORMANCE") {
+    return <ManualPerformanceEntry
+      profile={profile}
+      initial={manualPerformance}
+      onBack={() => setStep("PUBLIC_PROFILE")}
+      onConfirm={draft => {
+        const initialValid = initialResolvedIndustry && Number.isSafeInteger(initialResolvedIndustry.industryId) && initialResolvedIndustry.industryId > 0
+          && (!draft.primaryIndustryCode || draft.primaryIndustryCode === initialResolvedIndustry.code);
+        const resolved = draft.resolvedIndustry ?? (initialValid ? initialResolvedIndustry : null);
+        setManualPerformance({ ...draft, primaryIndustryCode: draft.primaryIndustryCode ?? resolved?.code ?? null, resolvedIndustry: resolved });
+        setStep("PUBLIC_PROFILE");
+      }}
+    />;
+  }
 
   if (step === "PUBLIC_PROFILE") {
     return (
@@ -147,7 +160,8 @@ export function CompanyRegistrationFlow({
         onEdit={() => setStep("MANUAL_PERFORMANCE")}
         onBack={() => setStep("BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}
-        profile={manualPerformance ? { ...profile, capability: manualPerformance.amountKrw === "" ? profile.capability : { ...profile.capability, amountKrw: manualPerformance.amountKrw, assessmentYear: manualPerformance.assessmentYear, representativeLicenseStatus: manualPerformance.representativeLicense === null ? "UNKNOWN" : manualPerformance.representativeLicense ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null }, certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, type in manualPerformance.certifications ? { ...fact, status: manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] === null ? "UNKNOWN" : manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null } : fact])) as CompanyRegistrationProfileResponse["certifications"] } : profile}
+        profile={profile}
+        draft={manualPerformance}
         showCompanyInformation={separatePublicInformation}
       />
     );
@@ -157,7 +171,7 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyPrimaryIndustrySelection
         accessToken={primaryIndustrySelection.accessToken}
-        onBack={() => setStep(manualPerformance ? "MANUAL_PERFORMANCE" : "PUBLIC_PROFILE")}
+        onBack={() => setStep("PUBLIC_PROFILE")}
         onConfirm={(industry) => {
           primaryIndustrySelection.onSelect(industry);
           setStep(nextStepAfterIndustry());

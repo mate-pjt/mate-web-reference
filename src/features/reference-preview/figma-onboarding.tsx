@@ -1,6 +1,6 @@
 "use client";
 import Image from "@/components/ui/figma-image";
-import { CloseIcon, DownArrowIcon, InfoIcon } from "@/components/icons";
+import { DownArrowIcon, InfoIcon } from "@/components/icons";
 import Link from "@/components/ui/fixture-link";
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { MyPageShell } from "@/components/my-page-shell";
@@ -11,7 +11,8 @@ import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { onboardingState, type OnboardingStep } from "@/data/reference-preview/figma-onboarding";
 import { OnboardingButton, OnboardingTitle, BackButton, onboardingInput, ChoiceTiles, CompanySummary, FoundCompany, InfoGrid, SelectChoice, OnboardingHint } from "./figma-onboarding-ui";
-import { RegistrationUpload, RegistrationPerformance, RegistrationManual, RegistrationFinal } from "./figma-company-steps";
+import { RegistrationUpload, RegistrationFinal } from "./figma-company-steps";
+import { FigmaPerformance, previewSummary, applyPreviewPerformance } from "./figma-performance";
 import { FigmaBidList } from "./figma-bid-list";
 import { useReferencePreview } from "./preview-provider";
 
@@ -23,10 +24,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [employee, setEmployee] = useState(initial.employee);
   const [positionMode, setPositionMode] = useState("직접 추가하기");
   const [position, setPosition] = useState(initial.positionEmpty ? "" : "사원");
-  const [manualError, setManualError] = useState(initial.manualError);
-  const [amount, setAmount] = useState(initial.manualMissing ? "" : signup ? "3470000000" : "120000000");
-  const [certifications, setCertifications] = useState([false, false, false, false]);
-  const [manual, setManual] = useState(initial.step === "manual");
+  const [performance, setPerformance] = useState(() => previewSummary(frameId));
   const [preference, setPreference] = useState(1);
   const [number, setNumber] = useState(initial.numberFilled || initial.numberResult ? initial.numberError ? "305-81-786" : "305-81-78663" : "");
   const [numberResult, setNumberResult] = useState(initial.numberResult);
@@ -49,9 +47,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 5000); return () => clearTimeout(timer); }, [toast]);
   const go = (next: OnboardingStep) => { setSelected(-1); setStep(next); };
   const finish = () => {
-    setProfile(current => ({ ...current, preference: (["BELOW_100_MILLION", "FROM_100_MILLION_TO_500_MILLION", "FROM_500_MILLION_TO_1_BILLION", "FROM_1_BILLION_TO_5_BILLION", "AT_LEAST_5_BILLION", "ANY"] as const)[preference],
-      capabilities: manual && current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === current.capabilities?.representativeAssessmentId ? { ...a, amountKrw: Number(amount), representativeLicense: certifications[0] } : a) })) } : current.capabilities,
-      certifications: manual && current.certifications ? { items: current.certifications.items.map(c => ({ ...c, status: certifications[c.type === "WOMEN_OWNED" ? 1 : c.type === "DISABLED_OWNED" ? 2 : 3] ? "YES" : "NO" })) } : current.certifications }));
+    setProfile(current => ({ ...applyPreviewPerformance(current, performance), preference: (["BELOW_100_MILLION", "FROM_100_MILLION_TO_500_MILLION", "FROM_500_MILLION_TO_1_BILLION", "FROM_1_BILLION_TO_5_BILLION", "AT_LEAST_5_BILLION", "ANY"] as const)[preference] }));
     go("complete");
   };
   const back = () => { const previous: Partial<Record<OnboardingStep, OnboardingStep>> = { signup: "login", start: signup ? "signup" : "empty", method: "start", upload: "method", number: "method", company: file ? "upload" : "number", performance: "company", manual: "performance", final: "performance", find: "start", join: "find", invitation: "signup" }; go(previous[step] ?? "start"); };
@@ -87,8 +83,16 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     </>;
     footer = verified ? <><OnboardingButton secondary onClick={() => setToast("문의 내용을 확인할 수 있는 도움말로 이동해 주세요.")}>메이트 문의하기</OnboardingButton><OnboardingButton onClick={() => go("join")}>{signup ? "팀원으로 합류하기" : "통합 요청하기"}</OnboardingButton></> : <OnboardingButton onClick={() => go("performance")}>다음</OnboardingButton>;
   }
-  if (step === "performance") { title = <>불러온 회사 정보와 실적이<br />모두 맞나요?</>; content = <RegistrationPerformance spacedLabels={frameId === "3141:52919"} assessmentNote="-" />; footer = <><OnboardingButton secondary onClick={() => { setManual(true); go("manual"); }}>직접 수정하기</OnboardingButton><OnboardingButton onClick={() => go("final")}>다음</OnboardingButton></>; }
-  if (step === "manual") { title = <>{initial.manualLookupFailed ? "실적 정보를 불러오지 못했어요." : "실적 정보가 다른 부분이 있나요?"}<br />{frameId === "3162:51679" ? "최근 실적을 직접 입력해주세요!" : "최근 실적을 직접 입력해 주세요!"}</>; content = <RegistrationManual spacedHint={frameId === "3162:51679"} amount={amount} onAmount={value => { setAmount(value); setManualError(false); }} certifications={certifications} onCertification={(i, value) => setCertifications(v => v.map((c, j) => i === j ? value : c))} error={manualError} />; footer = <OnboardingButton disabled={!amount || !Number(amount) || manualError} onClick={() => go("final")}>다음</OnboardingButton>; }
+  if (step === "performance" || step === "manual") {
+    return <div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} data-company-entry={signup ? "signup" : "my"}
+      className={signup ? "figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center p-4" : "mx-auto w-full max-w-[594px] px-4 pt-[142px] sm:px-0"}>
+      <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6" : ""}>
+        <FigmaPerformance frameId={frameId} manual={step === "manual"} draft={performance} onBack={back}
+          onEdit={() => go("manual")} onSave={draft => { setPerformance(draft); go("performance"); }}
+          onNext={() => go("final")} onRetry={() => go("upload")} />
+      </section>
+    </div>;
+  }
   if (step === "final") { title = <>몇 가지만 확인할까요?<br />이제 마지막이에요!</>; content = <RegistrationFinal employee={employee} onEmployee={setEmployee} position={position} onPosition={setPosition} preference={preference} onPreference={setPreference} />; footer = <OnboardingButton disabled={employee && !position.trim()} onClick={finish}>{signup ? "메이트 시작하기" : "회사 등록하기"}</OnboardingButton>; }
   if (step === "complete") content = <div className="w-[460px] max-w-full -translate-y-7 text-center"><Image unoptimized loading="eager" src="/icon/24dp/check_circle.svg" width={80} height={80} alt="" className="mx-auto" /><h1 className="mt-6 text-2xl font-bold leading-[34px]">(주)파인엠이에스 사장님!<br />회사 등록을 성공적으로 완료했어요.</h1><Link href="/preview/my" className="mt-[50px] flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white">마이페이지로 돌아가기</Link></div>;
   if (step === "find") { title = <>이미 등록된 회사가 있다면<br />통합 요청해볼까요?</>; content = <><form className="flex gap-2" onSubmit={e => { e.preventDefault(); setSearched(true); setSearchFailed(!keyword.includes("파인")); }}><div className="relative min-w-0 flex-1"><input aria-label="회사 이름" value={keyword} onChange={e => { setKeyword(e.target.value); setSearched(false); setSearchFailed(false); }} className={onboardingInput} placeholder="회사명 또는 사업자등록번호 10자리" />{signup && keyword && <button type="button" aria-label="회사명 지우기" className="absolute right-3 top-3.5 size-5" onClick={() => { setKeyword(""); setSearched(false); }}><Image unoptimized src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" /></button>}</div><button disabled={!keyword.trim() || (signup && searchFailed)} className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white disabled:bg-[#adcdfb]">조회하기</button></form>{<div className="mt-6">{!searched || searchFailed ? <div className="rounded-2xl bg-grayscale-50 p-6 text-center"><Image unoptimized loading="eager" src={searchFailed ? "/icon/24dp/warning.svg" : "/icon/figma/no-result.png"} width={80} height={80} alt="" className="mx-auto" /><p className="mt-4 text-lg font-bold leading-[25px]">{searchFailed ? "검색한 회사를 찾지 못했어요." : "우리 회사, 아직 등록 전인가요?"}</p><p className="mt-2 text-sm font-medium leading-5 text-grayscale-600">{searchFailed ? "사업자등록번호를 다시 확인하거나 새 회사를 등록해 주세요." : "지금 직접 우리 회사를 등록할 수 있어요."}</p><button className="mt-6 h-[38px] rounded-lg bg-primary-400 px-4 text-base font-semibold leading-[22px] text-white" onClick={() => go("method")}>회사 등록하기</button></div> : <FoundCompany><button className="h-10 shrink-0 rounded-lg bg-primary-50 px-4 text-base font-semibold text-primary-400" onClick={() => { setVerified(true); go("join"); }}>통합 요청</button></FoundCompany>}</div>}</>; }
@@ -101,7 +105,6 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   return <div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} className={`relative min-h-[calc(100dvh-56px)] ${signup ? "figma-auth-background" : "bg-white"}`} style={{ "--onboarding-title": signup || ["pending", "rejected"].includes(step) ? "20px" : "24px", "--onboarding-leading": signup || ["pending", "rejected"].includes(step) ? "28px" : "34px" } as CSSProperties}>
     {showSidebar && <div className="absolute inset-x-0 top-0"><MyPageShell preview current="company" visible={["company", "alerts", "settings"]}><span /></MyPageShell></div>}
     {centered ? <div className="relative flex min-h-[calc(100dvh-56px)] items-center justify-center px-5 py-8">{content}</div> : <div className={signup ? "flex min-h-[calc(100dvh-56px)] items-center justify-center p-6" : `mx-auto w-full max-w-[594px] px-4 pb-10 sm:px-0 ${step === "pending" ? "pt-[266px] !max-w-[592px]" : step === "rejected" ? "pt-[202px] !max-w-[592px] translate-x-[10px]" : "pt-[142px]"}`}><section className={signup ? `relative w-full rounded-[20px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-grayscale-200)] ${cardWidth} ${step === "signup" ? "min-h-[859px]" : ""} ${step !== "start" && step !== "company" && (!shifted || step === "pending") ? "pr-[22px]" : ""} ${shifted ? employee && step === "join" ? "xl:-translate-x-[26px] !pb-[30px]" : "xl:-translate-x-7" : ""}` : "w-full"}>
-      {signup && step === "manual" && <button aria-label="실적 직접 입력 닫기" onClick={() => go("performance")} className="absolute right-6 top-6 size-6"><CloseIcon className="size-6" /></button>}
       {!noBack && <div className={signup ? "mb-6" : "h-[54px]"}><BackButton onClick={back} iconOffset={["3141:52750", "3141:52809", "3141:53001"].includes(frameId) ? -5 : 0} /></div>}
       <div className={!signup && footer && !["pending", "rejected"].includes(step) ? "relative" : ""}><div ref={scroll} className={!signup && footer && !["pending", "rejected"].includes(step) ? `${step === "upload" ? "h-[620px]" : "h-[621px]"} overflow-y-auto pb-[90px] [scrollbar-width:none]` : signup && step === "company" ? "min-h-[452px]" : ""}>
       <OnboardingTitle>{title}</OnboardingTitle><div className={`mt-6 ${signup && step === "join" && employee ? "max-h-[689px] overflow-y-auto [scrollbar-width:none]" : ""}`}>{content}</div>

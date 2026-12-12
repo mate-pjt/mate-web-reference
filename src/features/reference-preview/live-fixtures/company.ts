@@ -374,6 +374,8 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
       if (path.includes("unverified") && connection?.businessStatus === "CLOSED") return failure("COMPANY_REGISTRATION_BUSINESS_CLOSED");
+      const license = (input.manualProfile as { representativeLicense?: unknown } | undefined)?.representativeLicense;
+      if (typeof license === "boolean") basic = { ...basic, registrationRepresentativeLicense: license };
       basic = path.includes("unverified")
         ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
         : { ...basic, verificationStatus: "VERIFIED" };
