@@ -791,6 +791,23 @@ test("팀원은 추천 직급과 직접 입력을 전환하고 금액까지 선�
   assert.ok(document.querySelector('[role="alert"]'));
 });
 
+test("등록에서 이전 단계에 다녀와도 추천 직급과 같은 직접 입력값과 빈 입력칸을 보존한다", async t => {
+  const { calls } = await renderBusiness(t, connection);
+  await openRegistrationOptions();
+  await click("팀원이에요");
+  await click("직접 입력");
+  for (const name of ["사원", ""]) {
+    await enterNumber(name);
+    await click("뒤로가기");
+    await click("다음");
+    assert.equal(businessButton("직접 입력").getAttribute("aria-pressed"), "true");
+    assert.equal(businessButton("사원").getAttribute("aria-pressed"), "false");
+    assert.equal(document.querySelector('input[aria-label="직급"]').value, name);
+    assert.equal(businessButton("다음").disabled, !name);
+  }
+  assert.equal(calls.length, 1);
+});
+
 test("추천 직급과 희망 금액을 유지하고 대표로 바꾸면 직급을 전송하지 않는다", async t => {
   const { calls } = await renderBusiness(t, connection, 503);
   await openRegistrationOptions();

@@ -18,7 +18,7 @@ export type CompanyRegistrationOptionsDraft = {
 
 const positions = ["사원", "대리", "과장", "차장", "부장", "이사", "실장"];
 const positionClass = "min-h-12 rounded-xl bg-grayscale-50 text-base font-semibold leading-[22px] text-grayscale-700 aria-pressed:bg-[#f6faff] aria-pressed:text-primary-400";
-type RoleStep = "role" | "positions" | "custom";
+export type RoleStep = "role" | "positions" | "custom";
 
 export function CompanyRegistrationOptions({
   draft, onDraftChange, error, onBack, onSubmit, submitting, fromBusinessNumber, initialStep,

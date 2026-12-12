@@ -23,7 +23,7 @@ import { CompanyRegistrationConflictChoiceStep } from "./company-registration-co
 import { CompanyInformationConfirmation } from "./company-information-confirmation";
 import { CompanyPrimaryIndustrySelection } from "./company-primary-industry-selection";
 import { CompanyPublicProfileConfirmation } from "./company-public-profile-confirmation";
-import { CompanyRegistrationOptions, type CompanyRegistrationOptionsDraft } from "./company-registration-options";
+import { CompanyRegistrationOptions, type CompanyRegistrationOptionsDraft, type RoleStep } from "./company-registration-options";
 import { CompanyRegistrationStep } from "./company-registration-step";
 import { Button } from "@/components/ui/button";
 
@@ -101,6 +101,7 @@ export function CompanyRegistrationFlow({
   const [conflictChoice, setConflictChoice] = useState<CompanyRegistrationConflictChoice | null>(null);
   const [manualProfile, setManualProfile] = useState<CompanyManualProfile | null>(null);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
+  const [roleStep, setRoleStep] = useState<RoleStep>();
   const [optionsDraft, setOptionsDraft] = useState<CompanyRegistrationOptionsDraft>({ representative: null, positionName: "", preferredRange: null });
   const registrationAvailable = Boolean(profile.companyName?.trim());
   const manualProfileRequired = allowManualProfile && !registrationAvailable;
@@ -185,11 +186,15 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyRegistrationOptions
         draft={optionsDraft}
+        initialStep={roleStep}
         fromBusinessNumber={fromBusinessNumber}
         onDraftChange={setOptionsDraft}
         browseHref={browseHref}
         error={error}
-        onBack={() => setStep(conflictRequired ? "CONFLICT" : needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
+        onBack={role => {
+          setRoleStep(role);
+          setStep(conflictRequired ? "CONFLICT" : needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE");
+        }}
         onSubmit={(selection) => onSubmit({
           ...selection,
           ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
