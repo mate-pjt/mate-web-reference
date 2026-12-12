@@ -51,6 +51,7 @@ type PrimaryIndustrySelection = {
 
 export function CompanyRegistrationFlow({
   allowManualProfile = false,
+  fromBusinessNumber = false,
   initialResolvedIndustry,
   browseHref = "/bids",
   basicInformationSourceLabel,
@@ -71,6 +72,7 @@ export function CompanyRegistrationFlow({
   submitting,
 }: {
   readonly allowManualProfile?: boolean;
+  readonly fromBusinessNumber?: boolean;
   readonly initialResolvedIndustry?: RegistrationManualProfile["resolvedIndustry"];
   readonly browseHref?: string;
   readonly basicInformationSourceLabel?: string;
@@ -212,11 +214,21 @@ export function CompanyRegistrationFlow({
     );
   }
 
-  return (
-    <CompanyRegistrationStep onBack={onRestart} disabled={submitting} title={registrationAvailable
-      ? <>사장님!<br />{profile.companyName} 회사가 맞으신가요?</>
-      : "회사명을 확인하지 못했어요"} actions={registrationAvailable ? <Button className="h-16 w-full rounded-2xl" disabled={submitting} onClick={() => setStep("PUBLIC_PROFILE")} size="lg">다음</Button> : null}>
+  const numberConfirmation = fromBusinessNumber && registrationAvailable;
+  const title = !registrationAvailable
+    ? "회사명을 확인하지 못했어요"
+    : fromBusinessNumber
+      ? <>{profile.companyName}<br />회사가 맞나요?</>
+      : <>사장님!<br />{profile.companyName} 회사가 맞으신가요?</>;
+  const confirmation = (
+    <CompanyRegistrationStep
+      onBack={onRestart}
+      disabled={submitting}
+      title={title}
+      actions={registrationAvailable ? <Button className="h-16 w-full rounded-2xl" disabled={submitting} onClick={() => setStep("PUBLIC_PROFILE")} size="lg">다음</Button> : null}
+    >
       <CompanyInformationConfirmation
+        fromBusinessNumber={numberConfirmation}
         registrationStep={registrationAvailable}
         hideActions={registrationAvailable}
         browseHref={browseHref}
@@ -244,5 +256,12 @@ export function CompanyRegistrationFlow({
         showEnrichmentFields={!separatePublicInformation}
       />
     </CompanyRegistrationStep>
+  );
+  if (!numberConfirmation) return confirmation;
+
+  return (
+    <div data-business-number-confirm className="[--grayscale-900:#343a40] [[data-company-entry=signup]_&_[data-registration-scroll]]:min-h-[452px] [[data-company-entry=signup]_&_[data-onboarding-step-back]_svg]:self-start">
+      {confirmation}
+    </div>
   );
 }

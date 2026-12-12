@@ -122,10 +122,16 @@ test("fixture replacement session replays the same idempotency key and completes
   const document = await payload(await request(handler, base));
   assert.equal(document.filename, "new.pdf");assert.equal(document.status, "VERIFIED");assert.equal(document.versionNumber, 2);
 });
-test("fixture number connection retains stable industry ID and registration returns actual fields", async () => {
+test("번호 조회와 복원 시 입력한 번호를 유지하고 업종과 등록 정보를 반환한다", async () => {
   const handler = createCompanyFixtureHandler("onboarding-number");
   assert.equal((await request(handler, "/api/v1/account-business-connections/current")).status, 404);
-  const connection = await payload(await request(handler, "/api/v1/account-business-connections", "POST", { businessNumber: "1234567890" }));
+  const connection = await payload(await request(handler, "/api/v1/account-business-connections", "POST", { businessNumber: "1234567891" }));
+  assert.equal(connection.businessNumber, "1234567891");
+  assert.equal(connection.companyProfile.businessNumber, "1234567891");
+  assert.equal(connection.companyProfile.openingDate, null);
+  assert.equal(connection.companyProfile.openingDateSource, null);
+  const restored = await payload(await request(handler, "/api/v1/account-business-connections/current"));
+  assert.deepEqual(restored, connection);
   assert.equal(connection.primaryIndustry.industryId, 8);
   const result = await payload(await request(handler, "/api/v1/unverified-company-registrations", "POST", { connectionId: connection.connectionId, representative: false, positionName: "이사", preferredBidNoticeAmountRange: "ANY" }));
   assert.equal(result.companyId, 77);assert.equal(result.role, "ADMIN");assert.equal(result.positionName, "이사");

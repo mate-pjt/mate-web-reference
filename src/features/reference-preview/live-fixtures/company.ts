@@ -169,8 +169,8 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     createdAt: now, updatedAt: now, completedAt: scenario === "onboarding-rejected" ? now : null,
   } : null;
   const uploadSessions = new Map<string, { documentId: string; versionId: string; versionNumber: number; status: string; upload: { method: string; url: string; headers: Record<string, string>; expiresAt: string }; sessionExpiresAt: string }>();
-  function createConnection(): AccountBusinessConnectionResponse {
-    return { connectionId: "connection-preview", businessNumber: basic.businessNumber, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: registrationProfile, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
+  function createConnection(businessNumber = basic.businessNumber): AccountBusinessConnectionResponse {
+    return { connectionId: "connection-preview", businessNumber, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
   }
   return async (url, init) => {
     const path = url.pathname, method = init.method?.toUpperCase() ?? "GET", input = body(init);
@@ -342,7 +342,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       if (method === "GET") return connection ? ok(connection) : failure("NOT_FOUND", 404);
       if (method === "DELETE") { connection = null; return ok(null); }
     }
-    if (path === "/api/v1/account-business-connections" && method === "POST") { connection = { ...createConnection(), businessNumber: String(input.businessNumber) }; return ok(connection); }
+    if (path === "/api/v1/account-business-connections" && method === "POST") { connection = createConnection(String(input.businessNumber)); return ok(connection); }
     if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
       basic = { ...basic, verificationStatus: path.includes("unverified") ? "UNVERIFIED" : "VERIFIED" };
