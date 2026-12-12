@@ -280,3 +280,30 @@ test("unverified company scenarios retain their company status when combined wit
     assert.equal(data.verificationStatus,"UNVERIFIED");
   }
 });
+
+test("기등록 회사는 인증 회사의 신청 정보를 반환하며 폐업 번호는 등록할 수 없다", async () => {
+  const base = "/api/v1/account-business-connections";
+  const businessNumber = "3058178663";
+  const verified = createCompanyFixtureHandler("onboarding-number-verified");
+  const conflict = await request(verified, base, "POST", { businessNumber });
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).code, "COMPANY_ALREADY_VERIFIED");
+  const { content } = await payload(await request(verified, "/api/v1/companies/search?query=" + businessNumber));
+  assert.equal(content[0].verificationStatus, "VERIFIED");
+  const context = await payload(await request(verified, "/api/v1/companies/" + content[0].companyId + "/membership-application-context"));
+  assert.equal(context.availability, "AVAILABLE");
+  assert.equal(context.company.maskedRepresentativeName, "김*찬");
+
+  const closed = createCompanyFixtureHandler("onboarding-number-closed");
+  const response = await request(closed, base, "POST", { businessNumber });
+  assert.equal(response.status, 201);
+  const connection = await payload(response);
+  assert.equal(connection.businessStatus, "CLOSED");
+  assert.equal((await payload(await request(closed, base + "/current"))).businessStatus, "CLOSED");
+  const blocked = await request(closed, "/api/v1/unverified-company-registrations", "POST", { connectionId: connection.connectionId });
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).code, "COMPANY_REGISTRATION_BUSINESS_CLOSED");
+  await request(closed, base + "/" + connection.connectionId, "DELETE");
+  const next = await payload(await request(closed, base, "POST", { businessNumber: "1234567891" }));
+  assert.equal(next.businessStatus, "ACTIVE");
+});

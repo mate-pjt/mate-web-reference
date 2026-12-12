@@ -101,6 +101,8 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
             ["팀원 · 초대와 합류 요청", "my/team/requests?state=team-mixed"],
             ["회사 통합 · 대표자와 팀원 검토", "my/company-merge/3?companyId=77&state=merge"],
             ["사업자번호 등록 · 직접 입력값 별도 저장", "auth/company/register/business-number?state=onboarding-number"],
+            ["기등록 회사 소속 신청 · 305-81-78663", "auth/company/register/business-number?state=onboarding-number-verified"],
+            ["폐업 안내와 번호 변경 · 305-81-78663", "auth/company/register/business-number?state=onboarding-number-closed"],
             ["서류함 · 로컬 PDF 미리보기", "my/documents?state=documents"],
             ["이메일 인증 · 테스트 인증번호 1234", "my/settings/notifications"],
           ].map(([label, path]) => <li key={path}><Link className="block rounded-xl border border-grayscale-200 p-4 text-primary-500" href={`/preview/live/${path}`}>{label}</Link></li>)}</ul>

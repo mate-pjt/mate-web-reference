@@ -8,10 +8,12 @@ import { TextInput } from "@/components/ui/input";
 import type { CompanyRegistrationProfileResponse } from "@/data/company-onboarding/api-types";
 import "./business-number-lookup.css";
 
+type LookupCompany = Pick<CompanyRegistrationProfileResponse, "companyName" | "representativeName" | "baseAddress">;
+
 type LookupProps = {
   readonly digits: string;
   readonly state: "input" | "looking" | "found" | "missing" | "error";
-  readonly profile: CompanyRegistrationProfileResponse | null;
+  readonly profile: LookupCompany | null;
   readonly error: string | null;
   readonly busy: boolean;
   readonly onChange: (digits: string) => void;
@@ -24,7 +26,7 @@ function formatNumber(digits: string) {
   return [digits.slice(0, 3), digits.slice(3, 5), digits.slice(5)].filter(Boolean).join("-");
 }
 
-function maskRepresentative(name: string) {
+export function maskRepresentative(name: string) {
   const letters = Array.from(name);
   if (letters.length === 1) return "*";
   if (letters.length === 2) return letters[0] + "*";
@@ -147,7 +149,7 @@ export function BusinessNumberLookup({
   );
 }
 
-function CompanySummary({ company, number }: { company: CompanyRegistrationProfileResponse; number: string }) {
+function CompanySummary({ company, number }: { company: LookupCompany; number: string }) {
   const representative = company.representativeName?.trim();
   const region = company.baseAddress?.trim().split(/\s+/, 2).join(" ");
   return (

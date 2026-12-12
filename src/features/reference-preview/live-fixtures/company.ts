@@ -20,7 +20,7 @@ export const companyFixtureScenarios = [
   "documents", "documents-empty", "document-detail", "document-ocr-error",
   "team", "team-position-conflict", "team-empty", "team-viewer", "team-member", "team-invitations", "team-requests", "team-mixed",
   "merge", "merge-four-members", "merge-request", "merge-source", "merge-rejected", "merge-completed", "merge-empty",
-  "onboarding-number", "onboarding-number-result", "onboarding-document", "onboarding-document-ocr", "onboarding-document-verification", "onboarding-find", "onboarding-find-empty",
+  "onboarding-number", "onboarding-number-result", "onboarding-number-verified", "onboarding-number-closed", "onboarding-document", "onboarding-document-ocr", "onboarding-document-verification", "onboarding-find", "onboarding-find-empty",
   "onboarding-invitation", "onboarding-invitation-wrong-account", "onboarding-pending", "onboarding-rejected", "onboarding-invitation-pending",
 ] as const;
 
@@ -187,7 +187,8 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
   } : null;
   const uploadSessions = new Map<string, { documentId: string; versionId: string; versionNumber: number; status: string; upload: { method: string; url: string; headers: Record<string, string>; expiresAt: string }; sessionExpiresAt: string }>();
   function createConnection(businessNumber = basic.businessNumber): AccountBusinessConnectionResponse {
-    return { connectionId: `connection-preview-${++connectionSequence}`, businessNumber, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
+    const businessStatus = scenario === "onboarding-number-closed" && businessNumber === basic.businessNumber ? "CLOSED" : "ACTIVE";
+    return { connectionId: `connection-preview-${++connectionSequence}`, businessNumber, businessStatus, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
   }
   return async (url, init) => {
     const path = url.pathname, method = init.method?.toUpperCase() ?? "GET", input = body(init);
@@ -365,9 +366,14 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       connection = null;
       return ok(null);
     }
-    if (path === "/api/v1/account-business-connections" && method === "POST") { connection = createConnection(String(input.businessNumber)); return ok(connection); }
+    if (path === "/api/v1/account-business-connections" && method === "POST") {
+      if (scenario === "onboarding-number-verified" && input.businessNumber === basic.businessNumber) return failure("COMPANY_ALREADY_VERIFIED");
+      connection = createConnection(String(input.businessNumber));
+      return Response.json({ isSuccess: true, data: connection }, { status: 201 });
+    }
     if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
+      if (path.includes("unverified") && connection?.businessStatus === "CLOSED") return failure("COMPANY_REGISTRATION_BUSINESS_CLOSED");
       basic = path.includes("unverified")
         ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
         : { ...basic, verificationStatus: "VERIFIED" };
@@ -379,7 +385,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       return ok({ invitationId: 5, companyId: 77, companyName: basic.companyName, companyBusinessNumber: basic.businessNumber, inviteeDisplayName: "김용찬", representative: false, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions: [codes[0], codes[4]], message: null, version: 1, expiresAt: future, emailMatched: true, canAccept: !invitationAccepted });
     }
     if (path === "/api/v1/companies/search" && method === "GET") return ok(page(scenario === "onboarding-find-empty" ? [] : [searchCompany], url));
-    if (/\/companies\/\d+\/membership-application-context$/.test(path) && method === "GET") return ok({ accountName: "김용찬", googleVerifiedEmail: "owner@example.com", company: searchCompany, positions: positions.filter(p => !p.system).map(p => ({ positionId: p.id, name: p.name })), availability: membershipRequest?.status === "PENDING" ? "PENDING_REQUEST_EXISTS" : scenario === "onboarding-invitation-pending" ? "PENDING_INVITATION_EXISTS" : "AVAILABLE" });
+    if (/\/companies\/\d+\/membership-application-context$/.test(path) && method === "GET") return ok({ accountName: "김용찬", googleVerifiedEmail: "owner@example.com", company: scenario === "onboarding-number-verified" ? { ...searchCompany, primaryIndustryName: basic.primaryIndustry?.name ?? null } : searchCompany, positions: positions.filter(p => !p.system).map(p => ({ positionId: p.id, name: p.name })), availability: membershipRequest?.status === "PENDING" ? "PENDING_REQUEST_EXISTS" : scenario === "onboarding-invitation-pending" ? "PENDING_INVITATION_EXISTS" : "AVAILABLE" });
     if (path === "/api/v1/company-membership-requests/me" && method === "GET") return membershipRequest ? ok(membershipRequest) : failure("CR001", 404);
     if (path === "/api/v1/company-membership-requests" && method === "POST") {
       if (membershipRequest?.status === "PENDING") return failure("CR002");

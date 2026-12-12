@@ -25,6 +25,7 @@ let documentSession;
 
 const virtualModules = {
   "next/navigation": `
+    export function useSearchParams() { return new URLSearchParams(window.location.search); }
     export function usePathname() { return globalThis.__MATE_TEST_PATHNAME__; }
     export function useRouter() { return globalThis.__MATE_TEST_ROUTER__; }
   `,
@@ -340,7 +341,7 @@ async function renderBusiness(t, ...responses) {
   resetBrowser();
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    calls.push({ path: new URL(url).pathname, method: init.method ?? "GET", headers: new Headers(init.headers), body: init.body });
+    calls.push({ path: new URL(url).pathname, query: new URL(url).searchParams, method: init.method ?? "GET", headers: new Headers(init.headers), body: init.body });
     const response = await responses.shift();
     if (response instanceof Response) return response;
     if (typeof response === "string") return Response.json({ isSuccess: false, code: response }, { status: 409 });
@@ -463,7 +464,6 @@ function connectionWithStatus(status) {
 }
 
 for (const [code, message] of [
-  ["COMPANY_ALREADY_VERIFIED", /이미 인증된 회사/],
   ["ACCOUNT_ALREADY_HAS_COMPANY", /이미 회사에 소속/],
   ["ACCOUNT_BUSINESS_CONNECTION_IDEMPOTENCY_CONFLICT", /번호를 다시 입력/],
 ]) {
@@ -613,3 +613,153 @@ async function flushEffects() {
 function tick() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
+
+const existingCompany = {
+  companyId: 77, companyName: "인증 회사", businessNumber: "3058178663",
+  maskedRepresentativeName: "김*찬", baseAddress: "대전광역시 대덕구", verificationStatus: "VERIFIED",
+};
+const available = {
+  company: { ...existingCompany, primaryIndustryName: "지붕판금·건축물조립" },
+  availability: "AVAILABLE", positions: [], accountName: "신청자", googleVerifiedEmail: "applicant@example.invalid",
+};
+
+test("번호가 일치하는 인증 회사만 마스킹한 정보로 확인하고 기존 소속 신청 절차를 진행한다", async (t) => {
+  const request = {
+    company: existingCompany, requestId: 7, version: 1, status: "PENDING",
+    requestedRepresentative: true, message: null, createdAt: "2026-10-01T00:00:00Z",
+  };
+  const { calls } = await renderBusiness(t, 404, "COMPANY_ALREADY_VERIFIED", {
+    content: [{ ...existingCompany, companyId: 6, businessNumber: "1234567891" }, existingCompany],
+  }, available, request);
+  await enterNumber("305-81-78663");
+  assert.equal(calls[2].path, "/api/v1/companies/search");
+  assert.equal(calls[2].query.get("query"), "3058178663");
+  assert.equal(calls[3].path, "/api/v1/companies/77/membership-application-context");
+  assert.match(document.body.textContent, /이미 등록된 회사예요/);
+  assert.match(document.body.textContent, /김\*찬/);
+  assert.match(document.body.textContent, /지붕판금·건축물조립/);
+  assert.match(document.body.textContent, /전화번호-개업일-/);
+  assert.equal(document.querySelector('a[href="/qna"]').textContent, "메이트 문의하기");
+  await click("뒤로가기");
+  assert.equal(document.querySelector("input").value, "305-81-78663");
+  await click("다음");
+  await click("소속 신청하기");
+  assert.match(document.body.textContent, /이 회사에 소속을/);
+  await click("뒤로가기");
+  assert.match(document.body.textContent, /이미 등록된 회사예요/);
+  await click("소속 신청하기");
+  await click("다음");
+  await click("대표자예요");
+  await click("다음");
+  assert.equal(calls.length, 4);
+  await click("다음");
+  assert.equal(calls[4].path, "/api/v1/company-membership-requests");
+  assert.deepEqual(JSON.parse(calls[4].body), { companyId: 77, representative: true });
+  assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+});
+
+for (const [scenario, company, context, message] of [
+  ["인증 전", { ...existingCompany, verificationStatus: "UNVERIFIED" }, null, /인증 회사를 찾지 못했어요/],
+  ["이전 등록", { ...existingCompany, verificationStatus: "LEGACY" }, null, /인증 회사를 찾지 못했어요/],
+  ["번호 불일치", { ...existingCompany, businessNumber: "1234567891" }, null, /인증 회사를 찾지 못했어요/],
+  ["조회 오류", null, null, /정보를 확인하지 못했어요/],
+  ["신청 대상 변경", existingCompany, { ...available, company: { ...existingCompany, companyId: 91 } }, /인증 회사를 찾지 못했어요/],
+  ["신청 대기 중", existingCompany, { ...available, availability: "PENDING_REQUEST_EXISTS" }, /이미 승인 대기 중/],
+]) {
+  test("기등록 회사가 " + scenario + " 상태일 때는 소속 신청을 열지 않는다", async (t) => {
+    const { calls } = await renderBusiness(t, 404, "COMPANY_ALREADY_VERIFIED", company ? { content: [company] } : 500, context);
+    await enterNumber("3058178663");
+    assert.doesNotMatch(document.body.textContent, /이미 등록된 회사예요|소속 신청하기|김\*찬/);
+    assert.match(document.body.textContent, message);
+    await click("조회 지우고 다시 입력");
+    assert.equal(document.querySelector("input").value, "");
+    assert.deepEqual(calls.map(call => call.method), context ? ["GET", "POST", "GET", "GET"] : ["GET", "POST", "GET"]);
+  });
+}
+
+test("폐업한 번호는 등록을 막고 새 번호 입력을 선택하면 해당 연결을 지운 뒤 다른 키로 조회한다", async (t) => {
+  const closed = { ...connection, businessStatus: "CLOSED" };
+  const next = { ...connection, businessNumber: "1234567891", companyProfile: { ...connection.companyProfile, businessNumber: "1234567891" } };
+  const { calls } = await renderBusiness(t, 404, closed, null, next);
+  await enterNumber("3058178663");
+  assert.match(document.body.textContent, /폐업한 사업자로 조회돼요/);
+  assert.match(document.body.textContent, /개업일-/);
+  assert.equal(document.querySelector('a[href="/qna"]').textContent, "메이트 문의하기");
+  await click("뒤로가기");
+  assert.equal(calls.length, 2);
+  await click("다음");
+  assert.match(document.body.textContent, /폐업한 사업자로 조회돼요/);
+  await click("다른 사업자번호로 찾기");
+  assert.equal(document.querySelector("input").value, "");
+  await enterNumber("1234567891");
+  assert.equal(calls[2].path, "/api/v1/account-business-connections/" + closed.connectionId);
+  assert.deepEqual(calls.map(call => call.method), ["GET", "POST", "DELETE", "POST"]);
+  assert.notEqual(calls[1].headers.get("Idempotency-Key"), calls[3].headers.get("Idempotency-Key"));
+  assert.deepEqual(JSON.parse(calls[3].body), { businessNumber: "1234567891" });
+  await click("다음");
+  assert.match(document.body.textContent, /회사가 맞나요/);
+});
+
+test("조회 중에는 등록을 막고 완료된 회사 정보와 폐업 결과를 함께 표시한다", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { calls } = await renderBusiness(t, 404, {
+    ...connectionWithStatus("RUNNING"), businessStatus: "CLOSED",
+    companyProfile: { ...connection.companyProfile, companyName: null },
+  }, { ...connection, businessStatus: "CLOSED" });
+  await enterNumber("3058178663");
+  assert.equal(businessButton("다음").disabled, true);
+  await act(async () => t.mock.timers.tick(1_000));
+  assert.match(document.body.textContent, /폐업한 사업자로 조회돼요/);
+  assert.match(document.body.textContent, /파인엠이에스/);
+  assert.deepEqual(calls.map(call => call.method), ["GET", "POST", "GET"]);
+});
+
+test("폐업 연결을 복원할 때 회사명이 없어도 폐업과 개업 연월을 표시하며 삭제 실패 시 번호를 유지한다", async (t) => {
+  const { calls } = await renderBusiness(t, {
+    ...connection, businessStatus: "CLOSED",
+    companyProfile: { ...connection.companyProfile, companyName: null, openingDate: "2009-02-03" },
+  }, 500);
+  assert.match(document.body.textContent, /폐업한 사업자로 조회돼요/);
+  assert.match(document.body.textContent, /개업일2009\.02/);
+  await click("다른 사업자번호로 찾기");
+  assert.match(document.body.textContent, /정리하지 못했어요/);
+  assert.equal(document.querySelector("input").value, "305-81-78663");
+  assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE"]);
+});
+
+for (const businessStatus of ["SUSPENDED", null]) {
+  test("폐업이 확인되지 않은 연결 " + businessStatus + "은 기존 등록 화면으로 이동한다", async (t) => {
+    await renderBusiness(t, { ...connection, businessStatus });
+    await click("다음");
+    assert.match(document.body.textContent, /회사가 맞나요/);
+    assert.doesNotMatch(document.body.textContent, /폐업한 사업자/);
+  });
+}
+
+async function submitRegistration() {
+  await click("다음");
+  await click("다음");
+  await click("다음");
+  await click("네, 대표자예요");
+  await click("상관없어요!");
+  const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("메이트 시작하기"));
+  await act(async () => submit.click());
+}
+
+test("등록 시점에 폐업이 확인되면 완료 화면 없이 폐업 안내로 이동한다", async (t) => {
+  const { calls } = await renderBusiness(t, connection, "COMPANY_REGISTRATION_BUSINESS_CLOSED");
+  await submitRegistration();
+  assert.equal(calls[1].path, "/api/v1/unverified-company-registrations");
+  assert.match(document.body.textContent, /폐업한 사업자로 조회돼요/);
+  assert.doesNotMatch(document.body.textContent, /등록이 완료/);
+});
+
+test("조회 이후 같은 번호의 다른 인증 회사가 등록되면 회사 확인을 거쳐 소속 신청으로 이동한다", async (t) => {
+  const { calls } = await renderBusiness(t, connection, "COMPANY_ALREADY_EXISTS", { content: [existingCompany] }, available);
+  await submitRegistration();
+  assert.match(document.body.textContent, /이미 등록된 회사예요/);
+  assert.equal(calls[2].query.get("query"), connection.businessNumber);
+  await click("소속 신청하기");
+  assert.match(document.body.textContent, /이 회사에 소속을/);
+  assert.deepEqual(calls.map(call => call.method), ["GET", "POST", "GET", "GET"]);
+});

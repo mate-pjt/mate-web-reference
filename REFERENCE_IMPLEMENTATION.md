@@ -183,7 +183,8 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - 업로드 안내는 발급기관을 제한하지 않고 정확한 `사업자등록증명`, 30일 이내 발급을 요구한다. `사업자등록증`은 허용 문서로 안내하지 않는다.
 - MAT-141이 추가할 정확한 문서 종류와 발급일은 현재 DTO의 optional 확장 경계에만 정의했다. Backend가 실제 반환하기 전에는 성공 판단에 사용하지 않는다.
 - verified proposal 확인 뒤 최종 등록은 MAT-144의 `representative`·`positionName` 계약이 적용되기 전까지 비활성이다. 사용자 선택을 버리고 기존 API를 호출하지 않는다.
-- 번호-only 응답은 현재 회사명·대표자·주소·전화번호를 제공하지 않는다. 제공된 사업자번호와 주력업종만 표시하고, 미인증 회사 생성 endpoint가 생길 때까지 확정 버튼을 비활성화한다.
+- 번호 조회 응답의 `businessStatus`가 `CLOSED`이거나 `POST /api/v1/unverified-company-registrations`가 `409 COMPANY_REGISTRATION_BUSINESS_CLOSED`를 반환하면 폐업을 안내한다. 사용자가 다른 번호로 찾기를 선택하면 해당 연결 ID를 지우고 다음 번호를 새 요청 키로 조회한다. `ACTIVE`, `SUSPENDED`, `null`에는 기존 등록 절차를 적용한다.
+- 연결 생성 시 `COMPANY_ALREADY_VERIFIED` 또는 등록 시 `COMPANY_ALREADY_EXISTS`가 반환되면 `GET /api/v1/companies/search`에 열 자리 번호를 전달한다. 번호가 일치하는 `VERIFIED` 회사의 `GET /api/v1/companies/{companyId}/membership-application-context`에서 회사와 신청 가능 상태(`AVAILABLE`)를 확인한 뒤에만 소속 신청을 연다. 대표자명은 가려서 표시하고 제공되지 않은 전화번호나 개업일은 `-`로 둔다. 신청서의 마지막 단계에서만 `POST /api/v1/company-membership-requests`를 보낸다. 문의는 기존 `/qna`로 연결한다.
 - 기존 회사 검색·소속 신청, 팀원 초대·목록·변경, 승인·알림 API는 추측하지 않는다.
 - 팀원 목록 fixture만 `src/features/team-preview/preview-contract.ts`에 격리한다. 권한 정의와 직급은 `src/data/company-team`의 실제 HTTP client를 사용하고, 팀원 초대와 저장은 endpoint가 생길 때까지 구현하지 않는다.
 - 문서 생성 POST를 보내기 전에 탭 범위 `sessionStorage`에 현재 account ID가 귀속된 `PENDING` intent를 기록한다. 최초 생성은 멱등 key와 업로드 metadata의 SHA-256 digest만, 교체 생성은 document UUID·교체 기준 version UUID·멱등 key·digest만 보존한다. 응답이 유실되면 같은 파일의 digest를 확인하고 같은 멱등 key·URL·body로 정확히 replay한 뒤, 응답을 받았을 때만 document/version UUID를 가진 `RESOLVED` session으로 승격한다. 로그인 계정이 바뀌면 다른 계정의 상태는 즉시 제거한다. 파일명 원문·추출값·presigned URL·access token은 저장하지 않는다. 공유 PC 영구 저장을 피하고 다른 탭의 별도 온보딩 흐름과 섞이지 않게 하려는 선택이다.
