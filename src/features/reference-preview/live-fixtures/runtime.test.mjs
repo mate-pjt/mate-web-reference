@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resolveObjectURL } from "node:buffer";
 import { after, before, test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -103,4 +104,66 @@ test("deletion reload outage fixture preserves server deletion and recovers on l
   assert.equal((await request(session, "GET", "/api/v1/me/notifications")).status, 503);
   const restored = (await (await request(session, "GET", "/api/v1/me/notifications")).json()).data;
   assert.equal(restored.totalElements, 39); assert.equal(restored.content[0].notificationId, 2);
+});
+
+test("팀원 사진 미리보기는 외부 요청 없이 본인 사진만 바꾸고 같은 시나리오에서 재조회된다", async t => {
+  const transport = await vite.ssrLoadModule("/src/data/reference-preview/live-transport.ts");
+  const { uploadAccountProfilePhoto } = await vite.ssrLoadModule("/src/data/company-team/client.ts");
+  const scenario = "team-viewer";
+  const session = runtime.getLiveFixtureRuntime(scenario);
+  const uninstall = transport.installLiveFixtureTransport(session.handler);
+  const originalWindow = globalThis.window;
+  globalThis.window = { location: { pathname: "/preview/live/my/team/members/12" } };
+  const network = t.mock.method(globalThis, "fetch", () => { throw new Error("미리보기에서 외부 전송을 시도했습니다."); });
+  const base = "/api/v1/companies/77/members";
+  const get = async (current, path) => (await (await request(current, "GET", path)).json()).data;
+  try {
+    const file = new File(["photo"], "mine.png", { type: "image/png" });
+    const url = await uploadAccountProfilePhoto(transport.LIVE_FIXTURE_TOKEN, file, new AbortController().signal);
+    assert.match(url, /^blob:/);
+    assert.equal(await resolveObjectURL(url).text(), "photo");
+    assert.equal(network.mock.callCount(), 0);
+    const writes = transport.readLiveFixtureRequests();
+    assert.deepEqual(writes.map(r => r.method), ["POST", "PUT", "PUT"]);
+    assert.match(writes[1].path, /^\/preview\/live\/mock-files\/account-photo\//);
+    const same = runtime.getLiveFixtureRuntime(scenario);
+    assert.equal((await get(same, base + "/12")).profileImageUrl, url);
+    assert.equal((await get(same, base + "/13")).profileImageUrl, null);
+    assert.deepEqual((await get(same, base)).content.map(m => m.profileImageUrl), [url, null]);
+    assert.equal((await get(runtime.createLiveFixtureRuntime("team"), base + "/12")).profileImageUrl, null);
+    const failed = await request(same, "PUT", "/api/v1/me/profile-photo", { uploadId: crypto.randomUUID() });
+    assert.equal(failed.status, 422);
+    assert.equal((await get(same, base + "/12")).profileImageUrl, url);
+    const replacement = new File(["new"], "next.jpg", { type: "image/jpeg" });
+    const nextUrl = await uploadAccountProfilePhoto(transport.LIVE_FIXTURE_TOKEN, replacement, new AbortController().signal);
+    assert.equal(await resolveObjectURL(nextUrl).text(), "new");
+    assert.equal((await get(same, base + "/12")).profileImageUrl, nextUrl);
+    assert.equal(resolveObjectURL(url), undefined);
+    assert.equal(network.mock.callCount(), 0);
+  } finally {
+    uninstall();
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    runtime.resetLiveFixtureRuntime(scenario);
+  }
+  assert.equal((await get(runtime.getLiveFixtureRuntime(scenario), base + "/12")).profileImageUrl, null);
+});
+
+test("사진 업로드를 시작한 계정과 확정하려는 계정이 다르거나 전송 내용이 다르면 거절한다", async () => {
+  const session = runtime.createLiveFixtureRuntime("team");
+  const path = "/api/v1/me/profile-photo";
+  const meta = { contentType: "image/png", sizeBytes: 3, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" };
+  const { upload, uploadId } = (await (await request(session, "POST", path + "/upload-sessions", meta)).json()).data;
+  const put = value => session.handler(new URL(upload.url, "https://fixture.invalid"), {
+    method: upload.method, headers: upload.headers, body: new File([value], "photo.png", { type: meta.contentType }),
+  });
+  assert.equal((await put("bad")).status, 400);
+  assert.equal((await request(session, "PUT", path, { uploadId })).status, 422);
+  assert.equal((await put("abc")).status, 200);
+  session.acceptAuthentication({ ...session.readAuthentication(), account: { id: 43, email: "next@example.test" } });
+  assert.equal((await request(session, "PUT", path, { uploadId })).status, 422);
+  const list = (await (await request(session, "GET", "/api/v1/companies/77/members")).json()).data.content;
+  assert.deepEqual(list.map(m => m.profileImageUrl), [null, null]);
+  session.logout();
+  assert.equal((await request(session, "POST", path + "/upload-sessions", meta)).status, 401);
 });

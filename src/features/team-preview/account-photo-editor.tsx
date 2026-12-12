@@ -14,6 +14,7 @@ function photoError(error: unknown): string {
       case "ACCOUNT_PROFILE_PHOTO_TOO_LARGE": return "5MB 이하 파일만 올릴 수 있어요.";
       case "ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID": return "올린 사진을 확인하지 못했어요. 다시 올려 주세요.";
       case "COMPANY_DOCUMENT_STORAGE_UNAVAILABLE": return "사진 저장소를 이용할 수 없어요. 잠시 뒤 다시 시도해 주세요.";
+      case "AUTHENTICATION_ACCOUNT_NOT_ACTIVE":
       case "AC003": return "현재 계정으로 사진을 바꿀 수 없어요.";
     }
     if (error.status === 401) return "로그인한 뒤 다시 시도해 주세요.";

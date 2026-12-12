@@ -80,7 +80,10 @@ function page<T>(content: readonly T[], url: URL) {
 }
 function body(init: RequestInit): Record<string, unknown> { return typeof init.body === "string" ? JSON.parse(init.body) : {}; }
 
-export function createCompanyFixtureHandler(scenario: string): (url: URL, init: RequestInit) => Promise<Response | null> {
+export function createCompanyFixtureHandler(
+  scenario: string,
+  currentAccountId: () => number | undefined = () => companyFixtureIds.accountId,
+) {
   const viewer = scenario === "team-viewer";
   const unverified = scenario.split("-").includes("unverified");
   let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
@@ -98,6 +101,9 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
   }] : [];
   let positionConflictInjected = false;
   let positions = structuredClone(initialPositions), members = scenario === "team-empty" ? [] : structuredClone(initialMembers);
+  // 파일 본문은 시나리오의 메모리에서만 보관하고 팀원 응답에는 임시 주소만 넣는다.
+  let photoUpload: { accountId: number; uploadId: string; contentType: string; sizeBytes: number; sha256: string; file?: Blob } | null = null;
+  const uploadPath = "/preview/live/mock-files/account-photo/";
   // This scenario is deliberately read-only, including consent requests and self actions.
   if (viewer) members = members.map(member => ({ ...member, capabilities: {
     canChangePermissions: false, canChangePosition: false, canRemove: false,
@@ -190,8 +196,44 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     const businessStatus = scenario === "onboarding-number-closed" && businessNumber === basic.businessNumber ? "CLOSED" : "ACTIVE";
     return { connectionId: `connection-preview-${++connectionSequence}`, businessNumber, businessStatus, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
   }
-  return async (url, init) => {
+  const handler = async (url: URL, init: RequestInit) => {
     const path = url.pathname, method = init.method?.toUpperCase() ?? "GET", input = body(init);
+    if (path === "/api/v1/me/profile-photo/upload-sessions" && method === "POST") {
+      const accountId = currentAccountId();
+      if (!accountId) return failure("C004", 401);
+      const { contentType, sizeBytes, sha256 } = input;
+      if (contentType !== "image/png" && contentType !== "image/jpeg") return failure("ACCOUNT_PROFILE_PHOTO_TYPE_NOT_ALLOWED", 415);
+      if (typeof sizeBytes !== "number" || !Number.isInteger(sizeBytes) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) return failure("C001", 400);
+      if (sizeBytes > 5 * 1024 * 1024) return failure("ACCOUNT_PROFILE_PHOTO_TOO_LARGE", 413);
+      if (sizeBytes < 1) return failure("ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", 422);
+      const uploadId = crypto.randomUUID();
+      photoUpload = { accountId, uploadId, contentType, sizeBytes, sha256 };
+      return ok({ uploadId, upload: { method: "PUT", url: uploadPath + uploadId, headers: { "Content-Type": contentType }, expiresAt: future } });
+    }
+    if (path.startsWith(uploadPath) && method === "PUT") {
+      const session = photoUpload;
+      const file = init.body;
+      if (!session || path !== uploadPath + session.uploadId || session.accountId !== currentAccountId()
+        || !(file instanceof Blob) || file.size !== session.sizeBytes || file.type !== session.contentType) return new Response(null, { status: 403 });
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      if (checksum !== session.sha256) return new Response(null, { status: 400 });
+      session.file = file;
+      return new Response(null, { status: 200 });
+    }
+    if (path === "/api/v1/me/profile-photo" && method === "PUT") {
+      const accountId = currentAccountId();
+      if (!accountId) return failure("C004", 401);
+      const member = members.find(row => row.accountId === accountId);
+      if (!member || !photoUpload?.file || photoUpload.accountId !== accountId || photoUpload.uploadId !== input.uploadId) {
+        return failure("ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", 422);
+      }
+      const profileImageUrl = URL.createObjectURL(photoUpload.file);
+      photoUpload = null;
+      if (member.profileImageUrl?.startsWith("blob:")) URL.revokeObjectURL(member.profileImageUrl);
+      members = members.map(row => row.accountId === accountId ? { ...row, profileImageUrl } : row);
+      return ok({ profileImageUrl });
+    }
     if (path === "/api/v1/company-permission-definitions" && method === "GET") return ok(definitions);
     if (/\/companies\/\d+\/memberships\/me$/.test(path) && method === "GET") return ok({ membershipId: 12, companyId: 77, permissionCodes: viewer ? [codes[0], codes[4]] : codes });
     if (/\/companies\/77$/.test(path) && method === "GET") return ok(basic);
@@ -401,4 +443,12 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     // Other writes intentionally remain unhandled. The preview boundary must fail closed.
     return null;
   };
+  return Object.assign(handler, {
+    dispose() {
+      photoUpload = null;
+      for (const member of members) {
+        if (member.profileImageUrl?.startsWith("blob:")) URL.revokeObjectURL(member.profileImageUrl);
+      }
+    },
+  });
 }

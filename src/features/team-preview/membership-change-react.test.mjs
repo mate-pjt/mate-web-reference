@@ -165,6 +165,69 @@ test("사진 전송 중에는 중복 요청을 차단하고 팀원 상세가 바
   } finally { await ctx.dispose(); }
 });
 
+for (const photoFirst of [true, false]) {
+  test(`팀원 재조회와 사진 확정이 겹쳐 ${photoFirst ? "사진" : "조회"} 응답이 먼저 와도 둘 다 반영한다`, async () => {
+    const reload = Promise.withResolvers(), save = Promise.withResolvers();
+    const before = { ...member(), accountId: 42, profileImageUrl: oldPhoto };
+    const after = { ...before, positionId: 9, positionName: "과장", version: 8 };
+    let reads = 0;
+    const ctx = setup(p => {
+      if (p.endsWith("/members/2")) {
+        reads++;
+        if (reads === 1) return success(before);
+        if (reads === 2) return reload.promise;
+        return success({ ...after, profileImageUrl: "https://files.example.test/refreshed.png" });
+      }
+      if (p === photoPath + "/upload-sessions") return success(photoSession);
+      if (p === "/photo") return new Response(null, { status: 200 });
+      if (p === photoPath) return save.promise;
+    });
+    const finishSave = async () => act(async () => { save.resolve(success({ profileImageUrl: newPhoto })); await tick(); });
+    const finishReload = async () => act(async () => { reload.resolve(success(after)); await tick(); });
+    try {
+      await render(ctx.root, Editor, { memberId: 2 });
+      await choosePhoto(png);
+      await waitForPhoto(() => ctx.calls.some(c => c.pathname === photoPath));
+      await click(button("최신 상태 다시 확인"));
+      assert.equal(reads, 2);
+      assert.equal(fileInput().disabled, true);
+      if (photoFirst) { await finishSave(); await finishReload(); }
+      else { await finishReload(); await finishSave(); }
+      assert.equal(photo(), newPhoto);
+      assert.equal(document.querySelector('select[aria-label="직급"]').value, "9");
+      await click(button("최신 상태 다시 확인"));
+      assert.equal(photo(), "https://files.example.test/refreshed.png");
+    } finally { await ctx.dispose(); }
+  });
+}
+
+for (const [status, code, message] of [
+  [401, "C004", "로그인한 뒤 다시 시도해 주세요."],
+  [403, "AUTHENTICATION_ACCOUNT_NOT_ACTIVE", "현재 계정으로 사진을 바꿀 수 없어요."],
+  [409, "AC003", "현재 계정으로 사진을 바꿀 수 없어요."],
+  [413, "ACCOUNT_PROFILE_PHOTO_TOO_LARGE", "5MB 이하 파일만 올릴 수 있어요."],
+  [415, "ACCOUNT_PROFILE_PHOTO_TYPE_NOT_ALLOWED", "JPG 또는 PNG 파일만 올릴 수 있어요."],
+  [422, "ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", "올린 사진을 확인하지 못했어요. 다시 올려 주세요."],
+  [503, "COMPANY_DOCUMENT_STORAGE_UNAVAILABLE", "사진 저장소를 이용할 수 없어요. 잠시 뒤 다시 시도해 주세요."],
+  [400, "C001", "사진 변경 결과를 확인하지 못했어요. 다시 시도해 주세요."],
+]) {
+  test(`사진 서버 오류 ${code}에 맞게 안내하고 기존 사진을 유지한다`, async () => {
+    const ctx = setup(p => {
+      if (p.endsWith("/members/2")) return success({ ...member(), accountId: 42, profileImageUrl: oldPhoto });
+      if (p === photoPath + "/upload-sessions") return failure(status, code);
+    });
+    try {
+      await render(ctx.root, Editor, { memberId: 2 });
+      await choosePhoto(png);
+      await waitForPhoto(() => !!document.querySelector('[role="alert"]'));
+      assert.equal(document.querySelector('[role="alert"]').textContent, message);
+      assert.equal(photo(), oldPhoto);
+      assert.equal(fileInput().disabled, false);
+      assert.equal(ctx.calls.filter(c => c.pathname === photoPath + "/upload-sessions").length, 1);
+    } finally { await ctx.dispose(); }
+  });
+}
+
 test("combined DIRECT classification never becomes two partial PATCHes",async()=>{
   const ctx=setup((p)=>p.endsWith("/2/change-requests")?failure(409,"CMC007"):null);
   try{await render(ctx.root,Editor,{memberId:2});await position(9);await click(document.querySelector("button[aria-label='회사 관리']"));await click(button("직급과 권한 함께 요청"));assert.match(document.body.textContent,/각각 저장/);assert.equal(ctx.calls.some(c=>c.init.method==="PATCH"),false);}finally{await ctx.dispose();}

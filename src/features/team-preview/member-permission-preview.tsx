@@ -45,6 +45,7 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
   const [ended, setEnded] = useState(false);
   const lock = useRef(false);
   const generation = useRef(0);
+  const photoRevision = useRef(0);
   const pendingGeneration = useRef(0);
   const intent = useRef<Intent | null>(null);
   const cancelIntent = useRef<{ changeRequestId: number; requestKey: string; expectedRequestVersion: number } | null>(null);
@@ -60,10 +61,17 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
   }, [accessToken, companyId, memberId]);
   const load = useCallback(async () => {
     const current = ++generation.current;
+    const photoAtStart = photoRevision.current;
     try {
       const [member, definitions, positions] = await Promise.all([getCompanyMember(accessToken, companyId, memberId), getCompanyPermissionDefinitions(accessToken), getCompanyPositions(accessToken, companyId)]);
       if (current !== generation.current) return false;
-      setData({ member, definitions, positions });
+      const photoSavedDuringLoad = photoAtStart !== photoRevision.current;
+      setData(previous => ({
+        member: photoSavedDuringLoad && previous?.member.accountId === member.accountId
+          ? { ...member, profileImageUrl: previous.member.profileImageUrl }
+          : member,
+        definitions, positions,
+      }));
       setPermissions(new Set(member.permissions));
       setPositionId(String(member.positionId));
       return true;
@@ -196,6 +204,7 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, f
         </div>
         <div className="min-w-0 break-all"><h1 className="flex items-center gap-2 text-2xl font-bold leading-[34px]">{member.displayName ? `${member.displayName}님` : "이름 미제공"} <span className={`inline-flex h-[29px] w-[66px] items-center justify-center rounded-md ${resolvePermissionPreset(new Set(member.permissions), definitions.presets) === "VIEWER" ? "bg-grayscale-50 text-grayscale-800" : "bg-primary-50 text-primary-400"} text-base font-semibold leading-[22px]`}>{({ VIEWER: "뷰어", AGENT: "대리인", ADMIN: "관리자" })[resolvePermissionPreset(new Set(member.permissions), definitions.presets)]}</span></h1><p className="mt-2 text-sm font-medium leading-5 text-grayscale-500">{member.contactEmail}</p></div>
         {member.accountId === accountId && <AccountPhotoEditor accessToken={accessToken} onSaved={profileImageUrl => {
+          photoRevision.current += 1;
           setData(current => current?.member.accountId === accountId
             ? { ...current, member: { ...current.member, profileImageUrl } }
             : current);
