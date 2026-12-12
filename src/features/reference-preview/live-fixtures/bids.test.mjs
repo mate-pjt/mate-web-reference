@@ -256,3 +256,47 @@ test("정정 미리보기에서 이전 차수와 최초 공고를 열고 최신�
     assert.deepEqual(createBidsFixtureData("corrected", id).detailProps.detail, detail);
   }
 });
+
+test("정정 미리보기의 관련 공고는 다른 공고의 최신 차수이며 목록과 상세의 제목과 업종이 일치한다", async () => {
+  const handler = createBidsFixtureHandler("corrected");
+  const get = async path => (await request(handler, "GET", "/api/v1/bid-notices" + path)).data;
+  const summaries = (await get("?size=100")).items;
+  for (const id of [1, 2, 3, 4, 7]) {
+    const current = await get("/" + id);
+    const related = detailMapper.mapRelatedBidNoticeResponse(await get(`/${id}/related-notices`)).items;
+    assert.ok(related.length > 0);
+    const numbers = new Set([current.sourceKey.bidNtceNo]);
+    for (const card of related) {
+      const summary = summaries.find(row => row.id === card.bidNoticeId);
+      const detail = detailMapper.mapPublicBidDetailResponse(await get("/" + card.bidNoticeId));
+      assert.equal(card.noticeName, detail.header.noticeName);
+      assert.equal(card.bidType, detail.header.bidType);
+      assert.equal(card.bidType, current.header.bidType);
+      assert.equal(card.noticePublishedAt, detail.schedule.noticePublishedAt);
+      assert.equal(summary.noticeName, card.noticeName);
+      assert.deepEqual(summary.representativeIndustry, detail.eligibility.industries[0]);
+      assert.deepEqual(detail.sourceKey, { bidNtceNo: summary.bidNtceNo, bidNtceOrd: "002" });
+      assert.equal(numbers.has(summary.bidNtceNo), false);
+      numbers.add(summary.bidNtceNo);
+    }
+  }
+});
+
+test("정정 미리보기의 기존 알림과 새로 등록한 알림은 같은 ID의 상세 공고와 차수, 일정이 같다", async () => {
+  const handler = createBidsFixtureHandler("corrected");
+  const endpoint = "/api/v1/me/bid-notice-alerts";
+  assert.equal((await request(handler, "PUT", endpoint + "/8")).data.active, true);
+  const alerts = [];
+  for (const category of ["GENERAL", "CORRECTED", "CLOSED", "RESULT_COMPLETED"]) {
+    alerts.push(...(await request(handler, "GET", endpoint + "?category=" + category)).data.content);
+  }
+  assert.deepEqual(alerts.map(row => row.bidNoticeId).sort(), [1, 2, 3, 4, 5, 6, 8]);
+  for (const alert of alerts) {
+    const detail = (await request(handler, "GET", "/api/v1/bid-notices/" + alert.bidNoticeId)).data;
+    assert.deepEqual({ bidNtceNo: alert.bidNtceNo, bidNtceOrd: alert.bidNtceOrd }, detail.sourceKey);
+    assert.equal(alert.noticeName, detail.header.noticeName);
+    assert.equal(alert.status, detail.header.status);
+    assert.equal(alert.category, detail.header.status === "MODIFIED" ? "CORRECTED" : "GENERAL");
+    for (const field of ["bidBeginAt", "bidCloseAt", "openAt"]) assert.equal(alert[field], detail.schedule[field]);
+  }
+});
