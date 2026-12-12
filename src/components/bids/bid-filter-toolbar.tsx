@@ -8,6 +8,7 @@ import { DownArrowIcon, CheckIcon, InfoIcon, ResetIcon } from "@/components/icon
 import { SearchInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { BidApiError } from "@/data/bids/api-client";
+import { contractMethodsForView, contractOptionsForView } from "@/data/bids/contract-methods";
 import { validateBidFilter } from "@/data/bids/filter-validation";
 import { searchBidIndustries, loadBidIndustryCategories, type BidIndustryCategory } from "@/data/bids/browser-reader";
 import type {
@@ -52,16 +53,6 @@ const bidTypeOptions: readonly {
   { value: "CONSTRUCTION", label: "공사" },
   { value: "SERVICE", label: "용역" },
   { value: "GOODS", label: "물품" },
-];
-
-const contractOptions: readonly {
-  readonly label: string;
-  readonly value: PublicContractMethod;
-}[] = [
-  { value: "GENERAL", label: "일반경쟁" },
-  { value: "LIMITED", label: "제한경쟁" },
-  { value: "NOMINATION", label: "지명경쟁" },
-  { value: "PRIVATE", label: "수의계약" },
 ];
 
 const dateTypeOptions = [
@@ -198,9 +189,12 @@ export function BidFilterToolbar({
     : undefined;
   // The source's initial construction selection is the default list state.
   // Keep reset available once the user applies any additional condition.
+  const contractOptions = contractOptionsForView(view);
+  const appliedMethods = contractMethodsForView(view, filter.contractMethods);
+  const draftMethods = contractMethodsForView(view, draft.contractMethods);
   const hasResettableFilter = filter.bidTypes.some(type => type !== "CONSTRUCTION") ||
     filter.regionCodes.length > 0 || filter.industryCodes.length > 0 ||
-    filter.contractMethods.length > 0 || filter.regionOnly || filter.jointContract !== "ALL" ||
+    appliedMethods.length > 0 || filter.regionOnly || filter.jointContract !== "ALL" ||
     filter.dateType !== null || filter.dateFrom !== null || filter.dateTo !== null ||
     filter.amountType !== null || filter.amountMin !== null || filter.amountMax !== null ||
     (view === "RESULT" && (resultAmountMin !== undefined || resultAmountMax !== undefined));
@@ -210,7 +204,7 @@ export function BidFilterToolbar({
     : JSON.stringify(draft) !== JSON.stringify(filter);
   const actionState = {
     saveDisabled: disabled || (!draftChanged && !validateBidFilter(draft)),
-    resetDisabled: disabled || (!draftChanged && !(resultAmountOpen ? resultAmountMin !== undefined || resultAmountMax !== undefined : hasResettableGroup(openFilter, draft))),
+    resetDisabled: disabled || (!draftChanged && !(resultAmountOpen ? resultAmountMin !== undefined || resultAmountMax !== undefined : hasResettableGroup(openFilter, { ...draft, contractMethods: draftMethods }))),
   };
 
   function open(name?: FilterKey) {
@@ -385,9 +379,9 @@ export function BidFilterToolbar({
         </FilterSlot>
 
         <FilterSlot
-          active={filter.contractMethods.length > 0}
+          active={appliedMethods.length > 0}
           disabled={disabled}
-          label={filter.contractMethods.length ? `계약방법 · ${summarizeValues(filter.contractMethods, contractOptions, "계약방법")}` : "계약방법"}
+          label={appliedMethods.length ? `계약방법 · ${summarizeValues(appliedMethods, contractOptions, "계약방법")}` : "계약방법"}
           name="contractMethods"
           onOpen={open}
           open={openFilter}
@@ -395,13 +389,10 @@ export function BidFilterToolbar({
           <ChoicePanel
             {...actionState}
             options={contractOptions}
-            selected={draft.contractMethods}
+            selected={draftMethods}
             onChange={(value) => setDraft({
               ...draft,
-              contractMethods: toggleSelected(
-                draft.contractMethods,
-                value as PublicContractMethod,
-              ),
+              contractMethods: value === "ALL" ? [] : toggleSelected(draftMethods, value as PublicContractMethod),
             })}
             onReset={() => setDraft({ ...draft, contractMethods: [] })}
             onSave={save}
@@ -653,7 +644,7 @@ function ChoicePanel({
 }) {
   const typeChoices = options[0]?.value === "CONSTRUCTION";
   return <div className={`relative flex flex-col rounded-2xl border border-grayscale-200 bg-white p-[23px] shadow-[0_4px_30px_0_#00000005] ${typeChoices ? "min-h-[260px] w-[307px]" : "min-h-[320px] w-[380px]"}`}>
-    {typeChoices ? <><div>{options.map((option,index) => <button key={option.value} type="button" className={`flex h-10 w-full items-center gap-2 rounded-lg px-2 text-sm font-bold ${selected.includes(option.value) ? "bg-primary-100 text-primary-400" : "text-grayscale-800"}`} onClick={() => onChange(option.value)}><Image src={`/icon/24dp/${["crane", "service", "purchase"][index]}.svg`} width={24} height={24} alt="" /><span className="flex-1 text-left">{option.label}</span>{selected.includes(option.value) ? <CheckIcon className="size-5" /> : null}</button>)}</div><p className="mt-4 flex items-center gap-1 whitespace-nowrap text-sm font-medium leading-5 text-grayscale-500"><InfoIcon className="size-4 shrink-0" />유형을 변경하면 필터가 초기화될 수 있어요!</p></> : <><h2 className="mb-4 text-base font-bold leading-[22px]">계약방법</h2><Select ariaLabel="계약방법 선택" className="w-full [&>button]:justify-between" boxClassName="w-full justify-between" size="xs" placeholder="계약방법 선택" options={options} value={selected[0]} onValueChange={onChange} />{selected.length > 1 ? <p className="mt-2 text-sm text-grayscale-600">{selected.map(value => options.find(option => option.value === value)?.label).join(", ")}</p> : null}</>}
+    {typeChoices ? <><div>{options.map((option,index) => <button key={option.value} type="button" className={`flex h-10 w-full items-center gap-2 rounded-lg px-2 text-sm font-bold ${selected.includes(option.value) ? "bg-primary-100 text-primary-400" : "text-grayscale-800"}`} onClick={() => onChange(option.value)}><Image src={`/icon/24dp/${["crane", "service", "purchase"][index]}.svg`} width={24} height={24} alt="" /><span className="flex-1 text-left">{option.label}</span>{selected.includes(option.value) ? <CheckIcon className="size-5" /> : null}</button>)}</div><p className="mt-4 flex items-center gap-1 whitespace-nowrap text-sm font-medium leading-5 text-grayscale-500"><InfoIcon className="size-4 shrink-0" />유형을 변경하면 필터가 초기화될 수 있어요!</p></> : <><h2 className="mb-4 text-base font-bold leading-[22px]">계약방법</h2><Select ariaLabel="계약방법 선택" className="w-full [&>button]:justify-between" boxClassName="w-full justify-between" size="xs" placeholder="계약방법 선택" menuClassName="!w-full !rounded-lg !p-[7px] [&_svg]:size-4 [&_button]:font-medium [&_button>span]:translate-y-px" options={options} value={selected[0] ?? ""} onValueChange={onChange} />{selected.length > 1 ? <p className="mt-2 text-sm text-grayscale-600">{selected.map(value => options.find(option => option.value === value)?.label).join(", ")}</p> : null}</>}
     <PanelActions onReset={onReset} onSave={onSave} saveLabel={saveLabel} saveDisabled={saveDisabled} resetDisabled={resetDisabled} />
   </div>;
 }

@@ -237,3 +237,25 @@ test("sort is URL-only, restores allowed values, and rejects a view mismatch", (
     /sort/,
   );
 });
+
+test("협상계약을 저장한 경우 전체 탭의 표시 조건에서만 제외하고 다른 계약방법과 지역은 유지한다", () => {
+  const saved = snapshot({ ...emptyPersonalBidNoticeFilter(), contractMethods: ["GENERAL", "NEGOTIATED"], regionCodes: ["11"] });
+  for (const view of ["CLOSING_SOON", "ALL", "RESULT"]) {
+    const query = buildPublicBidListQuery(url({ view }), saved);
+    assert.deepEqual(query.contractMethods, view === "ALL" ? ["GENERAL"] : ["GENERAL", "NEGOTIATED"]);
+    assert.deepEqual(query.regionCodes, ["11"]);
+  }
+  assert.deepEqual(saved.filter.contractMethods, ["GENERAL", "NEGOTIATED"]);
+});
+
+test("마감과 개찰의 URL은 협상계약을 복원하고 전체 탭을 공유할 때에는 제외한다", () => {
+  for (const view of ["CLOSING_SOON", "RESULT"]) {
+    const query = new URLSearchParams({ view, contractMethods: "NEGOTIATED", regionCodes: "11" });
+    const state = readPublicBidListUrlState(query);
+    assert.deepEqual(buildPublicBidListQuery(state, null).contractMethods, ["NEGOTIATED"]);
+    assert.deepEqual(serializePublicBidListUrlState(state).getAll("contractMethods"), ["NEGOTIATED"]);
+    const all = serializePublicBidListUrlState({ ...state, view: "ALL", sort: defaultPublicBidListSort("ALL") });
+    assert.ok(!all.getAll("contractMethods").includes("NEGOTIATED"));
+    assert.deepEqual(all.getAll("regionCodes"), ["11"]);
+  }
+});

@@ -393,3 +393,29 @@ test("unavailable industry metadata keeps the selected code and exact inclusive 
     assert.equal(optionalButton("기초금액 1억 원 이하"), undefined);
   } finally { await act(async () => root.unmount()); }
 });
+
+test("계약방법 전체·마감·개찰 시안 순서를 따르고 협상계약은 마감과 개찰에서만 저장한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  try {
+    for (const view of ["ALL", "CLOSING_SOON", "RESULT"]) {
+      await act(async () => root.render(React.createElement(BidFilterToolbar, {
+        ...props(), key: view, view,
+        filter: { ...props().filter, regionCodes: ["11"] },
+        onSave: async (draft) => { saved.push(draft); return true; },
+      })));
+      await click(button("계약방법"));
+      const expected = ["전체", "일반경쟁", "제한경쟁", "수의계약", "지명경쟁"];
+      if (view !== "ALL") expected.push("협상계약");
+      const options = [...button("일반경쟁").parentElement.querySelectorAll("button")].map(el => el.textContent);
+      assert.deepEqual(options, expected);
+      if (view !== "ALL") {
+        await click(button("협상계약"));
+        await click(button("저장"));
+        assert.deepEqual(saved.at(-1).contractMethods, ["NEGOTIATED"]);
+        assert.deepEqual(saved.at(-1).regionCodes, ["11"]);
+      }
+    }
+  } finally { await act(async () => root.unmount()); }
+});

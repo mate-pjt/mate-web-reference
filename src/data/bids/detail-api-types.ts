@@ -1,3 +1,4 @@
+import type { PublicContractMethod } from "./contracts";
 import type { BidNoticeSectionCollectionStateApiResponse } from "./api-types";
 
 export type BidDetailValueAvailability =
@@ -45,7 +46,7 @@ export type PublicBidDetailApiResponse = {
   };
   readonly procedure: {
     readonly bidMethod: string | null;
-    readonly contractMethod: "GENERAL" | "LIMITED" | "NOMINATION" | "PRIVATE" | null;
+    readonly contractMethod: PublicContractMethod | null;
     readonly successfulBidMethod: string | null;
     readonly successfulBidMethodStandard: string | null;
     readonly internationalBid: BidBooleanMetadata;
