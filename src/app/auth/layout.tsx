@@ -40,7 +40,7 @@ function AuthLayoutContent({ children }: { children: React.ReactNode }) {
         <CloseIcon className={login ? "size-6" : "size-8"} />
       </Link>
       </header>
-      <div className="flex min-h-[calc(100dvh-56px)] w-full items-center justify-center px-4 py-6">{children}</div>
+      <div className="flex min-h-[calc(100dvh-56px)] w-full items-center justify-center px-4 py-6 has-[[data-signup-attachment]]:pt-0 has-[[data-signup-attachment]]:pb-14">{children}</div>
     </div>
   );
 }

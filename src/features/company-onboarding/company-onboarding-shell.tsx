@@ -19,6 +19,7 @@ export function CompanyOnboardingShell({
   return (
     <CompanyEntryBoundary><section
       className={`w-full rounded-[20px] bg-white p-6 pr-[22px] [[data-company-entry=signup]_&]:shadow-[inset_0_0_0_1px_var(--color-grayscale-200)] [&:has([data-membership-screen])]:relative [&:has([data-membership-screen])]:text-[#343a40] [&:has([data-company-start])]:text-[#343a40]
+        [&:has([data-signup-attachment])]:pr-6 [[data-company-entry=signup]_&:has([data-signup-attachment])]:shadow-none
         [[data-company-entry=signup]_&:has([data-membership-screen])]:mb-14
         [[data-company-entry=signup]_&:has([data-membership-screen],[data-company-start])]:pr-6
         [[data-company-entry=signup]_&:has([data-company-start],[data-membership-screen])]:shadow-[inset_0_0_0_1px_#e9ecef,0_0_40px_#3182f60a]

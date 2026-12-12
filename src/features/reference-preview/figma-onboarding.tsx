@@ -3,6 +3,7 @@ import Image from "@/components/ui/figma-image";
 import { CloseIcon, DownArrowIcon, InfoIcon } from "@/components/icons";
 import Link from "@/components/ui/fixture-link";
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { SignupAttachmentStep } from "@/features/company-onboarding/company-registration-step";
 import { MyPageShell } from "@/components/my-page-shell";
 import { SearchInput } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
@@ -34,7 +35,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [keyword, setKeyword] = useState(initial.searched ? "파인" : "");
   const [searched, setSearched] = useState(initial.searched);
   const [searchFailed, setSearchFailed] = useState(initial.searchFailed);
-  const [file, setFile] = useState(initial.attached ? "사업자등록증명서_파인엠이에스_2024.pdf" : "");
+  const [file, setFile] = useState(initial.attached ? signup ? "사업자등록증_파인엠이에스_2024.pdf" : "사업자등록증명서_파인엠이에스_2024.pdf" : "");
   const [fileError, setFileError] = useState(initial.fileError);
   const [toast, setToast] = useState(initial.cancel ? "성공적으로 통합 요청을 취소했어요!" : initial.step === "pending" && !signup ? "관리자에게 통합 요청을 보냈어요!" : "");
   const [message, setMessage] = useState("");
@@ -72,7 +73,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     const choices = step === "start" ? [{ icon: "company", title: "우리 회사 등록하기", description: "우리 회사를 등록하고\n메이트 서비스를 사용해요!", recommend: true }, { icon: "search_color", title: "기존 회사 찾기", description: frameId === "3140:122322" ? "이미 메이트에 등록된 회사를\n찾고 통합요청해요!" : "이미 메이트에 등록된 회사를\n찾고 통합 요청해요!" }, ...(signup ? [{ icon: "mate", title: "메이트 시작하기", description: "회사 정보 입력 없이 바로\n입찰공고를 둘러볼 수 있어요!" }] : [])] : [{ icon: "figma/documents", title: "사업자등록증명서로 등록하기", description: "사업자등록증명을 확인하고\n인증 회사로 등록해요!", recommend: true }, { icon: "figma/company-number", title: "사업자등록번호로 조회하기", description: frameId === "3140:123776" ? "회사정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요!" : "회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요!" }];
     content = <ChoiceTiles signup={signup} choices={choices} selected={selected} onChoose={i => { setSelected(i); go(step === "start" ? i === 0 ? "method" : i === 1 ? "find" : "bids" : i === 0 ? "upload" : "number"); }} />;
   }
-  if (step === "upload") { title = <>사업자등록증명서 한 장만 올리면<br />회사 정보와 실적까지 한 번에 채워줘요!</>; content = <RegistrationUpload wideFilename={signup} filename={file} onRemove={() => setFile("")} onFile={f => { if (!["application/pdf", "image/jpeg", "image/png"].includes(f.type) || f.size > 10 * 1024 * 1024) setFileError(true); else setFile(f.name); }} />; footer = <OnboardingButton disabled={!file} onClick={() => { go("loading"); setTimeout(() => go("company"), 1200); }}>정보 불러오기</OnboardingButton>; }
+  if (step === "upload") { title = <>사업자등록증명서 한 장만 올리면<br />회사 정보와 실적까지 한 번에 채워줘요!</>; content = <RegistrationUpload signup={signup} filename={file} onRemove={() => setFile("")} onFile={f => { if (!["application/pdf", "image/jpeg", "image/png"].includes(f.type) || f.size > 10 * 1024 * 1024) setFileError(true); else setFile(f.name); }} />; footer = <OnboardingButton disabled={!file} onClick={() => { go("loading"); setTimeout(() => go("company"), 1200); }}>정보 불러오기</OnboardingButton>; }
   if (step === "loading") content = <div className="-translate-y-5 text-center"><Image unoptimized loading="eager" src="/icon/figma/search-company.png" width={80} height={80} alt="" className="mx-auto" /><h1 className="mt-4 text-xl font-bold leading-7">{initial.loadingSecond ? "파인엠이에스 회사 정보 확인 중..." : "사업자등록증명서 텍스트 스캔 중..."}</h1></div>;
   if (step === "number") {
     title = signup ? <>우리 회사를<br />사업자등록번호로 조회 해볼까요?</> : <>반가워요 사장님!<br />사업자등록번호로 우리 회사를 찾아보세요.</>;
@@ -96,6 +97,19 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   if (step === "pending" || step === "rejected") { const rejected = step === "rejected"; title = rejected ? <>관리자가 통합 요청을<br />거절했어요!</> : signup ? <>관리자에게<br />통합 요청을보냈어요!</> : <>관리자가 통합 요청을<br />확인하고 있어요!</>; content = <><div className="rounded-2xl border border-grayscale-200 p-[19px]"><div className="[&>div]:border-0 [&>div]:p-0"><FoundCompany status={rejected ? "rejected" : "pending"} /></div><div className="mt-6 rounded-2xl bg-grayscale-50 p-4"><InfoGrid items={[["이름", "김인중"], ["Google확인 이메일", "injoong928@gmail.com"], ["신청구분", employee ? "팀원" : "대표자"], ["신청직급", employee ? position : "대표자(자동)"], ["신청일", "2026.08.26"], ["신청직급", employee ? "팀원으로 신청" : "대표자로 신청"]]} /></div></div>{rejected && <div className="mt-6 rounded-2xl bg-[#fff3f4] p-6"><p className="flex items-center gap-1 text-sm font-semibold text-[#e65555]"><InfoIcon className="size-5" />거절 사유</p><p className="mt-4 text-sm font-medium text-grayscale-800">회사를 잘못 신청 하시는것같습니다.</p></div>}</>; footer = rejected ? <div className="w-full"><OnboardingButton secondary onClick={() => go("find")}>다른 회사 찾기</OnboardingButton><p className="mt-4 flex items-center justify-center gap-2 text-lg font-medium leading-[25px] text-grayscale-600">궁금한점이 있으신가요?<Link href="/preview/qna" className="font-semibold text-grayscale-800 underline">메이트에 문의하기</Link></p></div> : <><OnboardingButton secondary onClick={() => { go("empty"); setToast("성공적으로 통합 요청을 취소했어요!"); }}>통합 요청 취소하기</OnboardingButton>{signup && <Link href="/preview/bids" className="flex h-16 w-full items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white">입찰공고 보러가기</Link>}</>; }
   if (step === "wrong-account" || step === "accepted") { const accepted = step === "accepted"; content = <div className="w-[420px] max-w-full rounded-3xl bg-white p-6 text-center"><Image unoptimized loading="eager" src={`/icon/figma/${accepted ? "confetti" : "user-sad"}.png`} width={80} height={80} alt="" className="mx-auto" /><h1 className="mt-4 text-xl font-bold leading-7">{accepted ? <>(주)파인엠이에스 팀에<br />합류했어요!</> : "초대받은 Google 계정이 아니에요!"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{accepted ? "새로운 팀에 오신 걸 환영해요!" : "초대받은 이메일 계정으로 다시 로그인해 주세요."}</p>{accepted ? <Link href="/preview/my/team" className="mt-[30px] flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white">팀원 화면으로 이동하기</Link> : <OnboardingButton className="mt-[30px]" onClick={() => go("signup")}>다른 Google 계정으로 로그인</OnboardingButton>}</div>; }
   if (step === "invitation") { title = <>(주)파인엠이에스에서<br />보낸 초대가 도착했어요!</>; content = <div className="rounded-2xl bg-grayscale-50 p-4"><InfoGrid items={[["이름", "김인중"], ["직급", "사원"], ["역할", "뷰어"], ["만료", "2026.09.02"]]} /></div>; footer = <><OnboardingButton secondary onClick={() => go("start")}>초대 거절하기</OnboardingButton><OnboardingButton onClick={() => go("accepted")}>초대 수락하기</OnboardingButton></>; }
+  if (signup && step === "upload") {
+    const closeError = () => setFileError(false);
+    return <div data-figma-screen={frameId} data-figma-onboarding="auth" className="figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center px-4 pb-14">
+      <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6">
+        <SignupAttachmentStep title={title} actions={footer} back={
+          <button type="button" aria-label="서류 첨부 닫기" onClick={back} className="size-6 text-grayscale-700"><CloseIcon className="size-6" /></button>
+        }>{content}</SignupAttachmentStep>
+      </section>
+      {fileError && <ReferenceDialog variant="notice" icon="warning" title="회사 정보만 먼저 불러왔어요!" footerGap={48} onClose={closeError} footer={<OnboardingButton onClick={closeError}>확인</OnboardingButton>}>
+        사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요.
+      </ReferenceDialog>}
+    </div>;
+  }
   const cardWidth = step === "start" && signup ? "max-w-[692px]" : "max-w-[640px]";
   const shifted = signup && ["find", "join", "pending"].includes(step);
   return <div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} className={`relative min-h-[calc(100dvh-56px)] ${signup ? "figma-auth-background" : "bg-white"}`} style={{ "--onboarding-title": signup || ["pending", "rejected"].includes(step) ? "20px" : "24px", "--onboarding-leading": signup || ["pending", "rejected"].includes(step) ? "28px" : "34px" } as CSSProperties}>

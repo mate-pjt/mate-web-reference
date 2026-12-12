@@ -840,3 +840,45 @@ test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유�
   await click("다음");
   assert.equal(document.querySelector("textarea").value, "");
 });
+
+test("가입 서류 첨부는 닫기로 등록 방법에 복귀하고 잘못된 파일을 다시 고를 수 있다", async () => {
+  resetBrowser();
+  const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule(
+    "/src/features/company-onboarding/company-document-registration-client.tsx",
+  );
+  const root = createRoot(document.getElementById("root"));
+  const initialUrl = window.location.href;
+  const render = async (search = "") => {
+    window.history.replaceState({}, "", DOCUMENT_PATH + search);
+    await act(async () => root.render(React.createElement(CompanyDocumentRegistrationClient, {
+      accessToken: "test", accountId: ACCOUNT_ID, refreshAuthentication: async () => {},
+    })));
+    await flushEffects();
+  };
+  const attach = async (name, type) => {
+    const input = document.querySelector('input[type="file"]');
+    const file = new window.File(["첨부"], name, { type });
+    Object.defineProperty(input, "files", { configurable: true, value: { item: () => file } });
+    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+  };
+  try {
+    await render();
+    const close = document.querySelector('a[aria-label="서류 첨부 닫기"]');
+    assert.equal(close?.getAttribute("href"), "/auth/company/register");
+    assert.doesNotMatch(document.body.textContent, /뒤로가기/);
+    assert.equal(businessButton("정보 불러오기").disabled, true);
+    await attach("문서.txt", "text/plain");
+    assert.match(document.querySelector('[role="dialog"]').textContent, /올릴 수 없는 파일 형식/);
+    await click("확인");
+    await attach("문서.pdf", "application/pdf");
+    assert.equal(businessButton("정보 불러오기").disabled, false);
+    await act(async () => document.querySelector('[aria-label="첨부 파일 삭제"]').click());
+    assert.equal(businessButton("정보 불러오기").disabled, true);
+    await render("?entry=my");
+    assert.equal(document.querySelector('a[aria-label="서류 첨부 닫기"]'), null);
+    assert.equal(document.querySelector("a").textContent, "뒤로가기");
+  } finally {
+    await act(async () => root.unmount());
+    window.history.replaceState({}, "", initialUrl);
+  }
+});
