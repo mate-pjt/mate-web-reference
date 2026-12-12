@@ -261,7 +261,7 @@ test("정정 미리보기의 관련 공고는 다른 공고의 최신 차수이�
   const handler = createBidsFixtureHandler("corrected");
   const get = async path => (await request(handler, "GET", "/api/v1/bid-notices" + path)).data;
   const summaries = (await get("?size=100")).items;
-  for (const id of [1, 2, 3, 4, 7]) {
+  for (const id of [1, 2, 3, 4, 7, 10]) {
     const current = await get("/" + id);
     const related = detailMapper.mapRelatedBidNoticeResponse(await get(`/${id}/related-notices`)).items;
     assert.ok(related.length > 0);
@@ -275,6 +275,7 @@ test("정정 미리보기의 관련 공고는 다른 공고의 최신 차수이�
       assert.equal(card.noticePublishedAt, detail.schedule.noticePublishedAt);
       assert.equal(summary.noticeName, card.noticeName);
       assert.deepEqual(summary.representativeIndustry, detail.eligibility.industries[0]);
+      assert.equal(detail.eligibility.industries[0].code, current.eligibility.industries[0].code, `현재 공고(${id})와 관련 공고(${card.bidNoticeId})의 업종`);
       assert.deepEqual(detail.sourceKey, { bidNtceNo: summary.bidNtceNo, bidNtceOrd: "002" });
       assert.equal(numbers.has(summary.bidNtceNo), false);
       numbers.add(summary.bidNtceNo);

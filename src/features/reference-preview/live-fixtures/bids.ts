@@ -292,8 +292,13 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
       return ok({ bidNoticeId: id, bidResultId: result.result.bidResultId, participants: result.participants.slice(page * size, (page + 1) * size), page, size, totalElements: result.participants.length, totalPages: Math.ceil(result.participants.length / size), hasNext: (page + 1) * size < result.participants.length });
     }
     if (suffix === "related-notices") {
-      const related = summaries.filter(row => row.id !== id && row.bidType === detail.header.bidType
-        && (!corrected || (row.bidNtceNo !== detail.sourceKey.bidNtceNo && row.bidNtceOrd === correctionDates[0].noticeOrder)));
+      const related = summaries.filter(row => {
+        if (row.id === id || row.bidType !== detail.header.bidType) return false;
+        if (!corrected) return true;
+        return row.bidNtceNo !== detail.sourceKey.bidNtceNo
+          && row.bidNtceOrd === correctionDates[0].noticeOrder
+          && detail.eligibility.industries.some(({ code }) => code && code === row.representativeIndustry?.code);
+      });
       const items = related.slice(0, 3).map(row => ({
         bidNoticeId: row.id, bidClsfcNo: null, knownClassificationCount: 1, noticeName: row.noticeName, bidType: row.bidType,
         participationRegionDisplayName: row.participationRegionDisplayName, noticePublishedAt: row.noticePublishedAt,
