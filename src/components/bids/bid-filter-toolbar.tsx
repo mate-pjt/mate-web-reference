@@ -219,6 +219,16 @@ export function BidFilterToolbar({
     setOpenFilter(name);
   }
 
+  function changeContractMethod(value: string) {
+    const next = value === "ALL"
+      ? draft.contractMethods.filter(method => !draftMethods.includes(method))
+      : toggleSelected(draft.contractMethods, value as PublicContractMethod);
+    // 같은 항목을 다시 골랐다면 저장된 순서까지 복원한다.
+    const unchanged = next.length === filter.contractMethods.length &&
+      next.every(method => filter.contractMethods.includes(method));
+    setDraft({ ...draft, contractMethods: unchanged ? filter.contractMethods : next });
+  }
+
   function updateIndustryQuery(value: string) {
     setIndustryQuery(value);
     if (value.trim()) return;
@@ -390,11 +400,8 @@ export function BidFilterToolbar({
             {...actionState}
             options={contractOptions}
             selected={draftMethods}
-            onChange={(value) => setDraft({
-              ...draft,
-              contractMethods: value === "ALL" ? [] : toggleSelected(draftMethods, value as PublicContractMethod),
-            })}
-            onReset={() => setDraft({ ...draft, contractMethods: [] })}
+            onChange={changeContractMethod}
+            onReset={() => changeContractMethod("ALL")}
             onSave={save}
             saveLabel={persistsPersonalFilter ? "저장" : "적용"}
           />

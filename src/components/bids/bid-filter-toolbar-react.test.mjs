@@ -419,3 +419,50 @@ test("계약방법 전체·마감·개찰 시안 순서를 따르고 협상계�
     }
   } finally { await act(async () => root.unmount()); }
 });
+
+test("전체 탭에서 일반경쟁을 선택했다 되돌리면 숨겨진 협상계약이 남고 저장할 수 없다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter: { ...props().filter, contractMethods: ["NEGOTIATED"] },
+      onSave: async draft => { saved.push(draft.contractMethods); return true; },
+    })));
+    await click(button("계약방법"));
+    assert.equal(optionalButton("협상계약"), undefined);
+    assert.equal(button("초기화").disabled, true);
+    await click(button("일반경쟁"));
+    assert.equal(button("저장").disabled, false);
+    await click(button("일반경쟁"));
+    assert.equal(button("저장").disabled, true);
+    await click(button("저장"));
+    assert.deepEqual(saved, []);
+    await click(button("제한경쟁"));
+    await click(button("저장"));
+    assert.deepEqual(saved, [["NEGOTIATED", "LIMITED"]]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("전체 탭에서 계약방법을 추가하거나 해제해도 보이지 않는 협상계약은 유지한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter: { ...props().filter, contractMethods: ["GENERAL", "NEGOTIATED"] },
+      onSave: async draft => { saved.push(draft.contractMethods); return true; },
+    })));
+    for (const action of ["제한경쟁", "일반경쟁", "전체", "초기화"]) {
+      await click(button("계약방법 · 일반경쟁"));
+      await click(button(action));
+      await click(button("저장"));
+      assert.deepEqual(saved.at(-1), action === "제한경쟁" ? ["GENERAL", "NEGOTIATED", "LIMITED"] : ["NEGOTIATED"]);
+    }
+    assert.equal(saved.length, 4);
+    await click(button("계약방법 · 일반경쟁"));
+    await click(button("일반경쟁"));
+    await click(button("일반경쟁"));
+    assert.equal(button("저장").disabled, true);
+  } finally { await act(async () => root.unmount()); }
+});
