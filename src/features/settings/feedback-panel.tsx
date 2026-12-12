@@ -18,10 +18,23 @@ const errors = {
 };
 
 export function FeedbackPanel({ preview, returnTo }: { preview: boolean; returnTo: "/my/settings" | "/qna" }) {
-  const { authentication, status } = useAuthSession();
+  const { authentication, status, refreshAuthentication } = useAuthSession();
   const [open, setOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const checking = status === "loading" || retrying;
   const settings = returnTo === "/my/settings";
   const close = () => setOpen(false);
+
+  async function retrySession() {
+    setRetrying(true);
+    try {
+      await refreshAuthentication();
+    } catch {
+      // 일시 오류는 재시도 화면을 유지하고 세션 만료는 인증 상태가 바뀌면 안내한다.
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   return <>
     <button type="button" aria-label="의견 보내기" onClick={() => setOpen(true)}
@@ -42,8 +55,12 @@ export function FeedbackPanel({ preview, returnTo }: { preview: boolean; returnT
         open={open} onClose={close} accessToken={preview ? undefined : authentication?.accessToken} />
     ) : open ? (
       <ReferenceDialog title="메이트에 의견 보내기" onClose={close}
-        footer={status !== "loading" && <ButtonLink href={`/auth?returnTo=${returnTo}`}>Google 로그인</ButtonLink>}>
-        {status === "loading" ? "로그인 정보를 확인하고 있어요." : "의견을 보내려면 Google 로그인이 필요해요."}
+        footer={!checking && (status === "error"
+          ? <ActionButton onClick={retrySession}>다시 시도</ActionButton>
+          : <ButtonLink href={`/auth?returnTo=${returnTo}`}>로그인</ButtonLink>)}>
+        {checking ? "로그인 정보를 확인하고 있어요."
+          : status === "error" ? "로그인 정보를 확인하지 못했어요. 다시 시도해 주세요."
+          : "의견을 보내려면 로그인이 필요해요."}
       </ReferenceDialog>
     ) : null}
   </>;

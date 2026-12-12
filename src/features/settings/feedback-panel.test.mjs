@@ -47,7 +47,7 @@ after(async () => {
 
 const accepted = () => Response.json({ isSuccess: true }, { status: 201 });
 
-function render(t, respond = accepted, { account = 42, preview = false, returnTo = "/my/settings" } = {}) {
+function render(t, respond = accepted, { account = 42, preview = false, returnTo = "/my/settings", status, refreshAuthentication } = {}) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const headers = new Headers(init.headers);
@@ -61,7 +61,7 @@ function render(t, respond = accepted, { account = 42, preview = false, returnTo
   const root = createRoot(host);
   function session(id, accessToken = "sample-" + id) {
     const value = id ? { status: "authenticated", authentication: { accessToken, account: { id } } }
-      : { status: "unauthenticated", authentication: null };
+      : { status: status ?? "unauthenticated", authentication: null, refreshAuthentication };
     act(() => root.render(React.createElement(AuthSessionOverrideProvider, { value },
       React.createElement(FeedbackPanel, { preview, returnTo }))));
   }
@@ -171,7 +171,25 @@ test("연속 클릭을 한 번만 접수하고 계정이 바뀌면 초안과 늦
 test("비로그인 FAQ에는 로그인 복귀 경로를 제공하고 서버에 요청하지 않는다", t => {
   const { host, calls } = render(t, accepted, { account: null, returnTo: "/qna" });
   assert.equal(host.querySelector("a").getAttribute("href"), "/auth?returnTo=/qna");
+  assert.equal(host.querySelector("a").textContent, "로그인");
+  assert.match(host.textContent, /의견을 보내려면 로그인이 필요해요/);
   assert.equal(host.querySelector("textarea"), null);
+  assert.equal(calls.length, 0);
+});
+
+test("FAQ 로그인 정보 조회가 실패하면 의견 창에서 다시 확인하고 성공하면 작성할 수 있다", async t => {
+  const retry = Promise.withResolvers();
+  const { host, calls, button, session } = render(t, accepted, {
+    account: null, status: "error", returnTo: "/qna",
+    refreshAuthentication: async () => { await retry.promise; session(42); },
+  });
+  assert.match(host.textContent, /로그인 정보를 확인하지 못했어요/);
+  assert.equal(host.querySelector("a"), null);
+  act(() => button("다시 시도").click());
+  assert.match(host.textContent, /로그인 정보를 확인하고 있어요/);
+  assert.equal(button("다시 시도"), undefined);
+  await act(async () => retry.resolve());
+  assert.ok(host.querySelector("textarea"));
   assert.equal(calls.length, 0);
 });
 
@@ -181,4 +199,43 @@ test("정적 미리보기는 인증 정보가 있어도 의견을 보내지 않�
   await submit();
   assert.match(host.textContent, /전송하지 않아요/);
   assert.equal(calls.length, 0);
+});
+
+test("인증 갱신까지 15초가 지나면 전송을 풀고 늦게 갱신돼도 같은 키로 직접 재시도할 때만 접수한다", async t => {
+  const { setAuthenticatedFetchSession } = await vite.ssrLoadModule("/src/data/auth/authenticated-fetch.ts");
+  const renewal = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const controller = new AbortController();
+  const timeout = t.mock.method(AbortSignal, "timeout", () => controller.signal);
+  const account = { id: 42 };
+  const refreshed = { account, accessToken: "renewed" };
+  setAuthenticatedFetchSession({ account, accessToken: "sample-42" }, () => {
+    started.resolve();
+    return renewal.promise;
+  }, () => {});
+  t.after(() => setAuthenticatedFetchSession(null, null, null));
+
+  const { host, fill, submit, calls, button } = render(t, () => calls.length === 1
+    ? Response.json({ code: "ACCESS_TOKEN_INVALID" }, { status: 401 }) : accepted());
+  fill(" 이어서 보낼 의견 ");
+  await submit();
+  await started.promise;
+  assert.equal(timeout.mock.calls[0].arguments[0], 15_000);
+  await act(async () => controller.abort());
+  assert.match(host.querySelector('[role="alert"]').textContent, /접수 여부를 확인하지 못했어요/);
+  assert.equal(host.querySelector("textarea").readOnly, false);
+  act(() => button("닫기").click());
+  act(() => button("의견 보내기").click());
+  assert.equal(host.querySelector("textarea").value, " 이어서 보낼 의견 ");
+  await act(async () => {
+    setAuthenticatedFetchSession(refreshed, null, null);
+    renewal.resolve(refreshed);
+  });
+  assert.equal(calls.length, 1);
+  timeout.mock.restore();
+  await submit();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].key, calls[1].key);
+  assert.equal(calls[1].auth, "Bearer renewed");
+  assert.match(host.textContent, /의견을 보냈어요/);
 });
