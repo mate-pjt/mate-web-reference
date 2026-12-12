@@ -243,6 +243,40 @@ test("상세 알림 저장 실패 시 서버 설정을 확인하고 이전 선�
   } finally { await act(async () => root.unmount()); }
 });
 
+for (const [label, save] of [["입찰공고 상세 알림", "setDetail"], ["실시간 알림 야간 수신 동의", "setNight"]]) {
+  test(label + " 저장과 재조회가 모두 실패하면 직전 선택을 잠그고 재시도에서 서버 값으로 갱신한다", async () => {
+    const state = setup(), retry = deferred();
+    const root = createRoot(document.getElementById("root"));
+    const detail = () => button("입찰공고 상세 알림");
+    const night = () => button("실시간 알림 야간 수신 동의");
+    let writes = 0;
+    state[save] = async () => { writes++; throw new Error("저장 응답 유실"); };
+    try {
+      await render(root, NotificationPreferences);
+      state.getSetting = async () => { throw new Error("재조회 실패"); };
+      await click(button(label));
+      const alert = document.querySelector('[role="alert"]');
+      assert.match(alert.textContent, /저장 결과를 확인하지 못했어요/);
+      assert.doesNotMatch(alert.textContent, /설정을 불러오지 못했어요/);
+      assert.equal(detail().getAttribute("aria-checked"), "true");
+      assert.equal(night().getAttribute("aria-checked"), "false");
+      assert.ok(detail().disabled && night().disabled);
+      assert.equal(button("나에게 맞는 입찰공고 알림").disabled, false);
+
+      state.getSetting = () => retry.promise;
+      await click(button("알림 설정 다시 시도"));
+      assert.ok(detail().disabled && night().disabled);
+      await act(async () => retry.resolve({ detailAlertsEnabled: false, nightAlertsEnabled: true }));
+      assert.equal(detail().getAttribute("aria-checked"), "false");
+      assert.equal(night().getAttribute("aria-checked"), "true");
+      assert.equal(detail().disabled, false);
+      assert.equal(night().disabled, false);
+      assert.equal(document.querySelector('[role="alert"]'), null);
+      assert.equal(writes, 1);
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
 test("상세 알림 저장 중 계정을 바꾸면 이전 계정의 선택과 저장 메시지를 무시한다", async () => {
   const state = setup(), pending = deferred();
   state.setDetail = () => pending.promise;

@@ -110,7 +110,9 @@ function AccountNotificationPreferences({ preview, compactNightTitle }: { previe
       onChange={v => void changeAlerts("nightAlertsEnabled", v)}
     />
     {alerts.status === "failed" && <p role="alert" className="pt-2 text-sm text-grayscale-600">
-      상세·야간 알림 설정을 불러오지 못했어요.
+      {alerts.value
+        ? "저장 결과를 확인하지 못했어요. 마지막으로 확인한 설정을 표시하고 있어요."
+        : "상세·야간 알림 설정을 불러오지 못했어요."}
       <button type="button" className="ml-2 text-primary-400" onClick={() => setAlerts({ status: "loading", value: alerts.value })}>알림 설정 다시 시도</button>
     </p>}
     {alerts.status === "ready" && alerts.message && <p role="status" className="pt-2 text-sm text-grayscale-600">{alerts.message}</p>}
