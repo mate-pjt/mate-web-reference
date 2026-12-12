@@ -22,7 +22,7 @@ export function CompanyMembershipRequestStatus({ account, cancelling, error, my,
   const company = request.company.companyName;
   return <div data-membership-screen="status" data-membership-status={pending ? "pending" : rejected ? "rejected" : "resolved"}>
     {signupSuccess ? <div className="mb-6 text-center">
-      <Link href="/" className="ml-auto block w-fit text-grayscale-700" aria-label="소속 신청 완료 화면 닫기"><CloseIcon className="size-6" /></Link>
+      <Link inert={cancelling} href="/" className="ml-auto block w-fit text-grayscale-700" aria-label="소속 신청 완료 화면 닫기"><CloseIcon className="size-6" /></Link>
       <Image unoptimized src="/icon/24dp/check_circle.svg" width={80} height={80} className="mx-auto mt-[10px]" alt="" />
       <h2 data-onboarding-step-title className="mt-4 font-bold wrap-anywhere">{company}에 소속 신청을 보냈어요!</h2>
       <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">관리자님이 승인하면 이메일로 바로 알려드릴게요.</p>
@@ -54,7 +54,7 @@ export function CompanyMembershipRequestStatus({ account, cancelling, error, my,
       <Button className="h-16 w-full!" disabled={pending && cancelling} onClick={pending ? onCancel : onStartAgain} size="xxl" variant="gray">
         {pending ? cancelling ? "소속 신청 취소 중..." : "소속 신청 취소하기" : "다른 회사 찾기"}
       </Button>
-      {signupSuccess && <Link href="/bids" className="flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white">입찰공고 보러가기</Link>}
+      {signupSuccess && <Link inert={cancelling} href="/bids" className="flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white">입찰공고 보러가기</Link>}
     </div>
     {rejected && <p className="mt-4 flex items-center justify-center gap-2 text-lg font-medium leading-[25px] text-grayscale-600">궁금한점이 있나요?<Link href="/qna" className="font-semibold text-grayscale-700 underline">메이트에 문의하기</Link></p>}
   </div>;

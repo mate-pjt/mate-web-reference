@@ -18,6 +18,7 @@ export function DocumentCompanyMembership({ accessToken, document, telephone, fa
 }) {
   const [context, setContext] = useState<CompanyMembershipApplicationContextResponse | null>();
   const [applying, setApplying] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<CompanyMembershipApplicationDraft>();
 
   useEffect(() => {
@@ -30,10 +31,10 @@ export function DocumentCompanyMembership({ accessToken, document, telephone, fa
 
   if (context === undefined) return <DocumentEntryProgress title="회사 정보 확인 중..." onClose={onClose} />;
   if (!context) return <DocumentEntryStage onClose={onClose}>{fallback}</DocumentEntryStage>;
-  if (applying) return <DocumentEntryStage onClose={onClose}>
+  if (applying) return <DocumentEntryStage key="membership" onClose={() => { if (!busy) onClose(); }}>
     <CompanyMembershipApplicationClient
       accessToken={accessToken}
-      initialApplication={{ context, draft, onBack: selection => { setDraft(selection); setApplying(false); } }}
+      initialApplication={{ context, draft, onBusyChange: setBusy, onBack: selection => { setDraft(selection); setApplying(false); } }}
     />
   </DocumentEntryStage>;
   return <DocumentEntryStage onClose={onClose} offsetY={28}>

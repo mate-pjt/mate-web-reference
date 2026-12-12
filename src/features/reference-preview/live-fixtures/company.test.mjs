@@ -340,3 +340,8 @@ test("서류함 최초 첨부는 판독 전이나 회사 확인만으로 인증�
     assert.deepEqual(await list(), []);
   }
 });
+
+test("기존 소속이 있는 서류함 미리보기는 직접 신청해도 거절한다", async () => {
+  const response = await request(createCompanyFixtureHandler("document-entry-verified"), "/api/v1/company-membership-requests", "POST", { companyId: 77, representative: true });
+  assert.deepEqual([response.status, (await response.json()).code], [409, "CM004"]);
+});
