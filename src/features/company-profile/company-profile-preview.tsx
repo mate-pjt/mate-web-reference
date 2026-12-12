@@ -75,7 +75,7 @@ export function CompanyProfilePreview() {
               <Information label="주력업종" value="지붕판금·건축물조립" />
               <Information label="주소" value="대전광역시 대덕구" />
               <Information label="전화번호" value="042-475-7731" />
-              <Information label="설립일" value="2009년 2월 설립" />
+              <Information label="개업일" value="2009.02" />
             </div>
           </section>
 

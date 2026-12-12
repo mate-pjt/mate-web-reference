@@ -1,5 +1,6 @@
 import Image from "@/components/ui/figma-image";
 
+import { openingDateLabel } from "@/data/company-profile/basic-information";
 import { Button, ButtonLink } from "@/components/ui/button";
 
 export type CompanyInformationView = {
@@ -60,7 +61,7 @@ export function CompanyInformationConfirmation({
         {basicInformationSourceLabel && !registrationStep ? (
           <p className="mb-4 type-caption-1 text-primary-500">{basicInformationSourceLabel}</p>
         ) : null}
-        <div className={`items-center gap-2 rounded-lg bg-grayscale-900 px-3 py-2 text-base leading-[22px] text-white ${fromBusinessNumber ? "flex w-fit font-bold" : "inline-flex font-semibold"}`}>
+        <div className={`items-center gap-2 rounded-lg bg-grayscale-900 px-3 py-2 text-base leading-[22px] text-white ${registrationStep || fromBusinessNumber ? "flex w-fit font-bold" : "inline-flex font-semibold"}`}>
           <Image aria-hidden alt="" unoptimized height={24} src="/icon/24dp/company.svg" width={24} />
           {company.companyName ?? "회사명 미제공"}
         </div>
@@ -70,9 +71,7 @@ export function CompanyInformationConfirmation({
           {showIndustry ? <Information label="주력업종" value={company.primaryIndustryName} /> : null}
           <Information label="주소" value={company.address} />
           {showIndustry ? telephone : null}
-          {fromBusinessNumber
-            ? <Information label="개업일" value={company.openingDate?.trim() || "-"} />
-            : <Information label="설립일" value={company.openingDate?.match(/^\d{4}-\d{2}/) ? `${company.openingDate.slice(0, 4)}년 ${Number(company.openingDate.slice(5, 7))}월 설립` : company.openingDate} />}
+          <Information label="개업일" value={openingDateLabel(company.openingDate)} />
           {!showIndustry ? telephone : null}
           {company.issueDate !== undefined ? (
             <Information label="증명 발급일" value={company.issueDate} />
@@ -116,7 +115,7 @@ function Information({ label, value }: { readonly label: string; readonly value:
   return (
     <div>
       <dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt>
-      <dd className="mt-1 text-base font-semibold leading-[22px] text-grayscale-900">{value?.trim() || "미제공"}</dd>
+      <dd className="mt-1 text-base font-semibold leading-[22px] text-[#343a40]">{value?.trim() || "미제공"}</dd>
     </div>
   );
 }

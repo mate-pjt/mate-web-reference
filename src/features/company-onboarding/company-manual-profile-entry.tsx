@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import { TextInput } from "@/components/ui/input";
+import { openingDateLabel } from "@/data/company-profile/basic-information";
 import type { CompanyRegistrationProfileResponse } from "@/data/company-onboarding/api-types";
 
 export type CompanyManualProfile = {
@@ -56,7 +57,7 @@ export function CompanyManualProfileEntry({
       <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 rounded-2xl bg-grayscale-50 p-5">
         <Information label="사업자등록번호" value={formatBusinessNumber(profile.businessNumber)} />
         <Information label="대표자명" value={profile.representativeName} />
-        <Information label="개업일" value={profile.openingDate} />
+        <Information label="개업일" value={openingDateLabel(profile.openingDate)} />
       </dl>
 
       <div className="mt-6 space-y-5">

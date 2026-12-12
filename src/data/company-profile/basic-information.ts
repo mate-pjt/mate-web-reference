@@ -113,11 +113,14 @@ export function basicInformationChanged(profile: CompanyBasicProfileResponse, dr
   return comparable(basicInformationDraft(profile)) !== comparable(draft);
 }
 
-/** 개업일을 화면 문구로 보여 준다. 날짜가 없으면 예전 응답의 설립연도만 보여 준다. */
-export function openingDateLabel(profile: Pick<CompanyBasicProfileResponse, "openingDate" | "establishedYear">): string | null {
-  if (profile.openingDate) {
-    const [year, month, day] = profile.openingDate.split("-").map(Number);
-    return `${year}년 ${month}월 ${day}일 개업`;
-  }
-  return profile.establishedYear ? `${profile.establishedYear}년 설립` : null;
+/** 서류 등록 제안은 YYYYMMDD, 회사 정보는 YYYY-MM-DD로 받는다. */
+export function openingDateLabel(value: string | null | undefined): string {
+  const date = value?.trim();
+  if (!date) return "-";
+  if (/^\d{4}\.(0[1-9]|1[0-2])$/.test(date)) return date;
+  const match = date.match(/^(\d{4})(-?)(0[1-9]|1[0-2])\2(\d{2})$/);
+  if (!match) return "-";
+  const [, year, , month, day] = match;
+  if (Number(day) < 1 || Number(day) > daysInMonth(year, month)) return "-";
+  return `${year}.${month}`;
 }

@@ -7,6 +7,7 @@ import {
   getCompanyBasicProfile,
   updateCompanyContactInformation,
 } from "@/data/company-profile/client";
+import { openingDateLabel } from "@/data/company-profile/basic-information";
 import { companyPrimaryIndustries } from "@/data/company-profile/primary-industries";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 
@@ -87,7 +88,7 @@ export function CompanyBasicProfile() {
           <Information label="대표자명" value={profile.representativeName ?? "미제공"} />
           <Information label="인증 상태" value={profile.verificationStatus} />
           <Information label="주소" value={address} />
-          <Information label="설립연도" value={profile.establishedYear ? `${profile.establishedYear}년` : "미제공"} />
+          <Information label="개업일" value={openingDateLabel(profile.openingDate)} />
           <PrimaryIndustries industries={primaryIndustries} />
         </div>
 

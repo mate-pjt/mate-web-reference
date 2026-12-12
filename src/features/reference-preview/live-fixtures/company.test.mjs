@@ -135,6 +135,9 @@ test("번호 조회와 복원 시 입력한 번호를 유지하고 업종과 등
   assert.equal(connection.primaryIndustry.industryId, 8);
   const result = await payload(await request(handler, "/api/v1/unverified-company-registrations", "POST", { connectionId: connection.connectionId, representative: false, positionName: "이사", preferredBidNoticeAmountRange: "ANY" }));
   assert.equal(result.companyId, 77);assert.equal(result.role, "ADMIN");assert.equal(result.positionName, "이사");
+  const registered = await payload(await request(handler, `/api/v1/companies/${result.companyId}`));
+  assert.equal(registered.verificationStatus, "UNVERIFIED");
+  assert.equal(registered.openingDate, null);
 });
 test("미리보기에서도 이전 연결 ID로 새 연결을 지울 수 없다", async () => {
   const handler = createCompanyFixtureHandler("onboarding-number-result");

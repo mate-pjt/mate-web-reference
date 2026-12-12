@@ -152,6 +152,22 @@ test("wrong type, too large or rejected photo keeps the previous photo and expla
 });
 async function pick(label,option){await click(document.querySelector(`button[aria-label="${label}"]`));await click([...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.trim()===option));}
 function basicInformationServer(t,respond){const writes=[];profileServer(t);const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{const u=new URL(url);if(u.pathname==="/api/v1/industries")return ok({items:[{industryId:9,code:"1440",name:"토공사업",classificationCode:null,classificationName:null,categoryCodes:[]}],totalCount:1});if(u.pathname.endsWith("/basic-information")){const body=JSON.parse(init.body);writes.push({method:init.method,body});return respond(body);}if(init.method&&init.method!=="GET")writes.push({method:init.method,path:u.pathname});return read(url,init);});return writes;}
+test("나의 회사 정보와 관리 화면은 개업일의 연월을 표시하고 설립연도로 대체하지 않는다", async t => {
+  for (const view of ["dashboard", "detail"]) {
+    await t.test(view, async t => {
+      const screen = openingDate => React.createElement(Screen, {
+        data: { ...data(), basic: { ...basic(), openingDate } }, view,
+      });
+      const root = await mounted(t, screen("2009-02-03"));
+      const opening = () => [...document.querySelectorAll("dt")].find(el => el.textContent === "개업일").nextElementSibling.textContent;
+      assert.equal(opening(), "2009.02");
+      await act(async () => root.render(screen(null)));
+      assert.equal(opening(), "-");
+      assert.doesNotMatch(document.body.textContent, /설립일|2019년 설립/);
+    });
+  }
+});
+
 async function editBasicInformation(){
  await inputValue(document.querySelector('input[aria-label="주력업종 검색"]'),"토공");await click(button("검색"));await click(button("토공사업 추가"));await click(button("토공사업 대표 업종으로 지정"));
  await inputValue(document.querySelector('input[aria-label="우편번호"]'),"48000");await inputValue(document.querySelector('input[aria-label="상세 주소"]'),"테스트로 5");

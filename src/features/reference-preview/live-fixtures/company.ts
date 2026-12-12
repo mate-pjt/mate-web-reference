@@ -61,7 +61,7 @@ const initialMembers: CompanyTeamMemberResponse[] = [
 
 const registrationProfile: CompanyRegistrationProfileResponse = {
   businessNumber: basicProfile.businessNumber, businessNumberSource: "USER_INPUT", companyName: basicProfile.companyName,
-  representativeName: basicProfile.representativeName, representativeNameSource: "NARA_COMPANY", openingDate: "2009-02-01", openingDateSource: "NARA_COMPANY",
+  representativeName: basicProfile.representativeName, representativeNameSource: "NARA_COMPANY", openingDate: "20090203", openingDateSource: "BUSINESS_REGISTRATION_CERTIFICATE",
   baseAddress: basicProfile.address!.baseAddress, detailAddress: basicProfile.address!.detailAddress, telephoneNumber: basicProfile.telephoneNumber,
   companyInformationSource: "NARA_COMPANY", companyInformationCheckedAt: now, primaryIndustry: basicProfile.primaryIndustry, primaryIndustrySource: "NARA_REGISTERED_INDUSTRIES",
   capability: { amountKrw: 3470000000, assessmentYear: 2025, representativeLicenseStatus: "NO", source: "G2B_REPORT", sourceSnapshotDate: "2025-07-31" },
@@ -82,7 +82,8 @@ function body(init: RequestInit): Record<string, unknown> { return typeof init.b
 
 export function createCompanyFixtureHandler(scenario: string): (url: URL, init: RequestInit) => Promise<Response | null> {
   const viewer = scenario === "team-viewer";
-  let basic = { ...basicProfile, verificationStatus: scenario.split("-").includes("unverified") ? "UNVERIFIED" : "VERIFIED" };
+  const unverified = scenario.split("-").includes("unverified");
+  let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
   let capabilities: CompanyConstructionCapabilityAssessmentsResponse = {
     asOf: "2025-07-31", representativeStatus: "SELECTED", representativeAssessmentId: "assessment-1", unmappedObservationCount: 0,
     industries: scenario === "company-empty-capabilities" ? [] : [{ industryId: 8, industryCode: "4991", industryName: basicProfile.primaryIndustry!.name, assessments: [{ assessmentId: "assessment-1", version: 1, assessmentSubjectName: "시공능력평가액", amountKrw: scenario === "company-large-amount" ? "99999999999999999999" : 3470000000, assessmentYear: 2025, representativeLicense: false }] }],
@@ -107,7 +108,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     documentId: companyFixtureIds.documentId, versionId: companyFixtureIds.versionId, versionNumber: 1, documentType: "BUSINESS_REGISTRATION",
     status: scenario === "document-ocr-error" ? "OCR_FAILED" : "VERIFIED", failureCode: scenario === "document-ocr-error" ? "OCR_TEMPORARY_FAILURE" : null,
     canRetry: scenario === "document-ocr-error", retryExpiresAt: future, proposalId: companyFixtureIds.proposalId, updatedAt: now,
-    extractedFields: { companyName: basicProfile.companyName, businessAddress: basicProfile.address!.baseAddress!, businessNumber: basicProfile.businessNumber, representativeName: "김용찬", openingDate: "2009-02-01" },
+    extractedFields: { companyName: basicProfile.companyName, businessAddress: basicProfile.address!.baseAddress!, businessNumber: basicProfile.businessNumber, representativeName: "김용찬", openingDate: "20090203" },
     filename: "사업자등록증명서_파인엠이에스_2024.pdf", contentType: "application/pdf", sizeBytes: 2516582, pageCount: 1, uploaderAccountId: 42, uploaderDisplayName: "파인엠이에스",
     uploadedAt: "2024-03-15T09:00:00+09:00", modifiedAt: "2024-03-20T09:00:00+09:00", validFrom: "2024-03-15", validUntil: null, current: true,
   };
@@ -257,7 +258,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     }
     if (path === `/api/v1/company-registration-proposals/${companyFixtureIds.proposalId}` && method === "GET") return ok({
       proposalId: companyFixtureIds.proposalId, revision: 1, documentId: document.documentId, versionId: document.versionId, businessNumber: basic.businessNumber,
-      representativeName: basic.representativeName, openingDate: "2009-02-01", companyName: basic.companyName, baseAddress: basic.address!.baseAddress, detailAddress: basic.address!.detailAddress, telephoneNumber: basic.telephoneNumber,
+      representativeName: basic.representativeName, openingDate: "20090203", companyName: basic.companyName, baseAddress: basic.address!.baseAddress, detailAddress: basic.address!.detailAddress, telephoneNumber: basic.telephoneNumber,
       primaryIndustry: basic.primaryIndustry, primaryIndustrySelectionRequired: false, publicInformationComparison: { source: "NARA_COMPANY", companyNameDiffers: false, businessAddressDiffers: false }, companyProfile: registrationProfile, conflict: null, businessNumberCorrection: null,
     });
     if (/\/company-documents\/.+\/(?:ocr-attempts|verification-attempts)$/.test(path) && method === "POST") { documentHistory = documentHistory.map(version => ({ ...version, current: false, status: "REPLACED" })); document = { ...document, current: true, status: "VERIFIED", canRetry: false, failureCode: null }; return ok(document); }
@@ -352,7 +353,9 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (path === "/api/v1/account-business-connections" && method === "POST") { connection = createConnection(String(input.businessNumber)); return ok(connection); }
     if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
-      basic = { ...basic, verificationStatus: path.includes("unverified") ? "UNVERIFIED" : "VERIFIED" };
+      basic = path.includes("unverified")
+        ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
+        : { ...basic, verificationStatus: "VERIFIED" };
       return ok({ companyId: 77, membershipId: 12, role: "ADMIN", verificationStatus: basic.verificationStatus, documentStatus: "VERIFIED", registrationMode: "CREATED", positionId: input.representative ? 1 : 2, positionName: input.representative ? "대표" : String(input.positionName ?? "사원"), representative: Boolean(input.representative), conflict: null });
     }
     if (/\/company-membership-invitations\/(?:preview|resume|acceptance|decline)$/.test(path) && method === "POST") {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import "./business-number-lookup.css";
 import type { RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
 import { ManualPerformanceEntry } from "./company-manual-performance";
 
@@ -217,9 +218,7 @@ export function CompanyRegistrationFlow({
   const numberConfirmation = fromBusinessNumber && registrationAvailable;
   const title = !registrationAvailable
     ? "회사명을 확인하지 못했어요"
-    : fromBusinessNumber
-      ? <>{profile.companyName}<br />회사가 맞나요?</>
-      : <>사장님!<br />{profile.companyName} 회사가 맞으신가요?</>;
+    : <>{profile.companyName}<br />회사가 맞나요?</>;
   const confirmation = (
     <CompanyRegistrationStep
       onBack={onRestart}
@@ -257,7 +256,7 @@ export function CompanyRegistrationFlow({
       />
     </CompanyRegistrationStep>
   );
-  if (!numberConfirmation) return confirmation;
+  if (!registrationAvailable) return confirmation;
 
   return (
     <div data-business-number-confirm className="[--grayscale-900:#343a40] [[data-company-entry=signup]_&_[data-registration-scroll]]:min-h-[452px] [[data-company-entry=signup]_&_[data-onboarding-step-back]_svg]:self-start">
