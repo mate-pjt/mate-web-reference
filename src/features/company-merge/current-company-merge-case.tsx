@@ -5,9 +5,17 @@ import { useRouter } from "@/lib/fixture-aware-router";
 
 import { Button, ButtonLink } from "@/components/ui/button";
 import Image from "@/components/ui/figma-image";
+import type { CompanyMergeCaseResponse } from "@/data/company-merge/api-types";
 import { CompanyMergeApiError, getCurrentCompanyMergeCase } from "@/data/company-merge/client";
 
 import { CompanyMergeAccess } from "./company-merge-access";
+
+// 이의제기 기간에는 현재 건 조회에 거절된 요청도 남는다. 신청 회사는 상세에서 이의제기를 계속할 수 있다.
+export function isRejectedByReviewer(mergeCase: CompanyMergeCaseResponse, companyId: number) {
+  return mergeCase.verifiedCompanyId === companyId
+    && mergeCase.status === "REJECTED"
+    && mergeCase.rejectionOrigin === "TARGET_REVIEW_REJECTED";
+}
 
 export function CurrentCompanyMergeCaseAccess() {
   return (
@@ -49,7 +57,7 @@ function CurrentCompanyMergeCase({
       .then((mergeCase) => {
         if (!active) return;
         setError(null);
-        if (!mergeCase) {
+        if (!mergeCase || isRejectedByReviewer(mergeCase, companyId)) {
           setEmpty(true);
           setLoadedAttempt(attempt);
           return;
@@ -77,7 +85,7 @@ function CurrentCompanyMergeCase({
   }
   if (empty) return <div className="min-h-[calc(100dvh-116px)] pt-[380px] text-center">
     <div className="mx-auto w-[369px] max-w-full"><Image src="/icon/figma/no-result.png" width={80} height={80} alt="" className="mx-auto" />
-      <h1 className="mt-4 text-xl font-bold leading-7 text-grayscale-900">아직 들어온 통합 요청이 없어요!</h1>
+      <h1 className="mt-4 text-xl font-bold leading-7 text-[#343a40]">아직 들어온 통합 요청이 없어요!</h1>
       <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">다른 회사에서 통합을 요청하면<br />이곳에서 바로 확인하고 검토할 수 있어요.</p>
     </div>
   </div>;

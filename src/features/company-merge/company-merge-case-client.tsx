@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { showToast } from "@/components/ui/toast";
+import { useRouter } from "@/lib/fixture-aware-router";
 import type {
   CompanyMergeCaseResponse,
   CompanyMergeMemberDraftRequest,
@@ -32,6 +34,7 @@ import {
 } from "@/data/company-team/client";
 
 import { CompanyMergeAccess } from "./company-merge-access";
+import { isRejectedByReviewer } from "./current-company-merge-case";
 import { CompanyMergeReview } from "./company-merge-review";
 import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen, formatMergeDateTime } from "./company-merge-proposal";
 import { CaseHeading, CompanyMergeSourceStatus } from "./company-merge-source-status";
@@ -80,6 +83,8 @@ export function CompanyMergeCaseClient({
   readonly companyId: number;
 }) {
   const scope = `${accountId}:${companyId}:${caseId}`;
+  const router = useRouter();
+  const [returningToRequests, setReturningToRequests] = useState(false);
   const [mergeCase, setMergeCase] = useState<CompanyMergeCaseResponse | null>(null);
   const [dependencies, setDependencies] = useState<ReviewDependencies | null>(null);
   const [loadedScope, setLoadedScope] = useState("");
@@ -87,6 +92,12 @@ export function CompanyMergeCaseClient({
   const [operation, setOperation] = useState<string | null>(null);
   const mutationInFlight = useRef(false);
   const [operationError, setOperationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!returningToRequests) return;
+    showToast("통합 요청을 거절했어요!", { backgroundColor: "#212529" });
+    router.replace("/my/company-merge");
+  }, [returningToRequests, router]);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -137,6 +148,10 @@ export function CompanyMergeCaseClient({
     setOperationError(null);
     try {
       const nextCase = await command(mergeCase);
+      if (operationName === "reject-case" && isRejectedByReviewer(nextCase, companyId)) {
+        setReturningToRequests(true);
+        return true;
+      }
       setMergeCase(nextCase);
       if (operationName === "appeal" && nextCase.status !== "APPEAL_SUBMITTED") {
         setOperationError(nextCase.status === "REJECTED"
@@ -165,6 +180,7 @@ export function CompanyMergeCaseClient({
     }
   }
 
+  if (returningToRequests) return <StatePanel label="통합 요청 목록을 확인하고 있어요." loading />;
   if (loadedScope !== scope) return <StatePanel label="회사 합치기 상태를 불러오고 있어요." loading />;
   if (loadError) {
     return (

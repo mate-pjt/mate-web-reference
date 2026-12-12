@@ -11,12 +11,13 @@ let activeToastId: number | string | undefined;
 export type ShowToastOptions = {
   duration?: number;
   bottomOffset?: number;
+  backgroundColor?: string;
   icon?: "check" | "celebration";
 };
 
-function ToastContent({ message, icon }: { message: string; icon: "check" | "celebration" }) {
+function ToastContent({ message, icon, backgroundColor }: { message: string; icon: "check" | "celebration"; backgroundColor?: string }) {
   return (
-    <div className="pointer-events-auto mx-auto flex min-h-14 w-fit max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-[#121212] px-4 py-2.5 font-sans text-basic-white">
+    <div style={{ backgroundColor }} className="pointer-events-auto mx-auto flex min-h-14 w-fit max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-[#121212] px-4 py-2.5 font-sans text-basic-white">
       <Image
         alt=""
         aria-hidden
@@ -37,12 +38,12 @@ function clearActiveToast(toastId: number | string) {
   }
 }
 
-export function showToast(message: string, { duration = DEFAULT_TOAST_DURATION, bottomOffset = 50, icon = "check" }: ShowToastOptions = {}) {
+export function showToast(message: string, { duration = DEFAULT_TOAST_DURATION, bottomOffset = 50, icon = "check", backgroundColor }: ShowToastOptions = {}) {
   if (activeToastId !== undefined) {
     sonnerToast.dismiss(activeToastId);
   }
 
-  activeToastId = sonnerToast.custom(() => <ToastContent message={message} icon={icon} />, {
+  activeToastId = sonnerToast.custom(() => <ToastContent message={message} icon={icon} backgroundColor={backgroundColor} />, {
     duration,
     onAutoClose: (closedToast) => clearActiveToast(closedToast.id),
     onDismiss: (dismissedToast) => clearActiveToast(dismissedToast.id),

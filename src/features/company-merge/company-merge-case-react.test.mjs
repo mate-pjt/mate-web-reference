@@ -14,6 +14,9 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 let dom;
 let vite;
 let CaseClient;
+let CurrentCase;
+let routes;
+let toasts;
 
 before(async () => {
   dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
@@ -37,6 +40,8 @@ before(async () => {
         { find: "next/image", replacement: "virtual:mate-test:image" },
         { find: "@/components/ui/figma-image", replacement: "virtual:mate-test:image" },
         { find: "./company-merge-access", replacement: "virtual:mate-test:access" },
+        { find: "@/lib/fixture-aware-router", replacement: "virtual:mate-test:router" },
+        { find: "@/components/ui/toast", replacement: "virtual:mate-test:toast" },
         { find: "@/components/ui/button", replacement: "virtual:mate-test:button" },
         { find: "@", replacement: path.join(PROJECT_ROOT, "src") },
       ],
@@ -46,15 +51,20 @@ before(async () => {
       name: "mate-correction-step-mocks",
       enforce: "pre",
       resolveId(source) {
+        if (source === "virtual:mate-test:router") return "\0mate-test:router";
+        if (source === "virtual:mate-test:toast") return "\0mate-test:toast";
         if (source === "virtual:mate-test:image") return "\0mate-test:image";
         return source === "virtual:mate-test:button" ? "\0mate-test:button" : source === "virtual:mate-test:access" ? "\0mate-test:access" : null;
       },
       load(id) {
         if (id === "\0mate-test:image") return `import React from "react"; export default function Image({ unoptimized, priority, ...props }) { return React.createElement("img", props); }`;
-        if (id === "\0mate-test:access") return "export function CompanyMergeAccess() { return null; }";
+        if (id === "\0mate-test:router") return "export const routes = []; const router = { replace(path) { routes.push(path); } }; export function useRouter() { return router; }";
+        if (id === "\0mate-test:toast") return "export const toasts = []; export function showToast(message) { toasts.push(message); }";
+        if (id === "\0mate-test:access") return "export function CompanyMergeAccess({children}) { return children({ accountId: 1, currentCompanyId: 20, accessToken: 'test' }); }";
         if (id !== "\0mate-test:button") return null;
         return `
           import React from "react";
+          export const ButtonLink = "a";
           export function Button({ children, onClick, type = "button", ...props }) {
             return React.createElement("button", { onClick, type, ...props }, children);
           }
@@ -63,6 +73,9 @@ before(async () => {
     }],
   });
   ({ CompanyMergeCaseClient: CaseClient } = await vite.ssrLoadModule("/src/features/company-merge/company-merge-case-client.tsx"));
+  ({ CurrentCompanyMergeCaseAccess: CurrentCase } = await vite.ssrLoadModule("/src/features/company-merge/current-company-merge-case.tsx"));
+  ({ routes } = await vite.ssrLoadModule("virtual:mate-test:router"));
+  ({ toasts } = await vite.ssrLoadModule("virtual:mate-test:toast"));
 });
 
 after(async () => {
@@ -84,6 +97,8 @@ function failure(status, code) { return { ok: false, status, json: async () => (
 function button(text) { return [...document.querySelectorAll("button")].find((node) => node.textContent === text); }
 async function click(node) { await act(async () => node.click()); }
 async function mount(fetcher, companyId, run) {
+  routes.length = 0;
+  toasts.length = 0;
   const original = globalThis.fetch;
   globalThis.fetch = fetcher;
   document.getElementById("root").replaceChildren();
@@ -454,6 +469,70 @@ test("company information decisions retain the selected tab and finalization sti
   });
 });
 
+const reviewerRejected = {
+  ...reviewCase, status: "REJECTED", revision: 6, rejectionOrigin: "TARGET_REVIEW_REJECTED",
+  actions: { ...reviewCase.actions, canReview: false, canReject: false },
+};
+
+test("인증 회사가 요청을 거절하면 완료를 한 번 알리고, 재조회에서 거절된 요청은 빈 목록으로 표시한다", async () => {
+  const posts = [];
+  const pending = Promise.withResolvers();
+  const queries = [];
+  await mount(async (url, init) => {
+    const path = new URL(url).pathname;
+    if (init?.method === "POST") {
+      posts.push([path, JSON.parse(init.body)]);
+      return pending.promise;
+    }
+    if (path.endsWith("/current")) {
+      queries.push(path);
+      return success(reviewerRejected);
+    }
+    return reviewResponse(url, reviewCase);
+  }, 20, async (root) => {
+    await click(tab("회사 통합"));
+    await click(button("통합 요청 거절하기"));
+    await fillRejectionReason("  다른 회사입니다.  ");
+    await click(button("거절하기"));
+    assert.deepEqual(posts, [["/api/v1/companies/20/merge-cases/3/rejection", { expectedRevision: 5, reason: "다른 회사입니다." }]]);
+    assert.deepEqual(routes, []);
+    assert.deepEqual(toasts, []);
+    await act(async () => pending.resolve(success(reviewerRejected)));
+    assert.deepEqual(routes, ["/my/company-merge"]);
+    assert.deepEqual(toasts, ["통합 요청을 거절했어요!"]);
+    for (let key = 0; key < 2; key++) {
+      await act(async () => root.render(React.createElement(CurrentCase, { key })));
+      assert.equal(document.querySelector("h1")?.textContent, "아직 들어온 통합 요청이 없어요!");
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+    }
+    assert.deepEqual(queries, Array(2).fill("/api/v1/companies/20/merge-cases/current"));
+    assert.deepEqual(routes, ["/my/company-merge"]);
+    assert.deepEqual(toasts, ["통합 요청을 거절했어요!"]);
+  });
+});
+
+test("신청 회사의 이의제기와 상대 회사의 제안 거절, 새 요청은 상세를 열어 확인할 수 있다", async () => {
+  for (const state of [
+    { ...reviewerRejected, sourceCompanyId: 20, verifiedCompanyId: 10, actions: { canRequest: false, canAppeal: true, canReview: null } },
+    { ...reviewerRejected, rejectionOrigin: "SOURCE_PROPOSAL_DECLINED" },
+    { ...reviewCase, caseId: 9 },
+  ]) {
+    await mount(async (url) => new URL(url).pathname.endsWith("/current") ? success(state) : reviewResponse(url, reviewCase), 20, async (root) => {
+      await act(async () => root.render(React.createElement(CurrentCase)));
+      assert.deepEqual(routes, ["/my/company-merge/" + state.caseId + "?companyId=20"]);
+      assert.deepEqual(toasts, []);
+    });
+  }
+});
+
+async function fillRejectionReason(value) {
+  const reason = document.querySelector('textarea[aria-label="통합 거절 사유"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(reason, value);
+    reason.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
 test("reject dialog requires a reason and keeps conflict error visible without inventing success", async () => {
   let state = reviewCase;
   const posts = [];
@@ -468,14 +547,13 @@ test("reject dialog requires a reason and keeps conflict error visible without i
     assert.equal(button("거절하기").disabled, true);
     const reason = document.querySelector('textarea[aria-label="통합 거절 사유"]');
     assert.equal(reason.maxLength, 150);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(reason, "다른 회사의 통합 요청입니다.");
-      reason.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    });
+    await fillRejectionReason("다른 회사의 통합 요청입니다.");
     await click(button("거절하기"));
     assert.deepEqual(posts, [{ expectedRevision: 5, reason: "다른 회사의 통합 요청입니다." }]);
     assert.ok(document.querySelector('[role="dialog"] [role="alert"]'));
     assert.equal(button("거절하기").disabled, true);
     assert.equal(reason.value, "다른 회사의 통합 요청입니다.");
+    assert.deepEqual(routes, []);
+    assert.deepEqual(toasts, []);
   });
 });
