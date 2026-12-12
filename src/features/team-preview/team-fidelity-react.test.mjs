@@ -96,6 +96,28 @@ for (const frameId of ["3137:52823", "3137:52847"]) {
   });
 }
 
+test("재발송 시안은 처음에만 예시를 표시하고 펼치거나 역할을 바꾸면 실제 선택 수를 유지한다", async t => {
+  const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+  const { host } = await mount(t, "team", React.createElement(FigmaTeam, { frameId: "3137:52911" }));
+  const dialog = host.querySelector('[role="dialog"]');
+  const groups = [...dialog.querySelectorAll("button[aria-expanded]")];
+  assert.equal(groups.length, 2);
+  for (const group of groups) assert.match(group.textContent, /1개의 권한을 선택했어요!/);
+  await click(groups[0]);
+  for (const group of groups) assert.match(group.textContent, /모두 선택했어요!/);
+  assert.equal(dialog.querySelectorAll('input[type="checkbox"]:not(:checked)').length, 0);
+  await click(groups[0]);
+  assert.match(groups[0].textContent, /모두 선택했어요!/);
+  await click(button("뷰어"));
+  for (const group of groups) {
+    const panel = document.getElementById(group.getAttribute("aria-controls"));
+    const count = panel.querySelectorAll('input[type="checkbox"]:checked').length;
+    assert.ok(group.textContent.includes(`${count}개의 권한을 선택했어요!`));
+  }
+  await click(button("관리자"));
+  for (const group of groups) assert.match(group.textContent, /모두 선택했어요!/);
+});
+
 test("invitation dialog requires an explicit position and preserves the API permission command", async t => {
   const { calls } = await mount(t, "team");
   await click(button("팀원 초대하기"));

@@ -254,11 +254,11 @@ test("invite-only actor may choose an existing position but cannot propose or ed
   }
 });
 
-test("expired invitation permits only resend", async () => {
+test("만료된 초대는 추가 권한을 펼쳐 확인할 수 있고 변경 없이 재발송만 허용한다", async () => {
   resetDom();
   const calls = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = createInvitationApi(calls, { status: "EXPIRED" });
+  globalThis.fetch = createInvitationApi(calls, { status: "EXPIRED", permissions: ["TEAM_VIEW", "TEAM_INVITE"] });
   const root = createRoot(document.getElementById("root"));
   try {
     act(() => flushSync(() => root.render(React.createElement(TeamInvitationManager, {
@@ -275,6 +275,21 @@ test("expired invitation permits only resend", async () => {
     await flushEffects();
     assert.ok(input("초대할 팀원명을 입력해 주세요.").matches(":disabled"));
     assert.ok(document.querySelector("select[aria-label='초대 직급']").matches(":disabled"));
+    const dialog = document.querySelector('[role="dialog"]');
+    const group = dialog.querySelector("button[aria-expanded]");
+    assert.equal(group.matches(":disabled"), false);
+    await click(group);
+    assert.equal(group.getAttribute("aria-expanded"), "true");
+    const panel = document.getElementById(group.getAttribute("aria-controls"));
+    assert.equal(panel.hidden, false);
+    const extra = panel.querySelector('button[aria-label="초대"]');
+    assert.equal(extra.getAttribute("aria-checked"), "true");
+    assert.equal(extra.matches(":disabled"), true);
+    assert.equal(anyButton("관리자").matches(":disabled"), true);
+    assert.equal(dialog.querySelector("textarea").matches(":disabled"), true);
+    await click(group);
+    assert.equal(panel.hidden, true);
+    assert.equal(calls.some(({ init }) => init.method === "PATCH"), false);
     assert.equal(calls.some(({ url }) => url.endsWith("/resend")), false);
     await click(lastButton("재발송"));
     await flushEffects();
@@ -348,7 +363,7 @@ function createInvitationApi(calls, options = {}) {
     if (parsed.pathname === "/api/v1/company-permission-definitions") return success(definitions());
     if (parsed.pathname === "/api/v1/companies/7/positions") return success([position(8, "사원")]);
     if (parsed.pathname === "/api/v1/companies/7/membership-invitations/31" && method === "GET") {
-      return success(invitation(options.status, options.expiresAt));
+      return success(invitation(options.status, options.expiresAt, options.permissions));
     }
     if (parsed.pathname === "/api/v1/companies/7/membership-invitations" && method === "GET") {
       return success(invitationPage(options));
@@ -381,7 +396,7 @@ function definitions() {
 
 function invitationPage(options = {}) {
   return {
-    content: [invitation(options.status, options.expiresAt)],
+    content: [invitation(options.status, options.expiresAt, options.permissions)],
     capabilities: options.capabilities ?? {
       canInvite: true,
       canEditPosition: true,
@@ -395,7 +410,7 @@ function invitationPage(options = {}) {
   };
 }
 
-function invitation(status = "PENDING", expiresAt = "2099-08-26T12:00:00Z") {
+function invitation(status = "PENDING", expiresAt = "2099-08-26T12:00:00Z", permissions = ["TEAM_VIEW"]) {
   return {
     invitationId: 31,
     invitedEmail: "fixed@example.com",
@@ -404,7 +419,7 @@ function invitation(status = "PENDING", expiresAt = "2099-08-26T12:00:00Z") {
     representative: false,
     position: { positionId: 8, name: "사원" },
     role: "VIEWER",
-    permissions: ["TEAM_VIEW"],
+    permissions,
     message: null,
     status,
     version: 3,
