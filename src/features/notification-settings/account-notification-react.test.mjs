@@ -21,7 +21,7 @@ const mocks = {
   "@/components/ui/checkbox": 'import React from "react"; export function CheckboxSquare({ariaLabel,checked,disabled,onCheckedChange,role}) {return React.createElement("button",{"aria-label":ariaLabel,"aria-checked":checked,role,disabled,type:"button",onClick:()=>onCheckedChange(!checked)},ariaLabel);}',
   "@/components/ui/popup": 'import React from "react"; export function BasicPopup({title}) {return React.createElement("p",null,title);} export function EmailVerificationPopup({step,email,code,busy,onEmailChange,onCodeChange,onAction,primaryDisabled,error}) {return React.createElement("section",{"aria-label":step==="email"?"이메일 입력":"인증번호 입력"},React.createElement("input",{"aria-label":step==="email"?"이메일":"인증번호",value:step==="email"?email:code,onInput:e=>(step==="email"?onEmailChange:onCodeChange)(e.currentTarget.value)}),React.createElement("button",{type:"button",disabled:busy||primaryDisabled,onClick:onAction},"인증 진행"),error);}',
   "@/data/notifications/client": 'export function getMyNotifications(...args) {return globalThis.accountTest.list(...args);} export function markMyNotificationRead(...args) {return globalThis.accountTest.read(...args);}',
-  "@/data/bid-alerts/client": 'export function getMatchedEmailSetting(...args) {return globalThis.accountTest.getMatched(...args);} export function setMatchedEmailSetting(...args) {return globalThis.accountTest.setMatched(...args);} export function getNotificationSetting(...args) {return globalThis.accountTest.getSetting(...args);} export function setNightAlertsEnabled(...args) {return globalThis.accountTest.setNight(...args);}',
+  "@/data/bid-alerts/client": 'export function getMatchedEmailSetting(...args) {return globalThis.accountTest.getMatched(...args);} export function setMatchedEmailSetting(...args) {return globalThis.accountTest.setMatched(...args);} export function getNotificationSetting(...args) {return globalThis.accountTest.getSetting(...args);} export function setDetailAlertsEnabled(...args) {return globalThis.accountTest.setDetail(...args);} export function setNightAlertsEnabled(...args) {return globalThis.accountTest.setNight(...args);}',
   "@/data/notification-email-settings/client": 'export class NotificationEmailApiError extends Error {} export function getNotificationEmailSetting(...args) {return globalThis.accountTest.getEmails(...args);} export function changeNotificationEmailRecipient(...args) {return globalThis.accountTest.setEmail(...args);} export function startNotificationEmailVerification(...args) {return globalThis.accountTest.startVerification(...args);} export function resendNotificationEmailVerification(...args) {return globalThis.accountTest.resendVerification(...args);} export function confirmNotificationEmailVerification(...args) {return globalThis.accountTest.confirmVerification(...args);}',
 };
 
@@ -176,7 +176,7 @@ test("verified alternate email closes its dialog and shows success only after th
   } finally { await act(async () => root.unmount()); }
 });
 
-test("matched email GET and PATCH are account scoped and the unavailable detail toggle stays disabled", async () => {
+test("맞춤 공고 이메일은 계정별로 저장하고 이전 계정 응답을 무시한다", async () => {
   const state = setup(), getPending = deferred(), setPending = deferred();
   state.getMatched = token => token === "A" ? getPending.promise : Promise.resolve({ enabled: false });
   const root = createRoot(document.getElementById("root"));
@@ -185,8 +185,9 @@ test("matched email GET and PATCH are account scoped and the unavailable detail 
     otherAccount(state); await render(root, NotificationPreferences);
     await act(async () => getPending.resolve({ enabled: true })); await flush();
     assert.equal(button("나에게 맞는 입찰공고 알림").getAttribute("aria-checked"), "false");
-    assert.equal(button("입찰공고 상세 알림").disabled, true);
-    assert.match(document.body.textContent, /오전 8시 30분/);
+    assert.equal(button("입찰공고 상세 알림").disabled, false);
+    assert.match(document.body.textContent, /매일 오전 8시 30분.*이메일/);
+    assert.doesNotMatch(document.body.textContent, /공고를 찾아 실시간으로|준비 중/);
     state.setMatched = () => setPending.promise;
     await click(button("나에게 맞는 입찰공고 알림"));
     state.auth = { status: "authenticated", authentication: { accessToken: "C", account: { id: 3, email: "C@example.com" } } };
@@ -194,6 +195,100 @@ test("matched email GET and PATCH are account scoped and the unavailable detail 
     await act(async () => setPending.resolve({ enabled: true })); await flush();
     assert.equal(button("나에게 맞는 입찰공고 알림").getAttribute("aria-checked"), "false");
     assert.doesNotMatch(document.body.textContent, /수신 설정을 저장했어요/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("상세 알림은 저장 후 응답의 두 설정을 반영하고, 다시 열어도 서버 값을 보여 준다", async () => {
+  const state = setup(), saving = deferred(), calls = [];
+  let saved = { detailAlertsEnabled: false, nightAlertsEnabled: false };
+  state.getSetting = async () => saved;
+  state.setDetail = (token, enabled) => { calls.push([token, enabled]); return saving.promise; };
+  const root = createRoot(document.getElementById("root"));
+  const detail = () => button("입찰공고 상세 알림");
+  const night = () => button("실시간 알림 야간 수신 동의");
+  try {
+    await render(root, NotificationPreferences);
+    assert.equal(detail().getAttribute("aria-checked"), "false");
+    await click(detail());
+    assert.equal(detail().disabled, true);
+    assert.equal(night().disabled, true);
+    assert.equal(button("나에게 맞는 입찰공고 알림").disabled, false);
+    assert.deepEqual(calls, [["A", true]]);
+    saved = { detailAlertsEnabled: true, nightAlertsEnabled: true };
+    await act(async () => saving.resolve(saved));
+    assert.equal(detail().getAttribute("aria-checked"), "true");
+    assert.equal(night().getAttribute("aria-checked"), "true");
+    assert.match(document.body.textContent, /상세 알림을 켰어요/);
+    await act(async () => root.render(null));
+    await render(root, NotificationPreferences);
+    assert.equal(detail().getAttribute("aria-checked"), "true");
+    assert.deepEqual(state.nightCalls, []);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("상세 알림 저장 실패 시 서버 설정을 확인하고 이전 선택과 실패 안내를 표시한다", async () => {
+  const state = setup();
+  state.setDetail = async () => { throw new Error("ALERT_HTTP_500"); };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences);
+    await click(button("입찰공고 상세 알림")); await flush();
+    assert.equal(button("입찰공고 상세 알림").getAttribute("aria-checked"), "true");
+    assert.match(document.body.textContent, /상세 알림 설정을 저장하지 못했어요/);
+    state.getSetting = async () => ({ detailAlertsEnabled: false, nightAlertsEnabled: true });
+    await click(button("입찰공고 상세 알림")); await flush();
+    assert.equal(button("입찰공고 상세 알림").getAttribute("aria-checked"), "false");
+    assert.equal(button("실시간 알림 야간 수신 동의").getAttribute("aria-checked"), "true");
+    assert.match(document.body.textContent, /현재 설정을 다시 불러왔어요/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+for (const [label, save] of [["입찰공고 상세 알림", "setDetail"], ["실시간 알림 야간 수신 동의", "setNight"]]) {
+  test(label + " 저장과 재조회가 모두 실패하면 직전 선택을 잠그고 재시도에서 서버 값으로 갱신한다", async () => {
+    const state = setup(), retry = deferred();
+    const root = createRoot(document.getElementById("root"));
+    const detail = () => button("입찰공고 상세 알림");
+    const night = () => button("실시간 알림 야간 수신 동의");
+    let writes = 0;
+    state[save] = async () => { writes++; throw new Error("저장 응답 유실"); };
+    try {
+      await render(root, NotificationPreferences);
+      state.getSetting = async () => { throw new Error("재조회 실패"); };
+      await click(button(label));
+      const alert = document.querySelector('[role="alert"]');
+      assert.match(alert.textContent, /저장 결과를 확인하지 못했어요/);
+      assert.doesNotMatch(alert.textContent, /설정을 불러오지 못했어요/);
+      assert.equal(detail().getAttribute("aria-checked"), "true");
+      assert.equal(night().getAttribute("aria-checked"), "false");
+      assert.ok(detail().disabled && night().disabled);
+      assert.equal(button("나에게 맞는 입찰공고 알림").disabled, false);
+
+      state.getSetting = () => retry.promise;
+      await click(button("알림 설정 다시 시도"));
+      assert.ok(detail().disabled && night().disabled);
+      await act(async () => retry.resolve({ detailAlertsEnabled: false, nightAlertsEnabled: true }));
+      assert.equal(detail().getAttribute("aria-checked"), "false");
+      assert.equal(night().getAttribute("aria-checked"), "true");
+      assert.equal(detail().disabled, false);
+      assert.equal(night().disabled, false);
+      assert.equal(document.querySelector('[role="alert"]'), null);
+      assert.equal(writes, 1);
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
+test("상세 알림 저장 중 계정을 바꾸면 이전 계정의 선택과 저장 메시지를 무시한다", async () => {
+  const state = setup(), pending = deferred();
+  state.setDetail = () => pending.promise;
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationPreferences);
+    await click(button("입찰공고 상세 알림"));
+    otherAccount(state); await render(root, NotificationPreferences);
+    await act(async () => pending.resolve({ detailAlertsEnabled: false, nightAlertsEnabled: true }));
+    assert.equal(button("입찰공고 상세 알림").getAttribute("aria-checked"), "true");
+    assert.equal(button("실시간 알림 야간 수신 동의").getAttribute("aria-checked"), "false");
+    assert.doesNotMatch(document.body.textContent, /상세 알림을 껐어요/);
   } finally { await act(async () => root.unmount()); }
 });
 
@@ -206,7 +301,8 @@ test("night alert toggle shows the saved value, saves through the API and report
     const night = () => button("실시간 알림 야간 수신 동의");
     assert.equal(night().disabled, false);
     assert.equal(night().getAttribute("aria-checked"), "true");
-    assert.match(document.body.textContent, /마감 알림은 시간에 맞춰 바로/);
+    assert.match(document.body.textContent, /오전 9시에 모아서 한 건씩/);
+    assert.match(document.body.textContent, /마감 알림은 예정된 시각에/);
     await click(night()); await flush();
     assert.deepEqual(state.nightCalls, [["A", false]]);
     assert.equal(night().getAttribute("aria-checked"), "false");
@@ -232,7 +328,7 @@ test("night alert save failure keeps the previous value and shows an error", asy
   } finally { await act(async () => root.unmount()); }
 });
 
-test("night alert load failure disables the toggle until retry succeeds", async () => {
+test("상세·야간 설정을 불러오지 못하면 두 스위치를 잠그고 재조회한다", async () => {
   const state = setup();
   let fail = true;
   state.getSetting = async () => { if (fail) throw new Error("ALERT_HTTP_500"); return { detailAlertsEnabled: true, nightAlertsEnabled: true }; };
@@ -241,9 +337,11 @@ test("night alert load failure disables the toggle until retry succeeds", async 
     await render(root, NotificationPreferences);
     const night = () => button("실시간 알림 야간 수신 동의");
     assert.equal(night().disabled, true);
-    assert.match(document.body.textContent, /야간 수신 설정을 불러오지 못했어요/);
+    assert.equal(button("입찰공고 상세 알림").disabled, true);
+    assert.match(document.body.textContent, /상세·야간 알림 설정을 불러오지 못했어요/);
     fail = false;
-    await click(button("야간 설정 다시 시도")); await flush();
+    await click(button("알림 설정 다시 시도")); await flush();
+    assert.equal(button("입찰공고 상세 알림").disabled, false);
     assert.equal(night().disabled, false);
     assert.equal(night().getAttribute("aria-checked"), "true");
     assert.doesNotMatch(document.body.textContent, /불러오지 못했어요/);

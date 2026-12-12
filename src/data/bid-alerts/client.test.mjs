@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getBidAlerts, getNotificationSetting, releaseBidAlerts, setBidAlert, setMatchedEmailSetting, setNightAlertsEnabled } from "./client.ts";
+import { getBidAlerts, getNotificationSetting, releaseBidAlerts, setBidAlert, setDetailAlertsEnabled, setMatchedEmailSetting, setNightAlertsEnabled } from "./client.ts";
 test("alert queries preserve backend categories and zero-based pages; updates use supported verbs", async t => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => { calls.push({ url: new URL(url), options }); return Response.json({ isSuccess: true, data: { active: true } }); });
@@ -35,16 +35,20 @@ test("bulk release over the server limit surfaces the 400 status", async t => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ isSuccess: false, code: "C001" }, { status: 400 }));
   await assert.rejects(releaseBidAlerts("test", { scope: "SELECTED", bidNoticeIds: [1] }), /ALERT_HTTP_400/);
 });
-test("night alert setting reads and patches only nightAlertsEnabled on notification-settings", async t => {
+test("상세·야간 설정은 한 번에 조회하고 바꾼 스위치만 전송한다", async t => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => { calls.push({ url: new URL(url), options }); return Response.json({ isSuccess: true, data: { detailAlertsEnabled: true, nightAlertsEnabled: true } }); });
   assert.deepEqual(await getNotificationSetting("test"), { detailAlertsEnabled: true, nightAlertsEnabled: true });
   await setNightAlertsEnabled("test", true);
+  await setDetailAlertsEnabled("test", false);
   assert.equal(calls[0].url.pathname, "/api/v1/me/notification-settings");
   assert.equal(calls[0].options.method, "GET");
   assert.equal(calls[1].url.pathname, "/api/v1/me/notification-settings");
   assert.equal(calls[1].options.method, "PATCH");
   assert.deepEqual(JSON.parse(calls[1].options.body), { nightAlertsEnabled: true });
+  assert.equal(calls[2].url.pathname, "/api/v1/me/notification-settings");
+  assert.equal(calls[2].options.method, "PATCH");
+  assert.deepEqual(JSON.parse(calls[2].options.body), { detailAlertsEnabled: false });
 });
 test("failed night alert save is rejected so the screen keeps the previous value", async t => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ isSuccess: false }, { status: 400 }));

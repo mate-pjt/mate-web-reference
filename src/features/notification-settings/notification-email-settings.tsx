@@ -205,10 +205,10 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
   return (
     <section className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px]">
       <div className="mx-auto w-full max-w-[1180px]">
-      <p className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href="/my" className="w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="text-grayscale-800">알림 설정</strong></p>
-      <div className="w-[calc(100%+3px)] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
-        <h1 className="text-lg font-bold leading-[25px] text-grayscale-900">알림 설정</h1>
-        <h2 className="mt-6 text-base font-bold leading-[22px] text-grayscale-900">알림 수신 이메일</h2>
+      <p className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href="/my" className="relative top-px w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="relative top-px text-grayscale-700">알림 설정</strong></p>
+      <div className="w-[calc(100%+3px)] rounded-[20px] bg-white p-6 shadow-[0_0_40px_rgba(0,0,0,0.04)]">
+        <h1 className="text-lg font-bold leading-[25px] text-[#343a40]">알림 설정</h1>
+        <h2 className="relative top-px mt-6 text-base font-bold leading-[22px] text-[#343a40]">알림 수신 이메일</h2>
 
         <div aria-label="알림 수신 이메일 선택" className="mt-4 space-y-4 rounded-2xl bg-grayscale-50 p-6" role="radiogroup">
           <RecipientRow
@@ -286,17 +286,17 @@ function RecipientRow({
     <div className="flex min-h-[22px] flex-wrap items-center justify-between gap-2 sm:gap-6">
       <label className="flex cursor-pointer items-center gap-2">
         <CheckboxSquare
-          className="size-5! p-0! [&>span]:scale-[0.833333] [&>span]:rounded-[4px]"
+          className="size-5! p-0! [&>span]:scale-[0.833333] [&>span]:border-2"
           ariaLabel={label}
           checked={checked}
           disabled={disabled}
           onCheckedChange={onSelect}
           role="radio"
         />
-        <span className="text-base font-semibold leading-[22px] text-grayscale-800">{label}</span>
+        <span className="relative top-px text-base font-semibold leading-[22px] text-grayscale-700">{label}</span>
       </label>
       <div className="flex items-center gap-2">
-        {email ? <span className={`text-base font-semibold leading-[22px] ${checked ? "text-grayscale-800" : "text-grayscale-500"}`}>{email}</span> : null}
+        {email ? <span className={`relative top-px text-base font-semibold leading-[22px] ${checked ? "text-grayscale-700" : "text-grayscale-500"}`}>{email}</span> : null}
         {onAction ? (
           <button className="h-8 w-[49px] rounded-lg border border-grayscale-200 bg-white text-sm font-medium leading-5 text-grayscale-600" disabled={disabled} onClick={onAction} type="button">
             {actionLabel ?? "인증하기"}

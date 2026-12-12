@@ -16,6 +16,7 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
   let alternateEmail = scenario === "email-alternate" ? "alternate@example.com" : null;
   let recipientType: NotificationEmailSettingResponse["recipientType"] = alternateEmail ? "ALTERNATE_EMAIL" : "SIGNUP_EMAIL";
   let matched = scenario !== "matched-off";
+  let detailAlertsEnabled = true;
   let nightAlertsEnabled = false;
   let verification: (NotificationEmailVerificationResponse & { email: string; failedAttempts: number }) | null = null;
   let verificationSequence = 0;
@@ -72,13 +73,18 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
       matched = body.enabled;
       return success({ enabled: matched });
     }
-    // 야간 수신 동의 스위치가 /preview/live에서도 실제 계약(GET/PATCH, nightAlertsEnabled)대로 동작하게 한다.
     if (url.pathname === NOTIFICATION_SETTINGS) {
-      if (method === "GET") return success({ detailAlertsEnabled: true, nightAlertsEnabled });
+      if (method === "GET") return success({ detailAlertsEnabled, nightAlertsEnabled });
       if (method !== "PATCH") return null;
-      if (typeof body.nightAlertsEnabled !== "boolean") return error(400, "C001", "야간 수신 여부가 필요합니다.");
-      nightAlertsEnabled = body.nightAlertsEnabled;
-      return success({ detailAlertsEnabled: true, nightAlertsEnabled });
+      const { detailAlertsEnabled: detail, nightAlertsEnabled: night } = body;
+      if ((detail === undefined && night === undefined) ||
+          (detail !== undefined && typeof detail !== "boolean") ||
+          (night !== undefined && typeof night !== "boolean")) {
+        return error(400, "C001", "상세 또는 야간 알림 수신 여부를 선택해 주세요.");
+      }
+      detailAlertsEnabled = detail ?? detailAlertsEnabled;
+      nightAlertsEnabled = night ?? nightAlertsEnabled;
+      return success({ detailAlertsEnabled, nightAlertsEnabled });
     }
     if (url.pathname === VERIFICATIONS && method === "POST") {
       if (typeof body.email !== "string" || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) return error(400, "C001", "이메일 주소가 올바르지 않습니다.");

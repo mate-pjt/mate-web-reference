@@ -26,5 +26,7 @@ export function setMatchedEmailSetting(token: string, enabled: boolean): Promise
 export type NotificationSetting = { detailAlertsEnabled: boolean; nightAlertsEnabled: boolean };
 /** 상세·야간 알림 설정을 읽는다. 설정이 없으면 서버 기본값(상세 ON, 야간 OFF)이 온다. */
 export function getNotificationSetting(token: string): Promise<NotificationSetting> { return request(token, "notification-settings"); }
+/** 사용자가 선택한 공고의 상세 알림만 바꾸고, 저장 후의 상세·야간 설정을 함께 받는다. */
+export function setDetailAlertsEnabled(token: string, enabled: boolean): Promise<NotificationSetting> { return request(token, "notification-settings", "PATCH", { detailAlertsEnabled: enabled }); }
 /** 야간 수신 동의만 바꾼다. false→true로 바꾸면 서버가 09:00까지 보류하던 야간 알림을 바로 공개한다. */
 export function setNightAlertsEnabled(token: string, enabled: boolean): Promise<NotificationSetting> { return request(token, "notification-settings", "PATCH", { nightAlertsEnabled: enabled }); }
