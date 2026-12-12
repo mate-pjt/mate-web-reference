@@ -444,7 +444,7 @@ test("연결 생성 실패 후 같은 키로 재시도하고 다른 회사 응�
   assert.equal(document.querySelector("input").value, "");
 });
 
-test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아가고 번호 등록의 수기 요약을 표시한다", async t => {
+async function mountOnboardingPreview(t) {
   resetBrowser();
   const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
   const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
@@ -453,9 +453,26 @@ test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아�
   t.mock.method(window, "scrollTo", () => {});
   window.HTMLElement.prototype.scrollTo = () => {};
   t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
-  const render = frameId => act(async () => root.render(React.createElement(
+  return frameId => act(async () => root.render(React.createElement(
     PreviewProvider, { key: frameId }, React.createElement(FigmaOnboarding, { frameId }),
   )));
+}
+
+for (const [frameId, steps] of [
+  ["3141:52919", 2], ["3141:54519", 3], ["3141:54963", 3],
+  ["3141:55492", 3], ["3141:55594", 3], ["3141:55269", 3],
+]) {
+  test("번호 조회 시안에서 회사 정보를 거쳐 번호 입력으로 돌아간다. " + frameId, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(frameId);
+    for (let i = 0; i < steps; i++) await click("뒤로가기");
+    assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+    assert.equal(document.querySelector('input[type="file"]'), null);
+  });
+}
+
+test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아가고 번호 등록의 수기 요약을 표시한다", async t => {
+  const render = await mountOnboardingPreview(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const choose = async label => {
     await click("뒤로가기");

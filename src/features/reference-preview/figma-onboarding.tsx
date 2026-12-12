@@ -27,10 +27,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [performance, setPerformance] = useState(() => previewSummary(frameId));
   const [preference, setPreference] = useState(1);
   const [number, setNumber] = useState(initial.numberFilled || initial.numberResult ? initial.numberError ? "305-81-786" : "305-81-78663" : "");
-  const [registrationMethod, setRegistrationMethod] = useState<"number" | "upload">(() =>
-    initial.step === "number" || initial.numberResult || ["3988:75756", "4061:66748", "4051:75331", "4051:75412", "4051:75523", "4051:75551", "4051:75621"].includes(frameId)
-      ? "number" : "upload",
-  );
+  const [registrationMethod, setRegistrationMethod] = useState(initial.registrationMethod);
   const [numberError, setNumberError] = useState(initial.numberError);
   const [keyword, setKeyword] = useState(initial.searched ? "파인" : "");
   const [searched, setSearched] = useState(initial.searched);
