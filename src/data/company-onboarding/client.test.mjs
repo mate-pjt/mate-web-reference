@@ -177,6 +177,24 @@ test("industry search encodes the public query and preserves the authenticated r
   assert.equal(new Headers(calls[0].init.headers).get("Authorization"), "Bearer mate-token");
 });
 
+test("숫자 검색은 업종 목록에서 앞자리 0을 지킨 코드와 숫자가 든 이름만 남긴다", async () => {
+  const catalog = [
+    { industryId: 1, code: "0037", name: "실내건축공사업" },
+    { industryId: 2, code: "4998", name: "철강구조물공사업" },
+    { industryId: 3, code: "0370", name: "검증업종" },
+    { industryId: 4, code: "4991", name: "검증업종0037" },
+  ];
+  await withFetchMock(async url => {
+    const keyword = new URL(url).searchParams.get("keyword");
+    const items = catalog.filter(item => item.name.includes(keyword));
+    return apiSuccess({ items, totalCount: items.length });
+  }, async () => {
+    assert.deepEqual(await searchIndustries("mate-token", "4998"), { items: [catalog[1]], totalCount: 1 });
+    assert.deepEqual(await searchIndustries("mate-token", "0037"), { items: [catalog[0], catalog[3]], totalCount: 2 });
+    assert.deepEqual(await searchIndustries("mate-token", "0000"), { items: [], totalCount: 0 });
+  });
+});
+
 test("verified registration keeps the proposal contract and adds registration choices", async () => {
   const calls = [];
   await withFetchMock(async (url, init = {}) => {

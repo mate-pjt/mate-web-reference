@@ -53,7 +53,7 @@ import {
 import { CompanyRegistrationComplete } from "./company-registration-complete";
 import { RegistrationManualSave } from "./company-manual-performance";
 import { registersIntoExistingCompany, splitRegistrationManualProfile, type RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
-import { getCompanyRegistrationErrorMessage } from "./company-registration-error-message";
+import { getCompanyRegistrationErrorMessage, isRegistrationIndustryLimitError } from "./company-registration-error-message";
 
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -105,7 +105,10 @@ export function CompanyDocumentRegistrationClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
-  const [registrationError, setRegistrationError] = useState<string | null>(null);
+  const [registrationError, setRegistrationError] = useState<{
+    message: string;
+    rejectedIndustryCodes?: readonly string[];
+  } | null>(null);
   const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -367,7 +370,7 @@ export function CompanyDocumentRegistrationClient({
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
     if (!primaryIndustryCode) {
-      setRegistrationError("주력 업종을 확인해야 인증 회사를 등록할 수 있어요.");
+      setRegistrationError({ message: "주력 업종을 확인해야 인증 회사를 등록할 수 있어요." });
       return;
     }
 
@@ -415,7 +418,10 @@ export function CompanyDocumentRegistrationClient({
         setPhase("already-verified");
         return;
       }
-      setRegistrationError(getCompanyRegistrationErrorMessage(caught));
+      setRegistrationError({
+        message: getCompanyRegistrationErrorMessage(caught, selectCurrentIndustries ? "multiple" : selectedPrimaryIndustry ? "primary" : "fixed"),
+        rejectedIndustryCodes: isRegistrationIndustryLimitError(caught) ? selection.industryCodes ?? [primaryIndustryCode] : undefined,
+      });
     } finally {
       setRegistering(false);
     }
@@ -476,17 +482,19 @@ export function CompanyDocumentRegistrationClient({
         conflict={proposal.conflict}
         description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
         differenceNotice={getPublicInformationComparisonNotice(proposal.publicInformationComparison)}
-        error={registrationError}
+        error={registrationError?.message}
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
         primaryIndustrySelection={selectCurrentIndustries ? {
           accessToken,
           multiple: true,
+          rejectedIndustryCodes: registrationError?.rejectedIndustryCodes,
           required: proposal.primaryIndustrySelectionRequired,
         } : {
           accessToken,
           onSelect: setSelectedPrimaryIndustry,
+          rejectedIndustryCodes: registrationError?.rejectedIndustryCodes,
           selected: selectedPrimaryIndustry,
           required: proposal.primaryIndustrySelectionRequired,
         }}

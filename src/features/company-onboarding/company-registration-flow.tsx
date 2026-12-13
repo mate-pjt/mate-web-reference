@@ -51,9 +51,11 @@ export type CompanyRegistrationSubmission = CompanyRegistrationSelection & {
 type PrimaryIndustrySelection = {
   readonly accessToken: string;
   readonly multiple: true;
+  readonly rejectedIndustryCodes?: readonly string[];
   readonly required?: boolean;
 } | {
   readonly multiple?: false;
+  readonly rejectedIndustryCodes?: readonly string[];
   readonly accessToken: string;
   readonly onSelect: (industry: IndustrySearchItemResponse) => void;
   readonly selected: IndustrySearchItemResponse | null;
@@ -269,12 +271,16 @@ export function CompanyRegistrationFlow({
   }
 
   if (step === "OPTIONS") {
+    const rejected = primaryIndustrySelection?.rejectedIndustryCodes;
+    const selectionChanged = rejected && (primaryIndustrySelection.multiple
+      ? rejected.length !== industries.items.length || industries.items.some(item => !rejected.includes(item.code))
+      : primaryIndustrySelection.selected && !rejected.includes(primaryIndustrySelection.selected.code));
     return (
       <CompanyRegistrationOptions
         draft={optionsDraft}
         onDraftChange={setOptionsDraft}
         browseHref={browseHref}
-        error={error}
+        error={selectionChanged ? null : error}
         onBack={() => setStep(conflictRequired ? "CONFLICT" : needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
         onSubmit={(selection) => onSubmit({
           ...selection,
