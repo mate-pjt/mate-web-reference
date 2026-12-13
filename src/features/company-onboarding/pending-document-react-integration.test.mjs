@@ -1011,6 +1011,13 @@ test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 
   assert.equal(businessButton("과장").getAttribute("aria-pressed"), "true");
 });
 
+test("서류함의 기존 사원 미리보기는 팀원 직급과 희망 금액을 선택한 상태다", async () => {
+  const { previewDocumentOptions } = await vite.ssrLoadModule("/src/features/reference-preview/figma-registration-options.ts");
+  const { draft, step } = previewDocumentOptions("3135:82035");
+  assert.equal(step, "amount");
+  assert.deepEqual(draft, { representative: false, positionName: "사원", preferredRange: "FROM_100_MILLION_TO_500_MILLION" });
+});
+
 test("서류함의 직급과 희망 금액 시안은 실제 등록 단계에서 열리고 선택을 보존한다", async t => {
   const render = await registrationPreview(t, true);
   const { documentFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
