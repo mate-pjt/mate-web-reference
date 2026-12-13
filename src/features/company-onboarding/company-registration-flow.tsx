@@ -141,6 +141,7 @@ export function CompanyRegistrationFlow({
 
   if (step === "MANUAL_PERFORMANCE") {
     return <ManualPerformanceEntry
+      lookupFailed={Boolean(onRetryPerformance)}
       profile={profile}
       initial={manualPerformance}
       onBack={() => setStep("PUBLIC_PROFILE")}

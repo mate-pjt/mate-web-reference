@@ -94,10 +94,11 @@ function Choice({ label, icon, selected, onClick, large = false }: {
   </button>;
 }
 
-export function ManualPerformanceEntry({ profile, initial, initialStep = "amount", onBack, onConfirm }: {
+export function ManualPerformanceEntry({ profile, initial, initialStep = "amount", lookupFailed = false, onBack, onConfirm }: {
   profile: CompanyRegistrationProfileResponse;
   initial: RegistrationManualProfile | null;
   initialStep?: keyof typeof titles;
+  lookupFailed?: boolean;
   onBack: () => void;
   onConfirm: (draft: RegistrationManualProfile) => void;
 }) {
@@ -126,7 +127,7 @@ export function ManualPerformanceEntry({ profile, initial, initialStep = "amount
     }
     setStep(step === "amount" ? "license" : "certifications");
   }
-  return <form data-registration-performance={step} onSubmit={event => { event.preventDefault(); next(); }}>
+  return <form data-registration-performance={step} data-performance-lookup-failed={lookupFailed} onSubmit={event => { event.preventDefault(); next(); }}>
     <CompanyRegistrationStep onBack={back} title={titles[step]} actions={
       <Button className="h-16 w-full rounded-2xl" size="lg" type="submit" disabled={disabled}>
         {step === "certifications" ? <><span className="[[data-company-entry=my]_&]:hidden">저장</span><span className="hidden [[data-company-entry=my]_&]:inline">다음</span></> : "다음"}

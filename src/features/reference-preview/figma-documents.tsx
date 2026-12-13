@@ -76,7 +76,7 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
     {modal === "complete" && <ReferenceDialog variant="notice" icon="check_circle" title="회사 등록이 완료되었어요!" titleClassName="text-2xl! leading-[34px]!" onClose={close} footer={<OnboardingButton onClick={close}>확인</OnboardingButton>}>서류 첨부와 함께 회사 등록이<br />한 번에 완료되었어요.</ReferenceDialog>}
     {modal === "company" && <ReferenceDialog variant="flow" title={"(주)파인엠이에스\n회사가 맞나요?"} leading={<BackButton onClick={() => setModal("upload")} />} panelClassName="pr-6! [--grayscale-900:#343a40]" footerGap={130} onClose={close} footer={<><OnboardingButton secondary onClick={() => setModal("upload")}>다시 업로드하기</OnboardingButton><OnboardingButton onClick={() => setModal("performance")}>다음</OnboardingButton></>}><CompanySummary /></ReferenceDialog>}
     {(modal === "performance" || modal === "manual") && <ReferenceDialog variant="flow" title="실적 정보" titleClassName="sr-only" onClose={close}
-      panelClassName="[&>button]:hidden [&>div]:mt-0!" offsetY={frameId === "4052:70146" && modal === "performance" ? 57 : 0}>
+      panelClassName="[&>button]:hidden [&>div]:mt-0!">
       <div data-company-entry="documents">
         <FigmaPerformance frameId={frameId} manual={modal === "manual"} draft={performance}
           onBack={() => setModal(modal === "manual" ? "performance" : "company")}

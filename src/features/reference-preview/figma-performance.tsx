@@ -68,12 +68,13 @@ export function FigmaPerformance({ frameId, manual, draft, onSave, onEdit, onBac
     ["4051:81951", "4051:83564", "3140:123469", "4001:69269", "4051:75551", "4052:69649", "3135:82035"].includes(frameId) ? "license"
       : certificationFrames.includes(frameId) ? "certifications" : "amount");
   const profile = previewProfile(frameId);
+  const lookupFailed = profile.capability.source === null || ["4052:69367", "4052:69649", "4052:69881", "4052:70146"].includes(frameId);
   if (manual) {
     const source = firstStep === "amount" ? profile : { ...profile, capability: { ...profile.capability, representativeLicenseStatus: "YES" as const } };
-    return <ManualPerformanceEntry profile={source} initial={draft} initialStep={firstStep} onBack={onBack} onConfirm={onSave} />;
+    return <ManualPerformanceEntry lookupFailed={lookupFailed} profile={source} initial={draft} initialStep={firstStep} onBack={onBack} onConfirm={onSave} />;
   }
   return <CompanyPublicProfileConfirmation profile={profile} draft={draft} onBack={onBack} detailedLabels={frameId === "4051:83848"}
     fromBusinessNumber={fromBusinessNumber}
     onEdit={() => { setFirstStep("amount"); onEdit(); }} onConfirm={onNext}
-    onRetry={profile.capability.source === null ? onRetry : undefined} />;
+    onRetry={lookupFailed ? onRetry : undefined} />;
 }

@@ -42,7 +42,7 @@ export function CompanyPublicProfileConfirmation({
   const assessment = draft?.amountKrw ? draft : profile.capability;
   const { amountKrw: amount, assessmentYear: year } = assessment;
   return (
-    <div data-registration-performance={draft ? "summary" : "profile"}
+    <div data-registration-performance={draft ? "summary" : "profile"} data-performance-lookup-failed={Boolean(onRetry)}
       data-number-performance={fromBusinessNumber ? retry ? "retry" : "confirmed" : undefined}>
       <CompanyRegistrationStep onBack={onBack} title={title} actions={
         <div className={onEdit ? "grid grid-cols-2 gap-2 [[data-company-entry=my]_&]:gap-2.5 [[data-company-entry=my]_&]:w-[calc(100%+2px)]" : "grid"}>
