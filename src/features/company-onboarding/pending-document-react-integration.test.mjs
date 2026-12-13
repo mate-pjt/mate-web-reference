@@ -549,6 +549,48 @@ for (const type of ["G2B_CAPABILITY_REPORT", "PUBLIC_PROCUREMENT_CONSTRUCTION_PE
   });
 }
 
+for (const [failed, action] of [[true, "다시 올리기"], [true, "직접 입력하기"], [false, "다음"], [undefined, "다음"]]) {
+  test(`서류 가입에서 실적 조회 실패 표시가 ${failed ?? "누락"}일 때 ‘${action}’ 버튼으로 진행한다`, async t => {
+    resetBrowser();
+    const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
+    const state = resolved(ACCOUNT_ID);
+    documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, state);
+    const { companyProfile } = performanceConnection("G2B_CAPABILITY_REPORT", failed ? "PERMANENT_FAILURE" : "NO_DATA");
+    const proposal = {
+      ...companyProfile, companyProfile, proposalId: "proposal-1", revision: 1, performanceLookupFailed: failed,
+      documentId: state.documentId, versionId: state.versionId, primaryIndustrySelectionRequired: false,
+    };
+    const responses = {
+      [`/api/v1/company-documents/${state.documentId}`]: { status: "COMPANY_CONFIRMATION_REQUIRED", proposalId: proposal.proposalId },
+      [`/api/v1/company-registration-proposals/${proposal.proposalId}`]: proposal,
+    };
+    t.mock.method(globalThis, "fetch", async url => {
+      const data = responses[new URL(url).pathname];
+      assert.ok(data);
+      return Response.json({ isSuccess: true, data });
+    });
+    const root = createRoot(document.getElementById("root"));
+    t.after(async () => { await act(async () => root.unmount()); });
+    await act(async () => root.render(React.createElement(CompanyDocumentRegistrationClient, {
+      accountId: ACCOUNT_ID, accessToken: "test", refreshAuthentication: async () => {},
+    })));
+    await click("다음");
+    assert.equal(document.body.textContent.includes("실적 정보를 불러오지 못했어요"), failed === true);
+    await click(action);
+    if (action === "다시 올리기") {
+      assert.ok(document.querySelector('input[type="file"]'));
+      return;
+    }
+    if (action === "직접 입력하기") {
+      for (const label of ["잘 모르겠어요!", "다음", "아니요, 없어요", "다음", "여성기업"]) await click(label);
+      await act(async () => document.querySelector('button[type="submit"]').click());
+      assert.doesNotMatch(document.body.textContent, /다시 올리기/);
+      await click("다음");
+    }
+    assert.match(document.body.textContent, /네, 대표자예요/);
+  });
+}
+
 test("실적 조회는 성공했지만 자료가 없으면 재조회 없이 다음으로 이동한다", async t => {
   const { calls } = await renderBusiness(t, performanceConnection("G2B_CAPABILITY_REPORT", "NO_DATA"));
   await click("다음");
