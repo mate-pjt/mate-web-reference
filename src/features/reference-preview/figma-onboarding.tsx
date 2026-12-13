@@ -28,7 +28,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [manualError, setManualError] = useState(initial.manualError);
   const [amount, setAmount] = useState(initial.manualMissing ? "" : signup ? "3470000000" : "120000000");
   const [certifications, setCertifications] = useState([false, false, false, false]);
-  const [manual, setManual] = useState(initial.step === "manual");
+  const [manual, setManual] = useState(false);
   const preset = previewOptions(frameId);
   const [options, setOptions] = useState(preset.draft);
   const [optionsStep, setOptionsStep] = useState(preset.step);
@@ -51,7 +51,12 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => { window.scrollTo({ top: 0 }); scroll.current?.scrollTo({ top: 0 }); }, [step]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(""), 5000); return () => clearTimeout(timer); }, [toast]);
-  const go = (next: OnboardingStep) => { setSelected(-1); setStep(next); };
+  const go = (next: OnboardingStep) => {
+    if (next === "number" || next === "upload") setManual(false);
+    if (step === "manual" && next === "final") setManual(true);
+    setSelected(-1);
+    setStep(next);
+  };
   const finish = () => {
     setProfile(current => ({ ...current, preference: options.preferredRange,
       capabilities: manual && current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === current.capabilities?.representativeAssessmentId ? { ...a, amountKrw: Number(amount), representativeLicense: certifications[0] } : a) })) } : current.capabilities,
@@ -91,7 +96,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     </>;
     footer = verified ? <><OnboardingButton secondary onClick={() => setToast("문의 내용을 확인할 수 있는 도움말로 이동해 주세요.")}>메이트 문의하기</OnboardingButton><OnboardingButton onClick={() => go("join")}>{signup ? "팀원으로 합류하기" : "통합 요청하기"}</OnboardingButton></> : <OnboardingButton onClick={() => go("performance")}>다음</OnboardingButton>;
   }
-  if (step === "performance") { title = <>불러온 회사 정보와 실적이<br />모두 맞나요?</>; content = <RegistrationPerformance spacedLabels={frameId === "3141:52919"} assessmentNote="-" />; footer = <><OnboardingButton secondary onClick={() => { setManual(true); go("manual"); }}>직접 수정하기</OnboardingButton><OnboardingButton onClick={() => go("final")}>다음</OnboardingButton></>; }
+  if (step === "performance") { title = <>불러온 회사 정보와 실적이<br />모두 맞나요?</>; content = <RegistrationPerformance spacedLabels={frameId === "3141:52919"} assessmentNote="-" />; footer = <><OnboardingButton secondary onClick={() => go("manual")}>직접 수정하기</OnboardingButton><OnboardingButton onClick={() => go("final")}>다음</OnboardingButton></>; }
   if (step === "manual") { title = <>{initial.manualLookupFailed ? "실적 정보를 불러오지 못했어요." : "실적 정보가 다른 부분이 있나요?"}<br />{frameId === "3162:51679" ? "최근 실적을 직접 입력해주세요!" : "최근 실적을 직접 입력해 주세요!"}</>; content = <RegistrationManual spacedHint={frameId === "3162:51679"} amount={amount} onAmount={value => { setAmount(value); setManualError(false); }} certifications={certifications} onCertification={(i, value) => setCertifications(v => v.map((c, j) => i === j ? value : c))} error={manualError} />; footer = <OnboardingButton disabled={!amount || !Number(amount) || manualError} onClick={() => go("final")}>다음</OnboardingButton>; }
   if (step === "final") {
     return <div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} data-company-entry={signup ? "signup" : "my"}
@@ -99,6 +104,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
       <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6" : ""}>
         <CompanyRegistrationOptions draft={options} onDraftChange={setOptions} initialStep={optionsStep}
           fromBusinessNumber={preset.fromBusinessNumber || !!number}
+          hasManualPerformance={manual}
           onBack={current => { setOptionsStep(current); back(); }} onSubmit={finish} submitting={false} />
       </section>
     </div>;

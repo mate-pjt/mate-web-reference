@@ -940,7 +940,7 @@ test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유�
   assert.equal(document.querySelector("textarea").value, "");
 });
 
-test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 직급을 구분하고 복귀할 때 현재 입력 방식을 유지한다", async t => {
+async function registrationPreview(t) {
   resetBrowser();
   const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
   const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
@@ -949,8 +949,40 @@ test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 
   t.mock.method(window, "scrollTo", () => {});
   window.HTMLElement.prototype.scrollTo = () => {};
   t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
-  const render = frameId => act(async () => root.render(React.createElement(PreviewProvider, { key: frameId },
+  return frameId => act(async () => root.render(React.createElement(PreviewProvider, { key: frameId },
     React.createElement(FigmaOnboarding, { frameId }))));
+}
+
+test("번호 가입 미리보기는 실적 직접 수정 여부에 따라 대표자의 마지막 문구를 구분한다", async t => {
+  const render = await registrationPreview(t);
+  await render("3141:52692");
+  await enterNumber("3058178663");
+  await click("조회하기");
+  await click("다음");
+  await click("직접 수정하기");
+  await enterNumber("120000000");
+  await click("다음");
+  await click("대표자예요");
+  await click("다음");
+  assert.ok(businessButton("회사 등록하기").disabled);
+
+  // 등록 경로를 처음부터 다시 진행하고 직접 수정을 취소한다.
+  await click("뒤로가기");
+  await click("뒤로가기");
+  await click("뒤로가기");
+  await click("뒤로가기");
+  await click("조회하기");
+  await click("다음");
+  await click("직접 수정하기");
+  await click("실적 직접 입력 닫기");
+  await click("다음");
+  await click("대표자예요");
+  await click("다음");
+  assert.ok([...document.querySelectorAll("button")].some(button => button.textContent.includes("메이트 시작하기")));
+});
+
+test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 직급을 구분하고 복귀할 때 현재 입력 방식을 유지한다", async t => {
+  const render = await registrationPreview(t);
   const name = () => document.querySelector('input[aria-label="직급"]')?.value;
   for (const id of ["3162:51950", "3140:123469", "3141:55492", "3140:123674", "3141:55594"]) {
     const cleared = ["3140:123674", "3141:55594"].includes(id);
