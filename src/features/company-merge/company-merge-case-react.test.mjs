@@ -514,7 +514,9 @@ test("company information decisions retain the selected tab and finalization sti
     assert.ok(button("결정 변경하기"));
     assert.match(document.body.textContent, /마지막 단계로 이동하여 통합을 최종 마무리해 주세요\./);
     assert.deepEqual(posts[0], { expectedRevision: 5, decision: "SKIP" });
+    assert.equal(tab("회사 통합").textContent, "회사 통합");
     await click(tab("회사 통합"));
+    assert.equal(tab("회사 통합").textContent, "회사 통합");
     assert.match(document.body.textContent, /함께할 팀원 없음/);
     assert.match(document.body.textContent, /가져올 회사정보 없음/);
     assert.equal(button("검토 결과대로 통합하기").disabled, true);
@@ -540,7 +542,12 @@ for (const [lead, worker, settings, names, summary] of [
       ],
     };
     await mount(async url => reviewResponse(url, state), 20, async () => {
+      const completed = () => document.querySelector('nav[aria-label="회사 통합 검토 단계"]').textContent.match(/검토완료/g)?.length;
+      assert.equal(completed(), 2);
+      assert.equal(tab("회사 통합").textContent, "회사 통합");
       await click(tab("회사 통합"));
+      assert.equal(completed(), 3);
+      assert.equal(tab("회사 통합").textContent, "회사 통합검토완료");
       const section = button("검토 결과대로 통합하기").closest("section");
       assert.deepEqual([...section.querySelectorAll("dd")].map(item => item.textContent), ["인증 회사", names, summary]);
     });
@@ -567,6 +574,46 @@ test("시안 미리보기에서 요청 취소 후에 발송 알림이 남지 않
   });
   await preview("3298:52565", async () => {
     assert.equal(document.querySelector('a[href="/preview/frames/3162-52186"]').textContent, "다른 회사 찾기");
+  });
+});
+
+test("네 명을 승인한 미리보기에서 개인별 직급과 역할을 보존하고 실제 선택을 최종 요약에 표시한다", async () => {
+  await preview("3068:61189", async () => {
+    const rows = () => [...document.querySelectorAll("tbody tr")];
+    const edit = index => click(rows()[index].querySelector("button"));
+    const position = () => document.querySelector('select[aria-label="통합 팀원 직급"]');
+    const close = () => click(document.querySelector('[role="dialog"] button[aria-label="닫기"]'));
+    const names = ["김용찬", "김인중", "이혜원", "홍지훈"];
+    assert.deepEqual(rows().map(row => row.cells[1].textContent), names);
+
+    await edit(1);
+    await act(async () => {
+      position().value = "부장";
+      position().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("대리인"));
+    await click(button("승인하기"));
+    assert.equal(rows()[1].cells[4].textContent, "부장 · 대리인");
+    await edit(2);
+    assert.equal(position().value, "사원");
+    assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+    assert.match(document.querySelector('[role="dialog"]').textContent, /이혜원/);
+    await click(button("대표자"));
+    await click(button("승인하기"));
+    await edit(2);
+    assert.equal(position(), null);
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+    await close();
+    await edit(1);
+    assert.equal(position().value, "부장");
+    assert.equal(button("대리인").getAttribute("aria-pressed"), "true");
+    await click(button("대표자"));
+    await close();
+    await click(button("다음으로 이동하기"));
+    await click(button("인증 회사로 가져오기"));
+    await click(button("마지막 단계로 이동하기"));
+    assert.equal(document.querySelectorAll("dl dd")[1].textContent,
+      "김용찬(대표), 김인중(부장), 이혜원(대표), 홍지훈(사원)");
   });
 });
 
