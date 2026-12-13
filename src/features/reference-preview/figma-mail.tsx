@@ -69,11 +69,11 @@ function MatchedBidsMail() {
         </tr>
       </tbody>
     </table>
-    <Link href="/preview/bids" className="mt-[50px] inline-flex h-12 w-[151px] items-center justify-center rounded-xl bg-primary-400 font-sans text-base font-semibold leading-[22px] text-white">
+    <Link href="/preview/bids" className="mt-[50px] inline-flex h-12 w-[151px] items-center justify-center rounded-xl bg-primary-400 font-sans text-base font-semibold leading-[23px] tracking-normal text-white">
       맞춤공고 확인하기
     </Link>
-    <p className="mt-[100px]">이 메일은 &nbsp;메이트 자동조건(업종/지역/키워드 등)에 따라 생성되었습니다.<br />문의:&nbsp;mate123@gmail.com</p>
-    <p className="mt-4">감사합니다.<br />메이트 드림.</p>
+    <p className="mt-[100px] max-w-[572px] md:tracking-[0.6px]">이 메일은 &nbsp;메이트 자동조건(업종/지역/키워드 등)에 따라 생성되었습니다.<br />문의:&nbsp;mate123@gmail.com</p>
+    <p className="mt-4 max-w-[572px] md:tracking-[0.6px]">감사합니다.<br />메이트 드림.</p>
   </article>;
 }
 
