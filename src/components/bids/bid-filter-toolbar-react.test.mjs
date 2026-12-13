@@ -20,6 +20,7 @@ const virtualModules = {
     import React from "react";
     export function DownArrowIcon() { return React.createElement("span", null, "⌄"); }
     export function CheckIcon() { return null; }
+    export function CloseIcon() { return null; }
     export function InfoIcon() { return null; }
     export function ResetIcon() { return null; }
   `,
@@ -656,5 +657,128 @@ test("개찰의 낙찰금액은 로그인 상태에서도 현재 주소에만 �
     await click(button("저장"));
     assert.deepEqual(amounts, [[null, 99_999_999]]);
     assert.equal(optionalButton("저장"), undefined);
+  } finally { await act(async () => root.unmount()); }
+});
+
+const regions = [
+  { code: "11", name: "서울특별시", fullName: "서울특별시", parentCode: null, depth: 1 },
+  { code: "11110", name: "종로구", fullName: "서울특별시 종로구", parentCode: "11", depth: 2 },
+  { code: "26", name: "부산광역시", fullName: "부산광역시", parentCode: null, depth: 1 },
+];
+
+test("시도만 고르면 저장할 수 없고 시군구 전체를 고른 뒤 공동도급과 지역 업체를 선택한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), regions, onSave: async value => { saved.push(value); return true; },
+    })));
+    await click(button("지역"));
+    const local = document.querySelector('input[type="checkbox"]');
+    assert.equal(local.disabled, true);
+    await click(button("서울특별시"));
+    assert.equal(local.disabled, false);
+    assert.equal(button("저장").disabled, true);
+    assert.equal(button("초기화").disabled, true);
+    await click(button("지역"));
+    await click(button("지역"));
+    assert.equal(document.querySelector('input[type="checkbox"]').disabled, true);
+    await click(button("서울특별시"));
+    const [district, joint] = [...document.querySelectorAll("button")].filter(el => el.textContent === "전체");
+    await click(district);
+    assert.equal(button("저장").disabled, false);
+    assert.equal(joint.getAttribute("aria-pressed"), "false");
+    assert.ok(document.querySelector('[aria-label="서울특별시 전체 삭제"]'));
+    await click(document.querySelector('input[type="checkbox"]'));
+    await click(joint);
+    assert.equal(joint.getAttribute("aria-pressed"), "true");
+    assert.match(document.body.textContent, /서울특별시 전체 ∙ 전체 ∙ 관내/);
+    await click(button("저장"));
+    assert.deepEqual(saved, [{ ...props().filter, regionCodes: ["11"], regionOnly: true }]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("기존 복수 지역에서 선택한 곳만 지우고 마지막 지역을 빼면 관내 조건도 해제한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  let filter = { ...props().filter, regionCodes: ["11110", "26"], regionOnly: true, jointContract: "REQUIRED" };
+  const render = () => act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...props(), filter, regions, onSave: async value => { filter = value; return true; },
+  })));
+  try {
+    await render();
+    await click(button("서울특별시 종로구 외 1개"));
+    await click(document.querySelector('[aria-label="부산광역시 전체 삭제"]'));
+    await click(button("저장"));
+    assert.deepEqual(filter.regionCodes, ["11110"]);
+    assert.equal(filter.regionOnly, true);
+    await render();
+    await click(button("서울특별시 종로구"));
+    await click(document.querySelector('[aria-label="서울특별시 종로구 삭제"]'));
+    await click(button("저장"));
+    assert.deepEqual(filter, { ...props().filter, jointContract: "REQUIRED" });
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("계약방법의 삭제 버튼으로 한 건만 지워도 다른 계약과 숨겨진 협상계약은 유지한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  let filter = { ...props().filter, contractMethods: ["NEGOTIATED"] };
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter, onSave: async value => { filter = value; return true; },
+    })));
+    await click(button("계약방법"));
+    await click(button("일반경쟁"));
+    await click(button("제한경쟁"));
+    await click(document.querySelector('[aria-label="일반경쟁 삭제"]'));
+    await click(button("저장"));
+    assert.deepEqual(filter.contractMethods, ["NEGOTIATED", "LIMITED"]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("금액 구간은 억 단위로 표시하고 직접 입력을 시작하면 기존 상한까지 정확히 보여 준다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), onSave: async value => { saved.push(value); return true; },
+    })));
+    await click(button("금액"));
+    await click(button("~ 1억 원 미만"));
+    assert.match(document.body.textContent, /0원~1억 원/);
+    assert.equal(document.querySelector('[aria-label="최대 금액"]').value, "");
+    await click(button("10억원 ~ 50억  원"));
+    assert.match(document.body.textContent, /10억 원~50억 원/);
+    assert.equal(document.querySelector('[aria-label="최소 금액"]').value, "");
+    await click(button("저장"));
+    assert.equal(saved[0].amountMin, 1_000_000_000);
+    assert.equal(saved[0].amountMax, 4_999_999_999);
+    await click(button("금액"));
+    await click(button("~ 1억 원 미만"));
+    await editAmount("최소 금액", "3000");
+    assert.equal(document.querySelector('[aria-label="최대 금액"]').value, "99,999,999");
+    await click(button("저장"));
+    assert.equal(saved[1].amountMin, 3000);
+    assert.equal(saved[1].amountMax, 99_999_999);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("맞춤 입찰공고에서는 원래 보기를 함께 선택한 것으로 표시하지 않는다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const { BidViewSelector } = await vite.ssrLoadModule("/src/components/bids/bid-view-selector.tsx");
+  const selected = [];
+  try {
+    await act(async () => root.render(React.createElement(BidViewSelector, {
+      matched: true, value: "ALL", onValueChange: value => selected.push(value), onMatchedSelect: () => {},
+    })));
+    await click(button("나를 위한 맞춤 입찰공고"));
+    const current = [...document.querySelectorAll('[aria-current="true"]')];
+    assert.deepEqual(current.map(el => el.textContent), ["나를 위한 맞춤 입찰공고"]);
+    await click(button("곧 마감되는 입찰공고"));
+    assert.deepEqual(selected, ["CLOSING_SOON"]);
   } finally { await act(async () => root.unmount()); }
 });
