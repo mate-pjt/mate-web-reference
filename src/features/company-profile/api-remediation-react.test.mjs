@@ -198,6 +198,57 @@ test("평가액 편집 중 세션 갱신으로 다른 관리자의 변경이 확
   assert.equal(amount().value, "130");
 });
 
+test("실적 저장 뒤 기업 유형 저장만 실패하면 실적을 다시 수정할 때 응답 금액과 버전을 기준으로 한다", async t => {
+  const routes = recordReplacements(t);
+  profileServer(t);
+  const read = globalThis.fetch;
+  const updates = [];
+  let certifications = 0;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/construction-capability-assessments/a")) {
+      const { expectedVersion, amountKrw } = JSON.parse(init.body);
+      updates.push([expectedVersion, amountKrw]);
+      if (expectedVersion !== updates.length) return Response.json({ isSuccess: false }, { status: 409 });
+      return ok({ ...capabilities().industries[0].assessments[0], amountKrw: String(Number(amountKrw)), version: expectedVersion + 1 });
+    }
+    if (path.endsWith("/public-certifications")) return ok({ items: [{ type: "WOMEN_OWNED", version: 1, status: "NO" }] });
+    if (path.endsWith("/public-certifications/WOMEN_OWNED")) {
+      if (++certifications === 1) return Response.json({ isSuccess: false }, { status: 503 });
+      return ok({ type: "WOMEN_OWNED", version: 2, status: "YES" });
+    }
+    return read(url, init);
+  });
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  const amount = () => document.querySelector('input[aria-label="시공능력평가액"]');
+  await inputValue(amount(), "0200");
+  await click(button("여성기업"));
+  await click(button("저장하기"));
+  assert.match(document.body.textContent, /1개 항목은 저장/);
+  const acknowledged = amount().value;
+  await inputValue(amount(), "300");
+  await click(button("저장하기"));
+  assert.deepEqual(updates, [[1, "0200"], [2, "300"]]);
+  assert.equal(acknowledged, "200");
+  assert.equal(certifications, 2);
+  assert.deepEqual(routes, ["/my/company"]);
+});
+
+test("삭제된 실적과 같은 번호의 항목이 다시 조회돼도 예전 입력이 살아나지 않는다", async t => {
+  const editor = profile => React.createElement(Screen, { data: profile, view: "edit", onSave: async () => {} });
+  const root = await mounted(t, editor(data()));
+  const amount = () => document.querySelector('input[aria-label="시공능력평가액"]');
+  await inputValue(amount(), "156");
+  const empty = data();
+  empty.capabilities.industries = [];
+  await act(async () => root.render(editor(empty)));
+  const next = data();
+  Object.assign(next.capabilities.industries[0].assessments[0], { amountKrw: "300", version: 2 });
+  await act(async () => root.render(editor(next)));
+  assert.equal(amount().value, "300");
+  assert.equal(button("저장하기").disabled, true);
+});
+
 test("직접 편집은 대표 면허와 기업 유형을 개별 저장하고 모름을 골라도 기존 평가액을 덮어쓰지 않는다", async t => {
   const profile = data();
   profile.certifications = { items: ["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"].map(type => ({ type, version: 1, status: "NO" })) };
@@ -459,6 +510,65 @@ async function addManagedAssessment(t) {
   await inputValue(fields[1], "1000");
   await click(button("평가 항목 추가"));
 }
+
+async function deleteAssessment(t, { last = false, status = 204 } = {}) {
+  const writes = firstAssessmentServer(t, () => ok({ assessmentId: "새 실적", version: 1 }));
+  const read = globalThis.fetch;
+  const reload = Promise.withResolvers();
+  const deletes = [];
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (init.method === "DELETE") {
+      deletes.push(path);
+      return status === 204 ? new Response(null, { status }) : Response.json({ isSuccess: false }, { status });
+    }
+    if (path.endsWith("/construction-capability-assessments") && init.method !== "POST") {
+      if (deletes.length) return reload.promise;
+      const profile = capabilities();
+      const items = profile.industries[0].assessments;
+      if (!last) items.push({ ...items[0], assessmentId: "b", assessmentSubjectName: "남은 항목", amountKrw: "200" });
+      return ok(profile);
+    }
+    return read(url, init);
+  });
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  await click(button("실적 항목 추가·삭제"));
+  await click(button("항목 삭제"));
+  await click(button("평가 항목 삭제"));
+  assert.deepEqual(deletes, ["/api/v1/companies/77/construction-capability-assessments/a"]);
+  return { writes, reload };
+}
+
+test("삭제가 확정된 실적은 재조회 전부터 편집과 관리 목록에서 사라지고 재조회 실패 후에도 돌아오지 않는다", async t => {
+  const { reload } = await deleteAssessment(t);
+  const amounts = () => [...document.querySelectorAll('input[aria-label$="시공능력평가액"]')].map(el => el.value);
+  assert.deepEqual(amounts(), ["200"]);
+  await act(async () => reload.resolve(Response.json({ isSuccess: false }, { status: 403 })));
+  await settle();
+  assert.match(document.body.textContent, /삭제했지만.*목록/);
+  assert.deepEqual(amounts(), ["200"]);
+  if (!document.querySelector('[role="dialog"]')) await click(button("실적 항목 추가·삭제"));
+  assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent, /기본 실적/);
+  assert.match(document.querySelector('[role="dialog"]').textContent, /남은 항목/);
+});
+
+test("마지막 실적 삭제 후 관리창이 닫히고 재조회 오류가 나도 새 평가액을 한 번 등록할 수 있다", async t => {
+  const { writes, reload } = await deleteAssessment(t, { last: true });
+  assert.ok(!document.querySelector('[role="dialog"]'));
+  assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "");
+  await act(async () => reload.resolve(Response.json({ isSuccess: false }, { status: 503 })));
+  await settle();
+  assert.match(document.body.textContent, /삭제했지만.*목록/);
+  await click(button("+1억"));
+  await click(button("저장하기"));
+  assert.deepEqual(writes.map(x => [x.industryId, x.amountKrw]), [[12, "100000000"]]);
+});
+
+test("실적 삭제 요청이 실패하면 기존 평가액을 유지한다", async t => {
+  await deleteAssessment(t, { last: true, status: 403 });
+  assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "100");
+  assert.match(document.body.textContent, /삭제 결과를 확인하지 못/);
+});
 
 test("실적 추가 후 재조회 권한 오류가 나도 등록 결과를 유지하고 목록만 재시도한다", async t => {
   profileServer(t);

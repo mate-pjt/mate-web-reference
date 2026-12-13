@@ -42,6 +42,7 @@ export type ProfileDraft = {
 };
 type AssessmentEdit = { original: CapabilityWrite; value: CapabilityWrite; version: number };
 export type ProfileSubmission = ProfileDraft & { assessmentVersions: Record<string, number> };
+type SaveProfile = (draft: ProfileSubmission, onAssessmentSaved: (id: string) => void) => Promise<void>;
 
 export const amountRanges: Record<PreferredBidNoticeAmountRange, string> = {
   BELOW_100_MILLION: "1억 원 미만", FROM_100_MILLION_TO_500_MILLION: "1억 원 ~ 5억 원",
@@ -59,14 +60,14 @@ export function profileDraft(data: ProfileScreenData): ProfileDraft {
   };
 }
 export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onAssessmentsChanged, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
-  onAssessmentsChanged?: () => Promise<boolean>;
+  onAssessmentsChanged?: (deletedId?: string) => Promise<boolean>;
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
   presentationLabels?: { refresh?: string; preferredAmount?: string; spacedCertifications?: boolean; certificationTitles?: Record<string, string> };
   canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
   banner?: "refresh" | "verify"; onEditRequest?: () => void; onPhoto?: (photo: string) => void;
   /** 편집 화면에서 고른 프로필 사진을 서버에 올리고, 사진 옆에 보여 줄 결과 문장을 돌려준다. */
   onUploadPhoto?: (file: File) => Promise<string>;
-  onSave?: (draft: ProfileSubmission) => Promise<void>; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
+  onSave?: SaveProfile; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
   onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
   updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
   onDecisionsComplete?: (decision: "ACCEPT" | "REJECT") => void;
@@ -146,8 +147,8 @@ function Metric({ icon, title, value, tall = false, amount = false, status }: { 
 }
 
 function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto, onAssessmentsChanged }: {
-  data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onAssessmentsChanged?: () => Promise<boolean>;
-  onSave?: (draft: ProfileSubmission) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
+  data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onAssessmentsChanged?: (deletedId?: string) => Promise<boolean>;
+  onSave?: SaveProfile; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
 }) {
   const [basic, setBasic] = useState(() => {
     const form = basicInformationDraft(data.basic);
@@ -159,6 +160,13 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const [dialog, setDialog] = useState<"cancel" | "manage" | null>(null);
   const verified = data.basic.verificationStatus === "VERIFIED";
   const original = profileDraft(data);
+  // 조회에 성공한 목록에서 사라진 실적은 같은 번호로 다시 나타나도 이전 편집값을 적용하지 않는다.
+  const removed = data.capabilities && Object.keys(edits.assessments).filter(id => !original.assessments[id]);
+  if (removed?.length) {
+    const assessments = { ...edits.assessments };
+    for (const id of removed) delete assessments[id];
+    setEdits({ ...edits, assessments });
+  }
   // 직접 바꾼 실적만 편집을 시작한 버전에 묶고 나머지는 재조회된 값을 그대로 사용한다.
   const draft: ProfileDraft = {
     ...edits,
@@ -208,7 +216,13 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
       address: [basic.baseAddress, basic.detailAddress].filter(Boolean).join(" "), year: basic.openingYear, month: basic.openingMonth,
     } : undefined;
     const assessmentVersions = Object.fromEntries(Object.entries(edits.assessments).map(([id, edit]) => [id, edit.version]));
-    await onSave?.({ ...draft, assessmentVersions, presentation, basicInformation: basic });
+    await onSave?.({ ...draft, assessmentVersions, presentation, basicInformation: basic }, id => {
+      setEdits(current => {
+        const assessments = { ...current.assessments };
+        delete assessments[id];
+        return { ...current, assessments };
+      });
+    });
   }
   return <>
     <form className="text-grayscale-700" onSubmit={save}>

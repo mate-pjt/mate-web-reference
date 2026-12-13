@@ -90,14 +90,34 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     void api.getCompanyProfileDataStatuses(accessToken, companyId).then(next => { if (active) setDataStatuses(next); }).catch(() => { if (active) setDataStatuses(null); });
     return () => { active = false; };
   }, [accessToken, companyId, view, data, runStatus]);
-  // 추가·삭제 후에는 변경된 평가 목록을 다시 받아 새 항목 ID와 입력값을 함께 갱신한다.
-  async function reloadAssessments() {
-    const capabilities = await api.getCompanyConstructionCapabilities(accessToken, companyId);
+  async function reloadAssessments(deletedId?: string) {
+    // 삭제는 이미 확정됐다. 재조회가 늦거나 실패해도 삭제한 항목을 다시 편집할 수 없게 한다.
+    if (deletedId) {
+      setData(current => {
+        if (!current?.capabilities) return current;
+        const capabilities = current.capabilities;
+        const industries = capabilities.industries.map(industry => ({
+          ...industry, assessments: industry.assessments.filter(item => item.assessmentId !== deletedId),
+        })).filter(industry => industry.assessments.length);
+        const removedPrimary = capabilities.representativeAssessmentId === deletedId;
+        return { ...current, capabilities: {
+          ...capabilities, industries,
+          representativeAssessmentId: removedPrimary ? null : capabilities.representativeAssessmentId,
+          representativeStatus: removedPrimary ? (industries.length ? "UNDETERMINED" : "NONE") : capabilities.representativeStatus,
+        } };
+      });
+      setMessage("평가 항목을 삭제했어요.");
+    }
+    const capabilities = await api.getCompanyConstructionCapabilities(accessToken, companyId).catch(() => null);
+    if (!capabilities) {
+      if (deletedId) setMessage("평가 항목은 삭제했지만 최신 목록을 불러오지 못했어요. 다시 불러오기를 눌러 주세요.");
+      return true;
+    }
     setData(current => current && { ...current, capabilities });
-    setFormRevision(v => v + 1);
+    if (!deletedId) setFormRevision(v => v + 1);
     return false;
   }
-  async function save(draft: ProfileSubmission) {
+  async function save(draft: ProfileSubmission, onAssessmentSaved: (id: string) => void) {
     if (!data || !canEdit || mutationLock.current || firstAssessmentLocked) return;
     mutationLock.current = true;
     setBusy(true); setMessage("");
@@ -137,6 +157,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
           const value = draft.assessments[item.assessmentId];
           if (!value || value.amountKrw === String(item.amountKrw) && value.assessmentYear === item.assessmentYear && value.representativeLicense === item.representativeLicense) continue;
           const updated = await api.updateCompanyCapability(accessToken, companyId, item.assessmentId, value, version);
+          onAssessmentSaved(item.assessmentId);
           current = { ...current, capabilities: { ...current.capabilities!, industries: current.capabilities!.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === item.assessmentId ? updated : a) })) } }; setData(current); savedCount++;
         }
       }
