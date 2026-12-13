@@ -200,6 +200,9 @@ test("source request accepts an optional message and changes to the server revie
   const props = { mergeCase, operation: null, onRequest: (message) => requests.push(message) };
   await mount(SourceStatus, props, async (root) => {
     assert.match(document.querySelector("h1").textContent, /기존 팀원과 실적 정보 통합을 요청할까요/);
+    const badges = [...document.querySelectorAll("span")];
+    assert.equal(badges.find((badge) => badge.textContent === "미인증 회사")?.nextElementSibling?.textContent, mergeCase.sourceCompanyName);
+    assert.equal(badges.find((badge) => badge.textContent === "새 인증 회사")?.nextElementSibling?.textContent, mergeCase.verifiedCompanyName);
     assert.equal(document.querySelector("textarea").maxLength, 1000);
     await click(button("통합 요청하기"));
     assert.deepEqual(requests, [null]);
