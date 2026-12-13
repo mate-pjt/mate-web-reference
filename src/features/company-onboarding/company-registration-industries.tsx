@@ -6,6 +6,7 @@ import { AddIcon, CheckIcon, CloseIcon, RightArrowIcon } from "@/components/icon
 import { Button } from "@/components/ui/button";
 import Image from "@/components/ui/figma-image";
 import { FigmaToast } from "@/components/ui/figma-page";
+import Link from "@/components/ui/fixture-link";
 import { SearchInput } from "@/components/ui/input";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { searchIndustries } from "@/data/company-onboarding/client";
@@ -70,7 +71,7 @@ export function CompanyRegistrationIndustries({ accessToken, companyName, curren
     change({
       items: remaining,
       primaryIndustryCode: code === primaryIndustryCode ? replacement : primaryIndustryCode,
-    }, currentCompany ? "이번 인증에서 제외했어요!" : "보유 업종에서 삭제했어요!");
+    }, currentCompany ? "이번 인증에서 제외했어요!" : "삭제했어요!");
   }
 
   async function confirm() {
@@ -153,7 +154,7 @@ export function CompanyRegistrationIndustries({ accessToken, companyName, curren
         change({ items: [...items, item], primaryIndustryCode: nextPrimary }, "보유 업종으로 추가했어요!");
       }
     }} />, document.body)}
-    {undo && !searching && createPortal(<FigmaToast className="z-[71]! w-max max-w-[95vw] bg-[#212529]! max-sm:text-sm">{undo.message}
+    {undo && !searching && createPortal(<FigmaToast className="z-[71]! w-max min-w-[min(266px,95vw)] max-w-[95vw] bg-[#212529]! max-sm:bottom-28! max-sm:text-sm">{undo.message}
       <button type="button" className="ml-2 flex h-[38px] shrink-0 items-center gap-1 px-[9px] text-base font-semibold text-[#bfd8fc]" onClick={() => { onChange(undo.previous); setUndo(null); setError(""); }}>되돌리기<RightArrowIcon className="size-4" /></button>
     </FigmaToast>, document.body)}
   </div>;
@@ -167,23 +168,35 @@ function IndustrySearch({ catalog, onRetry, selected, onClose, onAdd }: {
   onAdd: (industry: RegistrationIndustry) => void;
 }) {
   const [keyword, setKeyword] = useState("");
-  const normalize = (value: string) => value.replace(/[\s·∙]/g, "").toLowerCase();
+  const normalize = (value: string) => value.replace(/[\s·ㆍ∙]/g, "").toLowerCase();
   const query = normalize(keyword);
+  const selectedOrder = new Map(selected.map((item, index) => [item.code, index]));
+  const rank = (item: RegistrationIndustry) => selectedOrder.get(item.code.trim()) ?? selected.length;
   const matches = catalog && typeof catalog !== "string"
     ? catalog.filter(item => normalize(item.name).includes(query) || normalize(item.code).includes(query))
+      .sort((a, b) => rank(a) - rank(b))
     : null;
-  return <ReferenceDialog variant="form" panelClassName="max-w-[528px]! [--grayscale-900:#343a40]" title={"어떤 업종을\n추가할까요?"} onClose={onClose}>
+  return <ReferenceDialog variant="form" panelClassName="max-w-[528px]! rounded-[20px]! inset-ring inset-ring-grayscale-200 [--grayscale-900:#343a40] [&>button]:text-grayscale-700" title={"어떤 업종을\n추가할까요?"} onClose={onClose}>
     <SearchInput aria-label="업종 검색" placeholder="업종명을 검색해 보세요." value={keyword} onValueChange={setKeyword} className="h-[50px]! w-full! rounded-xl! border-none px-4! [&_svg]:size-5 [&_input]:text-base [&_input]:font-medium" />
     <div className="mt-4 h-96 space-y-2 overflow-y-auto scrollbar-none">
       {catalog === "failed" ? <button type="button" onClick={onRetry}>업종을 불러오지 못했어요. 다시 시도하기</button>
         : !matches ? <p role="status">업종을 불러오고 있어요.</p>
-        : matches.length === 0 ? <p role="status">검색 결과가 없어요.</p>
+        : matches.length === 0 ? <div className="flex h-full flex-col items-center justify-center text-center">
+          <Image unoptimized src="/images/alarms/no-result.png" alt="" width={80} height={80} />
+          <div role="status" className="mt-4">
+            <p className="text-lg font-bold leading-[25px] text-grayscale-900">찾는 업종이 없나요?</p>
+            <p className="mt-2 text-sm font-medium leading-5 text-grayscale-600">다른 이름으로 찾아 보세요.<br />계속 없다면 고객센터가 도와 드릴게요!</p>
+          </div>
+          <Link href="/qna" target="_blank" rel="noopener noreferrer" className="mt-6 flex h-8 items-center gap-1 px-3 text-sm font-medium leading-5 text-[#2562b9]">
+            문의하기<RightArrowIcon aria-hidden className="size-4" />
+          </Link>
+        </div>
         : matches.map(item => {
           const code = item.code.trim();
-          const added = selected.some(entry => entry.code === code);
+          const added = selectedOrder.has(code);
           return <button type="button" key={code} disabled={added || !code || code.length > 20 || !industryTarget(item)}
             aria-label={item.name + (added ? " 추가됨" : " 추가")} onClick={() => onAdd({ ...item, code })}
-            className="flex w-full items-center justify-between rounded-lg p-4 text-left font-semibold leading-[22px] text-grayscale-800 enabled:hover:bg-grayscale-50 disabled:text-grayscale-500">
+            className="flex w-full items-center justify-between rounded-lg p-4 text-left font-semibold leading-[22px] text-grayscale-700 enabled:hover:bg-grayscale-50 disabled:text-grayscale-500">
             {item.name}{added && <CheckIcon className="size-5 shrink-0" />}
           </button>;
         })}
