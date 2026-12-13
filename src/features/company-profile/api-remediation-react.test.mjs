@@ -68,6 +68,56 @@ test("dashboard does not read data statuses",async t=>{
  assert.ok(paths.length>0);assert.ok(!paths.some(p=>p.endsWith("profile-data-statuses")));
 });
 
+for (const view of ["dashboard", "detail"]) {
+ test(`회사 정보 ${view}에서 대표면허가 없는 단일 실적의 금액과 미보유 상태를 보여 준다`, async t => {
+  const profile = data();
+  profile.capabilities.representativeStatus = "NONE";
+  profile.capabilities.representativeAssessmentId = null;
+  profile.capabilities.industries[0].assessments[0].amountKrw = 3470000000;
+  profile.preference = "FROM_100_MILLION_TO_500_MILLION";
+  profile.certifications.items = [
+   { type: "WOMEN_OWNED", status: "NO" },
+   { type: "DISABLED_OWNED", status: "YES" },
+   { type: "SOCIAL_ENTERPRISE", status: "UNKNOWN" },
+  ];
+  await mounted(t, React.createElement(Screen, { data: profile, view }));
+  const text = document.body.textContent;
+  assert.match(text, /25년 시공능력평가액34\.7억 원/);
+  assert.match(text, /희망 입찰공고 금액1억 원\s*~\s*5억 원/);
+  assert.match(text, /대표면허미보유/);
+  assert.match(text, /여성기업해당 없음/);
+  assert.match(text, /장애인기업해당/);
+  assert.match(text, /사회적기업미확인/);
+ });
+}
+
+test("한 건의 실적에서 연도와 면허 상태가 미확인이어도 저장한 금액만 표시한다", async t => {
+ const profile = data();
+ profile.capabilities.representativeStatus = "UNDETERMINED";
+ profile.capabilities.representativeAssessmentId = null;
+ Object.assign(profile.capabilities.industries[0].assessments[0], { assessmentYear: null, representativeLicense: null });
+ await mounted(t, React.createElement(Screen, { data: profile }));
+ assert.match(document.body.textContent, /시공능력평가액100원/);
+ assert.doesNotMatch(document.body.textContent, /년 시공능력평가액/);
+ assert.match(document.body.textContent, /대표면허미확인/);
+});
+
+test("실적이 여러 건이면 서버에서 지정한 대표 평가만 요약에 사용한다", async t => {
+ const profile = data();
+ const entries = profile.capabilities.industries[0].assessments;
+ entries.push({ ...entries[0], assessmentId: "b", amountKrw: "200", representativeLicense: true });
+ profile.capabilities.representativeAssessmentId = "b";
+ const root = await mounted(t, React.createElement(Screen, { data: profile }));
+ assert.match(document.body.textContent, /25년 시공능력평가액200원/);
+ assert.match(document.body.textContent, /대표면허보유/);
+ entries[1].representativeLicense = false;
+ profile.capabilities.representativeStatus = "NONE";
+ profile.capabilities.representativeAssessmentId = null;
+ await act(async () => root.render(React.createElement(Screen, { data: profile })));
+ assert.match(document.body.textContent, /시공능력평가액대표 평가 미선택/);
+ assert.match(document.body.textContent, /대표면허미확인/);
+});
+
 test("capability proposals disclose year and representative-license changes even when the amount is unchanged",async t=>{
  const profile=data(),p=proposal(1);
  p.items=[
