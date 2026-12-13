@@ -782,3 +782,70 @@ test("맞춤 입찰공고에서는 원래 보기를 함께 선택한 것으로 �
     assert.deepEqual(selected, ["CLOSING_SOON"]);
   } finally { await act(async () => root.unmount()); }
 });
+
+async function moveAmountThumb(thumb, direction) {
+  await act(async () => {
+    if (direction === "left") thumb.stepDown();
+    else thumb.stepUp();
+    thumb.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
+test("10억 원에서 최소 금액 손잡이를 한 칸 움직이면 왼쪽은 200만 원, 오른쪽은 500만 원 차이로 저장한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), onSave: async value => { saved.push([value.amountMin, value.amountMax]); return true; },
+    })));
+    for (const direction of ["left", "right"]) {
+      await click(button("금액"));
+      await click(button("10억원 ~ 50억  원"));
+      await moveAmountThumb(document.querySelector('[aria-label="최소 금액 범위"]'), direction);
+      await click(button("저장"));
+    }
+    assert.deepEqual(saved, [[998_000_000, 4_999_999_999], [1_005_000_000, 4_999_999_999]]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("1억 원 미만에서 최대 금액을 왼쪽으로 끌면 줄어들고 오른쪽 끝에서 범위만 확장하면 원래 상한을 저장한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  const openRange = async () => {
+    await click(button("금액"));
+    await click(button("~ 1억 원 미만"));
+    const thumb = document.querySelector('[aria-label="최대 금액 범위"]');
+    await act(async () => {
+      thumb.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      thumb.focus();
+    });
+    return thumb;
+  };
+  const release = thumb => act(async () => {
+    thumb.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+  });
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), onSave: async value => { saved.push(value.amountMax); return true; },
+    })));
+    const dragged = await openRange();
+    await moveAmountThumb(dragged, "left");
+    await release(dragged);
+    assert.equal(document.querySelector('[aria-label="최대 금액"]').value, "98,000,000");
+    await click(button("저장"));
+
+    const end = await openRange();
+    await release(end);
+    assert.ok(end.valueAsNumber < Number(end.max));
+    assert.equal(document.querySelector('[aria-label="최대 금액"]').value, "99,999,999");
+    await click(button("저장"));
+
+    const expanded = await openRange();
+    await release(expanded);
+    await moveAmountThumb(expanded, "right");
+    await click(button("저장"));
+    assert.deepEqual(saved, [98_000_000, 99_999_999, 110_000_000]);
+  } finally { await act(async () => root.unmount()); }
+});
