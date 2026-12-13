@@ -150,12 +150,18 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     const form = basicInformationDraft(data.basic);
     return preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form;
   });
-  const [draft, setDraft] = useState(() => profileDraft(data));
+  const [edits, setDraft] = useState(() => profileDraft(data));
   const [photo, setPhoto] = useState(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [dialog, setDialog] = useState<"cancel" | "manage" | null>(null);
   const verified = data.basic.verificationStatus === "VERIFIED";
   const original = profileDraft(data);
+  // 재조회된 항목은 서버 값으로 시작하고 기존 항목에 입력한 내용은 유지한다.
+  const draft: ProfileDraft = {
+    ...edits,
+    assessments: Object.fromEntries(Object.entries(original.assessments).map(([id, value]) => [id, edits.assessments[id] ?? value])),
+    firstAssessment: Object.keys(original.assessments).length ? undefined : edits.firstAssessment,
+  };
   const basicChanged = preview && data.presentation
     ? basicInformationChanged(data.basic, { ...basic, openingYear: "", openingMonth: "" }) || basic.openingYear !== data.presentation.year || basic.openingMonth !== data.presentation.month
     : basicInformationChanged(data.basic, basic);

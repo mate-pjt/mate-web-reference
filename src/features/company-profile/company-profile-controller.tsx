@@ -51,7 +51,8 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   }, [accessToken, companyId, canReview]);
   function applySnapshot(snapshot: Awaited<ReturnType<typeof fetchProfile>>) {
     setData(current => snapshot.proposalsFailed && current ? { ...snapshot.data, proposals: current.proposals } : snapshot.data);
-    if (!snapshot.partial) { setFormRevision(v => v + 1); setFirstAssessmentLocked(false); }
+    if (!snapshot.partial) setFormRevision(v => v + 1);
+    if (snapshot.data.capabilities) setFirstAssessmentLocked(false);
   }
   async function load() { const snapshot = await fetchProfile(); applySnapshot(snapshot); return snapshot.partial; }
   useEffect(() => {

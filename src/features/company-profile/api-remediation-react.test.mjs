@@ -15,7 +15,7 @@ const virtual = {
  "next/link": 'import React from "react"; export default function Link({children,...p}) {return React.createElement("a",p,children)}',
  "next/image": 'import React from "react"; export default function Image({fill,priority,unoptimized,...p}) {return React.createElement("img",p)}',
  "@/components/ui/file-preview": 'import React from "react"; export function FilePreview({url}) {return React.createElement("div",{"data-preview-url":url},"문서 미리보기")}',
- "@/features/team-preview/company-team-access": 'export function useCompanyTeamSession(){return globalThis.__companySession}',
+ "@/features/team-preview/company-team-access": 'export function useCompanyTeamSession(){return globalThis.__companySession} export function CompanyTeamAccess({children}){return children}',
  "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__companyAuth}',
 };
 before(async () => {
@@ -108,6 +108,34 @@ test("partial company save keeps the editor and retries only the failed write be
  failed=false;await click(button("저장하기"));assert.deepEqual(writes,["contact","capability","capability"]);assert.deepEqual(routes,["/my/company"]);
 });
 
+test("실시간 미리보기의 직접 편집은 실제 편집과 같은 경로 표시와 입력 폼을 사용한다", async t => {
+  profileServer(t);
+  const { LiveCompanyFixtureView } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/company-view.tsx");
+  await mounted(t, React.createElement(LiveCompanyFixtureView, { screen: "/my/company/edit", scenario: "" }));
+  assert.equal(document.querySelector('nav[aria-label="현재 위치"]').textContent, "마이페이지회사 정보 관리");
+  assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "100");
+});
+
+test("실적 목록 재조회로 생긴 항목은 서버 금액으로 표시하고 기존 항목의 입력값은 유지한다", async t => {
+  let saved;
+  const edit = profile => React.createElement(Screen, { data: profile, view: "edit", onSave: async draft => { saved = draft; } });
+  const root = await mounted(t, edit({ ...data(), capabilities: null }));
+  await act(async () => root.render(edit(data())));
+  const amount = document.querySelector('input[aria-label="시공능력평가액"]');
+  assert.equal(amount.value, "100");
+  assert.equal(button("저장하기").disabled, true);
+  await inputValue(amount, "200");
+  const next = data();
+  const items = next.capabilities.industries[0].assessments;
+  items.push({ ...items[0], assessmentId: "b", assessmentSubjectName: "두 번째", amountKrw: "300" });
+  await act(async () => root.render(edit(next)));
+  assert.equal(document.querySelector('input[aria-label="지붕판금 · 기본 실적 시공능력평가액"]').value, "200");
+  assert.equal(document.querySelector('input[aria-label="지붕판금 · 두 번째 시공능력평가액"]').value, "300");
+  await click(button("저장하기"));
+  assert.equal(saved.assessments.a.amountKrw, "200");
+  assert.equal(saved.assessments.b.amountKrw, "300");
+});
+
 test("직접 편집은 대표 면허와 기업 유형을 개별 저장하고 모름을 골라도 기존 평가액을 덮어쓰지 않는다", async t => {
   const profile = data();
   profile.certifications = { items: ["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"].map(type => ({ type, version: 1, status: "NO" })) };
@@ -195,6 +223,30 @@ test("첫 평가액 추가 응답을 받지 못하면 저장을 다시 눌러도
   assert.deepEqual(routes, []);
   assert.match(document.body.textContent, /추가 결과를 확인하지 못/);
   assert.ok(button("다시 불러오기"));
+});
+
+test("첫 실적을 다시 읽으면 변경 제안만 조회되지 않아도 연락처를 저장할 수 있다", async t => {
+  const routes = recordReplacements(t);
+  const posts = firstAssessmentServer(t, () => { throw new Error("응답 끊김"); });
+  const read = globalThis.fetch;
+  let contacts = 0;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (posts.length && path.endsWith("/profile-change-proposals")) return Response.json({ isSuccess: false }, { status: 503 });
+    if (posts.length && path.endsWith("/construction-capability-assessments") && init.method !== "POST") return ok(capabilities());
+    if (path.endsWith("/contact-information")) contacts++;
+    return read(url, init);
+  });
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  await click(button("+1억"));
+  await click(button("저장하기"));
+  await click(button("다시 불러오기"));
+  assert.match(document.body.textContent, /일부 정보를 불러오지 못/);
+  await inputValue(document.querySelector('input[type="tel"]'), "042-123-1234");
+  await click(button("저장하기"));
+  assert.equal(contacts, 1);
+  assert.equal(posts.length, 1);
+  assert.deepEqual(routes, ["/my/company"]);
 });
 
 test("인증된 회사의 정보를 바꾸지 않으면 저장이 비활성화되고 요청을 보내지 않는다",async t=>{
@@ -335,14 +387,7 @@ test("leave conflict plus failed reload stays recoverable without an unhandled r
  let reads=0;t.mock.method(globalThis,"fetch",async()=>Response.json({isSuccess:false,error:{code:"COMPANY_MEMBERSHIP_VERSION_CONFLICT"}},{status:409}));
  await mounted(t,React.createElement(Leave,{member:{accountId:42,membershipId:12,version:7,capabilities:{canLeave:true}},accountId:42,accessToken:"test-token",refreshContext:async()=>{},reload:async()=>{if(reads++===0)throw new Error("offline")}}));await click(document.querySelector('input[type="checkbox"]'));await click(button("회사에서 나가기"));assert.match(document.body.textContent,/최신 회사 상태도 확인하지 못했어요/);assert.equal(button("회사에서 나가기").disabled,true);await click(button("회사 정보 다시 불러오기"));assert.match(document.body.textContent,/최신 회사 상태를 확인했어요/);assert.equal(document.querySelector('input[type="checkbox"]').disabled,false);assert.equal(reads,2);
 });
-test("추가 결과가 불확실하면 실적 관리창을 닫고 다시 열어도 목록 확인 전에는 중복으로 추가할 수 없다", async t => {
-  profileServer(t);
-  const read = globalThis.fetch;
-  let count = 0;
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    if (init.method === "POST") { count++; throw new Error("응답 끊김"); }
-    return read(url, init);
-  });
+async function addManagedAssessment(t) {
   await mounted(t, React.createElement(Controller, { view: "edit" }));
   await click(button("실적 항목 추가·삭제"));
   const select = document.querySelector('select[aria-label="추가할 평가 업종"]');
@@ -351,6 +396,62 @@ test("추가 결과가 불확실하면 실적 관리창을 닫고 다시 열어�
   await inputValue(fields[0], "평가 추가");
   await inputValue(fields[1], "1000");
   await click(button("평가 항목 추가"));
+}
+
+test("실적 추가 후 재조회 권한 오류가 나도 등록 결과를 유지하고 목록만 재시도한다", async t => {
+  profileServer(t);
+  const read = globalThis.fetch;
+  let posts = 0, reads = 0;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    if (new URL(url).pathname.endsWith("/construction-capability-assessments")) {
+      if (init.method === "POST") { posts++; return ok({ assessmentId: "b", version: 1 }); }
+      if (++reads === 2) return Response.json({ isSuccess: false }, { status: 403 });
+    }
+    return read(url, init);
+  });
+  await addManagedAssessment(t);
+  assert.match(document.querySelector('[role="dialog"] [role="status"]').textContent, /평가 항목은 추가했지만/);
+  assert.equal(button("평가 항목 추가").disabled, true);
+  await click(button("추가 결과 다시 확인"));
+  assert.equal(posts, 1);
+  assert.equal(reads, 3);
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("실적 추가 결과 재확인 중에는 관리창을 닫거나 중복 조회할 수 없다", async t => {
+  profileServer(t);
+  const read = globalThis.fetch;
+  const pending = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    if (init.method === "POST") throw new Error("응답 끊김");
+    if (new URL(url).pathname.endsWith("/construction-capability-assessments") && ++reads > 1) return pending.promise;
+    return read(url, init);
+  });
+  await addManagedAssessment(t);
+  await click(button("추가 결과 다시 확인"));
+  await click(button("추가 결과 다시 확인"));
+  await click(button("닫기"));
+  assert.ok(document.querySelector('[role="dialog"]'));
+  assert.equal(reads, 2);
+  await act(async () => pending.resolve(ok(capabilities())));
+  await settle();
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  const phone = document.querySelector('input[type="tel"]');
+  await inputValue(phone, "042-777-4444");
+  await settle();
+  assert.equal(document.querySelector('input[type="tel"]').value, "042-777-4444");
+});
+
+test("추가 결과가 불확실하면 실적 관리창을 닫고 다시 열어도 목록 확인 전에는 중복으로 추가할 수 없다", async t => {
+  profileServer(t);
+  const read = globalThis.fetch;
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    if (init.method === "POST") { count++; throw new Error("응답 끊김"); }
+    return read(url, init);
+  });
+  await addManagedAssessment(t);
   assert.equal(count, 1);
   await click(button("닫기"));
   await click(button("실적 항목 추가·삭제"));
