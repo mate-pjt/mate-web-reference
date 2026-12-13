@@ -338,3 +338,98 @@ test("acknowledged decision survives failed profile reads and recovery never res
  assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|정보가 새롭게 업데이트되었어요/);assert.equal(writes,1);
  failReads=false;await click(button("다시 불러오기"));assert.equal(writes,1);assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|결정은 저장했지만/);
 });
+
+const industryInput = () => document.querySelector('input[aria-label="주력업종 검색"]');
+const industryOptions = () => [...document.querySelectorAll('[aria-label="업종 대분류"] [role="option"]')];
+const industryResults = () => document.querySelector('[aria-label="업종 검색 결과"]');
+async function industryKey(key, isComposing = false) {
+  await act(async () => industryInput().dispatchEvent(new window.KeyboardEvent("keydown", { key, isComposing, bubbles: true })));
+}
+
+test("주력업종의 여덟 분류는 실제 검색 결과 안에서만 고르고 나머지는 기타에서 찾는다", async t => {
+  const items = [
+    ["1001", "토목공사업", "GENERAL_CONSTRUCTION"],
+    ["1002", "금속구조물공사업", "SPECIALTY_CONSTRUCTION"],
+    ["1003", "전기공사업", "ELECTRIC_COMM_FIRE"],
+    ["1004", "정보통신공사업", "ELECTRIC_COMM_FIRE"],
+    ["1005", "소방시설공사업", "ELECTRIC_COMM_FIRE"],
+    ["1006", "문화재수리업", "FOREST_LANDSCAPE_HERITAGE"],
+    ["1007", "조경업", "FOREST_LANDSCAPE_HERITAGE"],
+    ["1008", "전기제품판매업"],
+    ["4991", "지붕판금", "SPECIALTY_CONSTRUCTION", "GENERAL_CONSTRUCTION"],
+  ].map(([code, name, ...categoryCodes]) => ({ code, name, categoryCodes }));
+  items.push({ code: "preview-0", name: "금속창호∙지붕∙건축물조립공사업" });
+  const queries = [];
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => { queries.push(keyword); return items; },
+  }));
+  const labels = ["전체", "종합", "전문", "전기", "통신", "소방", "문화재", "기타"];
+  await act(async () => industryInput().focus());
+  assert.deepEqual(industryOptions().map(o => o.textContent), labels);
+  assert.deepEqual(queries, []);
+  const expected = [items, [items[0], items[8]], [items[1], items[8]], [items[2]], [items[3]], [items[4]], [items[5]], [items[6], items[7], items[9]]];
+  for (const [index, matches] of expected.entries()) {
+    await click(industryOptions()[index]);
+    assert.deepEqual([...industryResults().querySelectorAll("li span")].map(row => row.textContent),
+      matches.map(item => `${item.name} (${item.code})`));
+    if (index === 1) assert.equal(button("추가됨").disabled, true);
+    await click(industryInput());
+    assert.equal(industryOptions().find(item => item.getAttribute("aria-selected") === "true").textContent, labels[index]);
+  }
+  await click(industryOptions()[3]);
+  await click(button("전기공사업 추가"));
+  assert.equal(button("전기공사업 대표 업종으로 지정").getAttribute("aria-pressed"), "false");
+  assert.equal(industryResults(), null);
+  assert.deepEqual(queries, Array(9).fill(""));
+});
+
+test("주력업종 메뉴는 키보드로 선택하고 한글 조합 중에는 검색하지 않으며 늦은 분류 응답을 버린다", async t => {
+  let finish;
+  const queries = [];
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => {
+      queries.push(keyword);
+      if (!keyword) return new Promise(resolve => { finish = resolve; });
+      return [{ name: "정보통신공사업", code: "1004", categoryCodes: ["ELECTRIC_COMM_FIRE"] }];
+    },
+  }));
+  const input = industryInput();
+  await act(async () => input.focus());
+  await industryKey("Escape");
+  assert.equal(input.getAttribute("aria-expanded"), "false");
+  await click(input);
+  await act(async () => input.blur());
+  assert.equal(industryOptions().length, 0);
+  await act(async () => input.focus());
+  await industryKey("ArrowDown");
+  assert.equal(document.getElementById(input.getAttribute("aria-activedescendant")).textContent, "종합");
+  await industryKey("Enter");
+  assert.match(document.body.textContent, /검색 중/);
+  await inputValue(input, " 통신 ");
+  await industryKey("Enter", true);
+  assert.deepEqual(queries, [""]);
+  await industryKey("Enter");
+  assert.deepEqual(queries, ["", "통신"]);
+  await act(async () => finish([{ name: "토목공사업", code: "1001", categoryCodes: ["GENERAL_CONSTRUCTION"] }]));
+  assert.match(industryResults().textContent, /정보통신공사업/);
+  assert.doesNotMatch(industryResults().textContent, /토목공사업/);
+});
+
+test("주력업종 검색 실패 뒤 재시도하고 비어 있는 분류에서 다른 분류를 고를 수 있다", async t => {
+  let attempts = 0;
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async () => {
+      if (!attempts++) throw new Error("조회 실패");
+      return [{ name: "토목공사업", code: "1001", categoryCodes: ["GENERAL_CONSTRUCTION"] }];
+    },
+  }));
+  await click(industryInput());
+  await click(industryOptions()[2]);
+  assert.match(document.body.textContent, /업종을 검색하지 못했어요/);
+  await click(button("다시 시도"));
+  assert.match(industryResults().textContent, /검색 결과가 없어요/);
+  await click(industryInput());
+  await click(industryOptions()[1]);
+  assert.match(industryResults().textContent, /토목공사업/);
+  assert.doesNotMatch(document.body.textContent, /업종을 검색하지 못했어요/);
+});
