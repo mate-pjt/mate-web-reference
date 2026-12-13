@@ -909,6 +909,39 @@ test("현재 회사 인증을 다시 열어 편집 권한이 없어지면 이전
   assert.equal(request.industryCodes, undefined);
 });
 
+test("현재 회사 인증의 업종 검색은 보유 업종을 선택 순서대로 먼저 보여 주고 중복 추가를 막는다", async t => {
+  await renderCurrentVerification(t, { allowed: true }, { items: [paintingTrade, concreteTrade, finishTrade, roofTrade] });
+  await click("업종 추가하기");
+  const rows = document.querySelectorAll('[role="dialog"] button[aria-label$="추가됨"], [role="dialog"] button[aria-label$="추가"]');
+  assert.deepEqual(Array.from(rows, row => [row.textContent, row.disabled]), [
+    [roofTrade.name, true], [finishTrade.name, true], [concreteTrade.name, true], [paintingTrade.name, false],
+  ]);
+});
+
+test("현재 회사 인증에서 가운데점 표기가 다른 업종도 검색할 수 있다", async t => {
+  const paving = { industryId: 12, code: "4989", name: "지반조성ㆍ포장공사업" };
+  await renderCurrentVerification(t, { allowed: true }, { items: [paving, finishTrade] });
+  await click("업종 추가하기");
+  await enterNumber("지반조성·포장");
+  assert.equal(businessButton("지반조성ㆍ포장공사업 추가").disabled, false);
+  assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent, /실내건축/);
+});
+
+test("현재 회사 인증에서 업종 검색 결과가 없을 때만 새 탭으로 문의하기를 안내한다", async t => {
+  await renderCurrentVerification(t, { allowed: true }, { items: [paintingTrade] });
+  await click("업종 추가하기");
+  await enterNumber("text");
+  const dialog = document.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, /찾는 업종이 없나요[?]다른 이름으로 찾아 보세요[.]계속 없다면 고객센터가 도와 드릴게요!/);
+  const help = dialog.querySelector('a[href="/qna"]');
+  assert.equal(help.textContent, "문의하기");
+  assert.equal(help.target, "_blank");
+  assert.equal(help.rel, "noopener noreferrer");
+  await enterNumber("4992");
+  assert.equal(dialog.querySelector("a"), null);
+  assert.equal(businessButton("도장공사업 추가").disabled, false);
+});
+
 test("현재 회사 인증에서 업종을 제외해도 회사 자료 삭제 요청을 보내지 않고 선택을 되돌릴 수 있다", async t => {
   const { calls } = await renderCurrentVerification(t, { allowed: true }, 503);
   const exclude = "철근콘크리트공사업 이번 인증에서 제외";
