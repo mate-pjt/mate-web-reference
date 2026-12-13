@@ -140,7 +140,12 @@ function Metric({ icon, title, value, tall = false, amount = false, status }: { 
 
 function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto }: { data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onSave?: (draft: ProfileDraft) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string> }) {
   const [basicInformation, setBasicInformation] = useState(() => basicInformationDraft(data.basic));
-  const [draft, setDraft] = useState(() => { const d = profileDraft(data); return preview ? { ...d, telephoneNumber: "042-365-3371", assessments: Object.fromEntries(Object.entries(d.assessments).map(([id, a]) => [id, { ...a, amountKrw: "120000000" }])) } : d; });
+  const current = profileDraft(data);
+  const [draft, setDraft] = useState<ProfileDraft>(() => preview ? {
+    ...current,
+    telephoneNumber: "042-365-3371",
+    assessments: Object.fromEntries(Object.entries(current.assessments).map(([id, a]) => [id, { ...a, amountKrw: "120000000" }])),
+  } : { ...current, assessments: {} });
   const [photo, setPhoto] = useState<string | null>(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [city, setCity] = useState(data.presentation?.address?.split(" ")[0] ?? "대전광역시"), [district, setDistrict] = useState(data.presentation?.address?.split(" ")[1] ?? "대덕구");
@@ -151,8 +156,9 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const [cancel, setCancel] = useState(false);
   const prefix = preview ? "/preview" : "";
   const selectClass = "w-full [&>button]:h-12 [&>button]:justify-between [&>button]:px-[9px] [&>button_svg]:text-grayscale-500 [&>button]:text-base [&>button]:font-medium [&>button]:text-grayscale-800";
-  const assessmentEntries = Object.entries(draft.assessments);
-  return <form className="text-grayscale-800 [&_input]:text-base [&_input]:font-medium" onSubmit={async e => { e.preventDefault(); await onSave?.({ ...draft, presentation: { photo, industries, address: `${city} ${district}`, year, month }, basicInformation: preview ? undefined : basicInformation }); }}>
+  // 최신 목록에 남은 항목만 보여 주고, 직접 수정한 값은 항목 ID로 이어 붙인다.
+  const assessmentEntries = Object.entries(current.assessments).map(([id, value]) => [id, draft.assessments[id] ?? value] as const);
+  return <form className="text-grayscale-800 [&_input]:text-base [&_input]:font-medium" onSubmit={async e => { e.preventDefault(); await onSave?.({ ...draft, assessments: Object.fromEntries(assessmentEntries), presentation: { photo, industries, address: `${city} ${district}`, year, month }, basicInformation: preview ? undefined : basicInformation }); }}>
     <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>
     {!preview && <p className="mb-5 rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">프로필 사진은 고르는 즉시 저장돼요. 주력업종·주소·개업일·전화번호·실적·인증·희망 금액은 저장하기를 눌러 저장해요.</p>}
     <CompanyIdentity profile={data.basic} photo={preview ? photo : data.basic.profilePhotoUrl ?? null} detail photoBusy={photoBusy}

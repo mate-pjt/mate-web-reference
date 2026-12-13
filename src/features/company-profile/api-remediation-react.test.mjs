@@ -364,6 +364,85 @@ test("첫 실적은 주력 업종과 코드가 같은 검색 결과로만 등록
   assert.equal(reads, 1);
 });
 
+for (const [scenario, existing, retry] of [
+  ["첫 실적을 등록할 때", false, false],
+  ["기존 실적이 있을 때", true, false],
+  ["재조회 권한 오류·통신 실패·빈 결과를 거쳐 복구할 때", false, true],
+]) {
+  test(`${scenario} 실적 추가·삭제 후에도 저장 전 회사 정보와 평가액을 유지한다`, async t => {
+    const saved = basicInformationServer(t, body => ok({ ...basic(), address: body.address, openingDate: body.openingDate }));
+    const read = globalThis.fetch;
+    const initial = capabilities().industries[0];
+    const original = existing ? initial.assessments : [];
+    const added = { ...initial.assessments[0], assessmentId: "b", assessmentSubjectName: "추가 실적", amountKrw: "300" };
+    let created = false, posts = 0;
+    const failures = retry ? ["forbidden", "offline", "empty"] : [];
+    const changes = [];
+    t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname === "/api/v1/industries" && searchParams.get("keyword") === "지붕판금")
+        return ok({ items: [{ industryId: 8, code: "4991", name: "지붕판금" }], totalCount: 1 });
+      if (pathname.endsWith("/construction-capability-assessments")) {
+        if (init.method === "POST") { posts++; created = true; return ok(added); }
+        const failure = created && failures.shift();
+        if (failure === "forbidden") return Response.json({ isSuccess: false }, { status: 403 });
+        if (failure === "offline") throw new Error("offline");
+        if (failure === "empty") return ok(noAssessments);
+        const assessments = created ? [...original, added] : original;
+        return ok(assessments.length ? { ...capabilities(), representativeAssessmentId: assessments[0].assessmentId, industries: [{ ...initial, assessments }] } : noAssessments);
+      }
+      if (pathname.endsWith("/construction-capability-assessments/b") && init.method === "DELETE") {
+        created = false;
+        return new Response(null, { status: 204 });
+      }
+      if (init.method === "PATCH") {
+        const body = JSON.parse(init.body);
+        changes.push(body);
+        return ok(pathname.endsWith("/contact-information") ? body : { ...initial.assessments[0], ...body, version: 2 });
+      }
+      return read(url, init);
+    });
+    await mounted(t, React.createElement(Controller, { view: "edit" }));
+    await editBasicInformation();
+    const phone = () => document.querySelector('input[type="tel"]');
+    const amounts = () => [...document.querySelectorAll('input[aria-label="시공능력평가액"]')];
+    await inputValue(phone(), "051-888-0000");
+    if (existing) await inputValue(amounts()[0], "200");
+    const select = document.querySelector('select[aria-label="추가할 평가 업종"]');
+    if (existing) await act(async () => { select.value = "8"; select.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    const fields = select.form.querySelectorAll("input");
+    await inputValue(fields[0], "추가 실적");
+    await inputValue(fields[1], "300");
+    await click(button("평가 항목 추가"));
+    if (retry) {
+      assert.match(document.body.textContent, /평가 항목은 추가했지만/);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        assert.equal(button("평가 항목 추가").disabled, true);
+        assert.equal(phone().value, "051-888-0000");
+        await click(button("추가 결과 다시 확인"));
+      }
+      assert.match(document.body.textContent, /추가한 평가 항목을 확인했어요/);
+    }
+    assert.equal(posts, 1);
+    const previous = existing ? ["200"] : [];
+    assert.equal(phone().value, "051-888-0000");
+    assert.deepEqual(amounts().map(input => input.value), [...previous, "300"]);
+    await inputValue(amounts().at(-1), "350");
+    const row = [...document.querySelectorAll("li")].find(el => el.textContent.includes("추가 실적"));
+    await click(row.querySelector("button"));
+    await click(button("평가 항목 삭제"));
+    assert.equal(phone().value, "051-888-0000");
+    assert.deepEqual(amounts().map(input => input.value), previous);
+    assert.equal(changes.length + saved.length, 0);
+    await click(button("저장하기"));
+    assert.equal(saved[0].body.primaryIndustryCode, "1440");
+    assert.equal(saved[0].body.address.detailAddress, "테스트로 5");
+    assert.equal(saved[0].body.openingDate, "2010-03-15");
+    assert.deepEqual(changes[0], { telephoneNumber: "051-888-0000" });
+    assert.deepEqual(changes.slice(1).map(body => body.amountKrw), previous);
+  });
+}
+
 test("실적이 없더라도 검토 대기 중인 변경사항부터 보여준다", async t => {
   companyRefreshServer(t, { pending: true });
   await mounted(t, React.createElement(Controller, { view: "detail" }));
