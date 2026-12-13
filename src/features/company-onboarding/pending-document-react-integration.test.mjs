@@ -627,29 +627,36 @@ const available = {
   availability: "AVAILABLE", positions: [], accountName: "신청자", googleVerifiedEmail: "applicant@example.invalid",
 };
 
+const verifiedCertificate = {
+  proposedTelephoneNumber: "042-000-0000",
+  documentId: "document-1", versionId: "version-1", versionNumber: 1, current: true,
+  documentType: "BUSINESS_REGISTRATION_CERTIFICATE", status: "COMPANY_CONFIRMATION_REQUIRED",
+  proposalId: "proposal-1", updatedAt: "2026-10-01T00:00:00Z", failureCode: null, canRetry: false, retryExpiresAt: null,
+  extractedFields: {
+    businessNumber: "3058178663", companyName: "인증 회사", representativeName: "김용찬",
+    openingDate: "2009-02-01", businessAddress: "대전광역시 대덕구",
+  },
+};
+
+async function renderVerifiedCertificate(t, entry, processing, ...responses) {
+  resetBrowser();
+  const previous = window.location.href;
+  window.history.replaceState(null, "", DOCUMENT_PATH + (entry === "마이페이지" ? "?entry=my" : ""));
+  t.after(() => window.history.replaceState(null, "", previous));
+  globalThis.__MATE_TEST_PATHNAME__ = DOCUMENT_PATH;
+  documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, resolved(ACCOUNT_ID));
+  const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule(
+    "/src/features/company-onboarding/company-document-registration-client.tsx",
+  );
+  return renderOnboarding(t, CompanyDocumentRegistrationAccess, processing, "COMPANY_ALREADY_VERIFIED", ...responses);
+}
+
 for (const [entry, message] of [
   ["마이페이지", "서류 검증이 완료된 회사로 소속 신청이 필요해요."],
   ["가입", "서류 검증이 끝난 회사예요. 소속을 신청해 주세요."],
 ]) {
   test(entry + " 서류에서 이미 인증한 회사를 확인하면 번호 재입력 없이 소속 신청을 연다", async (t) => {
-    resetBrowser();
-    const previous = window.location.href;
-    window.history.replaceState(null, "", DOCUMENT_PATH + (entry === "마이페이지" ? "?entry=my" : ""));
-    t.after(() => window.history.replaceState(null, "", previous));
-    globalThis.__MATE_TEST_PATHNAME__ = DOCUMENT_PATH;
-    documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, resolved(ACCOUNT_ID));
-    const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule(
-      "/src/features/company-onboarding/company-document-registration-client.tsx",
-    );
-    const { calls } = await renderOnboarding(t, CompanyDocumentRegistrationAccess, {
-      documentId: "document-1", versionId: "version-1", versionNumber: 1, current: true,
-      documentType: "BUSINESS_REGISTRATION_CERTIFICATE", status: "COMPANY_CONFIRMATION_REQUIRED",
-      proposalId: "proposal-1", updatedAt: "2026-10-01T00:00:00Z", failureCode: null, canRetry: false, retryExpiresAt: null,
-      extractedFields: {
-        businessNumber: "3058178663", companyName: "인증 회사", representativeName: "김용찬",
-        openingDate: "2009-02-01", businessAddress: "대전광역시 대덕구",
-      },
-    }, "COMPANY_ALREADY_VERIFIED", {
+    const { calls } = await renderVerifiedCertificate(t, entry, verifiedCertificate, {
       content: [{ ...existingCompany, companyId: 6, businessNumber: "1234567891" }, existingCompany],
     }, available);
     assert.match(document.body.textContent, /이미 등록된 회사예요!소속 신청을 해볼까요\?/);
@@ -657,15 +664,118 @@ for (const [entry, message] of [
     assert.match(document.body.textContent, /김\*찬/);
     assert.doesNotMatch(document.body.textContent, /김용찬/);
     assert.match(document.body.textContent, /305-81-78663/);
-    assert.match(document.body.textContent, /개업일2009\.02/);
+    assert.match(document.body.textContent, /전화번호042-000-0000개업일2009\.02/);
     assert.equal(document.querySelector('a[href="/qna"]').textContent, "메이트 문의하기");
     assert.equal(calls.find(call => call.path === "/api/v1/companies/search")?.query.get("query"), "3058178663");
     assert.ok(calls.some(call => call.path === "/api/v1/companies/77/membership-application-context"));
     await click("소속 신청하기");
     assert.match(document.body.textContent, /이 회사에 소속을/);
+    await click("뒤로가기");
+    assert.match(document.body.textContent, /이미 등록된 회사예요!/);
+    await click("뒤로가기");
+    assert.ok(document.querySelector('input[type="file"]'));
     assert.ok(calls.every(call => call.method === "GET"));
   });
 }
+
+for (const [entry, path] of [
+  ["마이페이지", "/auth/company/find?entry=my"],
+  ["가입", "/auth/company/find"],
+]) {
+  test(entry + " 서류로 소속을 신청하면 새로고침해도 대기 상태와 취소 버튼을 복원한다", async (t) => {
+    const pending = {
+      company: existingCompany, requestId: 7, version: 1, status: "PENDING",
+      requestedRepresentative: true, createdAt: "2026-10-01T00:00:00Z",
+    };
+    const { calls, render } = await renderVerifiedCertificate(t, entry, verifiedCertificate,
+      { content: [existingCompany] }, available, pending, pending, available);
+    await click("소속 신청하기");
+    await click("다음");
+    await click("대표자예요");
+    await click("다음");
+    assert.deepEqual(globalThis.__MATE_TEST_REPLACES__, []);
+    await click("다음");
+    assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+    assert.deepEqual(globalThis.__MATE_TEST_REPLACES__, [path]);
+    window.history.replaceState(null, "", path);
+    globalThis.__MATE_TEST_PATHNAME__ = window.location.pathname;
+    const { CompanyMembershipApplicationAccess } = await vite.ssrLoadModule(
+      "/src/features/company-onboarding/company-membership-application-client.tsx",
+    );
+    await render(CompanyMembershipApplicationAccess, "새로고침");
+    assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+    assert.equal(businessButton("소속 신청 취소하기").disabled, false);
+    assert.equal(calls.filter(call => call.path === "/api/v1/company-membership-requests/me").length, 1);
+    assert.equal(calls.filter(call => call.method === "POST").length, 1);
+  });
+}
+
+test("서류에서 소속 신청 전송이 실패하면 신청서를 유지한다", async t => {
+  await renderVerifiedCertificate(t, "가입", verifiedCertificate, { content: [existingCompany] }, available, 503);
+  await click("소속 신청하기");
+  await click("다음");
+  await click("대표자예요");
+  await click("다음");
+  await click("다음");
+  assert.deepEqual(globalThis.__MATE_TEST_REPLACES__, []);
+  assert.ok(document.querySelector("textarea"));
+  assert.equal(businessButton("다음").disabled, false);
+});
+
+for (const [reason, fields] of [
+  ["이미 교체됨", { current: false }],
+  ["문서가 다름", { documentId: "document-2" }],
+  ["판본이 다름", { versionId: "version-2" }],
+  ["판독한 정보 없음", { extractedFields: null }],
+]) {
+  test("현재 서류를 특정하지 못하면 회사를 자동으로 검색하지 않는다 · " + reason, async (t) => {
+    const { calls } = await renderVerifiedCertificate(t, "가입", { ...verifiedCertificate, ...fields });
+    assert.ok(document.querySelector('a[href="/auth/company/find"]'));
+    assert.ok(calls.every(call => !call.path.includes("/companies/")));
+    assert.doesNotMatch(document.body.textContent, /김용찬|305-81-78663|042-000-0000|소속 신청하기/);
+  });
+}
+
+for (const [reason, context, message] of [
+  ["번호가 달라짐", { ...available, company: { ...existingCompany, businessNumber: "1234567891" } }, /회사 찾기/],
+  ["이미 신청함", { ...available, availability: "PENDING_REQUEST_EXISTS" }, /이미 승인 대기 중/],
+]) {
+  test("서류 판독 후 신청할 수 없는 경우 신청서를 열지 않는다 · " + reason, async (t) => {
+    const { calls } = await renderVerifiedCertificate(t, "가입", verifiedCertificate, { content: [existingCompany] }, context);
+    assert.match(document.body.textContent, message);
+    assert.doesNotMatch(document.body.textContent, /김용찬|소속 신청하기/);
+    await click("파일 다시 선택");
+    assert.ok(document.querySelector('input[type="file"]'));
+    assert.ok(calls.every(call => call.method === "GET"));
+  });
+}
+
+test("서류 판독 후 신청 정보 조회에 실패하면 파일을 다시 올리지 않고 재시도한다", async (t) => {
+  const { calls } = await renderVerifiedCertificate(t, "가입", { ...verifiedCertificate, proposedTelephoneNumber: null },
+    { content: [existingCompany] }, 503, { content: [existingCompany] },
+    { ...available, company: { ...existingCompany, maskedRepresentativeName: null } });
+  assert.match(document.body.textContent, /회사 정보를 확인하지 못했어요/);
+  await click("다시 시도");
+  assert.match(document.body.textContent, /김\*찬/);
+  assert.doesNotMatch(document.body.textContent, /김용찬/);
+  assert.match(document.body.textContent, /전화번호-개업일2009\.02/);
+  assert.equal(calls.filter(call => call.path.endsWith("/membership-application-context")).length, 2);
+  assert.ok(calls.every(call => call.method === "GET"));
+});
+
+test("이전 서류의 늦은 조회 응답은 새 신청 대상을 덮어쓰지 않는다", async (t) => {
+  const pending = Promise.withResolvers();
+  const { render } = await renderVerifiedCertificate(t, "가입", verifiedCertificate,
+    { content: [existingCompany] }, pending.promise,
+    verifiedCertificate, "COMPANY_ALREADY_VERIFIED", { content: [existingCompany] }, available);
+  assert.match(document.body.textContent, /회사 정보 확인 중/);
+  documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, resolved(ACCOUNT_ID));
+  await render(undefined, "새 서류");
+  assert.match(document.body.textContent, /소속 신청하기/);
+  await act(async () => pending.resolve({ ...available, availability: "PENDING_REQUEST_EXISTS" }));
+  assert.match(document.body.textContent, /소속 신청하기/);
+  assert.doesNotMatch(document.body.textContent, /이미 승인 대기 중/);
+});
 
 test("번호가 일치하는 인증 회사만 마스킹한 정보로 확인하고 기존 소속 신청 절차를 진행한다", async (t) => {
   const request = {
@@ -700,6 +810,7 @@ test("번호가 일치하는 인증 회사만 마스킹한 정보로 확인하�
   assert.equal(calls[4].path, "/api/v1/company-membership-requests");
   assert.deepEqual(JSON.parse(calls[4].body), { companyId: 77, representative: true });
   assert.match(document.body.textContent, /소속 신청을 보냈어요/);
+  assert.deepEqual(globalThis.__MATE_TEST_REPLACES__, []);
 });
 
 for (const [scenario, company, context, message] of [

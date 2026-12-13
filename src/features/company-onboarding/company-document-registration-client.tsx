@@ -8,7 +8,13 @@ import { PendingAwareBackLink } from "./pending-aware-back-link";
 import { CloseIcon } from "@/components/icons";
 
 import { Button, ButtonLink } from "@/components/ui/button";
+import { BusinessNumberResult } from "./business-number-result";
+import { CompanyMembershipApplicationClient, availabilityMessage } from "./company-membership-application-client";
+import { verifiedCompanyContext } from "./verified-company-context";
+import type { CompanyMembershipApplicationContextResponse } from "@/data/company-membership/api-types";
+import type { CompanyMembershipApplicationDraft } from "@/data/company-membership/application-form-state";
 import type {
+  BusinessRegistrationExtractedFields,
   CompanyDocumentProcessingResponse,
   CompanyRegistrationProposalResponse,
   IndustrySearchItemResponse,
@@ -42,6 +48,7 @@ import { resolveCompanyDocumentUploadPlan } from "@/data/company-onboarding/docu
 import {
   getPublicInformationComparisonNotice,
   isCompanyDocumentPollingStatus,
+  normalizeBusinessNumber,
   resolveCompanyDocumentFailureRecovery,
   requiresCompanyDocumentReupload,
 } from "@/data/company-onboarding/status";
@@ -138,7 +145,7 @@ export function CompanyDocumentRegistrationClient({
           caught.code === "COMPANY_ALREADY_VERIFIED"
         ) {
           clearCompanyDocumentBrowserState(window.sessionStorage);
-          setBrowserState(null);
+          setProposal(null);
           setPhase("already-verified");
           return;
         }
@@ -407,7 +414,6 @@ export function CompanyDocumentRegistrationClient({
         caught.code === "COMPANY_ALREADY_VERIFIED"
       ) {
         clearCompanyDocumentBrowserState(window.sessionStorage);
-        setBrowserState(null);
         setPhase("already-verified");
         return;
       }
@@ -450,16 +456,20 @@ export function CompanyDocumentRegistrationClient({
   }
 
   if (phase === "already-verified") {
-    return (
-      <StatePanel
-        title="이미 Mate에 인증된 회사예요"
-        description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
-      >
-        <ButtonLink href="/auth/company/find" size="lg">
-          기존 회사에 소속 신청하기
-        </ButtonLink>
-      </StatePanel>
-    );
+    const document = processing?.extractedFields;
+    if (processing?.current && document?.businessNumber && browserState?.state === "RESOLVED" &&
+      browserState.documentId === processing.documentId && browserState.versionId === processing.versionId &&
+      (!proposal || (proposal.documentId === processing.documentId && proposal.versionId === processing.versionId &&
+        normalizeBusinessNumber(proposal.businessNumber) === normalizeBusinessNumber(document.businessNumber)))) {
+      return <VerifiedDocumentResult
+        key={processing.versionId}
+        accessToken={accessToken}
+        document={document}
+        telephone={proposal?.telephoneNumber?.trim() || proposal?.companyProfile.telephoneNumber?.trim() || processing.proposedTelephoneNumber || null}
+        onBack={prepareReupload}
+      />;
+    }
+    return <VerifiedCompanyFallback onBack={prepareReupload} />;
   }
 
   if (phase === "confirmation" && proposal) {
@@ -642,6 +652,64 @@ function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function VerifiedDocumentResult({ accessToken, document, telephone, onBack }: {
+  accessToken: string;
+  document: BusinessRegistrationExtractedFields;
+  telephone: string | null;
+  onBack: () => void;
+}) {
+  const [context, setContext] = useState<CompanyMembershipApplicationContextResponse | null | "failed">();
+  const [applying, setApplying] = useState(false);
+  const [draft, setDraft] = useState<CompanyMembershipApplicationDraft>();
+
+  useEffect(() => {
+    if (context !== undefined) return;
+    let active = true;
+    void verifiedCompanyContext(accessToken, document.businessNumber)
+      .then(result => { if (active) setContext(result); })
+      .catch(() => { if (active) setContext("failed"); });
+    return () => { active = false; };
+  }, [accessToken, document.businessNumber, context]);
+
+  if (context === undefined) return <StatePanel title="회사 정보 확인 중..." description="잠시만 기다려 주세요." loading />;
+  if (context === "failed") return (
+    <StatePanel title="회사 정보를 확인하지 못했어요" description="잠시 후 다시 시도해 주세요.">
+      <Button onClick={() => setContext(undefined)} size="lg">다시 시도</Button>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
+  if (!context) return <VerifiedCompanyFallback onBack={onBack} />;
+  if (context.availability !== "AVAILABLE") return (
+    <StatePanel title="지금은 소속을 신청할 수 없어요" description={availabilityMessage(context.availability)}>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
+  if (applying) return <CompanyMembershipApplicationClient
+    accessToken={accessToken}
+    initialApplication={{
+      context,
+      draft,
+      replaceWithStatus: true,
+      onBack: selection => { setDraft(selection); setApplying(false); },
+    }}
+  />;
+  return <BusinessNumberResult
+    result={{ state: "verified", company: context.company, document, telephone }}
+    busy={false}
+    onBack={onBack}
+    onAction={() => setApplying(true)}
+  />;
+}
+
+function VerifiedCompanyFallback({ onBack }: { onBack: () => void }) {
+  return (
+    <StatePanel title="이미 Mate에 인증된 회사예요" description="회사 이름이나 사업자번호로 신청할 회사를 확인해 주세요.">
+      <ButtonLink href="/auth/company/find" size="lg">회사 찾기</ButtonLink>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
 }
 
 function StatePanel({
