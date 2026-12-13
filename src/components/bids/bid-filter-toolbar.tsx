@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import Image from "@/components/ui/figma-image";
-import { DateField } from "@/components/ui/date-field";
+import { BidDateField as DateField } from "./bid-date-field";
 import { DownArrowIcon, CheckIcon, InfoIcon, ResetIcon } from "@/components/icons";
 import { SearchInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -145,7 +145,7 @@ export function BidFilterToolbar({
       }
     }
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpenFilter(undefined);
+      if (event.key === "Escape" && !event.defaultPrevented) setOpenFilter(undefined);
     }
     document.addEventListener("pointerdown", closeOnPointerDown);
     document.addEventListener("keydown", closeOnEscape);
@@ -433,7 +433,7 @@ export function BidFilterToolbar({
                 ))}
               </div>
             )}
-            <div className={`${view === "RESULT" ? "mt-2" : "mt-6"} flex items-center gap-2`}>
+            <div className={`flex items-center gap-1 ${view === "RESULT" ? "" : "mt-6"}`}>
               <DateInput
                 ariaLabel="기간 시작일"
                 value={draft.dateFrom ?? ""}
@@ -700,7 +700,7 @@ function PanelActions({
 }
 
 function DateInput({ ariaLabel, onChange, value }: { readonly ariaLabel: string; readonly onChange: (value: string) => void; readonly value: string }) {
-  return <DateField label={ariaLabel} value={value} onChange={onChange} iconSize={16} className="h-9 min-w-0 flex-1 rounded-lg border border-grayscale-200 px-2 text-sm font-medium leading-5 text-grayscale-800" />;
+  return <DateField label={ariaLabel} value={value} onChange={onChange} iconSize={16} className="h-8 min-w-0 flex-1 rounded-lg border border-grayscale-200 px-[11px] text-sm font-medium leading-5 text-grayscale-800" />;
 }
 
 function AmountInput({ ariaLabel, onChange, value }: { readonly ariaLabel: string; readonly onChange: (value: number | null) => void; readonly value: number | null }) {
