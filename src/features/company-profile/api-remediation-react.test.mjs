@@ -428,6 +428,35 @@ async function uploadReplacement(name) {
 }
 
 for (const surface of ["목록", "상세"]) {
+  test(surface + "에서 서류 교체 성공 안내를 5초 뒤 닫는다", async t => {
+    const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+    let current = replacementResult({ versionId: "v1", documentType: "BUSINESS_REGISTRATION" });
+    t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/companies/77")) return ok(basic());
+      if (path.endsWith("/versions") && init.method === "POST") {
+        current = { ...current, versionId: "v2" };
+        return ok({ ...current, upload: { url: "https://example.invalid/upload", method: "PUT" } });
+      }
+      if (path.endsWith("/access-tickets")) return ok({ url: "https://objects.test/preview" });
+      if (init.method === "PUT" || path.endsWith("/upload-completions")) return ok({});
+      if (path.endsWith("/documents")) return ok({ content: [current], totalPages: 1 });
+      return ok(path.endsWith("/versions") ? [current] : current);
+    });
+    await mounted(t, surface === "목록" ? React.createElement(CompanyDocumentBox) : React.createElement(Detail, { documentId: "d" }));
+    await click(button("다시 업로드"));
+    await click(button("다시 업로드하기"));
+    await uploadReplacement("교체.pdf");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await act(async () => button("다음").click());
+    const notice = /서류가 업데이트되었어요!/;
+    assert.match(document.body.textContent, notice);
+    await act(async () => t.mock.timers.tick(4999));
+    assert.match(document.body.textContent, notice);
+    await act(async () => t.mock.timers.tick(1));
+    assert.doesNotMatch(document.body.textContent, notice);
+  });
+
   test(surface + "에서 닫은 뒤 판본을 다시 읽는 동안 교체를 막고 최신 판본으로 요청한다", async t => {
     const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
     const list = surface === "목록";
