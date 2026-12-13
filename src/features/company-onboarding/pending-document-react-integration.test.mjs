@@ -334,15 +334,32 @@ for (const entry of ["signup", "my"]) {
     const upload = document.querySelector(`a[href="${DOCUMENT_PATH}"]`);
     const number = document.querySelector('a[href="/auth/company/register/business-number"]');
     assert.ok(upload && number);
+    const grid = document.querySelector("[data-registration-methods]");
+    assert.ok(grid.classList.contains(entry === "my" ? "gap-4" : "gap-[10px]"));
+    const checkHighlight = (current) => {
+      for (const card of [upload, number]) {
+        assert.equal(card.classList.contains("bg-[#343a40]"), current === card);
+        assert.equal(card.classList.contains("text-white"), current === card);
+        assert.equal(card.classList.contains("bg-grayscale-50"), current !== card);
+      }
+    };
+    checkHighlight(null);
     assert.match(upload.textContent, /사업자등록증명서로 등록하기사업자등록증명서를 확인하고\n인증 회사로 등록해요\./);
     assert.match(number.textContent, /사업자등록번호로 조회하기회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요\./);
 
+    await act(async () => { upload.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })); });
+    checkHighlight(upload);
+    await act(async () => { upload.dispatchEvent(new window.MouseEvent("mouseout", { bubbles: true, relatedTarget: number })); });
+    checkHighlight(number);
     await act(async () => upload.focus());
+    checkHighlight(upload);
     assert.ok(upload.textContent.endsWith(entry === "my" ? "사업자등록증명서를 확인하고\n인증 회사로 등록해요." : "사업자등록증명을 확인하고\n인증 회사로 등록해요!"));
     assert.ok(number.textContent.endsWith(entry === "my" ? "미인증 회사로 등록해요." : "미인증 회사로 등록해요!"));
     await act(async () => number.focus());
+    checkHighlight(number);
     assert.ok(number.textContent.endsWith(entry === "my" ? "회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요." : "회사정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요."));
     await act(async () => number.blur());
+    checkHighlight(null);
     assert.ok(number.textContent.endsWith("회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요."));
   });
 }
