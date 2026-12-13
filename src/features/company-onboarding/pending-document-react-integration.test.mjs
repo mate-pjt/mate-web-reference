@@ -56,9 +56,11 @@ const virtualModules = {
 before(async () => {
   dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
     url: "http://localhost/auth/company/register/business-number",
+    pretendToBeVisual: true,
   });
   Object.defineProperties(globalThis, {
     window: { configurable: true, value: dom.window },
+    requestAnimationFrame: { configurable: true, value: dom.window.requestAnimationFrame },
     document: { configurable: true, value: dom.window.document },
     HTMLElement: { configurable: true, value: dom.window.HTMLElement },
     Event: { configurable: true, value: dom.window.Event },
@@ -840,3 +842,223 @@ test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유�
   await click("다음");
   assert.equal(document.querySelector("textarea").value, "");
 });
+
+const roofTrade = { industryId: 2, code: "4991", name: "금속창호·지붕·건축물조립공사업" };
+const finishTrade = { industryId: 7, code: "0037", name: "실내건축공사업" };
+const concreteTrade = { industryId: 8, code: "9011", name: "철근콘크리트공사업" };
+const paintingTrade = { industryId: 9, code: "4992", name: "도장공사업" };
+
+async function renderCurrentVerification(t, options, ...responses) {
+  const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
+  const { documentId, versionId } = resolved(ACCOUNT_ID);
+  const primaryIndustry = options.required ? null : { code: roofTrade.code, name: roofTrade.name };
+  const proposal = {
+    ...connection.companyProfile, proposalId: "proposal", revision: 1, documentId, versionId,
+    primaryIndustry, primaryIndustrySelectionRequired: options.required ?? false,
+    companyProfile: {
+      ...connection.companyProfile, primaryIndustry, registeredIndustries: options.registeredIndustries ?? [finishTrade, roofTrade, concreteTrade],
+      capability: { ...connection.companyProfile.capability, amountKrw: options.amountKrw ?? null },
+    },
+    conflict: options.newCompany ? null : {
+      existingCompanyId: 77, existingCompanyName: "기존 회사", decisionRequired: true,
+      reuseMode: options.mode ?? "VERIFY_CURRENT_COMPANY", allowedChoices: ["REUSE_EXISTING"],
+      currentCompanyIndustrySelectionAllowed: options.allowed,
+    },
+    businessNumberCorrection: options.correction ? {
+      decisionRequired: true, currentCompanyName: "현재 회사", currentBusinessNumber: "1111111111",
+      certificateBusinessNumber: connection.businessNumber, allowedChoices: ["CORRECT_CURRENT_UNVERIFIED"],
+    } : null,
+  };
+  const processing = { documentId, versionId, status: "COMPANY_CONFIRMATION_REQUIRED", proposalId: proposal.proposalId };
+  const refreshed = options.reopenReadOnly ? [processing, {
+    ...proposal, revision: 2, conflict: { ...proposal.conflict, currentCompanyIndustrySelectionAllowed: false },
+  }] : [];
+  const { calls, render } = await renderBusiness(t, 404, processing, proposal, ...refreshed, ...responses);
+  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(resolved(ACCOUNT_ID)));
+  await render(CompanyDocumentRegistrationAccess);
+  if (options.correction) await confirmCurrentChoice();
+  await click("다음");
+  return { calls, reopen: () => render(CompanyDocumentRegistrationAccess, "reopen") };
+}
+
+async function confirmCurrentChoice() {
+  await act(async () => document.querySelector('button[aria-pressed="false"]').click());
+  await click("다음");
+}
+
+async function submitCurrentVerification() {
+  await click("네, 대표자예요");
+  await click("상관없어요!");
+  const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("메이트 시작하기"));
+  await act(async () => submit.click());
+}
+
+test("현재 회사 인증을 다시 열어 편집 권한이 없어지면 이전 주력 선택을 전송하지 않는다", async t => {
+  const { calls, reopen } = await renderCurrentVerification(t, { allowed: true, reopenReadOnly: true }, 503);
+  await click("실내건축공사업 주력 업종으로 지정");
+  await reopen();
+  await click("다음");
+  assert.equal(document.querySelector("[data-registration-industries]"), null);
+  await click("다음");
+  await confirmCurrentChoice();
+  await submitCurrentVerification();
+  assert.equal(calls.at(-1).path, "/api/v1/company-registrations");
+  const request = JSON.parse(calls.at(-1).body);
+  assert.equal(request.revision, 2);
+  assert.equal(request.primaryIndustryCode, "4991");
+  assert.equal(request.industryCodes, undefined);
+});
+
+test("현재 회사 인증에서 업종을 제외해도 회사 자료 삭제 요청을 보내지 않고 선택을 되돌릴 수 있다", async t => {
+  const { calls } = await renderCurrentVerification(t, { allowed: true }, 503);
+  const exclude = "철근콘크리트공사업 이번 인증에서 제외";
+  await click(exclude);
+  assert.match(document.body.textContent, /이번 인증에서 제외했어요!/);
+  assert.doesNotMatch(document.body.textContent, /철근콘크리트공사업/);
+  await click("되돌리기");
+  assert.match(document.body.textContent, /철근콘크리트공사업/);
+  await click(exclude);
+  await click("다음");
+  await click("다음");
+  await confirmCurrentChoice();
+  await submitCurrentVerification();
+  const writes = calls.filter(call => call.method !== "GET");
+  assert.deepEqual(writes.map(call => call.path), ["/api/v1/company-registrations"]);
+  assert.deepEqual(JSON.parse(writes[0].body).industryCodes, ["4991", "0037"]);
+});
+
+test("현재 회사 인증은 업종 세 개를 보여 주고 추가와 주력 변경을 뒤로가기 후에도 한 번만 등록한다", async t => {
+  const { calls } = await renderCurrentVerification(t, { allowed: true }, { items: [paintingTrade] }, 503);
+  const items = document.querySelectorAll('ul[aria-label="보유 업종"] li');
+  assert.equal(items.length, 3);
+  assert.match(items[0].textContent, /금속창호.*나라장터에서 불러왔어요.*주력 업종/);
+  await click("업종 추가하기");
+  await click("도장공사업 추가");
+  await click("도장공사업 주력 업종으로 지정");
+  await click("뒤로가기");
+  await click("다음");
+  assert.equal(businessButton("도장공사업 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("다음");
+  await click("뒤로가기");
+  assert.equal(businessButton("도장공사업 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("다음");
+  await click("다음");
+  await confirmCurrentChoice();
+  await submitCurrentVerification();
+  assert.equal(calls.filter(call => call.path.includes("/company-registration-proposals/")).length, 1);
+  const writes = calls.filter(call => call.method !== "GET");
+  assert.deepEqual(writes.map(call => call.path), ["/api/v1/company-registrations"]);
+  const posted = JSON.parse(writes[0].body);
+  assert.equal(posted.primaryIndustryCode, "4992");
+  assert.deepEqual(posted.industryCodes, ["4991", "0037", "9011", "4992"]);
+  assert.equal(posted.conflictChoice, "REUSE_EXISTING");
+});
+
+for (const [scenario, options] of [
+  ["편집 불가", { allowed: false }],
+  ["이전 응답", {}],
+  ["신규 회사", { newCompany: true }],
+  ["통합 제안", { mode: "PROPOSE_MERGE", allowed: true }],
+  ["번호 정정", { correction: true, allowed: true }],
+]) {
+  test("현재 회사 인증의 별도 업종 편집을 열지 않는 경우 " + scenario, async t => {
+    const { calls } = await renderCurrentVerification(t, options, 503);
+    assert.equal(document.querySelector("[data-registration-industries]"), null);
+    await click("다음");
+    if (!options.newCompany && !options.correction) await confirmCurrentChoice();
+    await submitCurrentVerification();
+    assert.equal(calls.at(-1).path, "/api/v1/company-registrations");
+    const posted = JSON.parse(calls.at(-1).body);
+    assert.equal(posted.primaryIndustryCode, "4991");
+    assert.equal(posted.industryCodes, undefined);
+  });
+}
+
+for (const [scenario, amountKrw, missingId] of [
+  ["처음 입력", null, false],
+  ["조회액 수정", "3470000000", false],
+  ["원래 업종 식별자 누락 후 주력 변경", "3470000000", true],
+]) {
+  test("현재 회사 인증에서 주력을 바꿔도 수기로 입력한 실적은 원래 업종에 저장한다 " + scenario, async t => {
+    const registration = Promise.withResolvers();
+    const registeredIndustries = missingId ? [finishTrade] : [finishTrade, roofTrade];
+    const { calls } = await renderCurrentVerification(t, { allowed: true, amountKrw, registeredIndustries },
+      ...(missingId ? [{ items: [finishTrade, roofTrade] }] : []), registration.promise, { industries: [] }, {}, { items: [] });
+    if (missingId) await click("실내건축공사업 주력 업종으로 지정");
+    await click("다음");
+    await click("직접 수정하기");
+    await enterNumber("185000000");
+    await click("다음");
+    if (!missingId) {
+      await click("이전");
+      await click("뒤로가기");
+      await click("실내건축공사업 주력 업종으로 지정");
+      await click("다음");
+      await click("다음");
+    }
+    await confirmCurrentChoice();
+    await submitCurrentVerification();
+    const request = JSON.parse(calls.at(-1).body);
+    assert.equal(request.primaryIndustryCode, "0037");
+    assert.equal(request.manualProfile, undefined);
+    globalThis.__MATE_TEST_AUTH__.authentication.companyContext = { companyId: 77 };
+    await act(async () => registration.resolve({ companyId: 77, registrationMode: "CONVERTED" }));
+    await flushEffects();
+    const writes = calls.filter(call => call.path.endsWith("/construction-capability-assessments") && call.method === "POST");
+    assert.equal(writes.length, 1);
+    const lookups = calls.filter(call => call.path === "/api/v1/industries");
+    assert.deepEqual(lookups.map(call => call.query.get("keyword")), missingId ? ["4991"] : []);
+    const assessment = JSON.parse(writes[0].body);
+    assert.equal(assessment.industryId, 2);
+    assert.equal(assessment.amountKrw, "185000000");
+  });
+}
+
+test("현재 회사 인증에서 주력이 미정이면 업종을 직접 지정해야 진행할 수 있다", async t => {
+  const { calls } = await renderCurrentVerification(t, { allowed: true, required: true }, { items: [paintingTrade] }, 503);
+  assert.equal(document.querySelectorAll('ul[aria-label="보유 업종"] li').length, 3);
+  assert.equal(businessButton("다음").disabled, true);
+  assert.equal(document.querySelector('ul[aria-label="보유 업종"] [aria-pressed="true"]'), null);
+  await click("업종 추가하기");
+  await click("도장공사업 추가");
+  assert.equal(businessButton("다음").disabled, true);
+  await click("도장공사업 주력 업종으로 지정");
+  assert.equal(businessButton("다음").disabled, false);
+  await click("도장공사업 이번 인증에서 제외");
+  assert.equal(businessButton("다음").disabled, true);
+  await click("철근콘크리트공사업 주력 업종으로 지정");
+  await click("다음");
+  await click("다음");
+  await confirmCurrentChoice();
+  await submitCurrentVerification();
+  assert.equal(JSON.parse(calls.at(-1).body).primaryIndustryCode, "9011");
+});
+
+test("현재 회사 인증에서 실적의 업종 식별자가 없으면 코드 불일치와 조회 실패 뒤에 다시 확인한다", async t => {
+  const { calls } = await renderCurrentVerification(t,
+    { allowed: true, amountKrw: "3470000000", registeredIndustries: [finishTrade] },
+    { items: [finishTrade] }, 503, { items: [finishTrade, roofTrade] });
+  await click("실내건축공사업 주력 업종으로 지정");
+  await click("다음");
+  assert.match(document.body.textContent, /실적 업종의 식별정보를 확인하지 못했어요/);
+  await click("다음");
+  assert.match(document.body.textContent, /업종을 확인하지 못했어요/);
+  await click("다음");
+  await click("뒤로가기");
+  await click("다음");
+  assert.ok(businessButton("직접 수정하기"));
+  assert.deepEqual(calls.filter(call => call.path === "/api/v1/industries").map(call => call.query.get("keyword")), ["4991", "4991", "4991"]);
+  assert.equal(calls.some(call => call.method !== "GET"), false);
+});
+
+for (const exclude of [false, true]) {
+  test("현재 회사 인증에서 기존 업종을 다시 조회하지 않는다 " + (exclude ? "이번 인증에서 제외" : "실적 없음"), async t => {
+    const { calls } = await renderCurrentVerification(t,
+      { allowed: true, amountKrw: exclude ? "3470000000" : null, registeredIndustries: [finishTrade] });
+    await click("실내건축공사업 주력 업종으로 지정");
+    if (exclude) await click("금속창호·지붕·건축물조립공사업 이번 인증에서 제외");
+    await click("다음");
+    assert.ok(businessButton("직접 수정하기"));
+    assert.equal(calls.some(call => call.path === "/api/v1/industries"), false);
+  });
+}

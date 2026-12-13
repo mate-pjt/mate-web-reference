@@ -109,6 +109,9 @@ export function CompanyDocumentRegistrationClient({
   const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registering, setRegistering] = useState(false);
+  const selectCurrentIndustries = proposal?.conflict?.reuseMode === "VERIFY_CURRENT_COMPANY"
+    && proposal.conflict.currentCompanyIndustrySelectionAllowed === true
+    && !proposal.businessNumberCorrection;
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
 
   const loadProcessing = useCallback(async (documentId: string) => {
@@ -360,7 +363,7 @@ export function CompanyDocumentRegistrationClient({
       preferredBidNoticeAmountRange,
       representative,
     } = selection;
-    const primaryIndustryCode = selectedPrimaryIndustry?.code
+    const primaryIndustryCode = selection.primaryIndustryCode ?? selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
     if (!primaryIndustryCode) {
@@ -378,6 +381,7 @@ export function CompanyDocumentRegistrationClient({
         revision: proposal.revision,
         telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
+        ...(selectCurrentIndustries && selection.industryCodes ? { industryCodes: selection.industryCodes } : {}),
         preferredBidNoticeAmountRange,
         representative,
         ...(positionName ? { positionName } : {}),
@@ -476,7 +480,11 @@ export function CompanyDocumentRegistrationClient({
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{
+        primaryIndustrySelection={selectCurrentIndustries ? {
+          accessToken,
+          multiple: true,
+          required: proposal.primaryIndustrySelectionRequired,
+        } : {
           accessToken,
           onSelect: setSelectedPrimaryIndustry,
           selected: selectedPrimaryIndustry,
