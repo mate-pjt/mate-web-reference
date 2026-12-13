@@ -108,6 +108,18 @@ test("partial company save keeps the editor and retries only the failed write be
  failed=false;await click(button("저장하기"));assert.deepEqual(writes,["contact","capability","capability"]);assert.deepEqual(routes,["/my/company"]);
 });
 
+function overrideProfileRequests(t, respond) {
+  const read = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const { pathname, searchParams } = new URL(url);
+    return (await respond(pathname, init, searchParams)) ?? read(url, init);
+  });
+}
+
+async function clickButtons(...labels) {
+  for (const label of labels) await click(button(label));
+}
+
 test("실시간 미리보기의 직접 편집은 실제 편집과 같은 경로 표시와 입력 폼을 사용한다", async t => {
   profileServer(t);
   const { LiveCompanyFixtureView } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/company-view.tsx");
@@ -141,9 +153,7 @@ async function editorWithRefreshedAssessment(t) {
   t.after(() => { globalThis.__companySession = initialSession; });
   const phones = [], changes = [];
   profileServer(t, { contact: body => { phones.push(body.telephoneNumber); return ok(body); } });
-  const read = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    const path = new URL(url).pathname;
+  overrideProfileRequests(t, (path, init) => {
     if (path.endsWith("/construction-capability-assessments/a")) {
       const body = JSON.parse(init.body);
       changes.push(body);
@@ -158,7 +168,6 @@ async function editorWithRefreshedAssessment(t) {
       return ok(latest);
     }
     if (path.endsWith("/companies/77")) return ok(basic());
-    return read(url, init);
   });
   const editor = () => React.createElement(Controller, { view: "edit" });
   const root = await mounted(t, editor());
@@ -202,11 +211,9 @@ test("실적 저장 뒤 기업 유형 저장만 실패하면 실적을 다시 �
   const routes = recordReplacements(t);
   const reads = profileServer(t);
   const pending = Promise.withResolvers();
-  const read = globalThis.fetch;
   const updates = [];
   let certifications = 0;
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    const path = new URL(url).pathname;
+  overrideProfileRequests(t, async (path, init) => {
     if (path.endsWith("/profile-change-proposals")) return Response.json({ isSuccess: false }, { status: 503 });
     if (path.endsWith("/construction-capability-assessments/a")) {
       const { expectedVersion, amountKrw } = JSON.parse(init.body);
@@ -220,13 +227,11 @@ test("실적 저장 뒤 기업 유형 저장만 실패하면 실적을 다시 �
       if (++certifications === 1) return Response.json({ isSuccess: false }, { status: 503 });
       return ok({ type: "WOMEN_OWNED", version: 2, status: "YES" });
     }
-    return read(url, init);
   });
   await mounted(t, React.createElement(Controller, { view: "edit" }));
   const amount = () => document.querySelector('input[aria-label="시공능력평가액"]');
   await inputValue(amount(), "0200");
-  await click(button("여성기업"));
-  await click(button("저장하기"));
+  await clickButtons("여성기업", "저장하기");
   assert.equal(button("다시 불러오기").disabled, true);
   await click(button("다시 불러오기"));
   assert.equal(reads(), 1);
@@ -263,20 +268,14 @@ test("직접 편집은 대표 면허와 기업 유형을 개별 저장하고 모
   let saved;
   await mounted(t, React.createElement(Screen, { data: profile, view: "edit", onSave: async draft => { saved = draft; } }));
   assert.equal(button("저장하기").disabled, true);
-  await click(button("+1천 만원"));
-  await click(button("+1억"));
-  await click(button("+10억"));
+  await clickButtons("+1천 만원", "+1억", "+10억");
   assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "1110000100");
-  await click(button("잘 모르겠어요!"));
-  await click(button("네, 있어요"));
-  await click(button("여성기업"));
-  await click(button("사회적기업"));
+  await clickButtons("잘 모르겠어요!", "네, 있어요", "여성기업", "사회적기업");
   assert.equal(button("해당 없어요").getAttribute("aria-pressed"), "false");
   await click(button("저장하기"));
   assert.deepEqual(saved.assessments.a, { amountKrw: "100", representativeLicense: true, assessmentYear: 2025 });
   assert.deepEqual(saved.certifications, { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: true });
-  await click(button("해당 없어요"));
-  await click(button("저장하기"));
+  await clickButtons("해당 없어요", "저장하기");
   assert.deepEqual(saved.certifications, { WOMEN_OWNED: false, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: false });
 });
 
@@ -294,10 +293,8 @@ test("서로 다른 평가 항목은 업종과 항목명으로 구별하며 선�
 
 function firstAssessmentServer(t, respond, code = "4991") {
   profileServer(t);
-  const read = globalThis.fetch;
   const writes = [];
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    const { pathname, searchParams } = new URL(url);
+  overrideProfileRequests(t, (pathname, init, searchParams) => {
     if (pathname === "/api/v1/industries" && searchParams.get("keyword") === "지붕판금") {
       return ok({ items: [{ industryId: 11, code: "4990", name: "지붕판금공사" }, { industryId: 12, code, name: "지붕판금" }], totalCount: 2 });
     }
@@ -306,7 +303,6 @@ function firstAssessmentServer(t, respond, code = "4991") {
       writes.push(JSON.parse(init.body));
       return respond();
     }
-    return read(url, init);
   });
   return writes;
 }
@@ -315,9 +311,7 @@ test("등록할 평가가 없으면 주력업종의 코드가 일치한 검색 �
   const routes = recordReplacements(t);
   const writes = firstAssessmentServer(t, () => ok({ assessmentId: "첫실적", version: 1 }));
   await mounted(t, React.createElement(Controller, { view: "edit" }));
-  await click(button("+1억"));
-  await click(button("아니요, 없어요"));
-  await click(button("저장하기"));
+  await clickButtons("+1억", "아니요, 없어요", "저장하기");
   assert.deepEqual(writes, [{ amountKrw: "100000000", representativeLicense: false, industryId: 12, assessmentYear: null, assessmentSubjectName: "지붕판금" }]);
   assert.deepEqual(routes, ["/my/company"]);
 });
@@ -326,8 +320,7 @@ test("주력업종 코드와 일치하는 검색 결과가 없으면 첫 실적�
   const routes = recordReplacements(t);
   const writes = firstAssessmentServer(t, () => ok({}), "4992");
   await mounted(t, React.createElement(Controller, { view: "edit" }));
-  await click(button("+1억"));
-  await click(button("저장하기"));
+  await clickButtons("+1억", "저장하기");
   assert.deepEqual(writes, []);
   assert.deepEqual(routes, []);
   assert.match(document.body.textContent, /주력업종을 확인/);
@@ -337,9 +330,7 @@ test("첫 평가액 추가 응답을 받지 못하면 저장을 다시 눌러도
   const routes = recordReplacements(t);
   const writes = firstAssessmentServer(t, () => { throw new Error("응답 끊김"); });
   await mounted(t, React.createElement(Controller, { view: "edit" }));
-  await click(button("+1억"));
-  await click(button("저장하기"));
-  await click(button("저장하기"));
+  await clickButtons("+1억", "저장하기", "저장하기");
   assert.equal(writes.length, 1);
   assert.deepEqual(routes, []);
   assert.match(document.body.textContent, /추가 결과를 확인하지 못/);
@@ -349,19 +340,14 @@ test("첫 평가액 추가 응답을 받지 못하면 저장을 다시 눌러도
 test("첫 실적을 다시 읽으면 변경 제안만 조회되지 않아도 연락처를 저장할 수 있다", async t => {
   const routes = recordReplacements(t);
   const posts = firstAssessmentServer(t, () => { throw new Error("응답 끊김"); });
-  const read = globalThis.fetch;
   let contacts = 0;
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    const path = new URL(url).pathname;
+  overrideProfileRequests(t, (path, init) => {
     if (posts.length && path.endsWith("/profile-change-proposals")) return Response.json({ isSuccess: false }, { status: 503 });
     if (posts.length && path.endsWith("/construction-capability-assessments") && init.method !== "POST") return ok(capabilities());
     if (path.endsWith("/contact-information")) contacts++;
-    return read(url, init);
   });
   await mounted(t, React.createElement(Controller, { view: "edit" }));
-  await click(button("+1억"));
-  await click(button("저장하기"));
-  await click(button("다시 불러오기"));
+  await clickButtons("+1억", "저장하기", "다시 불러오기");
   assert.match(document.body.textContent, /일부 정보를 불러오지 못/);
   await inputValue(document.querySelector('input[type="tel"]'), "042-123-1234");
   await click(button("저장하기"));
@@ -398,6 +384,34 @@ test("save button stays disabled while the photo is uploading",async t=>{
  await act(async()=>finish());for(let i=0;i<5;i++)await settle();
  assert.equal(saveButton().disabled,false);
 });
+for (const success of [true, false]) {
+  test(`사진 업로드 중에는 전체 재조회를 막고 ${success ? "성공" : "실패"}하면 다시 조회할 수 있다`, async t => {
+    const pending = Promise.withResolvers();
+    const calls = photoServer(t, () => pending.promise);
+    let reads = 0;
+    overrideProfileRequests(t, path => {
+      if (path.endsWith("/profile-change-proposals") && ++reads === 1) {
+        return Response.json({ isSuccess: false }, { status: 503 });
+      }
+    });
+    await mounted(t, React.createElement(Controller, { view: "edit" }));
+    assert.equal(button("다시 불러오기").disabled, false);
+    await choosePhoto(photoFile());
+    assert.deepEqual(calls, ["session", "storage", "confirm"]);
+    assert.equal(button("다시 불러오기").disabled, true);
+    await click(button("다시 불러오기"));
+    assert.equal(reads, 1);
+    assert.equal(document.querySelector('input[type="tel"]').matches(":disabled"), false);
+    await act(async () => pending.resolve(success
+      ? ok({ ...basic(), profilePhotoUrl: "https://objects.example.test/new-photo" })
+      : Response.json({ isSuccess: false, code: "COMPANY_PROFILE_PHOTO_TOO_LARGE", message: "합성" }, { status: 413 })));
+    await settle();
+    assert.equal(button("다시 불러오기").disabled, false);
+    await click(button("다시 불러오기"));
+    assert.equal(reads, 2);
+    assert.doesNotMatch(document.body.textContent, /다시 불러오기/);
+  });
+}
 test("wrong type, too large or rejected photo keeps the previous photo and explains why",async t=>{
  for(const [file,confirm,expected,expectedCalls] of [
   [photoFile("image/gif"),null,/JPG 또는 PNG 파일만/,[]],
@@ -521,11 +535,9 @@ async function addManagedAssessment(t) {
 
 async function deleteAssessment(t, { last = false, status = 204, missingCertifications = false, updates } = {}) {
   const writes = firstAssessmentServer(t, () => ok({ assessmentId: "새 실적", version: 1 }));
-  const read = globalThis.fetch;
   const reload = Promise.withResolvers();
   const deletes = [];
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    const path = new URL(url).pathname;
+  overrideProfileRequests(t, async (path, init) => {
     if (updates && path.endsWith("/public-certifications")) return ok({ items: [{ type: "WOMEN_OWNED", status: "NO", version: 1 }] });
     if (updates && path.endsWith("/public-certifications/WOMEN_OWNED")) return Response.json({ isSuccess: false }, { status: 403 });
     if (updates && path.endsWith("/construction-capability-assessments/b")) {
@@ -547,12 +559,9 @@ async function deleteAssessment(t, { last = false, status = 204, missingCertific
       if (!last) items.push({ ...items[0], assessmentId: "b", assessmentSubjectName: "남은 항목", amountKrw: "200" });
       return ok(profile);
     }
-    return read(url, init);
   });
   await mounted(t, React.createElement(Controller, { view: "edit" }));
-  await click(button("실적 항목 추가·삭제"));
-  await click(button("항목 삭제"));
-  await click(button("평가 항목 삭제"));
+  await clickButtons("실적 항목 추가·삭제", "항목 삭제", "평가 항목 삭제");
   assert.deepEqual(deletes, ["/api/v1/companies/77/construction-capability-assessments/a"]);
   return { writes, reload };
 }
@@ -565,8 +574,7 @@ test("삭제 직후 목록이 늦게 도착해도 그사이 저장한 항목의 
   stale.representativeAssessmentId = "b";
   Object.assign(stale.industries[0].assessments[0], { assessmentId: "b", amountKrw: "200" });
   await inputValue(amount(), "300");
-  await click(button("여성기업"));
-  await click(button("저장하기"));
+  await clickButtons("여성기업", "저장하기");
   assert.match(document.body.textContent, /1개 항목은 저장.*권한/);
   await act(async () => reload.resolve(ok(stale)));
   await settle();
@@ -607,8 +615,7 @@ test("마지막 실적 삭제 후 관리창이 닫히고 재조회 오류가 나
   await act(async () => reload.resolve(Response.json({ isSuccess: false }, { status: 503 })));
   await settle();
   assert.match(document.body.textContent, /삭제했지만.*목록/);
-  await click(button("+1억"));
-  await click(button("저장하기"));
+  await clickButtons("+1억", "저장하기");
   assert.deepEqual(writes.map(x => [x.industryId, x.amountKrw]), [[12, "100000000"]]);
 });
 
@@ -620,14 +627,12 @@ test("실적 삭제 요청이 실패하면 기존 평가액을 유지한다", as
 
 test("실적 추가 후 재조회 권한 오류가 나도 등록 결과를 유지하고 목록만 재시도한다", async t => {
   profileServer(t);
-  const read = globalThis.fetch;
   let posts = 0, reads = 0;
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
-    if (new URL(url).pathname.endsWith("/construction-capability-assessments")) {
+  overrideProfileRequests(t, (path, init) => {
+    if (path.endsWith("/construction-capability-assessments")) {
       if (init.method === "POST") { posts++; return ok({ assessmentId: "b", version: 1 }); }
       if (++reads === 2) return Response.json({ isSuccess: false }, { status: 403 });
     }
-    return read(url, init);
   });
   await addManagedAssessment(t);
   assert.match(document.querySelector('[role="dialog"] [role="status"]').textContent, /평가 항목은 추가했지만/);
@@ -640,18 +645,14 @@ test("실적 추가 후 재조회 권한 오류가 나도 등록 결과를 유�
 
 test("실적 추가 결과 재확인 중에는 관리창을 닫거나 중복 조회할 수 없다", async t => {
   profileServer(t);
-  const read = globalThis.fetch;
   const pending = Promise.withResolvers();
   let reads = 0;
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+  overrideProfileRequests(t, (path, init) => {
     if (init.method === "POST") throw new Error("응답 끊김");
-    if (new URL(url).pathname.endsWith("/construction-capability-assessments") && ++reads > 1) return pending.promise;
-    return read(url, init);
+    if (path.endsWith("/construction-capability-assessments") && ++reads > 1) return pending.promise;
   });
   await addManagedAssessment(t);
-  await click(button("추가 결과 다시 확인"));
-  await click(button("추가 결과 다시 확인"));
-  await click(button("닫기"));
+  await clickButtons("추가 결과 다시 확인", "추가 결과 다시 확인", "닫기");
   assert.ok(document.querySelector('[role="dialog"]'));
   assert.equal(reads, 2);
   await act(async () => pending.resolve(ok(capabilities())));
@@ -665,16 +666,13 @@ test("실적 추가 결과 재확인 중에는 관리창을 닫거나 중복 조
 
 test("추가 결과가 불확실하면 실적 관리창을 닫고 다시 열어도 목록 확인 전에는 중복으로 추가할 수 없다", async t => {
   profileServer(t);
-  const read = globalThis.fetch;
   let count = 0;
-  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+  overrideProfileRequests(t, (_path, init) => {
     if (init.method === "POST") { count++; throw new Error("응답 끊김"); }
-    return read(url, init);
   });
   await addManagedAssessment(t);
   assert.equal(count, 1);
-  await click(button("닫기"));
-  await click(button("실적 항목 추가·삭제"));
+  await clickButtons("닫기", "실적 항목 추가·삭제");
   assert.equal(button("평가 항목 추가").disabled, true);
   await click(button("추가 결과 다시 확인"));
   assert.equal(document.querySelector('[role="dialog"]'), null);
@@ -688,10 +686,7 @@ test("미인증 회사는 개업일을 임의로 만들지 않고 평가액이 �
   let saved;
   await mounted(t, React.createElement(Screen, { data: profile, view: "edit", onSave: async draft => { saved = draft; } }));
   assert.equal(document.querySelector('[aria-label="개업 연도"]'), null);
-  await click(button("+1억"));
-  await click(button("네, 있어요"));
-  await click(button("잘 모르겠어요!"));
-  await click(button("저장하기"));
+  await clickButtons("+1억", "네, 있어요", "잘 모르겠어요!", "저장하기");
   assert.equal(saved.firstAssessment, undefined);
   assert.equal(saved.basicInformation.openingYear, "");
 });

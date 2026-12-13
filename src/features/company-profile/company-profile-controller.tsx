@@ -20,6 +20,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   const { accessToken, companyId, hasPermission } = useCompanyTeamSession();
   const [data, setData] = useState<ProfileScreenData | null>(null);
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const mutationLock = useRef(false);
   const assessmentReads = useRef({ companyId, generation: 0 });
   const lastDecisionReadPartial = useRef(false);
@@ -86,6 +87,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     if (!data) return "회사 정보를 불러온 뒤 다시 시도해 주세요.";
     if (mutationLock.current) return "다른 저장이 끝난 뒤 다시 시도해 주세요.";
     mutationLock.current = true;
+    setPhotoBusy(true);
     try {
       const basic = await uploadCompanyProfilePhoto(accessToken, companyId, file);
       setData(current => current ? { ...current, basic } : current);
@@ -94,6 +96,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       return profilePhotoErrorMessage(error);
     } finally {
       mutationLock.current = false;
+      setPhotoBusy(false);
     }
   }
   // 자료 상태는 회사 정보 관리 화면의 보조 표시다. 회사 정보를 다시 읽거나 재조회 상태가 바뀌면 함께 다시 읽고,
@@ -254,7 +257,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   if (loading) return <p role="status" className="py-20 text-center text-grayscale-600">회사 정보를 불러오고 있어요.</p>;
   if (!data) return <div className="py-20 text-center"><p role="alert" className="mb-5">{message}</p><ActionButton disabled={busy} onClick={retryProfile}>다시 불러오기</ActionButton></div>;
   if (view === "edit" && !canEdit) return <p className="py-20 text-center">회사 정보를 수정할 권한이 없어요.</p>;
-  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} onUploadPhoto={uploadPhoto} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={firstAssessmentLocked ? undefined : save} onAssessmentsChanged={reloadAssessments} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{canReload ? <ActionButton className="mt-4" tone="secondary" disabled={busy} onClick={retryProfile}>다시 불러오기</ActionButton> : null}</>;
+  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} onUploadPhoto={uploadPhoto} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={firstAssessmentLocked ? undefined : save} onAssessmentsChanged={reloadAssessments} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{canReload ? <ActionButton className="mt-4" tone="secondary" disabled={busy || photoBusy} onClick={retryProfile}>다시 불러오기</ActionButton> : null}</>;
 }
 
 /** 저장 실패 이유를 상태별로 알려 준다. 입력 오류(400)는 서버가 보낸 설명을 그대로 보여 준다. */
