@@ -42,8 +42,8 @@ export type ProfileDraft = {
 };
 type AssessmentEdit = { original: CapabilityWrite; value: CapabilityWrite; version: number };
 type ProfileEdits = Partial<Omit<ProfileDraft, "assessments">> & { assessments: Record<string, AssessmentEdit> };
-export type ProfileSubmission = ProfileDraft & { assessmentVersions: Record<string, number> };
-type SaveProfile = (draft: ProfileSubmission, onAssessmentSaved: (id: string) => void) => Promise<void>;
+type ProfileSubmission = ProfileDraft & { assessmentVersions: Record<string, number> };
+export type SaveProfile = (draft: ProfileSubmission, saved: { basic(): void; contact(): void; assessment(id: string): void }) => Promise<void>;
 
 export const amountRanges: Record<PreferredBidNoticeAmountRange, string> = {
   BELOW_100_MILLION: "1억 원 미만", FROM_100_MILLION_TO_500_MILLION: "1억 원 ~ 5억 원",
@@ -181,6 +181,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   // 직접 수정한 항목만 재조회 결과에 덮어쓴다. 실적은 편집을 시작한 버전에 묶는다.
   const draft: ProfileDraft = {
     ...original, ...edits,
+    telephoneNumber: edits.telephoneNumber ?? original.telephoneNumber,
     certifications: { ...original.certifications, ...edits.certifications },
     assessments: Object.fromEntries(Object.entries(original.assessments).map(([id, value]) => [id, edits.assessments[id]?.value ?? value])),
   };
@@ -228,12 +229,14 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
       address: [basic.baseAddress, basic.detailAddress].filter(Boolean).join(" "), year: basic.openingYear, month: basic.openingMonth,
     } : undefined;
     const assessmentVersions = Object.fromEntries(Object.entries(edits.assessments).map(([id, edit]) => [id, edit.version]));
-    await onSave?.({ ...draft, assessmentVersions, presentation, basicInformation: basic }, id => {
-      setEdits(current => {
+    await onSave?.({ ...draft, assessmentVersions, presentation, basicInformation: basic }, {
+      basic: () => setEditedBasic(undefined),
+      contact: () => setEdits(current => ({ ...current, telephoneNumber: undefined })),
+      assessment: id => setEdits(current => {
         const assessments = { ...current.assessments };
         delete assessments[id];
         return { ...current, assessments };
-      });
+      }),
     });
   }
   return <>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { FigmaToast } from "@/components/ui/figma-page";
-import { CompanyProfileScreen, type ProfileSubmission, type ProfileScreenData } from "./company-profile-screen";
+import { CompanyProfileScreen, type ProfileScreenData, type SaveProfile } from "./company-profile-screen";
 import { CompanyProfileRefreshLoading } from "./company-profile-dialogs";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 import * as api from "@/data/company-profile/client";
@@ -144,7 +144,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     if (!deletedId) setFormRevision(v => v + 1);
     return false;
   }
-  async function save(draft: ProfileSubmission, onAssessmentSaved: (id: string) => void) {
+  const save: SaveProfile = async (draft, saved) => {
     if (!data || !canEdit || mutationLock.current || firstAssessmentLocked) return;
     assessmentReads.current.generation++;
     mutationLock.current = true;
@@ -172,10 +172,12 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
         const built = basicInformationRequest(draft.basicInformation);
         if (!built.ok) { setMessage(built.message); return; }
         const basic = await api.updateCompanyBasicInformation(accessToken, companyId, built.request);
+        saved.basic();
         current = { ...current, basic }; setData(current); savedCount++;
       }
-      if (draft.telephoneNumber !== (current.basic.telephoneNumber ?? "")) {
+      if (draft.telephoneNumber !== (data.basic.telephoneNumber ?? "") && draft.telephoneNumber !== (current.basic.telephoneNumber ?? "")) {
         const contact = await api.updateCompanyContactInformation(accessToken, companyId, draft.telephoneNumber.trim() || null);
+        saved.contact();
         current = { ...current, basic: { ...current.basic, ...contact } }; setData(current); savedCount++;
       }
       for (const industry of current.capabilities?.industries ?? []) {
@@ -185,7 +187,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
           const value = draft.assessments[item.assessmentId];
           if (!value || value.amountKrw === String(item.amountKrw) && value.assessmentYear === item.assessmentYear && value.representativeLicense === item.representativeLicense) continue;
           const updated = await api.updateCompanyCapability(accessToken, companyId, item.assessmentId, value, version);
-          onAssessmentSaved(item.assessmentId);
+          saved.assessment(item.assessmentId);
           current = { ...current, capabilities: { ...current.capabilities!, industries: current.capabilities!.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === item.assessmentId ? updated : a) })) } }; setData(current); savedCount++;
         }
       }
@@ -217,7 +219,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       setSaveConflict(error instanceof api.CompanyProfileApiError && error.status === 409);
       setMessage(`${savedCount ? `${savedCount}개 항목은 저장했어요. 나머지 ` : ""}변경사항을 저장하지 못했어요. ${saveFailureReason(error)}`);
     } finally { mutationLock.current = false; setBusy(false); }
-  }
+  };
   async function refresh() {
     if (mutationLock.current) return;
     mutationLock.current = true; setBusy(true); setRefreshing(true); setToast(""); setMessage("");
