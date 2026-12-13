@@ -26,6 +26,11 @@ const virtualModules = {
   `,
   "next/navigation": `
     export function useRouter() { return globalThis.__MATE_SIGNUP_ROUTER__; }
+    export function usePathname() { return window.location.pathname; }
+    export function useSearchParams() { return new URLSearchParams(window.location.search); }
+  `,
+  "@/features/notifications/notification-realtime-provider": `
+    export function useNotificationRealtime() { return { unreadCount: 0 }; }
   `,
   "next/link": `
     import React from "react";
@@ -165,6 +170,28 @@ for (const [provider, label, moving] of [
     }
   });
 }
+
+test("일반 로그인과 시안별 로그인 미리보기는 같은 닫기 색상을 쓰고 가입 화면은 기존 색상을 유지한다", async () => {
+  setupGlobals();
+  const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
+  const root = createRoot(document.getElementById("root"));
+  try {
+    for (const [pathname, login] of [
+      ["/preview/auth/signup", true],
+      ["/preview/frames/2306-88681", true],
+      ["/preview/frames/3140-119739", false],
+    ]) {
+      window.history.replaceState(null, "", pathname);
+      await act(async () => root.render(React.createElement(SiteHeader)));
+      const close = document.querySelector('a[aria-label="가입 닫기"]');
+      assert.equal(close?.classList.contains("text-grayscale-700"), login, pathname);
+      assert.equal(close?.getAttribute("href"), "/preview/home");
+    }
+  } finally {
+    await act(async () => root.unmount());
+    window.history.replaceState(null, "", "/auth/signup");
+  }
+});
 
 test("explicit live fixture login never starts external Google OAuth", async () => {
   setupGlobals();
