@@ -33,8 +33,11 @@ import {
 } from "@/data/company-onboarding/client";
 import {
   clearCompanyDocumentBrowserState,
+  clearCompanyDocumentReview,
   digestCompanyDocumentMetadata,
   loadCompanyDocumentBrowserState,
+  loadCompanyDocumentReviewId,
+  rememberCompanyDocumentForReview,
   shouldClearCompanyDocumentStateAfterReadError,
   type CompanyDocumentBrowserState,
 } from "@/data/company-onboarding/document-session";
@@ -71,6 +74,7 @@ type Phase =
   | "processing"
   | "confirmation"
   | "already-verified"
+  | "review-replacement"
   | "error"
   | "complete";
 type Recovery = "upload" | "status" | null;
@@ -100,12 +104,14 @@ export function CompanyDocumentRegistrationClient({
   readonly refreshAuthentication: () => Promise<unknown>;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const restoredAccountRef = useRef<number | null>(null);
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<"type" | "size" | null>(null);
   const [phase, setPhase] = useState<Phase>("select");
   const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
   const [proposal, setProposal] = useState<CompanyRegistrationProposalResponse | null>(null);
+  const [reviewDocumentId, setReviewDocumentId] = useState<string | null>(null);
   const [browserState, setBrowserState] = useState<CompanyDocumentBrowserState | null>(null);
   const [uploadInterrupted, setUploadInterrupted] = useState(false);
   const [recovery, setRecovery] = useState<Recovery>(null);
@@ -117,6 +123,29 @@ export function CompanyDocumentRegistrationClient({
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registering, setRegistering] = useState(false);
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
+
+  const reviewReplacement = useCallback(async (documentId: string) => {
+    setBrowserState(null);
+    setReviewDocumentId(documentId);
+    setProcessing(null);
+    setFile(null);
+    setPhase("processing");
+    try {
+      const current = await getCompanyDocumentProcessing(accessToken, documentId);
+      if (current.documentId === documentId && current.current && current.status === "COMPANY_CONFIRMATION_REQUIRED" &&
+        current.extractedFields?.businessNumber) {
+        setProcessing(current);
+      }
+    } catch (caught) {
+      if (caught instanceof CompanyOnboardingApiError && (caught.status === 403 || caught.status === 404)) {
+        clearCompanyDocumentReview(window.sessionStorage, accountId);
+        setReviewDocumentId(null);
+        setPhase("select");
+        return;
+      }
+    }
+    setPhase("review-replacement");
+  }, [accessToken, accountId]);
 
   const loadProcessing = useCallback(async (documentId: string) => {
     const next = await getCompanyDocumentProcessing(accessToken, documentId);
@@ -144,7 +173,7 @@ export function CompanyDocumentRegistrationClient({
           caught instanceof CompanyOnboardingApiError &&
           caught.code === "COMPANY_ALREADY_VERIFIED"
         ) {
-          clearCompanyDocumentBrowserState(window.sessionStorage);
+          rememberCompanyDocumentForReview(window.sessionStorage, accountId, documentId);
           setProposal(null);
           setPhase("already-verified");
           return;
@@ -178,15 +207,22 @@ export function CompanyDocumentRegistrationClient({
       return;
     }
     setPhase("processing");
-  }, [accessToken]);
+  }, [accessToken, accountId]);
 
   useEffect(() => {
     const restored = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
-    if (!restored) return;
     let active = true;
     void Promise.resolve()
       .then(async () => {
         if (!active) return;
+        // 로그인 갱신이 작성 중인 신청서와 선택 파일을 지우지 않도록 서류 재확인은 첫 진입에만 복원한다.
+        if (!restored && restoredAccountRef.current === accountId) return;
+        restoredAccountRef.current = accountId;
+        if (!restored) {
+          const documentId = loadCompanyDocumentReviewId(window.sessionStorage, accountId);
+          if (documentId) await reviewReplacement(documentId);
+          return;
+        }
         setBrowserState(restored);
         if (restored.state === "PENDING") {
           setUploadInterrupted(true);
@@ -201,7 +237,7 @@ export function CompanyDocumentRegistrationClient({
         if (!active) return;
         if (
           caught instanceof CompanyOnboardingApiError &&
-          shouldClearCompanyDocumentStateAfterReadError(restored, caught.status)
+          restored && shouldClearCompanyDocumentStateAfterReadError(restored, caught.status)
         ) {
           clearCompanyDocumentBrowserState(window.sessionStorage);
           setBrowserState(null);
@@ -215,7 +251,7 @@ export function CompanyDocumentRegistrationClient({
     return () => {
       active = false;
     };
-  }, [accountId, loadProcessing]);
+  }, [accountId, loadProcessing, reviewReplacement]);
 
   useEffect(() => {
     if (phase !== "processing" || !processing || !isCompanyDocumentPollingStatus(processing.status)) return;
@@ -260,6 +296,7 @@ export function CompanyDocumentRegistrationClient({
     setNotice(null);
     setRecovery(null);
     let uploadSessionCreated = false;
+    let uploadKey: string | null = null;
     let uploadedDocumentId: string | null = null;
     try {
       const metadata = {
@@ -273,11 +310,13 @@ export function CompanyDocumentRegistrationClient({
       const uploadPlan = resolveCompanyDocumentUploadPlan({
         browserState,
         processing,
+        reviewedReplacement: processing?.current && processing.documentId === reviewDocumentId ? processing : null,
         uploadInterrupted,
         ownerAccountId: accountId,
         newIdempotencyKey: crypto.randomUUID(),
         metadataDigest,
       });
+      uploadKey = uploadPlan.idempotencyKey;
       const { created } = await openCompanyDocumentUploadSession({
         accessToken,
         metadata,
@@ -286,12 +325,21 @@ export function CompanyDocumentRegistrationClient({
         storage: window.sessionStorage,
       });
       uploadSessionCreated = true;
+      setReviewDocumentId(null);
       uploadedDocumentId = created.documentId;
       await uploadCompanyDocumentObject(created.upload, file);
       await completeCompanyDocumentUpload(accessToken, created.documentId, created.versionId);
       setUploadInterrupted(false);
     } catch (caught) {
       const storedState = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
+      // 판본 충돌은 서버가 교체 요청을 거절한 경우다. 응답 유실만 같은 요청으로 복구한다.
+      if (!uploadSessionCreated && caught instanceof CompanyOnboardingApiError &&
+        caught.status === 409 && caught.code === "COMPANY_DOCUMENT_VERSION_CONFLICT" &&
+        storedState?.state === "PENDING" && storedState.kind === "REPLACEMENT" && storedState.idempotencyKey === uploadKey) {
+        rememberCompanyDocumentForReview(window.sessionStorage, accountId, storedState.documentId);
+        await reviewReplacement(storedState.documentId);
+        return;
+      }
       const recoverable = uploadSessionCreated || uploadInterrupted || storedState?.state === "PENDING";
       setError(caught instanceof CompanyDocumentMetadataMismatchError
         ? "이전 요청을 복구하려면 그때 선택한 것과 같은 파일을 올려 주세요."
@@ -413,7 +461,9 @@ export function CompanyDocumentRegistrationClient({
         caught instanceof CompanyOnboardingApiError &&
         caught.code === "COMPANY_ALREADY_VERIFIED"
       ) {
-        clearCompanyDocumentBrowserState(window.sessionStorage);
+        if (browserState?.state === "RESOLVED") {
+          rememberCompanyDocumentForReview(window.sessionStorage, accountId, browserState.documentId);
+        }
         setPhase("already-verified");
         return;
       }
@@ -455,6 +505,23 @@ export function CompanyDocumentRegistrationClient({
     }
   }
 
+  if (phase === "review-replacement" && reviewDocumentId) {
+    const fields = processing?.extractedFields;
+    return (
+      <StatePanel
+        title="현재 서류를 확인해 주세요"
+        description={fields
+          ? `${fields.companyName} · 사업자번호 ${fields.businessNumber} · ${processing.versionNumber}번째 서류입니다. 이 서류를 새 파일로 교체할까요?`
+          : "현재 서류를 확인할 수 없어요. 잠시 후 다시 확인해 주세요."}
+      >
+        {fields
+          ? <Button onClick={prepareReupload} size="lg">이 서류 교체하기</Button>
+          : <Button onClick={() => void reviewReplacement(reviewDocumentId)} size="lg">상태 다시 확인</Button>}
+        <ButtonLink href="/auth/company/find" size="lg" variant="secondary">회사 찾기</ButtonLink>
+      </StatePanel>
+    );
+  }
+
   if (phase === "already-verified") {
     const document = processing?.extractedFields;
     if (processing?.current && document?.businessNumber && browserState?.state === "RESOLVED" &&
@@ -469,7 +536,9 @@ export function CompanyDocumentRegistrationClient({
         onBack={prepareReupload}
       />;
     }
-    return <VerifiedCompanyFallback onBack={prepareReupload} />;
+    return <VerifiedCompanyFallback onBack={() => {
+      if (browserState?.state === "RESOLVED") void reviewReplacement(browserState.documentId);
+    }} />;
   }
 
   if (phase === "confirmation" && proposal) {
