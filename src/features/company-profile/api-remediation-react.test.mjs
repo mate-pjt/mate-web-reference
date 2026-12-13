@@ -136,6 +136,68 @@ test("실적 목록 재조회로 생긴 항목은 서버 금액으로 표시하�
   assert.equal(saved.assessments.b.amountKrw, "300");
 });
 
+async function editorWithRefreshedAssessment(t) {
+  const initialSession = globalThis.__companySession;
+  t.after(() => { globalThis.__companySession = initialSession; });
+  const phones = [], changes = [];
+  profileServer(t, { contact: body => { phones.push(body.telephoneNumber); return ok(body); } });
+  const read = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/construction-capability-assessments/a")) {
+      const body = JSON.parse(init.body);
+      changes.push(body);
+      if (body.expectedVersion !== 2) return Response.json({ isSuccess: false }, { status: 409 });
+      return ok({ ...capabilities().industries[0].assessments[0], ...body, version: 3 });
+    }
+    if (path.endsWith("/construction-capability-assessments")) {
+      const latest = capabilities();
+      if (globalThis.__companySession !== initialSession) {
+        Object.assign(latest.industries[0].assessments[0], { amountKrw: "200", version: 2 });
+      }
+      return ok(latest);
+    }
+    if (path.endsWith("/companies/77")) return ok(basic());
+    return read(url, init);
+  });
+  const editor = () => React.createElement(Controller, { view: "edit" });
+  const root = await mounted(t, editor());
+  const refresh = async () => {
+    globalThis.__companySession = { ...initialSession, accessToken: "renewed-test-session" };
+    await act(async () => root.render(editor()));
+    await settle();
+  };
+  return { phones, changes, refresh, amount: () => document.querySelector('input[aria-label="시공능력평가액"]') };
+}
+
+for (const revert of [false, true]) {
+  test(`세션 갱신 후 연락처만 저장할 때 ${revert ? "되돌린" : "건드리지 않은"} 평가액은 다른 관리자의 최신 값을 유지한다`, async t => {
+    const { refresh, phones, changes, amount } = await editorWithRefreshedAssessment(t);
+    if (revert) {
+      await inputValue(amount(), "123");
+      await inputValue(amount(), "100");
+    }
+    await inputValue(document.querySelector('input[type="tel"]'), "042-000-0101");
+    await refresh();
+    await click(button("저장하기"));
+    assert.deepEqual(phones, ["042-000-0101"]);
+    assert.deepEqual(changes, []);
+    assert.equal(amount().value, "200");
+  });
+}
+
+test("평가액 편집 중 세션 갱신으로 다른 관리자의 변경이 확인돼도 기존 버전으로 저장을 요청한다", async t => {
+  const { refresh, changes, amount } = await editorWithRefreshedAssessment(t);
+  await inputValue(amount(), "125");
+  await refresh();
+  assert.equal(amount().value, "125");
+  await inputValue(amount(), "130");
+  await click(button("저장하기"));
+  assert.deepEqual(changes.map(c => [c.amountKrw, c.expectedVersion]), [["130", 1]]);
+  assert.match(document.body.textContent, /다른 사용자가 변경/);
+  assert.equal(amount().value, "130");
+});
+
 test("직접 편집은 대표 면허와 기업 유형을 개별 저장하고 모름을 골라도 기존 평가액을 덮어쓰지 않는다", async t => {
   const profile = data();
   profile.certifications = { items: ["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"].map(type => ({ type, version: 1, status: "NO" })) };

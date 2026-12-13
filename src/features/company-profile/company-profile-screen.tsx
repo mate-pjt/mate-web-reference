@@ -40,6 +40,9 @@ export type ProfileDraft = {
   certifications: Record<string, boolean | null>;
   preference: PreferredBidNoticeAmountRange | null;
 };
+type AssessmentEdit = { original: CapabilityWrite; value: CapabilityWrite; version: number };
+export type ProfileSubmission = ProfileDraft & { assessmentVersions: Record<string, number> };
+
 export const amountRanges: Record<PreferredBidNoticeAmountRange, string> = {
   BELOW_100_MILLION: "1억 원 미만", FROM_100_MILLION_TO_500_MILLION: "1억 원 ~ 5억 원",
   FROM_500_MILLION_TO_1_BILLION: "5억 원 ~ 10억 원", FROM_1_BILLION_TO_5_BILLION: "10억 원 ~ 50억 원",
@@ -63,7 +66,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   banner?: "refresh" | "verify"; onEditRequest?: () => void; onPhoto?: (photo: string) => void;
   /** 편집 화면에서 고른 프로필 사진을 서버에 올리고, 사진 옆에 보여 줄 결과 문장을 돌려준다. */
   onUploadPhoto?: (file: File) => Promise<string>;
-  onSave?: (draft: ProfileDraft) => Promise<void>; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
+  onSave?: (draft: ProfileSubmission) => Promise<void>; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
   onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
   updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
   onDecisionsComplete?: (decision: "ACCEPT" | "REJECT") => void;
@@ -144,22 +147,22 @@ function Metric({ icon, title, value, tall = false, amount = false, status }: { 
 
 function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto, onAssessmentsChanged }: {
   data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onAssessmentsChanged?: () => Promise<boolean>;
-  onSave?: (draft: ProfileDraft) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
+  onSave?: (draft: ProfileSubmission) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
 }) {
   const [basic, setBasic] = useState(() => {
     const form = basicInformationDraft(data.basic);
     return preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form;
   });
-  const [edits, setDraft] = useState(() => profileDraft(data));
+  const [edits, setEdits] = useState(() => ({ ...profileDraft(data), assessments: {} as Record<string, AssessmentEdit> }));
   const [photo, setPhoto] = useState(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [dialog, setDialog] = useState<"cancel" | "manage" | null>(null);
   const verified = data.basic.verificationStatus === "VERIFIED";
   const original = profileDraft(data);
-  // 재조회된 항목은 서버 값으로 시작하고 기존 항목에 입력한 내용은 유지한다.
+  // 직접 바꾼 실적만 편집을 시작한 버전에 묶고 나머지는 재조회된 값을 그대로 사용한다.
   const draft: ProfileDraft = {
     ...edits,
-    assessments: Object.fromEntries(Object.entries(original.assessments).map(([id, value]) => [id, edits.assessments[id] ?? value])),
+    assessments: Object.fromEntries(Object.entries(original.assessments).map(([id, value]) => [id, edits.assessments[id]?.value ?? value])),
     firstAssessment: Object.keys(original.assessments).length ? undefined : edits.firstAssessment,
   };
   const basicChanged = preview && data.presentation
@@ -172,6 +175,16 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const primary = basic.industries.find(i => i.code === basic.primaryIndustryCode);
   const certifications = Object.keys(draft.certifications);
   const none = certifications.every(type => draft.certifications[type] === false);
+  function changeAssessment(id: string, version: number, value: CapabilityWrite) {
+    const changes = { ...edits.assessments };
+    const before = changes[id]?.original ?? original.assessments[id];
+    if (value.amountKrw === before.amountKrw && value.assessmentYear === before.assessmentYear && value.representativeLicense === before.representativeLicense) {
+      delete changes[id];
+    } else {
+      changes[id] = { original: before, value, version: changes[id]?.version ?? version };
+    }
+    setEdits({ ...edits, assessments: changes });
+  }
   async function upload(file: File) {
     setPhotoBusy(true); setPhotoMessage("");
     try {
@@ -194,7 +207,8 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
       photo, industries: [primary, ...basic.industries.filter(i => i !== primary)].flatMap(i => i ? [i.name] : []),
       address: [basic.baseAddress, basic.detailAddress].filter(Boolean).join(" "), year: basic.openingYear, month: basic.openingMonth,
     } : undefined;
-    await onSave?.({ ...draft, presentation, basicInformation: basic });
+    const assessmentVersions = Object.fromEntries(Object.entries(edits.assessments).map(([id, edit]) => [id, edit.version]));
+    await onSave?.({ ...draft, assessmentVersions, presentation, basicInformation: basic });
   }
   return <>
     <form className="text-grayscale-700" onSubmit={save}>
@@ -228,30 +242,30 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
         </EditorCard>
         <CompanyBasicInformationEditor draft={basic} onChange={setBasic} onSearchIndustries={onSearchIndustries} preview={preview}
           telephone={<EditorField label="전화번호"><input aria-label="전화번호" type="tel" maxLength={30} className={editorFieldClass} value={draft.telephoneNumber}
-            onChange={e => setDraft({ ...draft, telephoneNumber: e.target.value })} /></EditorField>} />
+            onChange={e => setEdits({ ...edits, telephoneNumber: e.target.value })} /></EditorField>} />
         {assessments.map((item, index) => <AssessmentEditor key={item.assessmentId}
           label={assessments.length > 1 ? `${item.industryName} · ${item.assessmentSubjectName}` : undefined}
           value={draft.assessments[item.assessmentId]} originalAmount={String(item.amountKrw)}
-          onChange={value => setDraft({ ...draft, assessments: { ...draft.assessments, [item.assessmentId]: value } })}
+          onChange={value => changeAssessment(item.assessmentId, item.version, value)}
           action={onAssessmentsChanged && index === 0 && <button type="button" className="shrink-0 text-sm underline opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:text-grayscale-500 [@media(hover:none)]:opacity-100"
             disabled={locked || changed} title={changed ? "변경 내용을 먼저 저장해 주세요." : undefined} onClick={() => setDialog("manage")}>실적 항목 추가·삭제</button>} />)}
         {data.capabilities && !assessments.length && <AssessmentEditor
           value={draft.firstAssessment ?? { amountKrw: "", assessmentYear: null, representativeLicense: null }}
           action={<span className="text-sm text-grayscale-600">{primary ? `${primary.name}에 등록` : "주력업종을 골라 주세요."}</span>}
-          onChange={value => setDraft({ ...draft, firstAssessment: value.amountKrw ? value : undefined })} />}
+          onChange={value => setEdits({ ...edits, firstAssessment: value.amountKrw ? value : undefined })} />}
         {certifications.length > 0 && <EditorCard title="우리 회사에 해당하는 기업 유형이 있나요?">
           <div className="grid grid-cols-2 gap-2">
             {Object.entries(certificationLabels).filter(([type]) => type in draft.certifications).map(([type, label]) =>
               <EditorChoice key={type} selected={draft.certifications[type] === true}
-                onSelect={() => setDraft({ ...draft, certifications: { ...draft.certifications, [type]: !draft.certifications[type] } })}>{label}</EditorChoice>)}
-            <EditorChoice selected={none} onSelect={() => setDraft({ ...draft, certifications: Object.fromEntries(certifications.map(type => [type, false])) })}>해당 없어요</EditorChoice>
+                onSelect={() => setEdits({ ...edits, certifications: { ...draft.certifications, [type]: !draft.certifications[type] } })}>{label}</EditorChoice>)}
+            <EditorChoice selected={none} onSelect={() => setEdits({ ...edits, certifications: Object.fromEntries(certifications.map(type => [type, false])) })}>해당 없어요</EditorChoice>
           </div>
           <EditorHint>해당하는 걸 모두 골라 주세요. 없으면 &apos;해당없음&apos;을 눌러주세요.</EditorHint>
         </EditorCard>}
         <EditorCard title="희망하시는 입찰공고 금액대가 있나요?">
           <div className="grid grid-cols-2 gap-2">
             {Object.entries(editorAmountRanges).map(([value, label]) => <EditorChoice key={value} small={!verified} selected={draft.preference === value}
-              onSelect={() => setDraft({ ...draft, preference: value as PreferredBidNoticeAmountRange })}>{label}</EditorChoice>)}
+              onSelect={() => setEdits({ ...edits, preference: value as PreferredBidNoticeAmountRange })}>{label}</EditorChoice>)}
           </div>
         </EditorCard>
       </fieldset>

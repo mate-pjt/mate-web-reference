@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { FigmaToast } from "@/components/ui/figma-page";
-import { CompanyProfileScreen, type ProfileDraft, type ProfileScreenData } from "./company-profile-screen";
+import { CompanyProfileScreen, type ProfileSubmission, type ProfileScreenData } from "./company-profile-screen";
 import { CompanyProfileRefreshLoading } from "./company-profile-dialogs";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 import * as api from "@/data/company-profile/client";
@@ -97,7 +97,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     setFormRevision(v => v + 1);
     return false;
   }
-  async function save(draft: ProfileDraft) {
+  async function save(draft: ProfileSubmission) {
     if (!data || !canEdit || mutationLock.current || firstAssessmentLocked) return;
     mutationLock.current = true;
     setBusy(true); setMessage("");
@@ -132,9 +132,11 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       }
       for (const industry of current.capabilities?.industries ?? []) {
         for (const item of industry.assessments) {
+          const version = draft.assessmentVersions[item.assessmentId];
+          if (version === undefined) continue;
           const value = draft.assessments[item.assessmentId];
           if (!value || value.amountKrw === String(item.amountKrw) && value.assessmentYear === item.assessmentYear && value.representativeLicense === item.representativeLicense) continue;
-          const updated = await api.updateCompanyCapability(accessToken, companyId, item.assessmentId, value, item.version);
+          const updated = await api.updateCompanyCapability(accessToken, companyId, item.assessmentId, value, version);
           current = { ...current, capabilities: { ...current.capabilities!, industries: current.capabilities!.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === item.assessmentId ? updated : a) })) } }; setData(current); savedCount++;
         }
       }
