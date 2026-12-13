@@ -617,6 +617,33 @@ test("네 명을 승인한 미리보기에서 개인별 직급과 역할을 보�
   });
 });
 
+test("미리보기에서 거절 뒤 다시 검토하면 기존 사원의 직급과 뷰어 기본값으로 돌아간다", async () => {
+  await preview("3068:61189", async () => {
+    const edit = () => click(document.querySelectorAll("tbody tr")[1].querySelector("button"));
+    const position = () => document.querySelector('select[aria-label="통합 팀원 직급"]');
+    await edit();
+    await act(async () => {
+      position().value = "부장";
+      position().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("대리인"));
+    await click(button("승인하기"));
+    await edit();
+    await click(button("대표자"));
+    await click(button("거절하기"));
+    assert.equal(document.querySelectorAll("tbody tr")[1].cells[4].textContent, "권한 미부여");
+    await edit();
+    assert.equal(position()?.value, "사원");
+    assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+    await click(button("승인하기"));
+    await click(button("다음으로 이동하기"));
+    await click(button("인증 회사로 가져오기"));
+    await click(button("마지막 단계로 이동하기"));
+    assert.equal(document.querySelectorAll("dl dd")[1].textContent,
+      "김용찬(대표), 김인중(사원), 이혜원(사원), 홍지훈(사원)");
+  });
+});
+
 test("공개 거절 완료 시안은 빈 목록과 완료 안내를 한 번만 보여 준다", async () => {
   const { findFigmaFrame, implementedFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
   const frameId = "4085:68709";

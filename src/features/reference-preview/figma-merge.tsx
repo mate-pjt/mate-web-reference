@@ -28,6 +28,12 @@ const previewMembers = [
   { name: "이혜원", email: "staff@example.invalid", sourcePosition: "사원" },
   { name: "홍지훈", email: "worker@example.invalid", sourcePosition: "사원" },
 ];
+function defaultAssignment(sourcePosition: string): Pick<MergeMember, "representative" | "position" | "role"> {
+  return sourcePosition === "대표"
+    ? { representative: true, position: "", role: "ADMIN" }
+    : { representative: false, position: sourcePosition, role: "VIEWER" };
+}
+
 const outgoing = ["3042:58164", "3043:58792", "3043:58978", "3046:53262", "3298:52565", "3043:58602"];
 const companyFrames = ["3070:62541", "3075:59221", "3075:66454"];
 const finalFrames = ["3076:66722", "3077:127263", "3077:127492", "3077:127721", "3077:127950", "3137:60152"];
@@ -39,16 +45,11 @@ export function FigmaMerge({ frameId = "3042:58164" }: { frameId?: string }) {
     const rejected = ["3068:61910", "3077:127721", "3077:127950", "3137:60152"].includes(frameId);
     const partial = ["3068:62211", "3077:127263", "3077:127492"].includes(frameId);
     const approved = ["3068:61189", ...companyFrames, ...finalFrames].includes(frameId);
-    return previewMembers.slice(0, frameId === "3068:61189" ? 4 : 2).map((member, i) => {
-      const representative = member.sourcePosition === "대표";
-      return {
-        ...member,
-        decision: rejected || (partial && i === 1) ? "rejected" : approved || partial ? "approved" : "pending",
-        representative,
-        position: representative ? "" : member.sourcePosition,
-        role: representative ? "ADMIN" : "VIEWER",
-      };
-    });
+    return previewMembers.slice(0, frameId === "3068:61189" ? 4 : 2).map((member, i) => ({
+      ...member,
+      ...defaultAssignment(member.sourcePosition),
+      decision: rejected || (partial && i === 1) ? "rejected" : approved || partial ? "approved" : "pending",
+    }));
   });
   const [companyDecision, setCompanyDecision] = useState<Decision>(["3075:66454", "3077:127263"].includes(frameId) ? "rejected" : frameId === "3075:59221" || finalFrames.includes(frameId) ? "approved" : "pending");
   const [memberDialog, setMemberDialog] = useState<number | null>(["3066:56069", "3072:57004"].includes(frameId) ? 0 : null);
@@ -88,9 +89,11 @@ export function FigmaMerge({ frameId = "3042:58164" }: { frameId?: string }) {
   }
 
   function decide(decision: "approved" | "rejected") {
-    setMembers(current => current.map((member, index) => index === memberDialog
-      ? { ...member, decision, representative, position, role: representative ? "ADMIN" : role }
-      : member));
+    setMembers(current => current.map((member, index) => {
+      if (index !== memberDialog) return member;
+      if (decision === "rejected") return { ...member, ...defaultAssignment(member.sourcePosition), decision };
+      return { ...member, decision, representative, position, role: representative ? "ADMIN" : role };
+    }));
     setMemberDialog(null);
   }
   return <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] [&_header_h1]:text-[#212529]"><MyPageShell current="merge" preview>
