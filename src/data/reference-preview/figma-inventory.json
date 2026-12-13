@@ -1914,6 +1914,37 @@
           "height": 1080
         }
       ]
+    },
+    {
+      "id": "2668:39672",
+      "name": "000_templete",
+      "category": "15",
+      "screens": [
+        {
+          "id": "2673:97736",
+          "name": "templete_00",
+          "width": 1920,
+          "height": 1628
+        },
+        {
+          "id": "2673:97832",
+          "name": "templete_01",
+          "width": 1920,
+          "height": 1628
+        },
+        {
+          "id": "2672:97007",
+          "name": "banner_00",
+          "width": 704,
+          "height": 90
+        },
+        {
+          "id": "2675:97912",
+          "name": "banner_01",
+          "width": 652,
+          "height": 133
+        }
+      ]
     }
   ]
 }
