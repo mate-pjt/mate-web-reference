@@ -337,8 +337,12 @@ async function enterNumber(value) {
   });
 }
 
-async function renderBusiness(t, ...responses) {
+function renderBusiness(t, ...responses) {
   resetBrowser();
+  return renderOnboarding(t, BusinessAccess, ...responses);
+}
+
+async function renderOnboarding(t, initialAccess, ...responses) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push({ path: new URL(url).pathname, query: new URL(url).searchParams, method: init.method ?? "GET", headers: new Headers(init.headers), body: init.body });
@@ -350,7 +354,7 @@ async function renderBusiness(t, ...responses) {
   });
   const root = createRoot(document.getElementById("root"));
   t.after(async () => { await act(async () => root.unmount()); });
-  const render = (access = BusinessAccess, key) => act(async () => root.render(React.createElement(access, { key })));
+  const render = (access = initialAccess, key) => act(async () => root.render(React.createElement(access, { key })));
   await render();
   return { calls, render };
 }
@@ -622,6 +626,46 @@ const available = {
   company: { ...existingCompany, primaryIndustryName: "지붕판금·건축물조립" },
   availability: "AVAILABLE", positions: [], accountName: "신청자", googleVerifiedEmail: "applicant@example.invalid",
 };
+
+for (const [entry, message] of [
+  ["마이페이지", "서류 검증이 완료된 회사로 소속 신청이 필요해요."],
+  ["가입", "서류 검증이 끝난 회사예요. 소속을 신청해 주세요."],
+]) {
+  test(entry + " 서류에서 이미 인증한 회사를 확인하면 번호 재입력 없이 소속 신청을 연다", async (t) => {
+    resetBrowser();
+    const previous = window.location.href;
+    window.history.replaceState(null, "", DOCUMENT_PATH + (entry === "마이페이지" ? "?entry=my" : ""));
+    t.after(() => window.history.replaceState(null, "", previous));
+    globalThis.__MATE_TEST_PATHNAME__ = DOCUMENT_PATH;
+    documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, resolved(ACCOUNT_ID));
+    const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule(
+      "/src/features/company-onboarding/company-document-registration-client.tsx",
+    );
+    const { calls } = await renderOnboarding(t, CompanyDocumentRegistrationAccess, {
+      documentId: "document-1", versionId: "version-1", versionNumber: 1, current: true,
+      documentType: "BUSINESS_REGISTRATION_CERTIFICATE", status: "COMPANY_CONFIRMATION_REQUIRED",
+      proposalId: "proposal-1", updatedAt: "2026-10-01T00:00:00Z", failureCode: null, canRetry: false, retryExpiresAt: null,
+      extractedFields: {
+        businessNumber: "3058178663", companyName: "인증 회사", representativeName: "김용찬",
+        openingDate: "2009-02-01", businessAddress: "대전광역시 대덕구",
+      },
+    }, "COMPANY_ALREADY_VERIFIED", {
+      content: [{ ...existingCompany, companyId: 6, businessNumber: "1234567891" }, existingCompany],
+    }, available);
+    assert.match(document.body.textContent, /이미 등록된 회사예요!소속 신청을 해볼까요\?/);
+    assert.equal(document.querySelector('[role="status"]').textContent, message);
+    assert.match(document.body.textContent, /김\*찬/);
+    assert.doesNotMatch(document.body.textContent, /김용찬/);
+    assert.match(document.body.textContent, /305-81-78663/);
+    assert.match(document.body.textContent, /개업일2009\.02/);
+    assert.equal(document.querySelector('a[href="/qna"]').textContent, "메이트 문의하기");
+    assert.equal(calls.find(call => call.path === "/api/v1/companies/search")?.query.get("query"), "3058178663");
+    assert.ok(calls.some(call => call.path === "/api/v1/companies/77/membership-application-context"));
+    await click("소속 신청하기");
+    assert.match(document.body.textContent, /이 회사에 소속을/);
+    assert.ok(calls.every(call => call.method === "GET"));
+  });
+}
 
 test("번호가 일치하는 인증 회사만 마스킹한 정보로 확인하고 기존 소속 신청 절차를 진행한다", async (t) => {
   const request = {
