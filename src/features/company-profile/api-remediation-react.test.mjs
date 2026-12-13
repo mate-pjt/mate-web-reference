@@ -342,8 +342,10 @@ test("acknowledged decision survives failed profile reads and recovery never res
 const industryInput = () => document.querySelector('input[aria-label="주력업종 검색"]');
 const industryOptions = () => [...document.querySelectorAll('[aria-label="업종 대분류"] [role="option"]')];
 const industryResults = () => document.querySelector('[aria-label="업종 검색 결과"]');
-async function industryKey(key, isComposing = false) {
-  await act(async () => industryInput().dispatchEvent(new window.KeyboardEvent("keydown", { key, isComposing, bubbles: true })));
+async function industryKey(key, options = {}) {
+  const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+  await act(async () => industryInput().dispatchEvent(event));
+  return event;
 }
 
 test("주력업종의 여덟 분류는 실제 검색 결과 안에서만 고르고 나머지는 기타에서 찾는다", async t => {
@@ -404,15 +406,39 @@ test("주력업종 메뉴는 키보드로 선택하고 한글 조합 중에는 �
   await industryKey("ArrowDown");
   assert.equal(document.getElementById(input.getAttribute("aria-activedescendant")).textContent, "종합");
   await industryKey("Enter");
+  await industryKey("Enter", { repeat: true });
+  assert.equal(industryOptions().length, 0);
   assert.match(document.body.textContent, /검색 중/);
   await inputValue(input, " 통신 ");
-  await industryKey("Enter", true);
+  await industryKey("Enter", { isComposing: true });
   assert.deepEqual(queries, [""]);
   await industryKey("Enter");
   assert.deepEqual(queries, ["", "통신"]);
   await act(async () => finish([{ name: "토목공사업", code: "1001", categoryCodes: ["GENERAL_CONSTRUCTION"] }]));
   assert.match(industryResults().textContent, /정보통신공사업/);
   assert.doesNotMatch(industryResults().textContent, /토목공사업/);
+});
+
+test("주력업종 검색 중에는 Enter 중복 입력을 무시하고 완료 후 새로 누르면 다시 검색한다", async t => {
+  const queries = [];
+  let finish;
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => {
+      queries.push(keyword);
+      if (queries.length === 1) await new Promise(resolve => { finish = resolve; });
+      return [{ name: "건축공사업", code: "1001", categoryCodes: ["GENERAL_CONSTRUCTION"] }];
+    },
+  }));
+  await inputValue(industryInput(), "건축");
+  await industryKey("Enter");
+  assert.ok((await industryKey("Enter")).defaultPrevented);
+  assert.deepEqual(queries, ["건축"]);
+  await act(async () => finish());
+  assert.match(industryResults().textContent, /건축공사업/);
+  assert.ok((await industryKey("Enter", { repeat: true })).defaultPrevented);
+  assert.deepEqual(queries, ["건축"]);
+  await industryKey("Enter");
+  assert.deepEqual(queries, ["건축", "건축"]);
 });
 
 test("주력업종 검색 실패 뒤 재시도하고 비어 있는 분류에서 다른 분류를 고를 수 있다", async t => {
