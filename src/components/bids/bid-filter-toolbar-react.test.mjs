@@ -361,6 +361,33 @@ test("기간 달력의 방향키로 날짜를 옮기고 Escape를 누르면 달�
   } finally { await act(async () => root.unmount()); }
 });
 
+test("달력 제목을 눌러 초점이 빠진 뒤 Escape로 달력만 닫고 입력 중인 기간을 저장한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  let saved;
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), onSave: async filter => { saved = filter; return true; },
+    })));
+    await click(button("기간"));
+    await typeDate("기간 시작일", "2026-01-01");
+    await typeDate("기간 종료일", "2026-01-31");
+    const end = dateControl("기간 종료일");
+    await click(end);
+    const title = document.querySelector('[role="dialog"] [aria-live]');
+    assert.equal(title.textContent, "2026년 1월");
+    // JSDOM에서는 제목처럼 초점을 받지 않는 곳을 눌러도 blur가 자동 발생하지 않는다.
+    await act(async () => document.activeElement.blur());
+    await click(title);
+    await dateKey(document.activeElement, "Escape");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(document.activeElement, end);
+    await click(button("저장"));
+    assert.equal(saved.dateFrom, "2026-01-01");
+    assert.equal(saved.dateTo, "2026-01-31");
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("date and amount presets save the displayed default or explicitly selected basis", async () => {
   resetDom();
   const saved = [];
