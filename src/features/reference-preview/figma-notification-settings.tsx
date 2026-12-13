@@ -93,6 +93,7 @@ export function FigmaNotificationSettings({ frameId = "3139:52591" }: { frameId?
       </div>
       {modal && (
         <EmailVerificationPopup
+          key={modal}
           step={modal}
           code={code}
           email={email}

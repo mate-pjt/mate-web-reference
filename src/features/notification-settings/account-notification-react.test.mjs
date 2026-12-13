@@ -188,6 +188,26 @@ test("수신 이메일 미리보기에서 주소를 입력한 후 잘못된 번�
   } finally { await act(async () => root.unmount()); }
 });
 
+test("미리보기에서 인증번호를 보내면 새 창 안에서 탭으로 이동하고 Esc로 닫을 수 있다", async () => {
+  setup();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, FigmaNotificationSettings, { frameId: "3139:56482" });
+    const send = button("인증번호 보내기");
+    send.focus();
+    await click(send);
+    assert.ok(document.querySelector(codeInput));
+    assert.ok(document.activeElement === document.querySelector('[role="dialog"]'), "단계 전환 시 인증 창에 초점을 옮긴다");
+    // 화면 배치가 없는 JSDOM에서 첫 버튼을 탭으로 이동할 수 있게 한다.
+    const close = button("닫기");
+    close.getClientRects = () => [close.getBoundingClientRect()];
+    await act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", bubbles: true })));
+    assert.ok(document.activeElement === close);
+    await act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("수신 이메일 시안별 입력값과 인증 버튼 상태를 표시한다", async () => {
   setup();
   const root = createRoot(document.getElementById("root"));
@@ -251,6 +271,44 @@ test("수신 이메일 인증 실패 후 재전송은 서버가 준 번호와 �
     assert.deepEqual(requests, [["A", "new@example.com"], ["A", "first", "0000"], ["A", "first"], ["A", "next", "0000"]]);
     await click(button("닫기"));
     assert.equal(button("가입한 이메일로 받기").getAttribute("aria-checked"), "true");
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("재전송 응답 유실 후 이전 요청이 거절되면 주소를 유지한 채 새 인증을 시작한다", async () => {
+  const state = setup(), requests = [];
+  let starts = 0, resends = 0;
+  state.startVerification = async (_token, email) => {
+    requests.push(email);
+    return { verificationId: ++starts === 1 ? "first" : "new", expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAvailableAt: new Date().toISOString() };
+  };
+  state.resendVerification = async (_token, id) => {
+    requests.push(id);
+    if (++resends === 1) throw new Error("응답 유실");
+    throw Object.assign(new NotificationEmailApiError(), { code: "NE004" });
+  };
+  state.confirmVerification = async (_token, id) => {
+    requests.push(id);
+    return { ...settings(), alternateEmail: "new@example.com", recipientType: "ALTERNATE_EMAIL", recipientEmail: "new@example.com" };
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    await click(button("변경"));
+    await fill('input[type="email"]', "new@example.com");
+    await click(button("인증번호 보내기"));
+    await fill(codeInput, "1111");
+    await click(button("재전송"));
+    assert.match(document.body.textContent, /요청을 처리하지 못했어요/);
+    await click(button("재전송"));
+    assert.equal(document.querySelector('input[type="email"]')?.value, "new@example.com");
+    assert.match(document.body.textContent, /인증 요청이 유효하지 않아요/);
+    assert.doesNotMatch(document.body.textContent, /인증번호를 다시 확인해 주세요/);
+    await click(button("인증번호 보내기"));
+    assert.equal(document.querySelector(codeInput).value, "");
+    await fill(codeInput, "1234");
+    await click(button("인증하기"));
+    assert.match(document.body.textContent, /인증이 완료되었어요!/);
+    assert.deepEqual(requests, ["new@example.com", "first", "first", "new@example.com", "new"]);
   } finally { await act(async () => root.unmount()); }
 });
 

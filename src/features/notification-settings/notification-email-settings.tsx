@@ -144,17 +144,21 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
     }
   }
 
-  function handleVerificationError(cause: unknown) {
+  function handleVerificationError(cause: unknown, action: "resend" | "confirm") {
     if (!active.current) return;
     const errorCode = cause instanceof NotificationEmailApiError ? cause.code : undefined;
-    if (errorCode === "NE005" || errorCode === "NE006") {
+    const invalidResend = action === "resend" && errorCode === "NE004";
+    if (invalidResend || errorCode === "NE005" || errorCode === "NE006") {
       // 폐기된 요청은 재전송할 수 없어 입력한 주소를 유지한 채 새 인증을 시작한다.
       setVerification(null);
       setCode("");
       setFeedbackToast("");
       setModalStep("email");
     }
-    setModalError({ message: notificationEmailErrorMessage(cause), code: errorCode });
+    setModalError({
+      message: invalidResend ? "인증 요청이 유효하지 않아요. 인증번호를 다시 받아 주세요." : notificationEmailErrorMessage(cause),
+      code: errorCode,
+    });
   }
 
   async function resendVerification() {
@@ -172,7 +176,7 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
       setCode("");
       setFeedbackToast(resendComplete);
     } catch (cause) {
-      handleVerificationError(cause);
+      handleVerificationError(cause, "resend");
     } finally {
       if (active.current) setModalBusy(false);
     }
@@ -196,7 +200,7 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
       setModalStep(null);
       setFeedbackToast(verificationComplete);
     } catch (cause) {
-      handleVerificationError(cause);
+      handleVerificationError(cause, "confirm");
     } finally {
       if (active.current) setModalBusy(false);
     }
