@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 let dom;
+let createRoot;
 let vite;
 let BidFilterToolbar;
 
@@ -20,15 +20,18 @@ const virtualModules = {
     import React from "react";
     export function DownArrowIcon() { return React.createElement("span", null, "⌄"); }
     export function CheckIcon() { return null; }
+    export function CloseIcon() { return null; }
     export function InfoIcon() { return null; }
     export function ResetIcon() { return null; }
+    export function SearchIcon() { return null; }
   `,
   "@/components/ui/input": `
     import React from "react";
-    export function SearchInput({ onValueChange, placeholder, value }) {
+    export function SearchInput({ onValueChange, placeholder, value, onFocus, onClick, onKeyDown, "aria-label": label }) {
       return React.createElement("input", {
         onInput: (event) => onValueChange?.(event.currentTarget.value),
         placeholder,
+        onFocus, onClick, onKeyDown, "aria-label": label,
         value,
       });
     }
@@ -63,6 +66,8 @@ before(async () => {
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true, writable: true },
   });
 
+  // 금액 입력의 변경 이벤트를 감지하려면 DOM을 설정한 뒤 React를 연결한다.
+  ({ createRoot } = await import("react-dom/client"));
   vite = await createServer({
     root: PROJECT_ROOT,
     appType: "custom",
@@ -341,20 +346,131 @@ async function click(target) {
   });
 }
 
-test("industry category selection fetches actual category options even without a keyword", async () => {
+const industryInput = () => document.querySelector('input[placeholder^="업종 검색"]');
+const industryOption = name => [...document.querySelectorAll('[role="option"]')].find(item => item.textContent === name);
+const waitForSearch = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+
+async function enterIndustry(value) {
+  await act(async () => {
+    const input = industryInput();
+    input.value = value;
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
+async function industryPopup(t, industrySearch, onSave = async () => true) {
   resetDom();
-  const calls = [];
   const root = createRoot(document.getElementById("root"));
-  try {
-    await act(async () => root.render(React.createElement(BidFilterToolbar, { ...props(), industrySearch: async (...args) => { calls.push(args); return [{ code: "001", name: "실제 업종" }]; } })));
-    await click(button("업종"));
-    const select = document.querySelector('[aria-label="업종 대분류"]');
-    assert.match(select.textContent, /건설/);
-    await act(async () => { select.value = "BUILD"; select.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-    assert.equal(calls.at(-1)[0], ""); assert.equal(calls.at(-1)[2], "BUILD");
-    assert.match(document.body.textContent, /실제 업종/);
-  } finally { await act(async () => root.unmount()); }
+  t.after(async () => { await act(async () => root.unmount()); });
+  await act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...props(), industrySearch, onSave,
+  })));
+  await click(button("업종"));
+  assert.ok(industryInput());
+}
+
+test("대분류만 골라도 해당 업종을 조회하고 창을 다시 열면 분류 선택이 초기화된다", async t => {
+  const calls = [];
+  await industryPopup(t, async (query, _signal, category) => {
+    calls.push([query, category]);
+    return [{ code: "001", name: "실제 업종" }];
+  });
+  await act(async () => industryInput().focus());
+  assert.ok(industryOption("건설"));
+  await click(industryOption("건설"));
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["", "BUILD"]);
+  assert.ok(industryOption("실제 업종"));
+  assert.equal(button("저장").disabled, true);
+  await click(button("업종"));
+  await click(button("업종"));
+  await enterIndustry("실제");
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["실제", undefined]);
+});
+
+test("검색어를 다 지워도 선택한 대분류의 업종을 조회하고 직접 분류를 다시 고를 수 있다", async t => {
+  const calls = [];
+  await industryPopup(t, async (query, _signal, category) => {
+    calls.push([query, category]);
+    return [{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }].filter(item => item.name.includes(query));
+  });
+  await act(async () => industryInput().focus());
+  await click(industryOption("건설"));
+  await enterIndustry("금");
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["금", "BUILD"]);
+  assert.equal(industryOption("조경"), undefined);
+  await enterIndustry("");
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["", "BUILD"]);
+  assert.ok(industryOption("조경"));
+  await click(button("건설 · 대분류 다시 선택"));
+  assert.equal(industryOption("조경"), undefined);
+  await click(industryOption("건설"));
+  await waitForSearch();
+  await click(industryOption("조경"));
+  await act(async () => industryInput().focus());
+  assert.ok(industryOption("건설"));
+});
+
+test("업종 선택은 검색어와 목록만 닫고 중복 없이 남은 업종의 코드만 저장한다", async t => {
+  const saved = [];
+  const options = [{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }];
+  await industryPopup(t, async query => options.filter(item => item.name.includes(query)),
+    async filter => { saved.push(filter); return false; });
+  for (const [index, name] of ["금속창호", "조경", "금속창호"].entries()) {
+    await enterIndustry(name);
+    await waitForSearch();
+    if (index === 0) assert.equal(button("저장").disabled, true);
+    await click(industryOption(name));
+    assert.equal(industryInput().value, "");
+    assert.equal(document.querySelector('[role="listbox"]'), null);
+  }
+  assert.equal(document.querySelectorAll('[aria-label="금속창호 삭제"]').length, 1);
+  await click(document.querySelector('[aria-label="조경 삭제"]'));
+  await click(button("저장"));
+  assert.deepEqual(saved, [{ ...props().filter, industryCodes: ["4991"] }]);
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+  await click(button("초기화"));
+  assert.equal(document.querySelector('[aria-label="금속창호 삭제"]'), null);
+  assert.equal(button("저장").disabled, true);
+});
+
+test("검색어가 바뀌면 직전 결과를 고를 수 없고 늦게 끝난 검색은 새 결과를 바꾸지 않는다", async t => {
+  let rejectPrevious;
+  await industryPopup(t, query => {
+    if (query === "소방") return new Promise((_, reject) => { rejectPrevious = reject; });
+    return Promise.resolve([{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }].filter(item => item.name.includes(query)));
+  });
+  await enterIndustry("금속");
+  await waitForSearch();
+  assert.ok(industryOption("금속창호"));
+  await enterIndustry("소방");
+  assert.equal(industryOption("금속창호"), undefined);
+  await waitForSearch();
+  await enterIndustry("조경");
+  await waitForSearch();
+  await act(async () => { rejectPrevious(new Error("늦은 오류")); });
+  assert.ok(industryOption("조경"));
+  assert.equal(optionalButton("다시 시도"), undefined);
+  await act(async () => industryInput().dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  assert.ok(industryInput());
+});
+
+test("업종 조회 실패 후 다시 시도하고 검색 결과가 없으면 빈 상태를 알린다", async t => {
+  let failed = false;
+  await industryPopup(t, async query => {
+    if (!failed && query) { failed = true; throw new Error("조회 실패"); }
+    return [];
+  });
+  await enterIndustry("찾는 업종");
+  await waitForSearch();
+  await click(button("다시 시도"));
+  await waitForSearch();
+  assert.match(document.body.textContent, /검색 결과가 없어요/);
+  assert.equal(button("저장").disabled, true);
 });
 
 test("saved industry names and short date labels retain the original codes and ISO dates when saving", async () => {
