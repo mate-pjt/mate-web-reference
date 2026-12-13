@@ -423,6 +423,45 @@ for (const [scenario, inputs, conflict, restoreAfterReload] of [
   });
 }
 
+test("세션 갱신 때 실적 조회가 실패했다가 복구되면 편집 중인 금액과 수정 시작 버전을 유지한다", async t => {
+  profileServer(t);
+  const read = globalThis.fetch, patches = [];
+  const session = globalThis.__companySession;
+  t.after(() => { globalThis.__companySession = session; });
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/construction-capability-assessments")) {
+      if (globalThis.__companySession.accessToken === "offline") return Response.json({ isSuccess: false }, { status: 503 });
+      const list = capabilities();
+      if (globalThis.__companySession.accessToken === "recovered") {
+        Object.assign(list.industries[0].assessments[0], { amountKrw: "200", version: 2 });
+      }
+      return ok(list);
+    }
+    if (path.endsWith("/construction-capability-assessments/a") && init.method === "PATCH") {
+      patches.push(JSON.parse(init.body));
+      return Response.json({ isSuccess: false }, { status: 409 });
+    }
+    return read(url, init);
+  });
+  const editor = () => React.createElement(Controller, { view: "edit" });
+  const root = await mounted(t, editor());
+  const refresh = async accessToken => {
+    globalThis.__companySession = { ...session, accessToken };
+    await act(async () => root.render(editor()));
+    await settle();
+  };
+  const amount = () => document.querySelector('input[aria-label="시공능력평가액"]');
+  await inputValue(amount(), "250");
+  await refresh("offline");
+  assert.match(document.body.textContent, /일부 정보를 불러오지 못했어요/);
+  await refresh("recovered");
+  assert.equal(amount().value, "250");
+  await click(button("저장하기"));
+  assert.deepEqual(patches, [{ amountKrw: "250", assessmentYear: 2025, representativeLicense: false, expectedVersion: 1 }]);
+  assert.match(document.body.textContent, /다른 사용자가 변경한 정보/);
+});
+
 for (const [scenario, editAgain, firstInput = "150"] of [
   ["성공한 실적은 재전송하지 않고 실패한 실적만 다시 저장한다", false],
   ["서버가 금액의 앞자리 0을 정리한 성공 응답도 다시 보내지 않는다", false, "0150"],

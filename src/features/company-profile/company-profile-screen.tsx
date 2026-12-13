@@ -161,8 +161,8 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const [cancel, setCancel] = useState(false);
   const prefix = preview ? "/preview" : "";
   const selectClass = "w-full [&>button]:h-12 [&>button]:justify-between [&>button]:px-[9px] [&>button_svg]:text-grayscale-500 [&>button]:text-base [&>button]:font-medium [&>button]:text-grayscale-800";
-  // 삭제됐거나 서버에 반영된 항목의 입력과 이전 버전은 다음 조회와 재시도에 남기지 않는다.
-  const settled = Object.keys(draft.assessments).filter(id => {
+  // 조회 실패 시에는 삭제 여부를 알 수 없다. 확인된 목록에서만 삭제·저장이 끝난 편집을 정리한다.
+  const settled = data.capabilities === null ? [] : Object.keys(draft.assessments).filter(id => {
     const latest = current.assessments[id];
     return !latest || sameAssessment(draft.assessments[id].value, latest);
   });
