@@ -10,6 +10,8 @@ import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen } f
 
 export function CompanyMergeSourceStatus({
   mergeCase,
+  message,
+  onMessage,
   onAppeal,
   onInquiry,
   onRequest,
@@ -19,6 +21,8 @@ export function CompanyMergeSourceStatus({
   operation,
 }: {
   readonly mergeCase: CompanyMergeCaseResponse;
+  readonly message: string;
+  readonly onMessage: (message: string) => void;
   readonly onAppeal: (message: string, idempotencyKey: string) => Promise<boolean>;
   readonly onInquiry: (message: string, idempotencyKey: string) => Promise<boolean>;
   readonly onRespond: (decision: "ACCEPT" | "DECLINE", reason: string | null) => void;
@@ -27,7 +31,6 @@ export function CompanyMergeSourceStatus({
   readonly onFindCompany: () => void;
   readonly operation: string | null;
 }) {
-  const [message, setMessage] = useState(mergeCase.requestMessage ?? "");
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const ownMember = mergeCase.members[0] ?? null;
   const sourceRequestLayout = mergeCase.type === "CROSS_COMPANY"
@@ -45,7 +48,7 @@ export function CompanyMergeSourceStatus({
         <SourceRequest
           mergeCase={mergeCase}
           message={message}
-          onMessage={setMessage}
+          onMessage={onMessage}
           onRequest={onRequest}
           onWithdraw={onWithdraw}
           onFindCompany={onFindCompany}
@@ -117,7 +120,7 @@ export function CompanyMergeSourceStatus({
               disabled={operation !== null || mergeCase.actions.canRequest !== true}
               id="company-merge-request-message"
               maxLength={1000}
-              onChange={(event) => setMessage(event.target.value)}
+              onChange={(event) => onMessage(event.target.value)}
               placeholder="합치기 전에 확인할 내용을 자유롭게 남겨 주세요."
               value={message}
             />
@@ -179,7 +182,7 @@ function sourceRequestState(mergeCase: CompanyMergeCaseResponse) {
   if (mergeCase.status === "REJECTED") return { kind: "rejected" } as const;
   const roundId = requestRound && Number.isSafeInteger(requestRound.roundId) && requestRound.roundId > 0
     ? requestRound.roundId : null;
-  if (isCompanyMergeReviewOpen(mergeCase) || mergeCase.reviewRequested) {
+  if (isCompanyMergeReviewOpen(mergeCase)) {
     const withdrawId = requestRound?.status === "ACTIVE" && actions.canWithdrawRequest === true ? roundId : null;
     return { kind: "reviewing", withdrawId } as const;
   }
@@ -273,10 +276,10 @@ function SourceRequest({
     {state.kind === "compose" && !state.allowed && <p role="status" className="mt-4 text-sm text-grayscale-600">현재 계정 권한이나 요청 가능 기한을 확인해 주세요.</p>}
     {state.kind === "compose" && mergeCase.decisionDueAt && <p className="mt-3 text-sm text-grayscale-600">요청 기한 {formatDateTime(mergeCase.decisionDueAt)}</p>}
     {state.kind === "rejected" && <p className="mt-6 text-sm leading-5 text-grayscale-600">{appealNotice(mergeCase)}</p>}
-    {state.kind === "reviewing" && <details className="mt-6 text-sm text-grayscale-600">
+    {(state.kind === "reviewing" || (state.kind === "rejected" && mergeCase.reviewOpening)) && <details className="mt-6 text-sm text-grayscale-600">
       <summary className="cursor-pointer">검토 진행 상세</summary>
       <ReviewOpeningNotice mergeCase={mergeCase} />
-      {mergeCase.members[0] && <Information label="내 구성원 검토 상태" value={memberDecisionLabel(mergeCase.members[0].decision)} />}
+      {state.kind === "reviewing" && mergeCase.members[0] && <Information label="내 구성원 검토 상태" value={memberDecisionLabel(mergeCase.members[0].decision)} />}
     </details>}
   </>;
 }

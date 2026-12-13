@@ -13,7 +13,12 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 let dom;
 let vite;
-let Proposal, SourceStatus, ChoiceStep, ReviewOpeningNotice, isReviewOpen;
+let Proposal, SourceStatusView, ChoiceStep, ReviewOpeningNotice, isReviewOpen;
+
+function SourceStatus(props) {
+  const [message, onMessage] = React.useState(props.mergeCase.requestMessage ?? "");
+  return React.createElement(SourceStatusView, { ...props, message, onMessage });
+}
 
 before(async () => {
   dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
@@ -60,7 +65,7 @@ before(async () => {
     }],
   });
   ({ CompanyMergeProposal: Proposal, ReviewOpeningNotice, isCompanyMergeReviewOpen: isReviewOpen } = await vite.ssrLoadModule("/src/features/company-merge/company-merge-proposal.tsx"));
-  ({ CompanyMergeSourceStatus: SourceStatus } = await vite.ssrLoadModule("/src/features/company-merge/company-merge-source-status.tsx"));
+  ({ CompanyMergeSourceStatus: SourceStatusView } = await vite.ssrLoadModule("/src/features/company-merge/company-merge-source-status.tsx"));
   ({ CompanyRegistrationConflictChoiceStep: ChoiceStep } = await vite.ssrLoadModule("/src/features/company-onboarding/company-registration-conflict-choice.tsx"));
 });
 

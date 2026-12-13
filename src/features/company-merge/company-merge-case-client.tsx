@@ -94,7 +94,8 @@ export function CompanyMergeCaseClient({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [operation, setOperation] = useState<string | null>(null);
   const mutationInFlight = useRef(false);
-  const resendAttempt = useRef<{ scope: string; roundId: number; command: ResendCompanyMergeRequest } | null>(null);
+  const [requestDraft, setRequestDraft] = useState<{ key: string; message: string } | null>(null);
+  const resendAttempt = useRef<{ key: string; command: ResendCompanyMergeRequest } | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -142,17 +143,21 @@ export function CompanyMergeCaseClient({
     };
   }, [accessToken, caseId, companyId, scope]);
 
+  function requestKey(current: CompanyMergeCaseResponse) {
+    return `${scope}:${current.requestRound?.roundId ?? "first"}:${current.revision}`;
+  }
+
   function sendRequest(current: CompanyMergeCaseResponse, message: string | null) {
     const { sourceCompanyId, caseId, revision, requestRound } = current;
     if (!requestRound) return requestCompanyMerge(accessToken, sourceCompanyId, caseId, revision, message);
 
     // 응답이 유실된 같은 요청만 최초에 사용한 번호로 다시 보낸다.
     const { roundId } = requestRound;
+    const key = requestKey(current);
     const previous = resendAttempt.current;
-    const command = previous?.scope === scope && previous.roundId === roundId &&
-      previous.command.expectedRevision === revision && previous.command.message === message
+    const command = previous?.key === key && previous.command.message === message
       ? previous.command : { commandId: crypto.randomUUID(), expectedRevision: revision, message };
-    resendAttempt.current = { scope, roundId, command };
+    resendAttempt.current = { key, command };
     return resendCompanyMergeRequest(accessToken, sourceCompanyId, caseId, roundId, command);
   }
 
@@ -172,8 +177,9 @@ export function CompanyMergeCaseClient({
       }
       setMergeCase(nextCase);
       if (operationName === "request") {
+        setRequestDraft(null);
         resendAttempt.current = null;
-        if (nextCase.status === "REVIEW_PENDING" && nextCase.reviewRequested &&
+        if (nextCase.status === "REVIEW_PENDING" && nextCase.reviewRequested && isCompanyMergeReviewOpen(nextCase) &&
           (!nextCase.requestRound || nextCase.requestRound.status === "ACTIVE")) {
           showToast("관리자에게 통합 요청을 보냈어요!", { backgroundColor: "#212529" });
         }
@@ -224,6 +230,7 @@ export function CompanyMergeCaseClient({
     );
   }
   if (!mergeCase) return <StatePanel label="회사 합치기 상태를 찾을 수 없습니다." />;
+  const draftKey = requestKey(mergeCase);
   const refreshBelow = (mergeCase.status === "REJECTED" && mergeCase.actions.canRequest !== null) ||
     mergeCase.status === "REVIEW_PENDING" && (
     mergeCase.actions.canRequest !== null
@@ -243,6 +250,8 @@ export function CompanyMergeCaseClient({
       {mergeCase.actions.canRequest !== null ? (
         <CompanyMergeSourceStatus
           mergeCase={mergeCase}
+          message={requestDraft?.key === draftKey ? requestDraft.message : mergeCase.requestMessage ?? ""}
+          onMessage={(message) => setRequestDraft({ key: draftKey, message })}
           onAppeal={(message, idempotencyKey) => mutate("appeal", (current) => appealCompanyMergeCase(
             accessToken,
             current.sourceCompanyId,

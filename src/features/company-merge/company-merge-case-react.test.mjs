@@ -739,3 +739,110 @@ test("검토자가 거절한 통합의 사유와 이의제기 기한을 보며 �
     assert.deepEqual(routes, ["/auth/company/find?entry=my"]);
   });
 });
+
+const unrequested = {
+  ...withdrawn, requestRound: null,
+  actions: { ...withdrawn.actions, canRequest: true, canResendRequest: false },
+};
+
+test("통합 신청·재신청·취소 전에 사건이 사라지면 상세 재시도 없이 목록으로 이동한다", async () => {
+  for (const [initial, action, destination] of [
+    [unrequested, "통합 요청하기", "/api/v1/companies/10/merge-cases/3/request"],
+    [withdrawn, "통합 요청하기", roundPath + "/resends"],
+    [sourceRequest, "요청 취소하기", roundPath + "/withdrawals"],
+  ]) {
+    const calls = [];
+    await mount(async (url, init) => {
+      calls.push([init?.method ?? "GET", new URL(url).pathname]);
+      return init?.method === "POST" ? failure(404, "COMPANY_MERGE_CASE_NOT_FOUND") : success(initial);
+    }, 10, async () => {
+      await click(button(action));
+      assert.deepEqual(calls, [["GET", "/api/v1/companies/10/merge-cases/3"], ["POST", destination]]);
+      assert.deepEqual(routes, ["/my/company-merge"]);
+      assert.deepEqual(toasts, []);
+    });
+  }
+});
+
+test("신청과 자동 재조회가 연달아 실패하면 같은 신청의 원문과 재신청 명령 번호를 유지한다", async () => {
+  for (const initial of [unrequested, withdrawn]) {
+    const posts = [];
+    let reads = 0;
+    await mount(async (url, init) => {
+      if (init?.method !== "POST") {
+        if (++reads === 2) throw new TypeError("상세 재조회 중 연결 끊김");
+        return success(initial);
+      }
+      posts.push([new URL(url).pathname, JSON.parse(init.body)]);
+      if (posts.length === 1) throw new TypeError("신청 중 연결 끊김");
+      return success(sourceRequest);
+    }, 10, async () => {
+      const draft = "  새로 확인할 내용\n두 번째 줄  ";
+      await editRequest(draft);
+      await click(button("통합 요청하기"));
+      assert.equal(reads, 2);
+      assert.ok(button("다시 불러오기"));
+      assert.deepEqual(toasts, []);
+      await click(button("다시 불러오기"));
+      assert.equal(document.querySelector("#company-merge-request-message").value, draft);
+      await click(button("통합 요청하기"));
+      assert.equal(posts.length, 2);
+      assert.deepEqual(posts[1], posts[0]);
+      if (initial.requestRound) assert.ok(posts[0][1].commandId);
+      assert.deepEqual(toasts, ["관리자에게 통합 요청을 보냈어요!"]);
+    });
+  }
+});
+
+test("계정·회사·사건·회차·버전이 바뀌면 이전 메시지와 명령 번호를 재사용하지 않는다", async () => {
+  for (const change of [{ accountId: 2 }, { companyId: 11 }, { caseId: 4 }, { roundId: 83 }, { revision: 7 }]) {
+    let state = withdrawn;
+    const posts = [];
+    await mount(async (_url, init) => {
+      if (init?.method !== "POST") return success(state);
+      posts.push(JSON.parse(init.body));
+      throw new TypeError("응답 유실");
+    }, 10, async root => {
+      await editRequest("기존 요청");
+      await click(button("통합 요청하기"));
+      const { accountId = 1, companyId = 10, caseId = 3, roundId = 81, revision = 6 } = change;
+      state = { ...state, sourceCompanyId: companyId, caseId, revision, requestRound: { ...state.requestRound, roundId } };
+      if (change.revision || change.roundId) await click(button("최신 상태 새로고침"));
+      else await act(async () => root.render(React.createElement(CaseClient, { accessToken: "test-token", accountId, companyId, caseId })));
+      assert.equal(document.querySelector("#company-merge-request-message").value, "");
+      await editRequest("기존 요청");
+      await click(button("통합 요청하기"));
+      assert.notEqual(posts[1].commandId, posts[0].commandId);
+    });
+  }
+});
+
+test("검토 시작 정보가 명시적으로 비었으면 신청 이력이 있어도 검토 중으로 표시하지 않는다", async () => {
+  await mount(async () => success({ ...withdrawn, reviewRequested: true }), 10, async () => {
+    assert.doesNotMatch(document.body.textContent, /검토 중/);
+    assert.equal(button("통합 요청하기").disabled, false);
+    assert.equal(button("요청 취소하기"), undefined);
+  });
+  await mount(async () => success({ ...sourceRequest, reviewOpening: undefined }), 10, async () => {
+    assert.match(document.body.textContent, /검토 중/);
+    assert.ok(button("요청 취소하기"));
+  });
+});
+
+test("거절된 통합 요청의 접힌 검토 상세를 열면 시작 경위와 시각을 확인할 수 있다", async () => {
+  for (const reviewOpening of [sourceRequest.reviewOpening, null]) {
+    await mount(async () => success({
+      ...sourceRequest, status: "REJECTED", rejectionOrigin: "TARGET_REVIEW_REJECTED",
+      rejectionReason: "다른 회사예요.", reviewOpening,
+    }), 10, async () => {
+      const details = document.querySelector("details");
+      if (!reviewOpening) return assert.equal(details, null);
+      assert.equal(details.open, false);
+      await click(details.querySelector("summary"));
+      assert.equal(details.open, true);
+      assert.match(details.textContent, /기존 회사의 신청으로 검토가 시작됐습니다/);
+      const openedAt = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(reviewOpening.openedAt));
+      assert.ok(details.textContent.includes(openedAt));
+    });
+  }
+});
