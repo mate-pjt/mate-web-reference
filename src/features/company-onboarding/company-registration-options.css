@@ -12,19 +12,29 @@ header:has(+ * [data-registration-options]) a:has(img[alt="Mate"]) span {
   color: #343a40;
 }
 
-[data-company-entry="signup"] [data-registration-options] [data-registration-scroll] {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options] [data-registration-scroll] {
   min-height: 434px;
 }
 
-[data-company-entry="signup"] [data-registration-options] [data-onboarding-step-title] {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options] [data-onboarding-step-title] {
   font-size: 20px;
   line-height: 28px;
 }
 
-[data-company-entry="signup"] [data-registration-options] [data-registration-actions] {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options] [data-registration-actions] {
   margin-top: 48px;
 }
 
+[data-company-entry="documents"] [data-registration-options] [data-onboarding-step-back] {
+  translate: none;
+}
+
+[role="dialog"]:has([data-company-entry="documents"] [data-registration-options]):not(:has([data-preference-hint="document-representative"])) {
+  translate: 0 0.5px;
+}
+
+[data-company-entry="documents"] [data-registration-options="team"] fieldset:has(input:placeholder-shown),
+[data-company-entry="documents"] [data-preference-hint=""],
 [data-company-entry="signup"] [data-preference-hint] {
   margin-right: -2px;
 }
@@ -52,7 +62,7 @@ header:has(+ * [data-registration-options]) a:has(img[alt="Mate"]) span {
   }
 }
 
-[data-company-entry="signup"] [data-registration-options]:not([data-registration-options="amount"]) [data-registration-scroll] > div {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options]:not([data-registration-options="amount"]) [data-registration-scroll] > div {
   position: relative;
   top: -0.5px;
 }
