@@ -21,7 +21,12 @@ const mocks = {
   "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__alertTest.session;}',
   "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__alertTest.list(...args);} export function releaseBidAlerts(...args){return globalThis.__alertTest.release(...args);}',
   "@/data/bids/detail-reader": 'export function loadPublicBidDetail(){return Promise.reject(Error("no detail"));}',
-  "@/data/company-profile/client": 'export function getCompanyProfileChangeProposals(){return Promise.resolve({items:[]});}',
+  "@/data/company-team/client": 'export function getCurrentCompanyPermissions(...args){return globalThis.__alertTest.permissions(...args);}',
+  "@/data/company-profile/client": `
+    export function getCompanyBasicProfile(...args){return globalThis.__alertTest.basic(...args);}
+    export function getCompanyConstructionCapabilities(...args){return globalThis.__alertTest.capabilities(...args);}
+    export function getCompanyProfileChangeProposals(...args){return globalThis.__alertTest.proposals(...args);}
+  `,
 };
 before(async () => {
   dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/my/alerts" });
@@ -59,10 +64,12 @@ test("선택 해제는 고른 공고만 한 요청으로 해제하고 응답 cou
   const root = await mount();
   assert.equal(cards(), 4);
   await click(button("편집"));
-  assert.equal(button("선택 해제").disabled, true);
+  assert.equal(button("해제").disabled, true);
+  assert.equal(button("해제").getAttribute("aria-label"), "선택 해제");
+  assert.doesNotMatch(document.body.textContent, /전체 해제/);
   await click(document.querySelector('[aria-label="공고1 1 선택"]'));
   await click(document.querySelector('[aria-label="공고3 3 선택"]'));
-  await click(button("선택 해제"));
+  await click(button("해제"));
   assert.match(document.body.textContent, /공고 알림을 해제할까요\?/);
   const callsBeforeRelease = h.listCalls;
   await click(button("해제하기"));
@@ -74,11 +81,34 @@ test("선택 해제는 고른 공고만 한 요청으로 해제하고 응답 cou
   await settle(() => root.unmount());
 });
 
-test("전체 해제는 ALL 범위로 요청하고 목록과 배지를 비운다", async () => {
+test("전체 탭에서 전체선택 후 해제하면 확인한 공고 번호만 보낸다", async () => {
   const h = globalThis.__alertTest = fixture([1, 2, 3]);
   h.release = async (token, target) => { h.releases.push(target); return { releasedCount: 3, counts: counts(0) }; };
   const root = await mount();
   await click(button("편집"));
+  await click(button("전체선택"));
+  assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 3);
+  await click(button("해제"));
+  assert.doesNotMatch(document.body.textContent, /다른 분류를 포함해/);
+  await click(button("유지하기"));
+  assert.deepEqual(h.releases, []);
+  await click(button("전체선택"));
+  assert.equal(button("해제").disabled, true);
+  await click(button("전체선택"));
+  await click(button("해제"));
+  await click(button("해제하기"));
+  assert.deepEqual(h.releases, [{ scope: "SELECTED", bidNoticeIds: [3, 2, 1] }]);
+  assert.match(document.body.textContent, /아직 설정된 알림이 없어요/);
+  await settle(() => root.unmount());
+});
+
+test("분류 탭의 전체 해제는 ALL 범위로 요청하고 목록과 배지를 비운다", async () => {
+  const h = globalThis.__alertTest = fixture([1, 2, 3]);
+  h.release = async (token, target) => { h.releases.push(target); return { releasedCount: 3, counts: counts(0) }; };
+  const root = await mount();
+  await click(button("일반3"));
+  await click(button("편집"));
+  assert.ok(button("선택 해제"));
   await click(button("전체 해제"));
   assert.match(document.body.textContent, /모든 공고 알림을 해제할까요\?/);
   // 전체 해제는 지금 보는 분류와 상관없이 계정의 모든 알림을 해제한다(scope ALL). 확인 창이 그 범위를 알려야 한다.
@@ -96,7 +126,7 @@ test("서버가 400으로 거절하면 1,000개 상한 안내를 보여 주고 �
   const root = await mount();
   await click(button("편집"));
   await click(button("전체선택"));
-  await click(button("선택 해제"));
+  await click(button("해제"));
   await click(button("해제하기"));
   assert.match(document.querySelector('[role="alert"]').textContent, /한 번에 최대 1,000개까지 해제할 수 있어요/);
   assert.equal(cards(), 2);
@@ -114,6 +144,7 @@ test("다음 페이지가 남아 있으면 선택 해제 뒤 목록을 다시 �
   assert.equal(cards(), 20);
   assert.equal(document.querySelector('a[href="/bids/5"]'), null, "첫 페이지에는 공고5가 없다");
   await click(button("편집"));
+  assert.ok(button("전체 해제"));
   await click(document.querySelector('[aria-label="공고25 25 선택"]'));
   await click(button("선택 해제"));
   const callsBeforeRelease = h.listCalls;
@@ -176,4 +207,43 @@ test("취소 탭은 마감과 구분하고 편집 중에는 이동을 막으며 
   assert.equal(cards(), 1);
   assert.equal(document.querySelector("article a").textContent, "공고1");
   await settle(() => root.unmount());
+});
+
+test("지난 연도 실적만 있으면 대기 중인 제안이 없어도 최신 정보 불러오기를 안내한다", async () => {
+  const year = Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()));
+  const permissions = ["COMPANY_INFORMATION_VIEW", "COMPANY_INFORMATION_REFRESH_REQUEST", "COMPANY_INFORMATION_CHANGE_REVIEW"];
+  const refresh = "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!";
+  const pending = "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!";
+  for (const [years, review, text, options = {}] of [
+    [[year - 2, year - 1], false, refresh],
+    [[year - 1], true, refresh],
+    [[year], true, pending],
+    [[year - 1, year], false, undefined],
+    [[year - 1, null], false, undefined],
+    [[], false, undefined],
+    [[year - 1], false, undefined, { unverified: true }],
+    [[year - 1], true, pending, { assessmentFailed: true }],
+    [[year - 1], false, undefined, { readOnly: true }],
+    [[year - 1], true, undefined, { noCompany: true }],
+  ]) {
+    const h = globalThis.__alertTest = fixture([1]);
+    if (!options.noCompany) h.session.authentication.companyContext = { companyId: 3, role: "ADMIN" };
+    const calls = [];
+    h.permissions = async () => { calls.push("권한"); return { permissionCodes: options.readOnly ? permissions.slice(0, 1) : permissions }; };
+    h.basic = async () => { calls.push("기본"); return { verificationStatus: options.unverified ? "UNVERIFIED" : "VERIFIED" }; };
+    h.capabilities = async () => {
+      calls.push("실적");
+      if (options.assessmentFailed) throw new Error("실적 조회 실패");
+      return { industries: years.map(assessmentYear => ({ assessments: [{ assessmentYear }] })) };
+    };
+    h.proposals = async () => { calls.push("제안"); return { items: [{ items: [{ status: review ? "PENDING" : "ACCEPTED" }] }] }; };
+    const root = await mount();
+    const banner = document.querySelector('a[href="/my/company"]');
+    if (text) assert.equal(banner?.textContent, text + "최신 정보 불러오기");
+    else assert.equal(banner, null);
+    if (options.noCompany) assert.deepEqual(calls, []);
+    if (options.readOnly) assert.deepEqual(calls, ["권한"]);
+    assert.equal(cards(), 1);
+    await settle(() => root.unmount());
+  }
 });

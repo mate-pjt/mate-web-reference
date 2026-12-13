@@ -11,7 +11,8 @@ import { ActionButton } from "@/components/ui/reference-controls";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { getBidAlerts, releaseBidAlerts, type BidAlert, type AlertCategory, type AlertCounts, type BidAlertReleaseResult, type BidAlertReleaseTarget } from "@/data/bid-alerts/client";
-import { getCompanyProfileChangeProposals } from "@/data/company-profile/client";
+import { getCompanyBasicProfile, getCompanyConstructionCapabilities, getCompanyProfileChangeProposals } from "@/data/company-profile/client";
+import { getCurrentCompanyPermissions } from "@/data/company-team/client";
 
 import { alertCategories, readAlertBatch, type AlertCursors } from "@/data/bid-alerts/pagination";
 import { loadPublicBidDetail } from "@/data/bids/detail-reader";
@@ -34,20 +35,42 @@ export function BidAlertBoard() {
   if (!authentication) return <div className="py-20 text-center"><p className="mb-5">로그인하고 관심 공고의 소식을 받아보세요.</p><Link href="/auth?returnTo=/my/alerts" className="rounded-lg bg-primary-400 px-6 py-3 text-white">로그인</Link></div>;
   return <AuthenticatedAlertBoard key={`${authentication.account.id}:${authentication.companyContext?.companyId ?? "none"}`} token={authentication.accessToken} companyId={authentication.companyContext?.companyId} />;
 }
+type CompanyNotice = "refresh" | "proposal";
+const seoulYear = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" });
+
+async function companyNotice(token: string, companyId: number): Promise<CompanyNotice | undefined> {
+  const { permissionCodes } = await getCurrentCompanyPermissions(token, companyId);
+  if (!permissionCodes.includes("COMPANY_INFORMATION_VIEW")) return;
+  const refresh = permissionCodes.includes("COMPANY_INFORMATION_REFRESH_REQUEST");
+  const review = permissionCodes.includes("COMPANY_INFORMATION_CHANGE_REVIEW");
+  // 실적 조회가 실패해도 검토할 제안이 있으면 기존 안내를 유지한다.
+  const [basic, capabilities, proposals] = await Promise.allSettled([
+    refresh ? getCompanyBasicProfile(token, companyId) : undefined,
+    refresh ? getCompanyConstructionCapabilities(token, companyId) : undefined,
+    review ? getCompanyProfileChangeProposals(token, companyId) : undefined,
+  ]);
+  if (basic.status === "fulfilled" && basic.value?.verificationStatus === "VERIFIED" && capabilities.status === "fulfilled") {
+    const items = capabilities.value?.industries.flatMap(industry => industry.assessments);
+    const currentYear = Number(seoulYear.format(new Date()));
+    if (items?.length && items.every(item => item.assessmentYear !== null && item.assessmentYear < currentYear)) return "refresh";
+  }
+  if (proposals.status === "fulfilled" && proposals.value?.items.some(p => p.items.some(item => item.status === "PENDING"))) return "proposal";
+}
+
 function AuthenticatedAlertBoard({ token, companyId }: { token: string; companyId?: number }) {
   const [category, setCategory] = useState<AlertCategory | "ALL">("ALL");
-  const [hasCompanyUpdates, setHasCompanyUpdates] = useState(false);
+  const [notice, setNotice] = useState<CompanyNotice>();
   useEffect(() => {
     if (!companyId) return;
     let active = true;
-    void getCompanyProfileChangeProposals(token, companyId).then(result => {
-      if (active) setHasCompanyUpdates(result.items.some(proposal => proposal.items.some(item => item.status === "PENDING")));
-    }).catch(() => { if (active) setHasCompanyUpdates(false); });
+    void companyNotice(token, companyId).then(result => {
+      if (active) setNotice(result);
+    }).catch(() => { if (active) setNotice(undefined); });
     return () => { active = false; };
   }, [companyId, token]);
-  return <AlertPage key={category} token={token} category={category} onCategory={setCategory} hasCompanyUpdates={hasCompanyUpdates} />;
+  return <AlertPage key={category} token={token} category={category} onCategory={setCategory} notice={notice} />;
 }
-function AlertPage({ token, category, onCategory, hasCompanyUpdates }: { token: string; category: AlertCategory | "ALL"; onCategory: (category: AlertCategory | "ALL") => void; hasCompanyUpdates: boolean }) {
+function AlertPage({ token, category, onCategory, notice }: { token: string; category: AlertCategory | "ALL"; onCategory: (category: AlertCategory | "ALL") => void; notice?: CompanyNotice }) {
   const { logout } = useAuthSession();
   const router = useRouter();
   const [logoutOpen, setLogoutOpen] = useState(false), [logoutError, setLogoutError] = useState("");
@@ -129,15 +152,15 @@ function AlertPage({ token, category, onCategory, hasCompanyUpdates }: { token: 
     // 이미 읽은 페이지에서 카드가 빠지면 다음 페이지 위치가 어긋나므로, 더 읽을 공고가 남았을 때만 목록을 다시 읽는다.
     if (hasMore) reload();
   }
-  return <MyPageShell current="alerts" onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} details={details} loadError={Boolean(error)} hasCompanyUpdates={hasCompanyUpdates} />{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
+  return <MyPageShell current="alerts" onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} hasMore={hasMore} details={details} loadError={Boolean(error)} notice={notice} />{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
     {logoutOpen && <ReferenceDialog variant="notice" offsetY={2} title="정말 로그아웃하시겠어요?" onClose={() => setLogoutOpen(false)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => void logout().then(() => router.push("/")).catch(() => setLogoutError("로그아웃에 실패했어요. 다시 시도해 주세요."))}>로그아웃하기</button><ActionButton onClick={() => setLogoutOpen(false)}>취소</ActionButton></>}>안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요!{logoutError && <p role="alert" className="mt-3 text-danger">{logoutError}</p>}</ReferenceDialog>}
   </MyPageShell>;
 }
-export function BidAlertBoardView({ items, counts, category, onCategory, onRelease, loading = false, preview = false, details = {}, frameId, loadError = false, hasCompanyUpdates = false }: {
+export function BidAlertBoardView({ items, counts, category, onCategory, onRelease, loading = false, hasMore = false, preview = false, details = {}, frameId, loadError = false, notice = frameId === "2302:26429" ? "refresh" : undefined }: {
   items: readonly BidAlert[]; counts: AlertCounts; category: AlertCategory | "ALL"; onCategory: (v: AlertCategory | "ALL") => void;
-  onRelease: (target: BidAlertReleaseTarget) => Promise<void>; loading?: boolean; preview?: boolean; frameId?: string; loadError?: boolean;
+  onRelease: (target: BidAlertReleaseTarget) => Promise<void>; loading?: boolean; hasMore?: boolean; preview?: boolean; frameId?: string; loadError?: boolean;
   details?: Record<number, CardDetails>;
-  hasCompanyUpdates?: boolean;
+  notice?: CompanyNotice;
 }) {
   const initialEdit = ["2290:26111", "2293:24928", "2293:25410"].includes(frameId ?? "");
   const [editing, setEditing] = useState(initialEdit);
@@ -147,12 +170,14 @@ export function BidAlertBoardView({ items, counts, category, onCategory, onRelea
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [message, setMessage] = useState(frameId === "2293:26421" ? "공고 알림을 해제했어요!" : "");
   const shown = items.filter(i => category === "ALL" || i.category === category);
+  // 모든 공고를 한 번에 선택할 수 있으면 선택한 번호만 해제한다. 다른 분류나 페이지까지 해제할 때는 범위를 구분한다.
+  const selectionCoversAll = category === "ALL" && !hasMore && shown.length === counts.total && shown.length <= 1_000;
   async function release() { if (busy || !confirm || (confirm === "SELECTED" && !selected.length)) return; setBusy(true); setError(""); try { await onRelease(confirm === "ALL" ? { scope: "ALL" } : { scope: "SELECTED", bidNoticeIds: selected }); setSelected([]); setEditing(false); setConfirm(false); setMessage("공고 알림을 해제했어요!"); } catch (e) { setError(e instanceof Error ? e.message : "알림을 해제하지 못했어요."); } finally { setBusy(false); } }
   const toggle = (id: number) => setSelected(current => current.includes(id) ? current.filter(i => i !== id) : [...current, id]);
   return <div data-figma-screen={frameId}>
     {shown.length || loading || category !== "ALL" ? <>
       <FigmaPageHeading title="놓치고 있는 공고의 소식이 있을까요?" description="입찰공고 정정, 마감, 개찰 현황까지, 공고의 소식을 한곳에 모았어요!" />
-      {(frameId === "2302:26429" || hasCompanyUpdates) && <Link href={preview ? "/preview/my/company" : "/my/company"} className="mt-8 flex h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 text-lg font-bold leading-[25px] text-white"><Image src="/icon/24dp/important.svg" width={32} height={32} alt="" /><span>{preview ? "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해보세요!" : "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!"}</span><span className="ml-auto flex h-[38px] items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc]"><span className="w-[119px]">최신 정보 불러오기</span><RightArrowIcon className="size-4" /></span></Link>}
+      {notice && <Link href={preview ? "/preview/my/company" : "/my/company"} className="mt-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white"><Image src="/icon/24dp/important.svg" width={32} height={32} alt="" /><span>{notice === "refresh" ? "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!" : "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!"}</span><span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc]"><span className="w-[119px]">최신 정보 불러오기</span><RightArrowIcon className="size-4" /></span></Link>}
       <div className={`mt-8 flex flex-wrap items-center gap-2 ${editing ? "opacity-40" : ""}`}>
         {categories.map(key => {
           const { label, icon, count } = categoryTabs[key];
@@ -170,7 +195,16 @@ export function BidAlertBoardView({ items, counts, category, onCategory, onRelea
           </Fragment>;
         })}
       </div>
-      <div className="mb-4 mt-6 flex h-[38px] items-center justify-between gap-3"><div>{editing && <button title={hasMoreSelectionHint(preview, shown.length, counts.total)} className="h-[38px] rounded-lg border border-grayscale-200 px-[15px] text-base font-semibold leading-[22px] text-grayscale-800" onClick={() => setSelected(shown.every(i => selected.includes(i.bidNoticeId)) ? [] : shown.map(i => i.bidNoticeId))}><span className="inline-block w-14">전체선택</span></button>}</div><div className="flex gap-2">{editing ? <><button className="h-[38px] rounded-lg bg-danger-surface px-4 text-base font-semibold text-danger-emphasis leading-[22px] disabled:opacity-40" disabled={!selected.length || loading} onClick={() => { setError(""); setConfirm("SELECTED"); }}><span className="inline-block whitespace-nowrap">선택 해제</span></button><button className="h-[38px] rounded-lg bg-danger-surface px-4 text-base font-semibold text-danger-emphasis leading-[22px] disabled:opacity-40" disabled={loading} onClick={() => { setError(""); setConfirm("ALL"); }}><span className="inline-block whitespace-nowrap">전체 해제</span></button><button className="h-[38px] rounded-lg bg-primary-400 px-4 text-base font-semibold leading-[22px] text-white" onClick={() => { setEditing(false); setSelected([]); }}><span className="inline-block w-7">완료</span></button></> : <><Link href={`${preview ? "/preview" : ""}/my/settings/notifications`} className="flex h-[38px] items-center rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-800"><Image src="/icon/24dp/setting.svg" width={16} height={16} alt="" className="mr-1" /><span className="w-7">설정</span></Link><button className="h-[38px] rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-800" onClick={() => setEditing(true)} disabled={!shown.length}><span className="inline-block w-7">편집</span></button></>}</div></div>
+      <div className="mb-4 mt-6 flex h-[38px] items-center justify-between gap-3">
+        <div>{editing && <button title={hasMoreSelectionHint(preview, shown.length, counts.total)} className="h-[38px] rounded-lg border border-grayscale-200 px-[15px] text-base font-semibold leading-[22px] text-grayscale-800" onClick={() => setSelected(shown.every(i => selected.includes(i.bidNoticeId)) ? [] : shown.map(i => i.bidNoticeId))}><span className="inline-block w-14">전체선택</span></button>}</div>
+        <div className="flex gap-2">{editing ? <>
+          <button aria-label="선택 해제" className="h-[38px] rounded-lg bg-danger-surface px-4 text-base font-semibold text-danger-emphasis leading-[22px] disabled:opacity-40" disabled={!selected.length || loading} onClick={() => { setError(""); setConfirm("SELECTED"); }}>
+            <span className={selectionCoversAll ? "inline-block w-7" : "inline-block whitespace-nowrap"}>{selectionCoversAll ? "해제" : "선택 해제"}</span>
+          </button>
+          {!selectionCoversAll && <button className="h-[38px] rounded-lg bg-danger-surface px-4 text-base font-semibold text-danger-emphasis leading-[22px] disabled:opacity-40" disabled={loading} onClick={() => { setError(""); setConfirm("ALL"); }}><span className="inline-block whitespace-nowrap">전체 해제</span></button>}
+          <button className="h-[38px] rounded-lg bg-primary-400 px-4 text-base font-semibold leading-[22px] text-white" onClick={() => { setEditing(false); setSelected([]); }}><span className="inline-block w-7">완료</span></button>
+        </> : <><Link href={`${preview ? "/preview" : ""}/my/settings/notifications`} className="flex h-[38px] items-center rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-800"><Image src="/icon/24dp/setting.svg" width={16} height={16} alt="" className="mr-1" /><span className="w-7">설정</span></Link><button className="h-[38px] rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-800" onClick={() => setEditing(true)} disabled={!shown.length}><span className="inline-block w-7">편집</span></button></>}</div>
+      </div>
     </> : null}
     {loading && !items.length ? <p role="status" className="py-24 text-center text-grayscale-600">공고를 불러오고 있어요.</p> : loadError && !shown.length ? <p className="py-20 text-center">목록을 확인하지 못했어요.</p> : !shown.length ? <div className="relative -left-[0.5px] flex min-h-[964px] flex-col items-center justify-center text-center"><Image src="/icon/24dp/question_note.svg" width={80} height={80} alt="" /><h2 className="mt-4 w-[369px] max-w-full text-xl font-bold leading-7">아직 설정된 알림이 없어요!</h2><p className="mt-2 w-[369px] max-w-full text-base font-medium leading-[22px] text-grayscale-600">원하는 공고를 설정하고 정정, 마감, 개찰 완료 소식을<br />실시간으로 받아보세요.</p><Link href={preview ? "/preview/bids" : "/bids"} className="mt-[50px] inline-flex h-12 items-center rounded-xl bg-primary-400 px-[18px] text-base font-semibold leading-[22px] text-white"><span className="w-[115px]">입찰공고 보러가기</span></Link></div> : <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{shown.map(item => <article key={item.bidNoticeId} className={`relative rounded-[20px] border ${editing ? "border-grayscale-200/5" : "border-grayscale-200"} bg-white p-[19px]`}>
       <div className={editing ? "opacity-5" : ""}><div className="flex h-7 items-center justify-between"><span className={`rounded-md px-2 py-1 text-sm font-medium leading-5 ${details[item.bidNoticeId]?.bidType === "SERVICE" ? "bg-[#eeffeb] text-[#24c304]" : details[item.bidNoticeId]?.bidType === "GOODS" ? "bg-[#fff7ec] text-[#ea570b]" : "bg-primary-100 text-primary-400"}`}>{preview ? "공사" : details[item.bidNoticeId]?.bidType ? bidTypeLabels[details[item.bidNoticeId].bidType!] : "유형 미확인"}</span><span className="w-[75px] text-sm font-medium leading-5 text-grayscale-500">{formatDate(item.registeredAt)}</span></div>
@@ -178,7 +212,7 @@ export function BidAlertBoardView({ items, counts, category, onCategory, onRelea
       <dl className="mt-5 space-y-3 rounded-2xl bg-grayscale-50 p-5 text-sm font-medium leading-5"><CardInfo label="공고번호" value={item.bidNtceNo} title={`${item.bidNtceNo}-${item.bidNtceOrd}`} underline />{details[item.bidNoticeId] && <><CardInfo label="발주기관" value={details[item.bidNoticeId].agency} /><CardInfo label="계약방법" value={details[item.bidNoticeId].contract} /></>}<CardInfo label="투찰마감" value={formatDate(item.bidCloseAt)} />{details[item.bidNoticeId] ? <CardInfo label="추정가격" value={details[item.bidNoticeId].amount} emphasis /> : <CardInfo label="개찰일" value={formatDate(item.openAt)} />}</dl></div>
       {editing && <button role="checkbox" aria-checked={selected.includes(item.bidNoticeId)} aria-label={`${item.noticeName} ${item.bidNoticeId} 선택`} className="absolute inset-0 grid place-items-center rounded-[20px]" onClick={() => toggle(item.bidNoticeId)}><span className={`grid size-10 place-items-center rounded-full ${selected.includes(item.bidNoticeId) ? "bg-primary-400 text-white" : "bg-grayscale-100 text-grayscale-300"}`}><svg viewBox="0 0 24 24" className="size-6" fill="none" aria-hidden><path d="m5 12 4.5 4.5L19 7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span></button>}
     </article>)}</div>}
-    {confirm && <ReferenceDialog variant="notice" icon="alarm_none_cancel" title={confirm === "ALL" ? "모든 공고 알림을 해제할까요?" : "공고 알림을 해제할까요?"} onClose={() => { if (!busy) setConfirm(false); }} footer={<><button className="bg-grayscale-50 text-grayscale-600" disabled={busy || (confirm === "SELECTED" && !selected.length) || loading} onClick={() => void release()}><span className="relative -left-[0.5px] -top-[0.5px] inline-block min-w-[63px] whitespace-nowrap">{busy ? "해제 중…" : "해제하기"}</span></button><ActionButton disabled={busy} onClick={() => setConfirm(false)}><span className="relative -left-[0.5px] -top-[0.5px] inline-block w-[63px]">유지하기</span></ActionButton></>}>{confirm === "ALL" ? "다른 분류를 포함해 이 계정의 모든 공고 알림이 해제돼요. 화면에 불러오지 않은 공고도 포함돼요. " : ""}앞으로 정정, 마감, 개찰 완료 소식을 받지 않게 돼요.{error && <p className="mt-3 text-danger" role="alert">{error}</p>}</ReferenceDialog>}
+    {confirm && <ReferenceDialog variant="notice" icon="alarm_none_cancel" footerGap={48} panelClassName="[&>div:last-child]:gap-2!" title={confirm === "ALL" ? "모든 공고 알림을 해제할까요?" : "공고 알림을 해제할까요?"} onClose={() => { if (!busy) setConfirm(false); }} footer={<><button className="bg-grayscale-50 text-grayscale-600" disabled={busy || (confirm === "SELECTED" && !selected.length) || loading} onClick={() => void release()}><span className="relative -left-[0.5px] -top-[0.5px] inline-block min-w-[63px] whitespace-nowrap">{busy ? "해제 중…" : "해제하기"}</span></button><ActionButton disabled={busy} onClick={() => setConfirm(false)}><span className="relative -left-[0.5px] -top-[0.5px] inline-block w-[63px]">유지하기</span></ActionButton></>}>{confirm === "ALL" ? "다른 분류를 포함해 이 계정의 모든 공고 알림이 해제돼요. 화면에 불러오지 않은 공고도 포함돼요. " : ""}앞으로 정정, 마감, 개찰 완료 소식을 받지 않게 돼요.{error && <p className="mt-3 text-danger" role="alert">{error}</p>}</ReferenceDialog>}
     {message && <FigmaToast icon="alarm_none_cancel"><span className="w-[170px] leading-[25px]">{message}</span></FigmaToast>}
   </div>;
 }
