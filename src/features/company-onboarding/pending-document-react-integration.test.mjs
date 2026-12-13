@@ -318,6 +318,62 @@ test("actual registration page wrappers include the guard and document back-link
   assert.equal(documentTree.props.hideBackWhenDocumentPending, true);
 });
 
+for (const entry of ["signup", "my"]) {
+  test(`회사 등록 방법은 ${entry} 진입 경로에 맞는 설명과 두 등록 링크를 표시한다`, async (t) => {
+    resetBrowser();
+    const { default: RegisterPage } = await vite.ssrLoadModule("/src/app/auth/company/register/page.tsx");
+    const root = createRoot(document.getElementById("root"));
+    const previous = window.location.href;
+    t.after(async () => {
+      await act(async () => root.unmount());
+      window.history.replaceState(null, "", previous);
+    });
+    window.history.replaceState(null, "", "/auth/company/register" + (entry === "my" ? "?entry=my" : ""));
+    await act(async () => root.render(React.createElement(RegisterPage)));
+    await flushEffects();
+    const upload = document.querySelector(`a[href="${DOCUMENT_PATH}"]`);
+    const number = document.querySelector('a[href="/auth/company/register/business-number"]');
+    assert.ok(upload && number);
+    assert.match(upload.textContent, /사업자등록증명서로 등록하기사업자등록증명서를 확인하고\n인증 회사로 등록해요\./);
+    assert.match(number.textContent, /사업자등록번호로 조회하기회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요\./);
+
+    await act(async () => upload.focus());
+    assert.ok(upload.textContent.endsWith(entry === "my" ? "사업자등록증명서를 확인하고\n인증 회사로 등록해요." : "사업자등록증명을 확인하고\n인증 회사로 등록해요!"));
+    assert.ok(number.textContent.endsWith(entry === "my" ? "미인증 회사로 등록해요." : "미인증 회사로 등록해요!"));
+    await act(async () => number.focus());
+    assert.ok(number.textContent.endsWith(entry === "my" ? "회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요." : "회사정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요."));
+    await act(async () => number.blur());
+    assert.ok(number.textContent.endsWith("회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요."));
+  });
+}
+
+test("가입 시안은 정해진 카드에서 시작하고 포인터와 키보드로 선택을 바꿀 수 있다", async (t) => {
+  resetBrowser();
+  const { CompanyRegistrationMethods } = await vite.ssrLoadModule("/src/features/company-onboarding/company-option-card.tsx");
+  const { onboardingState } = await vite.ssrLoadModule("/src/data/reference-preview/figma-onboarding.ts");
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  const chosen = [];
+  const show = async (id) => {
+    const { signup, selectedChoice } = onboardingState(id);
+    const preview = { signup, selected: selectedChoice, onChoose: index => chosen.push(index) };
+    await act(async () => root.render(React.createElement(CompanyRegistrationMethods, { key: id, preview })));
+    return document.querySelectorAll("button");
+  };
+  const [upload, number] = await show("3140:122589");
+  assert.ok(upload.textContent.endsWith("인증 회사로 등록해요!"));
+  await act(async () => { number.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true })); });
+  assert.match(number.textContent, /회사정보를 먼저 확인한 뒤,/);
+  await act(async () => upload.focus());
+  assert.ok(upload.textContent.endsWith("인증 회사로 등록해요!"));
+  await act(async () => upload.click());
+
+  const [, selectedNumber] = await show("3140:123776");
+  assert.match(selectedNumber.textContent, /회사정보를 먼저 확인한 뒤,/);
+  await act(async () => selectedNumber.click());
+  assert.deepEqual(chosen, [0, 1]);
+});
+
 function businessButton(label) {
   const element = [...document.querySelectorAll("button")].find((button) =>
     button.textContent.trim() === label || button.getAttribute("aria-label") === label);
