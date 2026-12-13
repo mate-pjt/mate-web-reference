@@ -57,19 +57,22 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     };
     return { data, partial: results.some(r => r.status === "rejected"), proposalsFailed: results[4].status === "rejected" };
   }, [accessToken, companyId, canReview]);
+  const retryingCertifications = view === "edit" && data?.certifications === null && !firstAssessmentLocked;
   function applySnapshot(snapshot: Awaited<ReturnType<typeof fetchProfile>>) {
     setData(current => snapshot.proposalsFailed && current ? { ...snapshot.data, proposals: current.proposals } : snapshot.data);
     setIncomplete(snapshot.partial);
-    if (!snapshot.partial) setFormRevision(v => v + 1);
+    if (!snapshot.partial && !retryingCertifications) setFormRevision(v => v + 1);
     if (snapshot.data.capabilities) setFirstAssessmentLocked(false);
   }
   async function load() { const snapshot = await fetchProfile(); applySnapshot(snapshot); return snapshot.partial; }
   async function retryProfile() {
     if (mutationLock.current) return;
-    setLoading(true);
+    mutationLock.current = true;
+    setBusy(true);
+    setLoading(!retryingCertifications);
     try { await load(); setMessage(""); }
     catch { setMessage("회사 정보를 불러오지 못했어요."); }
-    finally { setLoading(false); }
+    finally { mutationLock.current = false; setBusy(false); setLoading(false); }
   }
   useEffect(() => {
     if (!toast) return;

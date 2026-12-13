@@ -86,7 +86,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   // The representative is selected by the server. Never add unrelated industry amounts together.
   const representative = assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
   const pending = data.proposals.filter(p => p.items.some(i => i.status === "PENDING"));
-  if (view === "edit") return <ProfileEditor onAssessmentsChanged={onAssessmentsChanged} data={data} busy={busy} preview={preview} message={message} onSave={onSave} onSearchIndustries={onSearchIndustries} onUploadPhoto={onUploadPhoto} />;
+  if (view === "edit") return <ProfileEditor key={data.basic.companyId} onAssessmentsChanged={onAssessmentsChanged} data={data} busy={busy} preview={preview} message={message} onSave={onSave} onSearchIndustries={onSearchIndustries} onUploadPhoto={onUploadPhoto} />;
   const openingDate = data.presentation
     ? `${data.presentation.year}.${data.presentation.month.padStart(2, "0")}`
     : basic.openingDate;
@@ -151,16 +151,17 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onAssessmentsChanged?: (deletedId?: string) => Promise<boolean>;
   onSave?: SaveProfile; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
 }) {
-  const [basic, setBasic] = useState(() => {
-    const form = basicInformationDraft(data.basic);
-    return preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form;
-  });
+  const [editedBasic, setBasic] = useState<BasicInformationDraft>();
+  const form = basicInformationDraft(data.basic);
+  const basic = editedBasic ?? (preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form);
   const [edits, setEdits] = useState<ProfileEdits>({ assessments: {} });
   const [photo, setPhoto] = useState(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [dialog, setDialog] = useState<"cancel" | "manage" | null>(null);
   const verified = data.basic.verificationStatus === "VERIFIED";
-  const original = profileDraft(data);
+  const [lastCertifications, setLastCertifications] = useState(data.certifications);
+  if (data.certifications && data.certifications !== lastCertifications) setLastCertifications(data.certifications);
+  const original = profileDraft({ ...data, certifications: data.certifications ?? lastCertifications });
   // 조회에 성공한 목록에서 사라진 실적은 같은 번호로 다시 나타나도 이전 편집값을 적용하지 않는다.
   const removed = Object.keys(edits.assessments).filter(id => data.capabilities && !original.assessments[id]);
   if (removed.length || (edits.firstAssessment && Object.keys(original.assessments).length)) {
@@ -179,7 +180,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     : basicInformationChanged(data.basic, basic);
   const changed = basicChanged || JSON.stringify(draft) !== JSON.stringify(original) || photo !== (data.presentation?.photo ?? null);
   const locked = busy || photoBusy;
-  const disabled = locked || !onSave || (verified && !changed);
+  const disabled = locked || !onSave || (verified && !changed) || Boolean(edits.certifications && !data.certifications);
   const assessments = data.capabilities?.industries.flatMap(i => i.assessments.map(a => ({ ...a, industryName: i.industryName }))) ?? [];
   const primary = basic.industries.find(i => i.code === basic.primaryIndustryCode);
   const certifications = Object.keys(draft.certifications);
