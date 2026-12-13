@@ -77,6 +77,7 @@ export function CompanyIndustrySearch({ industries, onSearch, onAdd }: {
       closeMenu();
     } else if (event.key === "Enter") {
       event.preventDefault();
+      if (event.repeat || panel.status === "loading") return;
       if (open) void search(filters[panel.active]);
       else if (keyword.trim()) void search(all);
       else showMenu();
