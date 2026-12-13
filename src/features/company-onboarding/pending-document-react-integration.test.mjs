@@ -937,6 +937,60 @@ test("서류에 주력 코드만 있으면 일치하는 식별자를 찾은 뒤�
   assert.equal(posted.manualProfile.constructionCapability.amountKrw, "185000000");
 });
 
+for (const [scenario, { profile, required = false, reuseMode = "VERIFY_CURRENT_COMPANY", confirmed, amountKrw = null }] of [
+  ["주력 일치", { confirmed: true }],
+  ["조회된 금액과 주력 일치", { confirmed: true, amountKrw: "3470000000" }],
+  ["보유 업종 누락", { profile: { registeredIndustries: undefined } }],
+  ["주력 불일치", { profile: { primaryIndustry: interior } }],
+  ["코드 중복", { profile: { registeredIndustries: [metal, metal] } }],
+  ["잘못된 식별자", { profile: { registeredIndustries: [{ ...metal, industryId: 0 }] } }],
+  ["선택 필수", { required: true }],
+  ["일반 회사 충돌", { reuseMode: null }],
+]) {
+  test("서류 인증 시 수기 평가액은 확정된 주력 업종에만 연결한다 " + scenario, async t => {
+    const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
+    const { documentId, versionId } = resolved(ACCOUNT_ID);
+    const primaryIndustry = { code: metal.code, name: metal.name };
+    const proposal = {
+      ...connection.companyProfile, proposalId: "proposal", revision: 1, documentId, versionId,
+      primaryIndustry, primaryIndustrySelectionRequired: required, businessNumberCorrection: null,
+      conflict: { decisionRequired: true, reuseMode, existingCompanyName: "기존 회사", allowedChoices: ["REUSE_EXISTING"] },
+      companyProfile: { ...connection.companyProfile, primaryIndustry, registeredIndustries: [interior, metal],
+        capability: { ...connection.companyProfile.capability, amountKrw, representativeLicenseStatus: "NO" }, ...profile },
+    };
+    const processing = { documentId, versionId, status: "COMPANY_CONFIRMATION_REQUIRED", proposalId: proposal.proposalId };
+    const registration = Promise.withResolvers();
+    const { calls, render } = await renderBusiness(t, 404, processing, proposal,
+      registration.promise, { industries: [] }, {}, { items: [] });
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(resolved(ACCOUNT_ID)));
+    await render(CompanyDocumentRegistrationAccess);
+    await click("다음");
+    await click("직접 수정하기");
+    if (!amountKrw) await enterNumber("185000000");
+    await click("네, 있어요!");
+    await click("다음");
+    assert.match(document.body.textContent, confirmed ? /현재 회사 인증/ : /회사의 주력 업종을 선택해 주세요/);
+    assert.equal(calls.some(call => call.method === "POST" || call.path === "/api/v1/industries"), false);
+    if (!confirmed) return;
+    await act(async () => document.querySelector('button[aria-pressed="false"]').click());
+    await click("다음");
+    await finishRegistration();
+    const request = JSON.parse(calls.at(-1).body);
+    assert.equal(request.conflictChoice, "REUSE_EXISTING");
+    assert.equal(request.primaryIndustryCode, metal.code);
+    assert.equal(request.industryCodes, undefined);
+    globalThis.__MATE_TEST_AUTH__.authentication.companyContext = { companyId: 77 };
+    await act(async () => registration.resolve({ companyId: 77, registrationMode: "CONVERTED" }));
+    await flushEffects();
+    const writes = calls.filter(call => call.path.endsWith("/construction-capability-assessments") && call.method === "POST");
+    assert.equal(writes.length, 1);
+    const assessment = JSON.parse(writes[0].body);
+    assert.equal(assessment.industryId, metal.industryId);
+    assert.equal(assessment.amountKrw, amountKrw ?? "185000000");
+    assert.equal(assessment.representativeLicense, true);
+  });
+}
+
 for (const mode of ["NEW", "VERIFY_CURRENT_COMPANY", "PROPOSE_MERGE", "CORRECT"]) {
   test("서류 등록은 신규 회사만 보유 업종을 전송한다 " + mode, async t => {
     const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");

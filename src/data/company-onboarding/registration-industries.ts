@@ -17,7 +17,7 @@ export function registrationIndustries(
 ): RegistrationIndustries {
   const primary = profile.primaryIndustry ?? resolved;
   const items = new Map<string, RegistrationIndustry>();
-  for (const industry of [...(profile.registeredIndustries ?? []), primary, resolved]) {
+  for (const industry of [primary, ...(profile.registeredIndustries ?? []), resolved]) {
     if (!industry) continue;
     const code = industry.code.trim();
     if (!code || items.has(code) && !("industryId" in industry)) continue;

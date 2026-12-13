@@ -32,6 +32,7 @@ import {
   shouldClearCompanyDocumentStateAfterReadError,
   type CompanyDocumentBrowserState,
 } from "@/data/company-onboarding/document-session";
+import { industryTarget } from "@/data/company-onboarding/registration-industries";
 import { resolvePendingDocumentRecoveryUi } from "@/data/company-onboarding/document-recovery-ui";
 import { companyRegistrationFlowKey } from "@/data/company-onboarding/company-business-number-correction-state";
 import {
@@ -67,6 +68,15 @@ type Phase =
   | "error"
   | "complete";
 type Recovery = "upload" | "status" | null;
+
+function confirmedPrimaryIndustry(proposal: CompanyRegistrationProposalResponse) {
+  const { companyProfile, conflict, primaryIndustry } = proposal;
+  if (conflict?.reuseMode !== "VERIFY_CURRENT_COMPANY" || proposal.businessNumberCorrection
+    || proposal.primaryIndustrySelectionRequired !== false
+    || !primaryIndustry?.code.trim() || primaryIndustry.code !== companyProfile.primaryIndustry?.code) return null;
+  const matches = companyProfile.registeredIndustries?.filter(item => item.code === primaryIndustry.code);
+  return matches?.length === 1 ? industryTarget(matches[0]) : null;
+}
 
 export function CompanyDocumentRegistrationAccess() {
   return (
@@ -478,6 +488,7 @@ export function CompanyDocumentRegistrationClient({
         description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
         differenceNotice={getPublicInformationComparisonNotice(proposal.publicInformationComparison)}
         error={registrationError}
+        initialResolvedIndustry={preserveIndustries && !selectedPrimaryIndustry ? confirmedPrimaryIndustry(proposal) : null}
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
