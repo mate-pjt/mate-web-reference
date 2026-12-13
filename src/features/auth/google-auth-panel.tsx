@@ -27,7 +27,7 @@ export function GoogleAuthPanel({ returnTo, errorCode }: GoogleAuthPanelProps) {
   }
 
   return (
-    <section className="w-full max-w-[420px] text-center text-[#343a40]">
+    <section className={`w-full max-w-[420px] text-center text-[#343a40] ${errorCode || fixtureNotice ? "" : "relative -top-[0.5px]"}`}>
       <h1 className="mb-6 text-[32px] font-bold leading-[45px]">로그인</h1>
       <div className="rounded-[20px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-grayscale-200),0_0_40px_#3182f60a]">
 
