@@ -85,7 +85,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     : basic.openingDate;
   return <div>
     {view === "dashboard" ? <div className="mb-8 [&_h1]:leading-[45px] [&_header>p]:leading-[25px]"><FigmaPageHeading title={<>{basic.companyName} 사장님!<br />메이트에 오신 것을 환영해요!</>} description="우리 회사에 딱! 맞는 공고와 실시간 알림을 받아보세요." /></div> : <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>}
-    {banner && <Link href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 text-lg font-bold leading-[25px] text-white">
+    {banner && <Link href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white">
       <Image loading="eager" src={`/icon/24dp/${banner === "verify" ? "documents" : "important"}.svg`} width={32} height={32} alt="" />
       <span>{banner === "verify"
         ? "사업자등록증을 첨부하여 인증받으면, 우리 회사 맞춤 입찰공고를 실시간으로 받을 수 있어요!"
