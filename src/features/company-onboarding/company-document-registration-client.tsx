@@ -475,6 +475,7 @@ export function CompanyDocumentRegistrationClient({
         error={registrationError}
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
+        onRetryPerformance={proposal.performanceLookupFailed === true ? prepareReupload : undefined}
         onSubmit={(selection) => void registerCompany(selection)}
         primaryIndustrySelection={{
           accessToken,

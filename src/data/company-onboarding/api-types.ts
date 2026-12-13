@@ -87,6 +87,7 @@ export type CompanyRegistrationProposalResponse = {
     readonly name: string;
   } | null;
   readonly primaryIndustrySelectionRequired: boolean;
+  readonly performanceLookupFailed?: boolean;
   readonly publicInformationComparison: {
     readonly source: "NARA_COMPANY";
     readonly companyNameDiffers: boolean | null;
