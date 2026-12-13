@@ -25,7 +25,12 @@ import {
 } from "@/data/notification-email-settings/client";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
+export const codeMismatch = "인증번호를 다시 확인해 주세요.";
+export const verificationComplete = "인증이 완료되었어요!";
+export const resendComplete = "인증번호 재전송 완료!";
+
 type ModalStep = "email" | "code" | null;
+type ModalError = { message: string; code?: string } | null;
 
 export function NotificationEmailSettings() {
   const { authentication, status: authStatus } = useAuthSession();
@@ -56,7 +61,7 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
   const [code, setCode] = useState("");
   const [verification, setVerification] = useState<NotificationEmailVerificationResponse | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
-  const [modalError, setModalError] = useState("");
+  const [modalError, setModalError] = useState<ModalError>(null);
 
   const load = useCallback(async () => {
     if (!active.current) return;
@@ -79,17 +84,19 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
   useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
   function openEmailVerification() {
+    setFeedbackToast("");
     setEmail("");
     setCode("");
     setVerification(null);
-    setModalError("");
+    setModalError(null);
     setModalStep("email");
   }
 
   function closeModal() {
     if (modalBusy) return;
+    setFeedbackToast("");
     setModalStep(null);
-    setModalError("");
+    setModalError(null);
     setVerification(null);
     setCode("");
   }
@@ -119,9 +126,9 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
   }
 
   async function startVerification() {
-    if (!authentication || !isEmail(email) || modalBusy) return;
+    if (!authentication || !isNotificationEmail(email) || modalBusy) return;
     setModalBusy(true);
-    setModalError("");
+    setModalError(null);
     try {
       // 입력한 주소로 인증번호를 발송하고 응답의 만료·재전송 시각으로 다음 화면을 시작한다.
       const next = await startNotificationEmailVerification(authentication.accessToken, email.trim());
@@ -131,16 +138,29 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
       setModalStep("code");
     } catch (cause) {
       if (!active.current) return;
-      setModalError(notificationEmailErrorMessage(cause));
+      setModalError({ message: notificationEmailErrorMessage(cause) });
     } finally {
       if (active.current) setModalBusy(false);
     }
   }
 
+  function handleVerificationError(cause: unknown) {
+    if (!active.current) return;
+    const errorCode = cause instanceof NotificationEmailApiError ? cause.code : undefined;
+    if (errorCode === "NE005" || errorCode === "NE006") {
+      // 폐기된 요청은 재전송할 수 없어 입력한 주소를 유지한 채 새 인증을 시작한다.
+      setVerification(null);
+      setCode("");
+      setFeedbackToast("");
+      setModalStep("email");
+    }
+    setModalError({ message: notificationEmailErrorMessage(cause), code: errorCode });
+  }
+
   async function resendVerification() {
     if (!authentication || !verification || modalBusy) return;
     setModalBusy(true);
-    setModalError("");
+    setModalError(null);
     try {
       // 같은 인증 요청을 재전송하고 새로 받은 제한 시각으로 타이머를 다시 맞춘다.
       const next = await resendNotificationEmailVerification(
@@ -150,10 +170,9 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
       if (!active.current) return;
       setVerification(next);
       setCode("");
-      setFeedbackToast("인증번호 재전송 완료!");
+      setFeedbackToast(resendComplete);
     } catch (cause) {
-      if (!active.current) return;
-      setModalError(notificationEmailErrorMessage(cause));
+      handleVerificationError(cause);
     } finally {
       if (active.current) setModalBusy(false);
     }
@@ -162,7 +181,7 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
   async function confirmVerification() {
     if (!authentication || !verification || code.length !== 4 || modalBusy) return;
     setModalBusy(true);
-    setModalError("");
+    setModalError(null);
     try {
       // 인증 성공 응답은 대체 이메일을 즉시 선택한 최신 설정이므로 별도 PATCH 없이 그대로 반영한다.
       const next = await confirmNotificationEmailVerification(
@@ -175,19 +194,9 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
       setSetting(next);
       setStatus("ready");
       setModalStep(null);
-      setFeedbackToast("인증완료되었어요!");
+      setFeedbackToast(verificationComplete);
     } catch (cause) {
-      if (!active.current) return;
-      if (
-        cause instanceof NotificationEmailApiError &&
-        (cause.code === "NE005" || cause.code === "NE006")
-      ) {
-        // 서버가 폐기한 요청은 재사용하지 않고 같은 이메일로 새 인증을 시작할 수 있게 첫 단계로 돌린다.
-        setVerification(null);
-        setCode("");
-        setModalStep("email");
-      }
-      setModalError(notificationEmailErrorMessage(cause));
+      handleVerificationError(cause);
     } finally {
       if (active.current) setModalBusy(false);
     }
@@ -238,34 +247,35 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
             busy={modalBusy}
             code={code}
             email={email}
-            error={modalError}
+            error={modalError?.message}
             onAction={() => void startVerification()}
             onClose={closeModal}
             onCodeChange={setCode}
-            onEmailChange={(value) => { setEmail(value); setModalError(""); }}
-            primaryDisabled={!isEmail(email)}
+            onEmailChange={(value) => { setEmail(value); setModalError(null); }}
+            primaryDisabled={!isNotificationEmail(email)}
             step="email"
           />
       ) : null}
       {modalStep === "code" && verification ? (
         <VerificationCodeModal
+          key={verification.expiresAt}
           busy={modalBusy}
           code={code}
           error={modalError}
           expiresAt={verification.expiresAt}
           onClose={closeModal}
-          onCodeChange={(value) => { setCode(value); setModalError(""); }}
+          onCodeChange={(value) => { setCode(value); setModalError(null); }}
           onConfirm={() => void confirmVerification()}
           onResend={() => void resendVerification()}
           resendAvailableAt={verification.resendAvailableAt}
         />
       ) : null}
-      {feedbackToast ? <FigmaToast>{feedbackToast}</FigmaToast> : null}
+      {feedbackToast ? <FigmaToast className="z-[80]! bg-[#212529]!">{feedbackToast}</FigmaToast> : null}
     </section>
   );
 }
 
-function RecipientRow({
+export function RecipientRow({
   actionLabel,
   checked,
   disabled,
@@ -320,7 +330,7 @@ function VerificationCodeModal({
 }: {
   readonly busy: boolean;
   readonly code: string;
-  readonly error: string;
+  readonly error: ModalError;
   readonly expiresAt: string;
   readonly onClose: () => void;
   readonly onCodeChange: (code: string) => void;
@@ -337,13 +347,13 @@ function VerificationCodeModal({
         busy={busy}
         code={code}
         email=""
-        error={error || (remainingSeconds === 0 ? "인증번호가 만료되었습니다. 재전송해 주세요." : undefined)}
+        error={remainingSeconds === 0 && (!error || error.code === "NE004") ? "인증번호가 만료되었습니다. 재전송해 주세요." : error?.message}
         onAction={onConfirm}
         onClose={onClose}
         onCodeChange={onCodeChange}
         onEmailChange={() => undefined}
         onResend={onResend}
-        primaryDisabled={code.length !== 4 || remainingSeconds === 0}
+        primaryDisabled={code.length !== 4 || remainingSeconds === 0 || error?.code === "NE004"}
         remainingTime={formatTimer(remainingSeconds)}
         resendDisabled={resendSeconds > 0}
         step="code"
@@ -379,7 +389,7 @@ function formatTimer(seconds: number): string {
   return `${String(minutes).padStart(2, "0")} :${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function isEmail(value: string): boolean {
+export function isNotificationEmail(value: string): boolean {
   return value.trim().length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
@@ -389,7 +399,7 @@ function notificationEmailErrorMessage(error: unknown): string {
     case "NE001": return "인증된 다른 이메일이 필요해요.";
     case "NE002": return "가입 이메일과 다른 이메일을 입력해 주세요.";
     case "NE003": return error.retryAfterSeconds ? `${error.retryAfterSeconds}초 후 다시 요청해 주세요.` : "잠시 후 인증번호를 다시 요청해 주세요.";
-    case "NE004": return "인증번호를 다시 확인해 주세요.";
+    case "NE004": return codeMismatch;
     case "NE005": return "인증번호가 만료되었습니다. 재전송해 주세요.";
     case "NE006": return "입력 횟수를 초과했어요. 인증번호를 다시 받아 주세요.";
     default: return error.message || "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
