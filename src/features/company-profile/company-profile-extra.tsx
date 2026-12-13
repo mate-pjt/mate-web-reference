@@ -19,7 +19,9 @@ export function assessmentEntry(data: ProfileScreenData) {
   return primary?.code.trim() && primary.name.trim() ? { industries, primary } : null;
 }
 
-export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScreenData; onChanged: (expectedId?: string) => Promise<unknown> }) {
+export type AssessmentChange = { kind: "added" | "deleted"; assessmentId: string };
+
+export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScreenData; onChanged: (change?: AssessmentChange) => Promise<unknown> }) {
   const { accessToken, companyId } = useCompanyTeamSession();
   const entry = assessmentEntry(data);
   const industries = entry?.industries ?? [];
@@ -32,7 +34,8 @@ export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScr
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [pendingCheck, setPendingCheck] = useState<"unknown" | { assessmentId: string } | null>(null);
+  const [pendingCheck, setPendingCheck] = useState<"unknown" | AssessmentChange | null>(null);
+  const checkingDeletion = pendingCheck !== "unknown" && pendingCheck?.kind === "deleted";
   const lock = useRef(false);
   async function create(event: React.FormEvent) {
     event.preventDefault();
@@ -49,35 +52,41 @@ export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScr
       if (!selectedId) { setMessage("주력 업종을 확인하지 못했어요. 업종을 확인한 뒤 다시 시도해 주세요."); return; }
       const added = await createCompanyCapability(accessToken, companyId, { industryId: selectedId, assessmentSubjectName: subject.trim(), amountKrw: BigInt(amount).toString(), assessmentYear: year ? Number(year) : null, representativeLicense: license === "unknown" ? null : license === "yes" });
       setAmount(""); setSubject(""); setMessage("평가 항목을 추가했어요.");
-      const partial = await onChanged(added.assessmentId).catch(() => true);
-      if (partial) {
-        setPendingCheck({ assessmentId: added.assessmentId });
-        setMessage("평가 항목은 추가했지만 최신 목록을 불러오지 못했어요. 추가 결과 다시 확인을 눌러 주세요.");
-      }
+      await checkList({ kind: "added", assessmentId: added.assessmentId });
     } catch (cause) {
       const unknown = !(cause instanceof CompanyProfileApiError) || cause.status >= 500;
       setPendingCheck(unknown ? "unknown" : null);
       setMessage(unknown ? "추가 결과를 확인하지 못했어요. 중복 추가를 막기 위해 목록을 새로 확인한 뒤 계속해 주세요." : "평가 항목을 추가하지 못했어요. 입력값과 권한을 확인해 주세요.");
     } finally { lock.current = false; setBusy(false); }
   }
+  async function checkList(change: AssessmentChange | "unknown") {
+    setPendingCheck(change);
+    const partial = await onChanged(change === "unknown" ? undefined : change).catch(() => true);
+    if (!partial) setPendingCheck(null);
+    if (change === "unknown") {
+      setMessage(partial ? "실적 목록을 확인하지 못했어요. 다시 확인해 주세요." : "최신 목록을 확인했어요. 동일 항목이 이미 추가됐는지 확인한 뒤 입력해 주세요.");
+    } else if (change.kind === "deleted") {
+      setMessage(partial ? "평가 항목은 삭제했지만 최신 목록을 확인하지 못했어요. 다시 확인해 주세요." : "평가 항목을 삭제했어요.");
+    } else if (partial) {
+      setMessage("평가 항목은 추가했지만 최신 목록을 확인하지 못했어요. 다시 확인해 주세요.");
+    } else if (pendingCheck) {
+      setMessage("추가한 평가 항목을 확인했어요.");
+    }
+  }
   async function retryRead() {
     if (lock.current || !pendingCheck) return;
     lock.current = true; setBusy(true);
-    try {
-      const expectedId = pendingCheck === "unknown" ? undefined : pendingCheck.assessmentId;
-      if (await onChanged(expectedId).catch(() => true)) {
-        setMessage(expectedId ? "평가 항목은 추가했지만 최신 목록에서 확인하지 못했어요. 다시 확인해 주세요." : "실적 목록을 확인하지 못했어요. 다시 확인해 주세요.");
-        return;
-      }
-      setPendingCheck(null);
-      setMessage(expectedId ? "추가한 평가 항목을 확인했어요." : "최신 목록을 확인했어요. 동일 항목이 이미 추가됐는지 확인한 뒤 입력해 주세요.");
-    } finally { lock.current = false; setBusy(false); }
+    try { await checkList(pendingCheck); }
+    finally { lock.current = false; setBusy(false); }
   }
   async function remove() {
-    if (!deleting || lock.current) return;
+    if (!deleting || lock.current || pendingCheck) return;
     lock.current = true; setBusy(true);
-    try { await deleteCompanyCapability(accessToken, companyId, deleting); setDeleting(null); setMessage("평가 항목을 삭제했어요."); await onChanged(); }
-    catch { setMessage("삭제 결과를 확인하지 못했어요. 목록을 다시 확인해 주세요."); }
+    try {
+      await deleteCompanyCapability(accessToken, companyId, deleting);
+      setDeleting(null);
+      await checkList({ kind: "deleted", assessmentId: deleting });
+    } catch { setMessage("삭제 결과를 확인하지 못했어요. 목록을 다시 확인해 주세요."); }
     finally { lock.current = false; setBusy(false); }
   }
   const help = entry
@@ -85,8 +94,8 @@ export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScr
     : (data.capabilities ? "주력 업종을 먼저 등록해 주세요." : "실적 정보를 다시 불러와 주세요.");
   return <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
     <h2 className="text-lg font-bold">실적 항목 추가·삭제</h2>
-    <p className="my-3 text-sm text-grayscale-600">{help}</p>
-    {entry && <form className="grid gap-4 sm:grid-cols-2" onSubmit={create}>
+    {!checkingDeletion && <p className="my-3 text-sm text-grayscale-600">{help}</p>}
+    {entry && !checkingDeletion && <form className="grid gap-4 sm:grid-cols-2" onSubmit={create}>
       <Field label="업종">
         <select aria-label="추가할 평가 업종" className={fieldClass} value={primary?.code ?? industryId}
           disabled={!!primary} onChange={e => setIndustryId(e.target.value)} required>
@@ -95,9 +104,9 @@ export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScr
         </select>
       </Field>
       <Field label="평가 항목명"><input required className={fieldClass} value={subject} onChange={e => setSubject(e.target.value)} /></Field><Field label="평가액 (원)"><input required pattern="[0-9]{1,20}" maxLength={20} inputMode="numeric" className={fieldClass} value={amount} onChange={e => setAmount(e.target.value.replace(/\D/g, ""))} /></Field><Field label="평가연도 (미확인 시 비워 두기)"><input type="number" step="1" className={fieldClass} value={year} onChange={e => setYear(e.target.value)} /></Field><Field label="대표면허 여부"><select className={fieldClass} value={license} onChange={e => setLicense(e.target.value)}><option value="unknown">미확인</option><option value="yes">해당</option><option value="no">미해당</option></select></Field><ActionButton type="submit" disabled={busy || pendingCheck !== null}>평가 항목 추가</ActionButton></form>}
-    <ul className="mt-5 space-y-3">{industries.flatMap(i => i.assessments.map(a => <li key={a.assessmentId} className="flex items-center justify-between gap-3"><span>{i.industryName} · {a.assessmentSubjectName} · {moneyLabel(a.amountKrw)}</span><ActionButton tone="danger" disabled={busy} onClick={() => setDeleting(a.assessmentId)}>항목 삭제</ActionButton></li>))}</ul>
+    <ul className="mt-5 space-y-3">{industries.flatMap(i => i.assessments.map(a => <li key={a.assessmentId} className="flex items-center justify-between gap-3"><span>{i.industryName} · {a.assessmentSubjectName} · {moneyLabel(a.amountKrw)}</span><ActionButton tone="danger" disabled={busy || pendingCheck !== null} onClick={() => setDeleting(a.assessmentId)}>항목 삭제</ActionButton></li>))}</ul>
     {message && <p className="mt-4" role="status">{message}</p>}
-    {pendingCheck && <ActionButton tone="secondary" disabled={busy} onClick={retryRead}>추가 결과 다시 확인</ActionButton>}
+    {pendingCheck && <ActionButton tone="secondary" disabled={busy} onClick={retryRead}>{checkingDeletion ? "삭제 결과 다시 확인" : "추가 결과 다시 확인"}</ActionButton>}
     {deleting && <ReferenceDialog title="이 평가 항목을 삭제할까요?" onClose={() => { if (!busy) setDeleting(null); }} footer={<><ActionButton tone="secondary" disabled={busy} onClick={() => setDeleting(null)}>취소</ActionButton><ActionButton tone="danger" disabled={busy} onClick={() => void remove()}>평가 항목 삭제</ActionButton></>}><p>현재 저장된 항목을 즉시 삭제해요. 삭제할 평가 항목을 다시 확인해 주세요.</p></ReferenceDialog>}
   </section>;
 }

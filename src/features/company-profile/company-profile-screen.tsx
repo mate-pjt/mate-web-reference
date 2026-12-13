@@ -34,7 +34,9 @@ type AssessmentDraft = CapabilityWrite & { version: number };
 type AssessmentEdit = { initial: AssessmentDraft; value: AssessmentDraft };
 
 function sameAssessment(a: AssessmentDraft, b: AssessmentDraft) {
-  return a.amountKrw === b.amountKrw && a.assessmentYear === b.assessmentYear && a.representativeLicense === b.representativeLicense;
+  // 서버는 금액의 맨 앞 0을 제거한다. 20자리 정수의 정밀도를 잃지 않게 문자열로 비교한다.
+  return a.amountKrw.replace(/^0+(?=\d)/, "") === b.amountKrw.replace(/^0+(?=\d)/, "")
+    && a.assessmentYear === b.assessmentYear && a.representativeLicense === b.representativeLicense;
 }
 
 export type ProfileDraft = {
@@ -159,6 +161,16 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const [cancel, setCancel] = useState(false);
   const prefix = preview ? "/preview" : "";
   const selectClass = "w-full [&>button]:h-12 [&>button]:justify-between [&>button]:px-[9px] [&>button_svg]:text-grayscale-500 [&>button]:text-base [&>button]:font-medium [&>button]:text-grayscale-800";
+  // 삭제됐거나 서버에 반영된 항목의 입력과 이전 버전은 다음 조회와 재시도에 남기지 않는다.
+  const settled = Object.keys(draft.assessments).filter(id => {
+    const latest = current.assessments[id];
+    return !latest || sameAssessment(draft.assessments[id].value, latest);
+  });
+  if (settled.length) {
+    const assessments = { ...draft.assessments };
+    for (const id of settled) delete assessments[id];
+    setDraft({ ...draft, assessments });
+  }
   // 편집을 시작한 값과 버전을 함께 보관한다. 원래 값으로 되돌리면 서버의 최신 값을 따른다.
   function editAssessment(id: string, value: AssessmentDraft) {
     const assessments = { ...draft.assessments };
@@ -168,10 +180,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     else assessments[id] = { initial, value };
     setDraft({ ...draft, assessments });
   }
-  const assessmentEntries = Object.entries(current.assessments).map(([id, latest]) => {
-    const edit = draft.assessments[id];
-    return [id, edit && !sameAssessment(edit.value, latest) ? edit.value : latest] as const;
-  });
+  const assessmentEntries = Object.entries(current.assessments).map(([id, latest]) => [id, draft.assessments[id]?.value ?? latest] as const);
   return <form className="text-grayscale-800 [&_input]:text-base [&_input]:font-medium" onSubmit={async e => { e.preventDefault(); await onSave?.({ ...draft, assessments: Object.fromEntries(assessmentEntries), presentation: { photo, industries, address: `${city} ${district}`, year, month }, basicInformation: preview ? undefined : basicInformation }); }}>
     <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>
     {!preview && <p className="mb-5 rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">프로필 사진은 고르는 즉시 저장돼요. 주력업종·주소·개업일·전화번호·실적·인증·희망 금액은 저장하기를 눌러 저장해요.</p>}

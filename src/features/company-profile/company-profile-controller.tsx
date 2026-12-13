@@ -11,7 +11,7 @@ import { enrichmentMessage, hasCompanyInformationOnly } from "@/data/company-pro
 import { basicInformationChanged, basicInformationRequest } from "@/data/company-profile/basic-information";
 import { profilePhotoErrorMessage, uploadCompanyProfilePhoto } from "@/data/company-profile/profile-photo";
 import { searchIndustries } from "@/data/company-onboarding/client";
-import { assessmentEntry, CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
+import { assessmentEntry, type AssessmentChange, CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
 import { useRouter } from "@/lib/fixture-aware-router";
 import type { ProfileProposal, CompanyProfileDataStatusesResponse, CompanyProfileEnrichmentRunResponse } from "@/data/company-profile/api-types";
 
@@ -90,9 +90,27 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     return () => { active = false; };
   }, [accessToken, companyId, view, data, runStatus]);
   // 실적 추가·삭제는 편집 중인 회사 정보나 입력 폼을 초기화하지 않는다.
-  async function reloadAssessments(expectedId?: string) {
+  async function reloadAssessments(change?: AssessmentChange) {
+    // 삭제 응답이 성공했으면 목록 조회가 늦거나 실패해도 해당 항목을 다시 저장하지 않는다.
+    if (change?.kind === "deleted") {
+      setData(current => {
+        const previous = current?.capabilities;
+        if (!current || !previous) return current;
+        const industries = previous.industries.map(i => ({
+          ...i, assessments: i.assessments.filter(a => a.assessmentId !== change.assessmentId),
+        }));
+        const removedPrimary = previous.representativeAssessmentId === change.assessmentId;
+        return { ...current, capabilities: { ...previous, industries,
+          representativeAssessmentId: removedPrimary ? null : previous.representativeAssessmentId,
+          representativeStatus: removedPrimary ? "UNDETERMINED" : previous.representativeStatus,
+        } };
+      });
+    }
     const capabilities = await api.getCompanyConstructionCapabilities(accessToken, companyId);
-    if (expectedId && !capabilities.industries.some(i => i.assessments.some(a => a.assessmentId === expectedId))) return true;
+    if (change) {
+      const present = capabilities.industries.some(i => i.assessments.some(a => a.assessmentId === change.assessmentId));
+      if (present !== (change.kind === "added")) return true;
+    }
     setData(current => current && { ...current, capabilities });
     return false;
   }
