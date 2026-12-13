@@ -11,6 +11,7 @@ import {
   RecipientRow,
   resendComplete,
   verificationComplete,
+  verificationToastClassName,
 } from "@/features/notification-settings/notification-email-settings";
 import { NotificationPreferences } from "@/features/notification-settings/notification-preferences";
 
@@ -108,7 +109,7 @@ export function FigmaNotificationSettings({ frameId = "3139:52591" }: { frameId?
           remainingTime="02 :59"
         />
       )}
-      {toast && <FigmaToast className="z-[80]! bg-[#212529]!">{toast}</FigmaToast>}
+      {toast && <FigmaToast className={verificationToastClassName}>{toast}</FigmaToast>}
     </div>
   );
 }

@@ -974,11 +974,11 @@ function VerificationCodePanel({
                         </div>
                     ))}
                 </div>
-                <div className="flex h-5 w-full items-start justify-between pl-2">
-                    <p role={error ? "alert" : undefined} className="text-sm font-normal leading-5 text-[#e65555]">
+                <div className="flex min-h-5 w-full items-start justify-between gap-2 pl-2">
+                    <p role={error ? "alert" : undefined} className="min-w-0 break-keep wrap-anywhere text-sm font-normal leading-5 text-[#e65555]">
                         {error === true ? "인증번호를 다시 확인해 주세요!" : error}
                     </p>
-                    <span className="text-sm font-semibold leading-5 text-primary-400">{remainingTime}</span>
+                    <span className="shrink-0 whitespace-nowrap text-sm font-semibold leading-5 text-primary-400">{remainingTime}</span>
                 </div>
             </div>
             <div className="relative left-2 flex w-full justify-center pt-2 text-center text-sm font-medium leading-5 text-grayscale-600">

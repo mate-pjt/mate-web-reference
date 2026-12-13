@@ -28,6 +28,7 @@ import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 export const codeMismatch = "인증번호를 다시 확인해 주세요.";
 export const verificationComplete = "인증이 완료되었어요!";
 export const resendComplete = "인증번호 재전송 완료!";
+export const verificationToastClassName = "pointer-events-none z-[80]! w-max max-w-[calc(100%-24px)] bg-[#212529]! leading-[25px]! [@media(max-height:720px)]:bottom-1! [@media(max-height:720px)]:h-9!";
 
 type ModalStep = "email" | "code" | null;
 type ModalError = { message: string; code?: string } | null;
@@ -274,7 +275,7 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
           resendAvailableAt={verification.resendAvailableAt}
         />
       ) : null}
-      {feedbackToast ? <FigmaToast className="z-[80]! bg-[#212529]!">{feedbackToast}</FigmaToast> : null}
+      {feedbackToast ? <FigmaToast className={verificationToastClassName}>{feedbackToast}</FigmaToast> : null}
     </section>
   );
 }
@@ -309,10 +310,10 @@ export function RecipientRow({
         />
         <span className="relative top-px text-base font-semibold leading-[22px] text-grayscale-700">{label}</span>
       </label>
-      <div className="flex items-center gap-2">
-        {email ? <span className={`relative top-px text-base font-semibold leading-[22px] ${checked ? "text-grayscale-700" : "text-grayscale-500"}`}>{email}</span> : null}
+      <div className="flex min-w-0 items-center gap-2">
+        {email ? <span className={`relative top-px wrap-anywhere text-base font-semibold leading-[22px] ${checked ? "text-grayscale-700" : "text-grayscale-500"}`}>{email}</span> : null}
         {onAction ? (
-          <button className="h-8 w-[49px] rounded-lg border border-grayscale-200 bg-white text-sm font-medium leading-5 text-grayscale-600" disabled={disabled} onClick={onAction} type="button">
+          <button className="h-8 w-[49px] shrink-0 rounded-lg border border-grayscale-200 bg-white text-sm font-medium leading-5 text-grayscale-600" disabled={disabled} onClick={onAction} type="button">
             {actionLabel ?? "인증하기"}
           </button>
         ) : null}
