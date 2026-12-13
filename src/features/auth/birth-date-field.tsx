@@ -29,6 +29,7 @@ export function BirthDateField({
 }: BirthDateFieldProps) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const yearSelect = useRef<HTMLSelectElement>(null);
   const activeDay = useRef<HTMLButtonElement>(null);
   const inputId = useId();
   const calendarId = useId();
@@ -36,7 +37,7 @@ export function BirthDateField({
   const open = cursor !== null;
 
   useEffect(() => {
-    if (cursor) focusInView(activeDay.current);
+    if (cursor && document.activeElement !== yearSelect.current) focusInView(activeDay.current);
   }, [cursor]);
 
   function close() {
@@ -176,6 +177,7 @@ export function BirthDateField({
               <div className="relative rounded focus-within:outline-2 focus-within:outline-primary-300">
                 <span aria-live="polite" className="text-base font-bold leading-[22px] text-grayscale-800">{monthLabel}</span>
                 <select
+                  ref={yearSelect}
                   aria-label={`${label} 연도`}
                   className="absolute inset-x-0 top-1/2 h-9 w-full -translate-y-1/2 cursor-pointer opacity-0"
                   value={year}
