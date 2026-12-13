@@ -20,6 +20,7 @@ import { takeInvitationTokenFromFragment } from "@/data/company-invitations/frag
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { useRouter } from "@/lib/fixture-aware-router";
 
+type InvitationAction = "accept" | "decline";
 type HandoffState = "checking" | "ready" | "no-fragment" | "failed";
 
 export function CompanyInvitationAcceptance() {
@@ -31,7 +32,7 @@ export function CompanyInvitationAcceptance() {
   const [invitation, setInvitation] = useState<CompanyInvitationPreviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [emailMismatch, setEmailMismatch] = useState(false);
-  const [action, setAction] = useState<"accept" | "decline" | null>(null);
+  const [action, setAction] = useState<InvitationAction | null>(null);
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [terminal, setTerminal] = useState<"accepted" | "declined" | null>(null);
 
@@ -99,7 +100,7 @@ export function CompanyInvitationAcceptance() {
     }
   }
 
-  async function decide(kind: "accept" | "decline") {
+  async function decide(kind: InvitationAction) {
     if (!authentication || !invitation || action) return;
     setAction(kind);
     setError(null);
@@ -129,37 +130,27 @@ export function CompanyInvitationAcceptance() {
 
   if (terminal) {
     if (terminal === "accepted") return (
-      <InvitationResult icon="confetti" title={<>{invitation?.companyName} 팀에<br />합류했어요!</>} description="새로운 팀에 오신 걸 환영해요!">
+      <InvitationResult state="accepted" companyName={invitation?.companyName}>
         <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" onClick={() => router.replace("/my/team")} size="lg">팀원 화면으로 이동하기</Button>
       </InvitationResult>
     );
     return (
-      <CenteredState label="회사 초대를 거절했습니다.">
+      <InvitationResult state="declined">
         <Button onClick={() => router.replace("/bids")} size="lg">
           입찰공고 보러가기
         </Button>
-      </CenteredState>
+      </InvitationResult>
     );
   }
 
   if (handoffState === "checking" || status === "loading") {
     return <CenteredState label="초대 링크를 안전하게 확인하고 있어요." loading />;
   }
+  const mismatch = <InvitationResult state="wrong-account" onSwitch={switchGoogleAccount}
+    switching={switchingAccount} error={error?.startsWith("로그아웃하지") ? error : null} />;
   if (handoffState === "failed") {
-    if (emailMismatch && status === "authenticated") return (
-      <InvitationResult icon="user-sad" title="초대받은 Google 계정이 아니에요!" description="초대받은 이메일 계정으로 다시 로그인해 주세요." error={error?.startsWith("로그아웃하지") ? error : null}>
-        <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" disabled={switchingAccount} onClick={() => void switchGoogleAccount()} size="lg">{switchingAccount ? "계정 전환 중" : "다른 Google 계정으로 로그인"}</Button>
-      </InvitationResult>
-    );
-    return (
-      <CenteredState label={error ?? "유효하지 않거나 이미 처리된 링크입니다."}>
-        {emailMismatch && status === "authenticated" ? (
-          <Button disabled={switchingAccount} onClick={() => void switchGoogleAccount()} size="lg">
-            {switchingAccount ? "계정 전환 중" : "다른 Google 계정으로 로그인"}
-          </Button>
-        ) : null}
-      </CenteredState>
-    );
+    if (emailMismatch && status === "authenticated") return mismatch;
+    return <CenteredState label={error ?? "유효하지 않거나 이미 처리된 링크입니다."} />;
   }
 
   if (status !== "authenticated" || !authentication) {
@@ -172,25 +163,28 @@ export function CompanyInvitationAcceptance() {
   }
 
   if (!invitation) return <CenteredState label={error ?? "초대 내용을 다시 확인하고 있어요."} loading={!error} />;
-  if (invitation.emailMatched === false) {
-    return (
-      <InvitationResult icon="user-sad" title="초대받은 Google 계정이 아니에요!" description="초대받은 이메일 계정으로 다시 로그인해 주세요." error={error?.startsWith("로그아웃하지") ? error : null}>
-        <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" disabled={switchingAccount} onClick={() => void switchGoogleAccount()} size="lg">
-          {switchingAccount ? "계정 전환 중" : "다른 Google 계정으로 로그인"}
-        </Button>
-      </InvitationResult>
-    );
-  }
+  if (invitation.emailMatched === false) return mismatch;
   if (!invitation.canAccept) {
     return <CenteredState label="현재 계정으로 이 초대를 처리할 수 없습니다. 소속 상태를 확인해 주세요." />;
   }
 
-  return (
-    <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6 pr-[22px] shadow-[inset_0_0_0_1px_var(--color-grayscale-200)]">
-      <Link href="/auth/company" className="mb-6 flex h-[22px] w-fit items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600"><StrokeLeftArrowIcon className="size-4" />뒤로가기</Link>
-      <h1 className="text-xl font-bold leading-7 text-grayscale-900">{invitation.companyName}에서<br />보낸 초대가 도착했어요!</h1>
+  return <InvitationDetails invitation={invitation} action={action} error={error} onDecide={decide}
+    back={<Link href="/auth/company" className="flex h-[22px] w-fit items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600"><StrokeLeftArrowIcon className="size-4" />뒤로가기</Link>} />;
+}
 
-      <dl className="mt-6 grid grid-cols-2 gap-4 rounded-2xl bg-grayscale-50 p-4">
+export function InvitationDetails({ invitation, back, action, error, onDecide }: {
+  readonly invitation: Pick<CompanyInvitationPreviewResponse, "companyName" | "inviteeDisplayName" | "representative" | "position" | "role" | "expiresAt" | "message">;
+  readonly back: React.ReactNode;
+  readonly action: InvitationAction | null;
+  readonly error?: string | null;
+  readonly onDecide: (kind: InvitationAction) => void;
+}) {
+  return (
+    <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-grayscale-200)]">
+      <div className="mb-6">{back}</div>
+      <h1 className="text-xl font-bold leading-7 text-[#343a40]">{invitation.companyName}에서<br />보낸 초대가 도착했어요!</h1>
+
+      <dl className="mt-6 -mr-0.5 grid grid-cols-2 gap-4 rounded-2xl bg-grayscale-50 p-4">
         <Information label="이름" value={invitation.inviteeDisplayName} />
         <Information label="직급" value={invitation.representative ? "대표자" : invitation.position?.name ?? "미지정"} />
         <Information label="역할" value={roleLabel(invitation.role)} />
@@ -199,9 +193,9 @@ export function CompanyInvitationAcceptance() {
       </dl>
 
       {error ? <p aria-live="polite" className="mt-5 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">{error}</p> : null}
-      <div className="mt-[30px] grid grid-cols-2 gap-2">
-        <Button className="h-16 rounded-2xl bg-grayscale-50 text-lg font-bold leading-[25px] text-grayscale-600" disabled={action !== null} onClick={() => void decide("decline")} size="lg" variant="gray">{action === "decline" ? "거절 중" : "초대 거절하기"}</Button>
-        <Button className="h-16 rounded-2xl text-lg font-bold leading-[25px]" disabled={action !== null} onClick={() => void decide("accept")} size="lg">{action === "accept" ? "수락 중" : "초대 수락하기"}</Button>
+      <div className="mt-12 grid grid-cols-2 gap-2">
+        <Button className="h-16 rounded-2xl bg-grayscale-50 text-lg font-bold leading-[25px] text-grayscale-600" disabled={action !== null} onClick={() => onDecide("decline")} size="lg" variant="gray">{action === "decline" ? "거절 중" : "초대 거절하기"}</Button>
+        <Button className="h-16 rounded-2xl text-lg font-bold leading-[25px]" disabled={action !== null} onClick={() => onDecide("accept")} size="lg">{action === "accept" ? "수락 중" : "초대 수락하기"}</Button>
       </div>
     </section>
   );
@@ -229,16 +223,27 @@ function roleLabel(role: "VIEWER" | "AGENT" | "ADMIN"): string {
 }
 
 function Information({ className = "", label, value }: { readonly className?: string; readonly label: string; readonly value: string }) {
-  return <div className={className}><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 whitespace-pre-wrap text-base font-semibold leading-[22px] text-grayscale-900">{value}</dd></div>;
+  return <div className={className}><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 whitespace-pre-wrap text-base font-semibold leading-[22px] text-[#343a40]">{value}</dd></div>;
 }
 
-function InvitationResult({ children, description, error, icon, title }: { readonly children: React.ReactNode; readonly description: string; readonly error?: string | null; readonly icon: "confetti" | "user-sad"; readonly title: React.ReactNode }) {
-  return <section className="w-full max-w-[420px] rounded-3xl bg-white p-6 text-center">
-    <Image unoptimized src={`/icon/figma/${icon}.png`} width={80} height={80} alt="" className="mx-auto" />
-    <h1 className="mt-4 text-xl font-bold leading-7 text-grayscale-900">{title}</h1>
-    <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{description}</p>
-    {error ? <p className="mt-4 text-sm text-danger" role="alert">{error}</p> : null}
-    <div className="mt-[30px]">{children}</div>
+type InvitationResultProps =
+  | { state: "wrong-account"; onSwitch: () => void; switching?: boolean; error?: string | null }
+  | { state: "accepted"; companyName: string | undefined; children: React.ReactNode }
+  | { state: "declined"; children: React.ReactNode };
+
+export function InvitationResult(props: InvitationResultProps) {
+  if (props.state === "declined") return <CenteredState label="회사 초대를 거절했습니다.">{props.children}</CenteredState>;
+  const accepted = props.state === "accepted";
+  return <section className="w-full max-w-[420px] rounded-[20px] bg-white p-6 text-center shadow-[inset_0_0_0_1px_var(--color-grayscale-200)]">
+    <Image unoptimized loading="eager" src={accepted ? "/icon/figma/confetti.png" : "/icon/figma/user-sad.png"} width={80} height={80} alt="" className="mx-auto" />
+    <h1 className="mt-4 text-xl font-bold leading-7 text-[#343a40]">{accepted ? <>{props.companyName} 팀에<br />합류했어요!</> : "초대받은 Google 계정이 아니에요!"}</h1>
+    <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{accepted ? "새로운 팀에 오신 걸 환영해요!" : "초대받은 이메일 계정으로 다시 로그인해 주세요."}</p>
+    {!accepted && props.error ? <p className="mt-4 text-sm text-danger" role="alert">{props.error}</p> : null}
+    <div className="mt-12">{accepted ? props.children : (
+      <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" disabled={props.switching} onClick={props.onSwitch} size="lg">
+        {props.switching ? "계정 전환 중" : "다른 Google 계정으로 로그인"}
+      </Button>
+    )}</div>
   </section>;
 }
 
