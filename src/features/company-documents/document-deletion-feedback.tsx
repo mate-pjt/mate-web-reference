@@ -37,9 +37,10 @@ export function DocumentDeletionDialog({ verificationEvidence, busy, error, onCl
 }
 
 export function DocumentDeletionToast({ message }: { message: string }) {
+  const revoked = message === revokedMessage;
   return (
-    <FigmaToast className={message === revokedMessage ? "w-[375px] max-w-[calc(100vw-32px)] bg-[#212529]! sm:-translate-x-[188px]!" : ""}>
-      <span className="relative top-px">{message}</span>
+    <FigmaToast className={revoked ? "h-auto! min-h-14 w-[375px] max-w-[calc(100vw-32px)] bg-[#212529]! py-2.5 sm:-translate-x-[188px]!" : ""}>
+      <span className={revoked ? "min-w-0 flex-1 text-center leading-[25px]" : "relative top-px"}>{message}</span>
     </FigmaToast>
   );
 }
