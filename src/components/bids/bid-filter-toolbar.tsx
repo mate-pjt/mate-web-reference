@@ -95,6 +95,9 @@ export function BidFilterToolbar({
   const [openFilter, setOpenFilter] = useState<FilterKey>();
   const [draft, setDraft] = useState(filter);
   const [amountCleared, setAmountCleared] = useState(false);
+  // 최초 표시와 저장한 제한 해제는 모두 빈 범위다. 일반 금액과 낙찰금액은 따로 기억한다.
+  const savedAmountCleared = useRef({ personal: false, result: false });
+  const amountScope = view === "RESULT" ? "result" : "personal";
   const [industryQuery, setIndustryQuery] = useState("");
   const [industryFocused, setIndustryFocused] = useState(false);
   const [industryOptions, setIndustryOptions] = useState<readonly BidIndustryOption[]>([]);
@@ -222,8 +225,13 @@ export function BidFilterToolbar({
 
   function open(name?: FilterKey) {
     if (disabled) return;
-    setAmountCleared(false);
-    if (name) setDraft(name === "amount" && view === "RESULT" ? { ...cloneFilter(filter), amountType: "BASE_PRICE", amountMin: resultAmountMin ?? null, amountMax: resultAmountMax ?? null } : cloneFilter(filter));
+    if (name) {
+      const next: PersonalBidNoticeFilterValues = name === "amount" && view === "RESULT"
+        ? { ...cloneFilter(filter), amountType: "BASE_PRICE", amountMin: resultAmountMin ?? null, amountMax: resultAmountMax ?? null }
+        : cloneFilter(filter);
+      if (name === "amount") setAmountCleared(savedAmountCleared.current[amountScope] && next.amountMin === null && next.amountMax === null);
+      setDraft(next);
+    }
     setValidationError("");
     setIndustryQuery("");
     setIndustryFocused(false);
@@ -256,8 +264,12 @@ export function BidFilterToolbar({
     const validation = validateBidFilter(draft);
     if (validation) { setValidationError(validation); return; }
     setValidationError("");
-    try { if (resultAmountOpen && onSaveResultAmount ? await onSaveResultAmount(draft.amountMin, draft.amountMax) : await onSave(draft)) setOpenFilter(undefined); }
-    catch { setValidationError("조건을 적용하지 못했어요. 입력값을 확인하고 다시 시도해 주세요."); }
+    try {
+      const saved = resultAmountOpen && onSaveResultAmount ? await onSaveResultAmount(draft.amountMin, draft.amountMax) : await onSave(draft);
+      if (!saved) return;
+      if (openFilter === "amount") savedAmountCleared.current[amountScope] = amountCleared;
+      setOpenFilter(undefined);
+    } catch { setValidationError("조건을 적용하지 못했어요. 입력값을 확인하고 다시 시도해 주세요."); }
   }
 
   return (

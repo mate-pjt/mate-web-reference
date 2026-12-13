@@ -148,6 +148,41 @@ test("낙찰금액의 초기 표시, 명시한 0원 상한, 지우기와 초기�
     assert.match(document.body.textContent, /금액 제한 없음/);
     await click(button("저장"));
     assert.deepEqual(saved, [[null, 0], [null, null]]);
+    await render();
+    await click(button("낙찰금액"));
+    assert.match(document.body.textContent, /금액 제한 없음/);
+    await editMax("0");
+    await click(button("낙찰금액"));
+    await click(button("낙찰금액"));
+    assert.match(document.body.textContent, /금액 제한 없음/);
+    await click(button("낙찰금액"));
+    await render(0);
+    await click(button("낙찰금액 0원 이하"));
+    assert.match(document.body.textContent, /0원~0원/);
+    assert.doesNotMatch(document.body.textContent, /금액 제한 없음/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("일반 금액을 초기화해 저장하면 마감에서도 제한이 없고 별도 낙찰금액은 최초 표시를 유지한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  let filter = { ...props().filter, amountType: "BASE_PRICE", amountMax: 100_000_000 };
+  const render = view => act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...props(), view, filter, onSave: async draft => { filter = draft; return true; },
+  })));
+  try {
+    await render("ALL");
+    await click(button("기초금액 1억 원 이하"));
+    await click(button("초기화"));
+    await click(button("저장"));
+    assert.equal(filter.amountMax, null);
+    await render("CLOSING_SOON");
+    await click(button("금액"));
+    assert.match(document.body.textContent, /금액 제한 없음/);
+    await click(button("금액"));
+    await render("RESULT");
+    await click(button("낙찰금액"));
+    assert.match(document.body.textContent, /0원~0원/);
   } finally { await act(async () => root.unmount()); }
 });
 
