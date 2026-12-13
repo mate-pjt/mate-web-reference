@@ -30,7 +30,8 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   const [run, setRun] = useState<CompanyProfileEnrichmentRunResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
-  const [toast, setToast] = useState("");
+  const [decisionToast, setDecisionToast] = useState("");
+  const [photoToast, setPhotoToast] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [formRevision, setFormRevision] = useState(0);
@@ -68,12 +69,17 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     if (!snapshot.partial) setFormRevision(v => v + 1);
   }, []);
   async function load() { const snapshot = await fetchProfile(); applySnapshot(snapshot); return snapshot.partial; }
-  const toastHidden = refreshing || loading || !data;
+  // 제안 창이 가린 동안에는 기다리고, 결정 안내와 사진 안내가 겹치면 한 번에 하나씩 보여 준다.
+  const toastHidden = refreshing || loading || !data || (updatesOpen && canReview);
+  const toast = toastHidden ? "" : decisionToast || (photoToast ? "프로필 사진을 변경했어요!" : "");
   useEffect(() => {
-    if (!toast || toastHidden) return;
-    const timer = window.setTimeout(() => setToast(""), 5000);
+    if (!toast) return;
+    const timer = window.setTimeout(() => {
+      if (decisionToast) setDecisionToast("");
+      else setPhotoToast(false);
+    }, 5000);
     return () => window.clearTimeout(timer);
-  }, [toast, toastHidden]);
+  }, [toast, decisionToast]);
   function retryProfile() {
     setLoading(true);
     if (view === "detail") {
@@ -111,7 +117,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       }
       if (pendingPhoto.current === scope) {
         pendingPhoto.current = null;
-        setToast("프로필 사진을 변경했어요!");
+        setPhotoToast(true);
       }
     }
     void readProfile().catch(() => { if (active) setMessage("회사 정보를 불러오지 못했어요."); }).finally(() => { if (active) setLoading(false); });
@@ -188,7 +194,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   }
   async function refresh() {
     if (mutationLock.current) return;
-    mutationLock.current = true; setBusy(true); setRefreshing(true); setToast(""); setMessage("");
+    mutationLock.current = true; setBusy(true); setRefreshing(true); setDecisionToast(""); setMessage("");
     try {
       let current = run && ["PENDING", "RUNNING"].includes(run.status) ? await api.getCompanyProfileEnrichmentRun(accessToken, companyId, run.id) : await api.createCompanyProfileEnrichmentRun(accessToken, companyId, crypto.randomUUID());
       setRun(current);
@@ -205,7 +211,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   }
   async function decide(proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT") {
     if (mutationLock.current) return;
-    mutationLock.current = true; setBusy(true); setToast("");
+    mutationLock.current = true; setBusy(true); setDecisionToast("");
     try {
       const acknowledged = await api.decideCompanyProfileProposal(accessToken, companyId, proposal.proposalId, proposal.items.filter(i => ids.includes(i.itemId)).map(i => ({ itemId: i.itemId, expectedVersion: i.version, decision })));
       setData(current => current ? { ...current, proposals: current.proposals.map(item => item.proposalId === acknowledged.proposal.proposalId ? acknowledged.proposal : item) } : current);
@@ -230,7 +236,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   if (loading) return <p role="status" className="py-20 text-center text-grayscale-600">회사 정보를 불러오고 있어요.</p>;
   if (!data) return <div className="py-20 text-center"><p role="alert" className="mb-5">{message}</p><ActionButton onClick={retryProfile}>다시 불러오기</ActionButton></div>;
   if (view === "edit" && !canEdit) return <p className="py-20 text-center">회사 정보를 수정할 권한이 없어요.</p>;
-  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} onUploadPhoto={uploadPhoto} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={save} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "edit" && canEdit && <CompanyCapabilityManager data={data} onChanged={load} />}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{message.includes("불러오") || message.includes("다시 불러온") ? <ActionButton className="mt-4" tone="secondary" onClick={retryProfile}>다시 불러오기</ActionButton> : null}</>;
+  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} onUploadPhoto={uploadPhoto} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={save} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setDecisionToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "edit" && canEdit && <CompanyCapabilityManager data={data} onChanged={load} />}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{message.includes("불러오") || message.includes("다시 불러온") ? <ActionButton className="mt-4" tone="secondary" onClick={retryProfile}>다시 불러오기</ActionButton> : null}</>;
 }
 
 /** 저장 실패 이유를 상태별로 알려 준다. 입력 오류(400)는 서버가 보낸 설명을 그대로 보여 준다. */

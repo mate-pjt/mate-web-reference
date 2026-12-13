@@ -509,7 +509,13 @@ test(`열린 상세에서 ${photoFirst ? "사진을 확정한 뒤 제안을 승�
 });
 }
 
-test("최신 정보 조회가 6초 넘게 걸려도 사진 확정 안내는 조회 화면이 닫힌 뒤 5초 동안만 보인다", async t => {
+for (const [action, result] of [
+ ["제안 없음", null],
+ ["닫기", null],
+ ["선택한 정보 업데이트", /정보가 새롭게 업데이트되었어요!/],
+ ["선택 정보 유지", /선택한 회사 정보를 유지했어요[.]/],
+]) {
+test(`최신 정보 조회와 변경 제안 검토 후 사진 확정 안내는 5초 동안만 보인다 · ${action}`, async t => {
  const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
  const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
  const confirmed = Promise.withResolvers(), refresh = Promise.withResolvers();
@@ -522,7 +528,7 @@ test("최신 정보 조회가 6초 넘게 걸려도 사진 확정 안내는 조�
   const path = new URL(url).pathname;
   if (path.endsWith("/companies/77")) return photo();
   if (path.endsWith("/profile-enrichment-runs")) return refresh.promise;
-  if (path.endsWith("/profile-change-proposals")) return ok({items:[], page:0, size:2, totalPages:0, totalElements:0});
+  if (action === "제안 없음" && path.endsWith("/profile-change-proposals")) return ok({items:[], page:0, size:2, totalPages:0, totalElements:0});
   return read(url, init);
  });
  const root = await mounted(t, page("edit"));
@@ -539,6 +545,24 @@ test("최신 정보 조회가 6초 넘게 걸려도 사진 확정 안내는 조�
  assert.doesNotMatch(document.body.textContent, notice);
  await act(async () => refresh.resolve(ok({id:"run", status:"COMPLETED", totalSteps:1, completedSteps:1, steps:[{type:"NARA_REGISTERED_INDUSTRIES", status:"SUCCESS"}]})));
  assert.doesNotMatch(document.body.textContent, /불러오는중/);
+ if (action !== "제안 없음") {
+  assert.ok(document.querySelector('[role="dialog"]'));
+  assert.doesNotMatch(document.body.textContent, notice);
+  await act(async () => t.mock.timers.tick(6_100));
+  assert.doesNotMatch(document.body.textContent, notice);
+  if (result) await act(async () => document.querySelector('input[type="checkbox"]').click());
+  await act(async () => button(action).click());
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  if (result) {
+   assert.match(document.body.textContent, result);
+   assert.doesNotMatch(document.body.textContent, notice);
+   await act(async () => t.mock.timers.tick(4_999));
+   assert.match(document.body.textContent, result);
+   assert.doesNotMatch(document.body.textContent, notice);
+   await act(async () => t.mock.timers.tick(1));
+   assert.doesNotMatch(document.body.textContent, result);
+  }
+ }
  assert.match(document.body.textContent, notice);
  await act(async () => t.mock.timers.tick(4_999));
  assert.match(document.body.textContent, notice);
@@ -548,3 +572,4 @@ test("최신 정보 조회가 6초 넘게 걸려도 사진 확정 안내는 조�
  await act(async () => root.render(page("detail")));
  assert.doesNotMatch(document.body.textContent, notice);
 });
+}
