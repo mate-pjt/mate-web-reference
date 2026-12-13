@@ -151,9 +151,18 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onAssessmentsChanged?: (deletedId?: string) => Promise<boolean>;
   onSave?: SaveProfile; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
 }) {
-  const [editedBasic, setBasic] = useState<BasicInformationDraft>();
+  const [editedBasic, setEditedBasic] = useState<{ source: CompanyBasicProfileResponse; input: BasicInformationDraft; changes: Partial<BasicInformationDraft> }>();
   const form = basicInformationDraft(data.basic);
-  const basic = editedBasic ?? (preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form);
+  const initial = preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form;
+  const basic = editedBasic?.source === data.basic ? editedBasic.input : { ...initial, ...editedBasic?.changes };
+  function setBasic(next: BasicInformationDraft) {
+    const changes = Object.entries(next).filter(([key, value]) => key === "industries"
+      ? next.industries.length !== initial.industries.length || next.industries.some((item, i) => item.code !== initial.industries[i].code)
+      : key === "baseAddress" || key === "detailAddress" || key === "zipCode"
+        ? next[key].trim() !== initial[key].trim()
+        : value !== initial[key as keyof BasicInformationDraft]);
+    setEditedBasic({ source: data.basic, input: next, changes: Object.fromEntries(changes) });
+  }
   const [edits, setEdits] = useState<ProfileEdits>({ assessments: {} });
   const [photo, setPhoto] = useState(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
@@ -180,7 +189,8 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     : basicInformationChanged(data.basic, basic);
   const changed = basicChanged || JSON.stringify(draft) !== JSON.stringify(original) || photo !== (data.presentation?.photo ?? null);
   const locked = busy || photoBusy;
-  const disabled = locked || !onSave || (verified && !changed) || Boolean(edits.certifications && !data.certifications);
+  const missingAssessments = !data.capabilities && (Boolean(edits.firstAssessment) || Object.keys(edits.assessments).length > 0);
+  const disabled = locked || !onSave || (verified && !changed) || missingAssessments || Boolean(edits.certifications && !data.certifications);
   const assessments = data.capabilities?.industries.flatMap(i => i.assessments.map(a => ({ ...a, industryName: i.industryName }))) ?? [];
   const primary = basic.industries.find(i => i.code === basic.primaryIndustryCode);
   const certifications = Object.keys(draft.certifications);
@@ -294,7 +304,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
           </div>
           <div className="grid w-full max-w-[408px] grid-cols-2 gap-2 text-lg font-bold leading-[25px]">
             <button type="button" disabled={locked} className="h-16 rounded-2xl bg-grayscale-50 text-grayscale-600" onClick={() => setDialog("cancel")}>돌아가기</button>
-            <button type="submit" disabled={disabled} className="h-16 rounded-2xl bg-primary-400 text-white disabled:opacity-40">{busy ? "저장 중…" : "저장하기"}</button>
+            <button type="submit" disabled={disabled} className="h-16 rounded-2xl bg-primary-400 text-white disabled:opacity-40">{busy && onSave ? "저장 중…" : "저장하기"}</button>
           </div>
         </div>
       </footer>
