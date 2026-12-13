@@ -282,7 +282,7 @@ function ConstructionCapabilityCard({ resource }: { readonly resource: Resource<
 function AttachmentCard({ bidNoticeId, resource }: { readonly bidNoticeId: number; readonly resource: Resource<BidAttachmentListApiResponse> }) {
   const [preview, setPreview] = useState<BidAttachmentListApiResponse["attachments"][number] | null>(null);
   return (
-    <BidDetailCard title={<span className="inline-flex items-center gap-2"><span className="min-w-[63px]">첨부파일</span>{resource.data ? <span className="inline-flex size-6 items-center justify-center"><span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-grayscale-50 px-1 text-sm font-medium leading-5 text-grayscale-800">{resource.data.attachments.length}</span></span> : null}</span>}>
+    <BidDetailCard title={<span className="inline-flex items-center gap-2 text-[#343A40]"><span className="min-w-[63px]">첨부파일</span>{resource.data ? <span className="inline-flex size-6 items-center justify-center"><span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-grayscale-50 px-1 text-sm font-medium leading-5 text-grayscale-700">{resource.data.attachments.length}</span></span> : null}</span>}>
       <SectionBoundary resource={resource}>
         {(data) => data.attachments.length === 0 ? (
           <BidDetailState label="첨부파일이 없어요." />
@@ -290,15 +290,15 @@ function AttachmentCard({ bidNoticeId, resource }: { readonly bidNoticeId: numbe
           <ul className="space-y-[10px]">
             {data.attachments.map((attachment) => (
               <li className="flex min-h-16 items-center gap-1 rounded-lg bg-grayscale-50 px-4 py-3" key={attachment.attachmentId}>
-                <span className="flex min-w-0 flex-1 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-900">
+                <span className="flex min-w-0 flex-1 items-center gap-1 text-base font-medium leading-[22px] text-[#343A40]">
                   <ClipIcon aria-hidden className="size-5 shrink-0 text-grayscale-600" />
                   <span className="truncate" title={attachment.fileName}>{attachment.fileName}</span>
                 </span>
                 <span className="ml-1 flex shrink-0 gap-2">
                   {attachment.previewType !== "NONE" ? (
-                    <button className="flex h-8 w-[73px] items-center justify-center rounded-lg border border-grayscale-200 bg-white text-sm font-medium text-grayscale-800 hover:bg-grayscale-100" onClick={() => setPreview(attachment)}>미리보기</button>
+                    <button className="flex h-8 w-[73px] items-center justify-center rounded-lg border border-grayscale-200 bg-white text-sm font-medium text-grayscale-700 hover:bg-grayscale-100" onClick={() => setPreview(attachment)}>미리보기</button>
                   ) : null}
-                  <FileDownloadLink download={attachment.fileName} className="flex h-8 w-[73px] items-center justify-center rounded-lg border border-grayscale-200 bg-white text-sm font-medium text-grayscale-800 hover:bg-grayscale-100 aria-disabled:opacity-40" href={bidAttachmentContentUrl(bidNoticeId, attachment.attachmentId, "attachment")}>다운로드</FileDownloadLink>
+                  <FileDownloadLink download={attachment.fileName} className="flex h-8 w-[73px] items-center justify-center rounded-lg border border-grayscale-200 bg-white text-sm font-medium text-grayscale-700 hover:bg-grayscale-100 aria-disabled:opacity-40" href={bidAttachmentContentUrl(bidNoticeId, attachment.attachmentId, "attachment")}>다운로드</FileDownloadLink>
                 </span>
               </li>
             ))}
