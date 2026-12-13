@@ -203,10 +203,10 @@ export function BidFilterToolbar({
     filter.amountMin !== null || filter.amountMax !== null ||
     (view === "RESULT" && (resultAmountMin !== undefined || resultAmountMax !== undefined));
   const resultAmountOpen = view === "RESULT" && openFilter === "amount";
-  const filterToSave = normalizeAmount(draft);
+  const filterToSave = normalizeAmount(openFilter, draft);
   const draftChanged = resultAmountOpen
     ? draft.amountMin !== (resultAmountMin ?? null) || draft.amountMax !== (resultAmountMax ?? null)
-    : JSON.stringify(filterToSave) !== JSON.stringify(normalizeAmount(filter));
+    : JSON.stringify(filterToSave) !== JSON.stringify(normalizeAmount(openFilter, filter));
   const actionState = {
     saveDescription: persistsPersonalFilter && !(resultAmountOpen && onSaveResultAmount)
       ? "개인 필터에 저장합니다."
@@ -729,9 +729,9 @@ function cloneFilter(filter: PersonalBidNoticeFilterValues): PersonalBidNoticeFi
   };
 }
 
-// 종류를 먼저 선택할 수 있지만 범위가 비어 있으면 저장할 금액 조건은 없다.
-function normalizeAmount(filter: PersonalBidNoticeFilterValues): PersonalBidNoticeFilterValues {
-  return filter.amountMin === null && filter.amountMax === null && filter.amountType !== null
+// 금액을 지울 때만 종류를 함께 해제한다. 다른 조건을 저장할 때는 기존 금액 기준을 유지한다.
+function normalizeAmount(name: FilterKey | undefined, filter: PersonalBidNoticeFilterValues): PersonalBidNoticeFilterValues {
+  return name === "amount" && filter.amountMin === null && filter.amountMax === null && filter.amountType !== null
     ? { ...filter, amountType: null }
     : filter;
 }

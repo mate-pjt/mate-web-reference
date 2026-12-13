@@ -567,6 +567,29 @@ test("계약방법 전체·마감·개찰 시안 순서를 따르고 협상계�
   } finally { await act(async () => root.unmount()); }
 });
 
+test("마감 탭에서 계약방법만 저장하면 금액 범위 없이 저장한 기초금액 기준을 유지한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const initial = { ...props().filter, amountType: "BASE_PRICE" };
+  let filter = initial;
+  const render = () => act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...props(), view: "CLOSING_SOON", filter, onSave: async draft => { filter = draft; return true; },
+  })));
+  try {
+    await render();
+    await click(button("계약방법"));
+    assert.equal(button("저장").disabled, true);
+    await click(button("협상계약"));
+    await click(button("저장"));
+    assert.deepEqual(filter, { ...initial, contractMethods: ["NEGOTIATED"] });
+    await render();
+    await click(button("금액"));
+    await editAmount("최대 금액", "0");
+    await click(button("저장"));
+    assert.deepEqual(filter, { ...initial, contractMethods: ["NEGOTIATED"], amountMax: 0 });
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("전체 탭에서 일반경쟁을 선택했다 되돌리면 숨겨진 협상계약이 남고 저장할 수 없다", async () => {
   resetDom();
   const root = createRoot(document.getElementById("root"));
