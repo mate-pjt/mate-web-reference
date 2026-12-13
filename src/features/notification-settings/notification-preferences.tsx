@@ -161,5 +161,17 @@ function PreferenceRow({ title, detail, switchDescription, checked, onChange, di
   disabled?: boolean; preview: boolean; changedAt?: string | null; titleWidth?: number;
 }) {
   const [open, setOpen] = useState(true);
-  return <div className="py-4"><div className="flex h-[46px] items-center justify-between gap-5 pr-5"><button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-left"><span className="flex items-center gap-2 text-base font-bold leading-[22px] text-[#343a40]"><span className="relative top-px" style={{ width: titleWidth }}>{title}</span><DownArrowIcon className={`relative -top-px size-5 ${open ? "rotate-180" : ""}`} /></span><span className="mt-1 block min-h-5 text-sm font-medium leading-5 text-grayscale-600">{preview ? "2022.00.00 00:00:00" : <ChangedAt value={changedAt} />}</span></button><Switch wide label={title} description={switchDescription} checked={checked} disabled={disabled} onChange={onChange} /></div>{open ? <p className="relative mt-2 rounded-lg bg-grayscale-50 py-4 pl-9 pr-4 text-sm font-medium leading-5 text-grayscale-600"><span aria-hidden="true" className="absolute left-[25px] top-[25px] size-[3.5px] rounded-full bg-current" />{detail}</p> : null}</div>;
+  return <div className="py-4">
+    <div className="flex min-h-[46px] items-center justify-between gap-2 sm:gap-5 sm:pr-5">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="min-w-0 text-left">
+        <span className="flex items-center gap-2 text-base font-bold leading-[22px] text-[#343a40]">
+          <span className="relative top-px min-w-0 break-keep text-balance" style={{ width: titleWidth }}>{title}</span>
+          <DownArrowIcon className={`relative -top-px size-5 shrink-0 ${open ? "rotate-180" : ""}`} />
+        </span>
+        <span className="mt-1 block min-h-5 text-sm font-medium leading-5 text-grayscale-600">{preview ? "2022.00.00 00:00:00" : <ChangedAt value={changedAt} />}</span>
+      </button>
+      <Switch wide label={title} description={switchDescription} checked={checked} disabled={disabled} onChange={onChange} />
+    </div>
+    {open ? <p className="relative mt-2 rounded-lg bg-grayscale-50 py-4 pl-9 pr-4 text-sm font-medium leading-5 text-grayscale-600"><span aria-hidden="true" className="absolute left-[25px] top-[25px] size-[3.5px] rounded-full bg-current" />{detail}</p> : null}
+  </div>;
 }
