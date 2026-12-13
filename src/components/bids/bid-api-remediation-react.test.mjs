@@ -23,7 +23,7 @@ const mocks = {
   "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog"},title,children,footer);}',
   "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__bidTest.session;}',
   "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__bidTest.list(...args);} export function getBidAlertStatus(...args){return globalThis.__bidTest.status(...args);} export function setBidAlert(...args){return globalThis.__bidTest.write(...args);}',
-  "@/data/bids/detail-reader": 'export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(){return Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
+  "@/data/bids/detail-reader": 'export async function loadBidNoticeCorrectionRounds(){return {items:[]};} export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(){return Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
   "@/data/bids/api-client": 'export function fetchBidApiData(...args){return globalThis.__bidTest.participants(...args);}',
   "@/data/company-profile/client": 'export function getCompanyProfileChangeProposals(...args){return globalThis.__bidTest.proposals(...args);}',
 };
@@ -314,22 +314,71 @@ test("물품 금액을 바꾼 시안도 품목은 접힌 상태에서 시작하�
   }
 });
 
-test("공고 상태에 따라 별도 자격 안내만 바꾸고 입찰 조건과 원문 링크는 유지한다", async () => {
+test("정정 물품에서 숫자와 원을 전환하면 금액과 품목 합계가 함께 바뀌고 목록도 펼쳤다 접을 수 있다", async () => {
+  const { FigmaBidDetail } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-detail.tsx");
+  const root = await mount(FigmaBidDetail, { frameId: "2210:20332" });
+  try {
+    const items = document.querySelector('section[aria-label="품목정보"]');
+    const checkAmounts = (unit, amount, total) => {
+      assert.equal(button(unit).getAttribute("aria-pressed"), "true");
+      const prices = document.querySelectorAll('section[aria-label="금액정보"] dd');
+      assert.deepEqual([prices[0].textContent, prices[1].textContent], [amount, amount]);
+      assert.equal(document.querySelector('section[aria-label="입찰정보"] dd').textContent, amount);
+      assert.equal(items.querySelector("p + p").textContent, total);
+    };
+
+    checkAmounts("숫자", "1,000,000,000원", "108,266,400");
+    assert.equal(items.querySelector("table"), null);
+    await click(button("원"));
+    checkAmounts("원", "10억 원", "1.08억 원");
+    await click(button("전체 품목 리스트 보기"));
+    assert.equal(items.querySelector("tbody td:last-child").textContent, "108,266,400");
+    await click(button("숫자"));
+    checkAmounts("숫자", "1,000,000,000원", "108,266,400");
+    await click(button("전체 품목 리스트 접기"));
+    assert.equal(items.querySelector("table"), null);
+  } finally {
+    await settle(() => root.unmount());
+  }
+});
+
+test("실제 정정 공고는 개찰 결과가 나올 때만 별도 자격 안내를 숨기고 입찰 조건과 원문을 유지한다", async () => {
   const { BidDetailView } = await vite.ssrLoadModule("/src/components/bids/bid-detail-view.tsx");
   const { readReferenceBidDetail } = await vite.ssrLoadModule("/src/data/reference-preview/bids.ts");
-  globalThis.__bidTest = fixture();
-  for (const status of ["NORMAL", "MODIFIED"]) {
+  const result = {
+    bidResultId: 7, bidClsfcNo: "1", rbidNo: "000", resultStatus: "AWARDED",
+    actualOpenAt: null, plannedOpenAt: null, participantCount: 0, winner: null, failing: null, rebid: null,
+    openingResultMessage: null, openingFirstPlace: null, recheck: null,
+  };
+  for (const [status, published] of [["NORMAL", false], ["MODIFIED", false], ["MODIFIED", true]]) {
     const detail = readReferenceBidDetail();
     const noticeUrl = "https://www.g2b.go.kr/";
     detail.header = { ...detail.header, status, noticeUrl };
-    const root = await mount(BidDetailView, { detail, returnTo: "/bids", preview: true, supplementaryContent: "첨부파일" });
+    const h = globalThis.__bidTest = fixture();
+    h.capability = async () => ({ bidNoticeId: detail.id, limits: [] });
+    h.results = {
+      bidNoticeId: detail.id, results: published ? [result] : [],
+      completeness: published ? "RESULTS_AVAILABLE" : "NOT_PUBLISHED",
+      noticeLevelState: null, classificationStates: [],
+      sectionCollectionState: {
+        status: "SUCCEEDED", freshness: "CURRENT", reasonCode: "COLLECTION_COMPLETED",
+        lastAttemptedAt: null, lastSuccessfulAt: null, sourceVersionAt: null,
+      },
+    };
+    const root = await mount(BidDetailView, { detail, returnTo: "/bids", supplementaryContent: "첨부파일" });
     try {
-      const headings = [...document.querySelectorAll("h2")].map(h => h.textContent);
-      assert.equal(headings.includes("자격사항"), status === "MODIFIED");
-      assert.ok(headings.includes("입찰조건 및 자격"));
+      const headings = [...document.querySelectorAll("h2")];
+      const qualification = headings.find(h => h.textContent === "자격사항")?.closest("section");
+      assert.equal(Boolean(qualification), status === "MODIFIED");
+      assert.equal(Boolean(document.querySelector('[data-bid-results="true"]')), published);
+      if (qualification) {
+        // JSDOM에서는 중첩 스타일 대신 실제 카드와 결과가 같은 상세 그룹의 숨김 조건을 만족하는지 확인한다.
+        assert.equal(qualification.matches('[class~="group/detail"]:has([data-bid-results="true"]) [class~="group-has-[[data-bid-results=true]]/detail:hidden"]'), published);
+      }
+      assert.ok(headings.some(h => h.textContent === "입찰조건 및 자격"));
       assert.equal(document.querySelector('[aria-label="나라장터 원문 열기"]').href, noticeUrl);
     } finally {
-      await act(async () => root.unmount());
+      await settle(() => root.unmount());
     }
   }
 });
