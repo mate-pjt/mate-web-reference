@@ -935,6 +935,23 @@ for (const [status, endpoint] of [["OCR_FAILED", "ocr-attempts"], ["VERIFICATION
   });
 }
 
+test("재확인한 서류의 재시도 중 또 교체되면 최신 판본을 안내하고 자동 전송하지 않는다", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { calls, render } = await renderVerifiedCertificate(t, "마이페이지", verifiedCertificate,
+    { content: [existingCompany] }, available, { ...failedReplacement, status: "OCR_FAILED", canRetry: true },
+    { status: "OCR_PENDING" }, { ...failedReplacement, status: "OCR_PROCESSING" },
+    { ...failedReplacement, versionId: "version-3", versionNumber: 3 });
+  await render(undefined, "새로고침");
+  await click("같은 파일로 다시 확인");
+  await act(async () => t.mock.timers.tick(1_000));
+  assert.match(document.body.textContent, /3번째 서류/);
+  assert.ok(businessButton("이 서류 교체하기"));
+  const count = calls.length;
+  await act(async () => t.mock.timers.tick(1_000));
+  assert.equal(calls.length, count);
+  assert.equal(calls.filter(call => call.method === "POST").length, 1);
+});
+
 test("재확인한 실패 서류가 다른 문서이거나 현재 판본이 아니면 교체나 재시도를 열지 않는다", async t => {
   const { calls, render } = await renderVerifiedCertificate(t, "가입", verifiedCertificate,
     { content: [existingCompany] }, available, { ...failedReplacement, current: false },

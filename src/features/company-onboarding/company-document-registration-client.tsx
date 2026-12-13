@@ -68,6 +68,10 @@ import { getCompanyRegistrationErrorMessage } from "./company-registration-error
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
+function isFailedDocument({ status }: CompanyDocumentProcessingResponse) {
+  return requiresCompanyDocumentReupload(status) || status === "VERIFICATION_FAILED";
+}
+
 type Phase =
   | "select"
   | "uploading"
@@ -132,9 +136,21 @@ export function CompanyDocumentRegistrationClient({
     setPhase("processing");
     try {
       const current = await getCompanyDocumentProcessing(accessToken, documentId);
-      if (current.documentId === documentId && current.current && current.status === "COMPANY_CONFIRMATION_REQUIRED" &&
-        current.extractedFields?.businessNumber) {
-        setProcessing(current);
+      if (current.documentId === documentId && current.current) {
+        if (isFailedDocument(current)) {
+          setProcessing(current);
+          setRecovery(null);
+          setError(`${current.versionNumber}번째 서류입니다. ${failureMessage(current)}`);
+          setPhase("error");
+          return;
+        }
+        if (current.status !== "UPLOAD_READY" && isCompanyDocumentPollingStatus(current.status)) {
+          setProcessing(current);
+          return;
+        }
+        if (current.status === "COMPANY_CONFIRMATION_REQUIRED" && current.extractedFields?.businessNumber) {
+          setProcessing(current);
+        }
       }
     } catch (caught) {
       if (caught instanceof CompanyOnboardingApiError && (caught.status === 403 || caught.status === 404)) {
@@ -197,7 +213,7 @@ export function CompanyDocumentRegistrationClient({
       setPhase("complete");
       return;
     }
-    if (requiresCompanyDocumentReupload(next.status) || next.status === "VERIFICATION_FAILED") {
+    if (isFailedDocument(next)) {
       setPhase("error");
       return;
     }
@@ -253,18 +269,21 @@ export function CompanyDocumentRegistrationClient({
     };
   }, [accountId, loadProcessing, reviewReplacement]);
 
+  // 같은 파일 재시도 도중 다른 탭이 판본을 바꿀 수 있어 매번 현재 서류를 다시 확인한다.
+  const refreshProcessing = reviewDocumentId ? reviewReplacement : loadProcessing;
+
   useEffect(() => {
     if (phase !== "processing" || !processing || !isCompanyDocumentPollingStatus(processing.status)) return;
 
     const timer = window.setTimeout(() => {
-      void loadProcessing(processing.documentId).catch(() => {
+      void refreshProcessing(processing.documentId).catch(() => {
         setError("처리 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.");
         setRecovery("status");
         setPhase("error");
       });
     }, 1_000);
     return () => window.clearTimeout(timer);
-  }, [loadProcessing, phase, processing]);
+  }, [refreshProcessing, phase, processing]);
 
   function chooseFile(nextFile: File | null) {
     setError(null);
@@ -380,7 +399,7 @@ export function CompanyDocumentRegistrationClient({
           processing.versionId,
         );
       }
-      await loadProcessing(processing.documentId);
+      await refreshProcessing(processing.documentId);
     } catch {
       setError("재시도를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -497,7 +516,7 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setRecovery(null);
     try {
-      await loadProcessing(documentId);
+      await refreshProcessing(documentId);
     } catch {
       setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -661,7 +680,9 @@ export function CompanyDocumentRegistrationClient({
               <Button onClick={() => void retryCurrent()} size="lg">같은 파일로 다시 확인</Button>
             ) : (
               <>
-                <Button onClick={prepareReupload} size="lg" variant="secondary">재업로드</Button>
+                <Button onClick={prepareReupload} size="lg" variant="secondary">
+                  {reviewDocumentId ? "이 서류 교체하기" : "재업로드"}
+                </Button>
                 <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
                   사업자번호로 미인증 등록
                 </ButtonLink>
