@@ -118,6 +118,84 @@ test("RESULT final-award range applies separately from the saved personal filter
   } finally { await act(async () => root.unmount()); }
 });
 
+async function editAmount(label, value) {
+  await act(async () => {
+    const field = document.querySelector(`[aria-label="${label}"]`);
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(field, value);
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
+for (const [view, field, label, bound] of [
+  ["ALL", "amountMax", "최대 금액", "이하"],
+  ["CLOSING_SOON", "amountMin", "최소 금액", "이상"],
+]) {
+  test(`${view}에서 마지막 ${label}을 지워 저장하면 금액 종류도 해제된다`, async () => {
+    resetDom();
+    const root = createRoot(document.getElementById("root"));
+    const initial = { ...props().filter, bidTypes: ["CONSTRUCTION"] };
+    let filter = { ...initial, amountType: "BASE_PRICE", [field]: 100_000_000 };
+    const render = () => act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), view, filter, onSave: async draft => { filter = draft; return true; },
+    })));
+    const title = `기초금액 1억 원 ${bound}`;
+    try {
+      await render();
+      await click(button(title));
+      await editAmount(label, "");
+      await click(button(title));
+      await click(button(title));
+      assert.equal(document.querySelector(`[aria-label="${label}"]`).value, "100,000,000");
+      await editAmount(label, "");
+      assert.equal(button("저장").disabled, false);
+      await click(button("저장"));
+      assert.deepEqual(filter, initial);
+      await render();
+      assert.ok(!optionalButton("필터 초기화"));
+      await click(button("금액"));
+      assert.match(document.body.textContent, /금액 제한 없음/);
+      assert.equal(button("초기화").disabled, true);
+      assert.equal(button("저장").disabled, true);
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
+test("금액 종류만 선택하면 조건이 바뀌지 않고 이후 상한 0원은 선택한 종류로 저장한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const filter = { ...props().filter, contractMethods: ["GENERAL", "NEGOTIATED"] };
+  const saved = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter, onSave: async draft => { saved.push(draft); return true; },
+    })));
+    await click(button("금액"));
+    await click(button("기초금액"));
+    assert.equal(button("저장").disabled, true);
+    assert.equal(button("초기화").disabled, true);
+    await editAmount("최대 금액", "100");
+    await editAmount("최대 금액", "");
+    assert.equal(button("저장").disabled, true);
+    await editAmount("최대 금액", "0");
+    await click(button("저장"));
+    assert.deepEqual(saved, [{ ...filter, amountType: "BASE_PRICE", amountMax: 0 }]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("금액 범위 없이 종류만 저장돼 있어도 적용된 금액 조건으로 표시하지 않는다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter: { ...props().filter, amountType: "BASE_PRICE" },
+    })));
+    assert.ok(!optionalButton("필터 초기화"));
+    await click(button("금액"));
+    assert.equal(button("초기화").disabled, true);
+    assert.equal(button("저장").disabled, true);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("낙찰금액의 초기 표시, 명시한 0원 상한, 지우기와 초기화를 구분한다", async () => {
   resetDom();
   const root = createRoot(document.getElementById("root"));
@@ -126,11 +204,7 @@ test("낙찰금액의 초기 표시, 명시한 0원 상한, 지우기와 초기�
     ...props(), view: "RESULT", resultAmountMax,
     onSaveResultAmount: async (min, max) => { saved.push([min, max]); return true; },
   })));
-  const editMax = value => act(async () => {
-    const field = document.querySelector('[aria-label="최대 금액"]');
-    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(field, value);
-    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  });
+  const editMax = value => editAmount("최대 금액", value);
   try {
     await render();
     await click(button("낙찰금액"));

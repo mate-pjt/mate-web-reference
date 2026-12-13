@@ -132,7 +132,7 @@ export function buildPublicBidListQuery(
     dateType: appliesDateFilter ? filter.dateType ?? undefined : undefined,
     dateFrom: url.view === "CLOSING_SOON" ? undefined : filter.dateFrom ?? undefined,
     dateTo: url.view === "CLOSING_SOON" ? undefined : filter.dateTo ?? undefined,
-    amountType: filter.amountType ?? undefined,
+    amountType: filter.amountMin === null && filter.amountMax === null ? undefined : filter.amountType ?? undefined,
     amountMin: filter.amountMin ?? undefined,
     amountMax: filter.amountMax ?? undefined,
     successfulBidAmountMin: url.view === "RESULT" ? url.successfulBidAmountMin : undefined,

@@ -200,17 +200,18 @@ export function BidFilterToolbar({
     filter.regionCodes.length > 0 || filter.industryCodes.length > 0 ||
     appliedMethods.length > 0 || filter.regionOnly || filter.jointContract !== "ALL" ||
     filter.dateType !== null || filter.dateFrom !== null || filter.dateTo !== null ||
-    filter.amountType !== null || filter.amountMin !== null || filter.amountMax !== null ||
+    filter.amountMin !== null || filter.amountMax !== null ||
     (view === "RESULT" && (resultAmountMin !== undefined || resultAmountMax !== undefined));
   const resultAmountOpen = view === "RESULT" && openFilter === "amount";
+  const filterToSave = normalizeAmount(draft);
   const draftChanged = resultAmountOpen
     ? draft.amountMin !== (resultAmountMin ?? null) || draft.amountMax !== (resultAmountMax ?? null)
-    : JSON.stringify(draft) !== JSON.stringify(filter);
+    : JSON.stringify(filterToSave) !== JSON.stringify(normalizeAmount(filter));
   const actionState = {
     saveDescription: persistsPersonalFilter && !(resultAmountOpen && onSaveResultAmount)
       ? "개인 필터에 저장합니다."
       : "현재 주소에만 조건을 반영합니다.",
-    saveDisabled: disabled || (!draftChanged && !validateBidFilter(draft)),
+    saveDisabled: disabled || (!draftChanged && !validateBidFilter(filterToSave)),
     resetDisabled: disabled || (!draftChanged && !(resultAmountOpen ? resultAmountMin !== undefined || resultAmountMax !== undefined : hasResettableGroup(openFilter, { ...draft, contractMethods: draftMethods }))),
   };
 
@@ -261,11 +262,11 @@ export function BidFilterToolbar({
 
   async function save() {
     if (actionState.saveDisabled) return;
-    const validation = validateBidFilter(draft);
+    const validation = validateBidFilter(filterToSave);
     if (validation) { setValidationError(validation); return; }
     setValidationError("");
     try {
-      const saved = resultAmountOpen && onSaveResultAmount ? await onSaveResultAmount(draft.amountMin, draft.amountMax) : await onSave(draft);
+      const saved = resultAmountOpen && onSaveResultAmount ? await onSaveResultAmount(draft.amountMin, draft.amountMax) : await onSave(filterToSave);
       if (!saved) return;
       if (openFilter === "amount") savedAmountCleared.current[amountScope] = amountCleared;
       setOpenFilter(undefined);
@@ -728,6 +729,13 @@ function cloneFilter(filter: PersonalBidNoticeFilterValues): PersonalBidNoticeFi
   };
 }
 
+// 종류를 먼저 선택할 수 있지만 범위가 비어 있으면 저장할 금액 조건은 없다.
+function normalizeAmount(filter: PersonalBidNoticeFilterValues): PersonalBidNoticeFilterValues {
+  return filter.amountMin === null && filter.amountMax === null && filter.amountType !== null
+    ? { ...filter, amountType: null }
+    : filter;
+}
+
 function hasResettableGroup(name: FilterKey | undefined, filter: PersonalBidNoticeFilterValues) {
   switch (name) {
     case "bidTypes": return filter.bidTypes.some(type => type !== "CONSTRUCTION");
@@ -735,7 +743,7 @@ function hasResettableGroup(name: FilterKey | undefined, filter: PersonalBidNoti
     case "industryCodes": return filter.industryCodes.length > 0;
     case "contractMethods": return filter.contractMethods.length > 0;
     case "date": return filter.dateType !== null || filter.dateFrom !== null || filter.dateTo !== null;
-    case "amount": return filter.amountType !== null || filter.amountMin !== null || filter.amountMax !== null;
+    case "amount": return filter.amountMin !== null || filter.amountMax !== null;
     default: return false;
   }
 }
