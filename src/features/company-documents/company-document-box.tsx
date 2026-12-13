@@ -28,6 +28,10 @@ export function CompanyDocumentBox() {
   const { accessToken, accountId, companyId } = useCompanyTeamSession();
   const [notice, setNotice] = useState("");
   useEffect(() => {
+    const message = takeDeletionNotice(accountId, companyId);
+    if (message) queueMicrotask(() => setNotice(message));
+  }, [accountId, companyId]);
+  useEffect(() => {
     if (!notice) return;
     const timeout = window.setTimeout(() => setNotice(""), 5000);
     return () => window.clearTimeout(timeout);
@@ -51,15 +55,11 @@ export function CompanyDocumentBox() {
         if (!active) return;
         setResult(null);
         setStatus(cause instanceof CompanyDocumentsApiError && cause.status === 403 ? "forbidden" : "error");
-      }).finally(() => {
-        if (!active) return;
-        const message = takeDeletionNotice(accountId, companyId);
-        if (message) setNotice(message);
       });
     return () => {
       active = false;
     };
-  }, [accessToken, accountId, companyId, page, reloadKey]);
+  }, [accessToken, companyId, page, reloadKey]);
 
   return (
     <div className="w-full rounded-[20px] bg-white p-6">
