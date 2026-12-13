@@ -459,3 +459,21 @@ test("주력업종 검색 실패 뒤 재시도하고 비어 있는 분류에서 
   assert.match(industryResults().textContent, /토목공사업/);
   assert.doesNotMatch(document.body.textContent, /업종을 검색하지 못했어요/);
 });
+
+test("주력업종 검색의 공백을 지우면 입력칸에 초점이 돌아와도 검색어는 비어 있다", async t => {
+  const queries = [];
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => { queries.push(keyword); return []; },
+  }));
+  const input = industryInput();
+  await act(async () => input.focus());
+  await inputValue(input, " ");
+  const clear = button("검색어 지우기");
+  await act(async () => clear.focus());
+  await click(clear);
+  assert.equal(input.value, "");
+  assert.equal(document.activeElement, input);
+  assert.equal(input.getAttribute("aria-expanded"), "true");
+  assert.equal(industryOptions()[0].getAttribute("aria-selected"), "true");
+  assert.deepEqual(queries, []);
+});
