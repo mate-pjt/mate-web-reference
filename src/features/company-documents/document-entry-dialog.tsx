@@ -70,16 +70,24 @@ export function DocumentEntryProgress({ title, onClose }: { title: string; onClo
   );
 }
 
-export function DocumentEntryStage({ children, onClose, offsetY = 0 }: { children: ReactNode; onClose: () => void; offsetY?: number }) {
+export function DocumentEntryStage({ children, onClose, offsetY = 0, performanceLookupFailed }: {
+  children: ReactNode;
+  onClose: () => void;
+  offsetY?: number;
+  performanceLookupFailed?: boolean;
+}) {
+  const performanceLayout = performanceLookupFailed
+    ? "[@media(min-height:800px)]:[&:has([data-registration-performance=summary])]:translate-y-[57px]"
+    : "[&_[data-registration-performance=certifications]]:top-0!";
   return (
     <ReferenceDialog
       title=""
       variant="flow"
       offsetY={offsetY}
       onClose={onClose}
-      panelClassName="pr-6! [&:has([data-registration-step])>button]:hidden [&_[data-business-number-confirm]_dl]:translate-y-px [&_[data-onboarding-step-back]]:translate-y-px [&_[data-business-number-confirm]_[data-registration-scroll]]:min-h-[452px] [&_[data-onboarding-step-title]]:text-xl [&_[data-onboarding-step-title]]:leading-7"
+      panelClassName={`${performanceLayout} [&:not(:has([data-registration-performance]))]:pr-6! [&:has([data-registration-step])>button]:hidden [&_[data-business-number-confirm]_dl]:translate-y-px [&:not(:has([data-registration-performance]))_[data-onboarding-step-back]]:translate-y-px [&_[data-business-number-confirm]_[data-registration-scroll]]:min-h-[452px] [&_[data-onboarding-step-title]]:text-xl [&_[data-onboarding-step-title]]:leading-7`}
     >
-      {children}
+      <div data-company-entry="documents">{children}</div>
     </ReferenceDialog>
   );
 }

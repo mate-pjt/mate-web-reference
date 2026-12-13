@@ -515,7 +515,8 @@ export function CompanyDocumentRegistrationClient({
 
   function documentStage(children: ReactNode, saving = false) {
     if (!onCloseDocumentBox) return children;
-    return <DocumentEntryStage onClose={() => {
+    const performanceLookupFailed = proposal !== null && "performanceLookupFailed" in proposal && proposal.performanceLookupFailed === true;
+    return <DocumentEntryStage performanceLookupFailed={performanceLookupFailed} onClose={() => {
       if (!registering && !saving) onCloseDocumentBox(phase === "complete" ? "refresh" : phase === "confirmation" ? "leave" : "close");
     }}>{children}</DocumentEntryStage>;
   }
