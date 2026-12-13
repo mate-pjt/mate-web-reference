@@ -62,7 +62,9 @@ export function CompanyIndustrySearch({ industries, onSearch, onAdd }: {
   }
 
   function showMenu() {
-    if (!keyword.trim()) setState({ ...state, panel: { status: "menu", active: filters.indexOf(filter) } });
+    setState(current => current.keyword.trim() ? current : {
+      ...current, panel: { status: "menu", active: filters.indexOf(current.filter) },
+    });
   }
 
   function closeMenu() {
