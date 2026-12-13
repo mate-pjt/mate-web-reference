@@ -208,6 +208,34 @@ test("주소는 시도에 맞는 구를 고르고 도로명과 우편번호, 상
  assert.equal(writes[0].body.openingDate,"2008-01-30");
 });
 
+test("회사 미리보기의 대덕구를 동구로 바꾸고 다른 시도에서도 하위 지역을 선택한다", async t => {
+ const {createLiveFixtureRuntime}=await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/runtime.ts");
+ const {handler}=createLiveFixtureRuntime("default");
+ t.mock.method(globalThis,"fetch",(url,init={})=>handler(new URL(url),init));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ const address=document.querySelector('input[aria-label="기본 주소"]');
+ assert.equal(address.value,"대전광역시 대덕구");
+ await pick("주소 시·군·구","동구");
+ assert.equal(address.value,"대전광역시 동구");
+ for(const [province,district] of [["서울특별시","종로구"],["경상남도","함양군"]]){
+  await pick("주소 시·도",province);
+  assert.equal(address.value,province);
+  await pick("주소 시·군·구",district);
+  assert.equal(address.value,`${province} ${district}`);
+ }
+});
+
+test("직접 입력한 행정구역 사이에 공백이 여러 개여도 기존 구를 빼고 도로명의 공백은 유지해 저장한다", async t => {
+ const writes=basicInformationServer(t,body=>ok({...basic(),address:body.address,openingDate:body.openingDate}));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ await inputValue(document.querySelector('input[aria-label="기본 주소"]'),"부산광역시  해운대구 예시로  10");
+ await pick("주소 시·도","경기도");
+ await pick("주소 시·군·구","수원시");
+ await pick("개업 연도","2008년");await pick("개업 월","1월");await pick("개업 일","30일");
+ await click(button("저장하기"));
+ assert.equal(writes[0].body.address.baseAddress,"경기도 수원시 예시로  10");
+});
+
 test("출장소 전체 이름에 시도가 없어도 선택한 시도와 도로명을 유지한다", async t => {
  profileServer(t);
  await mounted(t,React.createElement(Controller,{view:"edit"}));
