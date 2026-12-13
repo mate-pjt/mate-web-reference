@@ -85,9 +85,10 @@ for (const view of ["dashboard", "detail"]) {
   assert.match(text, /25년 시공능력평가액34\.7억 원/);
   assert.match(text, /희망 입찰공고 금액1억 원\s*~\s*5억 원/);
   assert.match(text, /대표면허미보유/);
-  assert.match(text, /여성기업해당 없음/);
-  assert.match(text, /장애인기업해당/);
-  assert.match(text, /사회적기업미확인/);
+  const cardValue = title => [...document.querySelectorAll("p")].find(el => el.previousElementSibling?.textContent === title)?.textContent;
+  assert.equal(cardValue("여성기업"), "해당 없음");
+  assert.equal(cardValue("장애인기업"), "해당");
+  assert.equal(cardValue("사회적기업"), "미확인");
  });
 }
 
