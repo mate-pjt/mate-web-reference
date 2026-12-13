@@ -183,8 +183,11 @@ export function CompanyRegistrationFlow({
   const changedIndustry = primaryIndustrySelection?.multiple && target?.code !== importedCode;
   // 업종을 특정할 수 없는 조회액은 확인 화면에만 표시하고 새 업종의 입력값으로 옮기지 않는다.
   const showUnassignedAmount = changedIndustry && step === "PUBLIC_PROFILE" && !importedCode && profile.capability.amountKrw !== null;
-  // 제외한 업종의 빈 초안으로 재추가한 업종의 조회 실적을 덮지 않는다.
-  const performanceDraft = primaryIndustrySelection?.multiple && manualPerformance?.primaryIndustryCode === null ? null : manualPerformance;
+  // 회사 인증만 수정한 빈 초안보다 다시 추가된 업종의 조회 실적을 우선한다.
+  const resetEmptyDraft = primaryIndustrySelection?.multiple
+    && manualPerformance?.amountKrw === ""
+    && manualPerformance.primaryIndustryCode !== target?.code;
+  const performanceDraft = resetEmptyDraft ? null : manualPerformance;
   const performanceProfile: CompanyRegistrationProfileResponse = {
     ...profile,
     ...(changedIndustry && !showUnassignedAmount ? {

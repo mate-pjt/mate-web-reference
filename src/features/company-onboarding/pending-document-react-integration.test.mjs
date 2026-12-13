@@ -1119,40 +1119,52 @@ test("현재 회사 인증에서 수기 실적 업종을 제외하면 회사 인
   assert.deepEqual(JSON.parse(writes[1].body), { value: true, expectedVersion: 2 });
 });
 
-test("현재 회사 인증에서 조회 업종을 제외한 뒤 다시 추가하면 조회 실적과 회사 인증을 함께 복원한다", async t => {
-  const registration = Promise.withResolvers();
-  const { calls } = await renderCurrentVerification(t, {
-    allowed: true, amountKrw: "3470000000", capability: { assessmentYear: 2025, representativeLicenseStatus: "YES" },
-  }, { items: [roofTrade] }, registration.promise, {
-    industries: [{ industryCode: "4991", assessments: [{ assessmentId: "original", amountKrw: "3470000000", version: 3 }] }],
-  }, {}, { items: [] });
-  await click("다음");
-  await click("직접 수정하기");
-  await enterNumber("185000000");
-  await act(async () => companyChoice("여성기업").click());
-  await click("다음");
-  await click("이전");
-  await click("뒤로가기");
-  await click(roofTrade.name + " 이번 인증에서 제외");
-  await click("다음");
-  assert.doesNotMatch(document.body.textContent, /34\.7억 원|1\.85억 원|25년 시공능력평가액/);
-  await click("뒤로가기");
-  await click("업종 추가하기");
-  await click(roofTrade.name + " 추가");
-  await click("다음");
-  assert.match(document.body.textContent, /25년 시공능력평가액34\.7억 원/);
-  await click("직접 수정하기");
-  assert.equal(document.querySelector("input").value.replaceAll(",", ""), "3470000000");
-  assert.equal(companyChoice("대표하는 면허").getAttribute("aria-pressed"), "true");
-  assert.equal(companyChoice("여성기업").getAttribute("aria-pressed"), "true");
-  await enterNumber("235000000");
-  await click("다음");
-  await saveCurrentPerformance(registration);
-  const write = calls.find(c => c.method === "PATCH" && c.path.endsWith("/construction-capability-assessments/original"));
-  assert.deepEqual(JSON.parse(write.body), {
-    amountKrw: "235000000", assessmentYear: 2025, representativeLicense: true, expectedVersion: 3,
+for (const editAfterRemoval of [false, true]) {
+  test("현재 회사 인증에서 조회 업종을 제외한 뒤 다시 추가하면 조회 실적과 회사 인증을 함께 복원한다 " +
+    (editAfterRemoval ? "제외 뒤 회사 인증만 수정" : "제외 전 실적과 회사 인증 수정"), async t => {
+    const registration = Promise.withResolvers();
+    const { calls } = await renderCurrentVerification(t, {
+      allowed: true, amountKrw: "3470000000", capability: { assessmentYear: 2025, representativeLicenseStatus: "YES" },
+    }, { items: [roofTrade] }, registration.promise, {
+      industries: [{ industryCode: "4991", assessments: [{ assessmentId: "original", amountKrw: "3470000000", version: 3 }] }],
+    }, {}, { items: [] });
+    await click("다음");
+    if (!editAfterRemoval) {
+      await click("직접 수정하기");
+      await enterNumber("185000000");
+      await act(async () => companyChoice("여성기업").click());
+      await click("다음");
+      await click("이전");
+    }
+    await click("뒤로가기");
+    await click(roofTrade.name + " 이번 인증에서 제외");
+    await click("다음");
+    assert.doesNotMatch(document.body.textContent, /34\.7억 원|1\.85억 원|25년 시공능력평가액/);
+    if (editAfterRemoval) {
+      await click("직접 수정하기");
+      assert.equal(document.querySelector("input").value, "");
+      await act(async () => companyChoice("여성기업").click());
+      await click("다음");
+      await click("이전");
+    }
+    await click("뒤로가기");
+    await click("업종 추가하기");
+    await click(roofTrade.name + " 추가");
+    await click("다음");
+    assert.match(document.body.textContent, /25년 시공능력평가액34\.7억 원/);
+    await click("직접 수정하기");
+    assert.equal(document.querySelector("input").value.replaceAll(",", ""), "3470000000");
+    assert.equal(companyChoice("대표하는 면허").getAttribute("aria-pressed"), "true");
+    assert.equal(companyChoice("여성기업").getAttribute("aria-pressed"), "true");
+    await enterNumber("235000000");
+    await click("다음");
+    await saveCurrentPerformance(registration);
+    const write = calls.find(c => c.method === "PATCH" && c.path.endsWith("/construction-capability-assessments/original"));
+    assert.deepEqual(JSON.parse(write.body), {
+      amountKrw: "235000000", assessmentYear: 2025, representativeLicense: true, expectedVersion: 3,
+    });
   });
-});
+}
 
 test("현재 회사 인증에서 주력 미정일 때 입력한 실적은 직접 선택한 업종에만 저장한다", async t => {
   const registration = Promise.withResolvers();
