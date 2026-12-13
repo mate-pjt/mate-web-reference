@@ -342,23 +342,45 @@ for (const [frameId, title] of [
   });
 }
 
+async function selectPreviewFile(file) {
+  const input = document.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { configurable: true, value: [file] });
+  await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+}
+
+for (const [size, bytes, accepted] of [
+  ["0바이트", 0, false],
+  ["정확히 10MB", 10 * 1024 * 1024, true],
+  ["10MB보다 1바이트 큰", 10 * 1024 * 1024 + 1, false],
+]) {
+  test(`마이페이지 미리보기에서 ${size} PDF를 ${accepted ? "허용한다" : "크기 오류로 거절한다"}`, async (t) => {
+    await renderDocumentPreview(t, "3162:51362");
+    await selectPreviewFile(new window.File([new Uint8Array(bytes)], "증명서.pdf", { type: "application/pdf" }));
+    const dialog = document.querySelector('[role="dialog"]');
+    if (accepted) {
+      assert.equal(dialog, null);
+      assert.match(document.body.textContent, /증명서\.pdf10\.0MB/);
+    } else {
+      assert.match(dialog?.textContent, /파일 크기를 확인해주세요!/);
+      assert.match(dialog.textContent, /내용이 있는 10MB 이하 파일을/);
+      await click("확인");
+    }
+    assert.equal(businessButton("정보 불러오기").disabled, !accepted);
+  });
+}
+
 test("마이페이지 미리보기에서 잘못된 첨부를 교체하면 새 파일의 이름과 크기가 표시된다", async (t) => {
   await renderDocumentPreview(t, "3162:51362");
-  const select = async (file) => {
-    const input = document.querySelector('input[type="file"]');
-    Object.defineProperty(input, "files", { configurable: true, value: [file] });
-    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
-  };
   assert.equal(businessButton("정보 불러오기").disabled, true);
-  await select(new window.File(["문서"], "서류.txt", { type: "text/plain" }));
+  await selectPreviewFile(new window.File(["문서"], "서류.txt", { type: "text/plain" }));
   assert.match(document.querySelector('[role="dialog"]').textContent, /변환해서 다시 올려주세요\./);
   await click("확인");
   const file = new window.File([new Uint8Array(1024 * 1024)], "오늘.pdf", { type: "application/pdf" });
-  await select(file);
+  await selectPreviewFile(file);
   assert.match(document.body.textContent, /오늘.pdf1.0MB/);
   await click("첨부 파일 삭제");
   assert.equal(businessButton("정보 불러오기").disabled, true);
-  await select(file);
+  await selectPreviewFile(file);
   assert.equal(businessButton("정보 불러오기").disabled, false);
 });
 
