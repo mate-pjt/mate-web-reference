@@ -200,15 +200,18 @@ test("평가액 편집 중 세션 갱신으로 다른 관리자의 변경이 확
 
 test("실적 저장 뒤 기업 유형 저장만 실패하면 실적을 다시 수정할 때 응답 금액과 버전을 기준으로 한다", async t => {
   const routes = recordReplacements(t);
-  profileServer(t);
+  const reads = profileServer(t);
+  const pending = Promise.withResolvers();
   const read = globalThis.fetch;
   const updates = [];
   let certifications = 0;
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const path = new URL(url).pathname;
+    if (path.endsWith("/profile-change-proposals")) return Response.json({ isSuccess: false }, { status: 503 });
     if (path.endsWith("/construction-capability-assessments/a")) {
       const { expectedVersion, amountKrw } = JSON.parse(init.body);
       updates.push([expectedVersion, amountKrw]);
+      await pending.promise;
       if (expectedVersion !== updates.length) return Response.json({ isSuccess: false }, { status: 409 });
       return ok({ ...capabilities().industries[0].assessments[0], amountKrw: String(Number(amountKrw)), version: expectedVersion + 1 });
     }
@@ -224,12 +227,17 @@ test("실적 저장 뒤 기업 유형 저장만 실패하면 실적을 다시 �
   await inputValue(amount(), "0200");
   await click(button("여성기업"));
   await click(button("저장하기"));
-  assert.match(document.body.textContent, /1개 항목은 저장/);
-  const acknowledged = amount().value;
+  assert.equal(button("다시 불러오기").disabled, true);
+  await click(button("다시 불러오기"));
+  assert.equal(reads(), 1);
+  await act(async () => pending.resolve());
+  await settle();
+  assert.equal(button("다시 불러오기").disabled, false);
+  assert.match(document.body.textContent, /1개 항목은 저장.*나머지 변경사항을 저장하지 못/);
+  assert.equal(amount().value, "200");
   await inputValue(amount(), "300");
   await click(button("저장하기"));
   assert.deepEqual(updates, [[1, "0200"], [2, "300"]]);
-  assert.equal(acknowledged, "200");
   assert.equal(certifications, 2);
   assert.deepEqual(routes, ["/my/company"]);
 });
