@@ -363,7 +363,11 @@ async function pressKey(target, key, options = {}) {
 test("생년월일 달력에서 윤일을 선택해도 동의와 가입 입력을 유지하고 제출 시에만 날짜를 보낸다", async t => {
   const input = await signupBirthDate(t);
   await enterBirthDate(input, "2024-01-31");
-  await click(input);
+  const trigger = button("생년월일 달력 열기");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  await click(trigger);
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.equal(trigger.getAttribute("aria-controls"), document.querySelector('[role="dialog"]').id);
   assert.equal(button("2024년 1월 31일").getAttribute("aria-pressed"), "true");
   await click(button("다음 달"));
   assert.equal(document.activeElement, button("2024년 2월 29일"));
@@ -372,6 +376,7 @@ test("생년월일 달력에서 윤일을 선택해도 동의와 가입 입력�
   assert.equal(document.activeElement, input);
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.equal(input.value, "2024-02-29");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
   assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 0);
   await click(button("메이트 시작하기"));
   assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 1);
@@ -396,10 +401,47 @@ test("생년월일의 여섯째 주와 연도 경계를 탐색하다 빈 곳을 
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.equal(document.activeElement, input);
   assert.equal(input.value, "2025-03-31");
-  await enterBirthDate(input, "");
+  await click(button("생년월일 지우기"));
+  assert.equal(input.value, "");
+  assert.equal(document.activeElement, input);
+  assert.equal(document.querySelector('button[aria-label="생년월일 지우기"]'), null);
+  assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 0);
   await click(button("메이트 시작하기"));
   assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 1);
   assert.equal("birthDate" in globalThis.__MATE_SIGNUP_COMMAND__, false);
+});
+
+test("달력에서 연도를 바로 바꾸면 윤일과 오늘 경계를 지키고 날짜를 누를 때만 입력값이 바뀐다", async t => {
+  const input = await signupBirthDate(t);
+  const selectYear = async year => {
+    const select = document.querySelector('select[aria-label="생년월일 연도"]');
+    assert.ok(select);
+    assert.equal(select.options[0].value, input.max.slice(0, 4));
+    assert.equal(select.options[select.options.length - 1].value, "1900");
+    await act(async () => {
+      select.value = year;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+  };
+
+  await enterBirthDate(input, "2024-02-29");
+  await click(input);
+  await selectYear("1994");
+  assert.equal(input.value, "2024-02-29");
+  assert.equal(document.activeElement, button("1994년 2월 28일"));
+  await click(button("1994년 2월 28일"));
+  assert.equal(input.value, "1994-02-28");
+
+  await enterBirthDate(input, "2000-12-31");
+  await click(input);
+  const [year, month, day] = input.max.split("-");
+  await selectYear(year);
+  assert.equal(document.activeElement, button(`${year}년 ${Number(month)}월 ${Number(day)}일`));
+  await pressKey(document.activeElement, "Escape");
+  assert.equal(document.activeElement, input);
+  assert.equal(input.value, "2000-12-31");
+  assert.equal(button("생년월일 달력 열기").getAttribute("aria-expanded"), "false");
+  assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 0);
 });
 
 test("가입 달력은 1900년 1월 1일과 오늘을 넘어갈 수 없고 바깥을 누르면 닫힌다", async t => {
@@ -412,6 +454,7 @@ test("가입 달력은 1900년 1월 1일과 오늘을 넘어갈 수 없고 바�
   assert.equal(document.activeElement, button("1900년 1월 1일"));
   await act(async () => document.body.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true })));
   assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.equal(button("생년월일 달력 열기").getAttribute("aria-expanded"), "false");
 
   await enterBirthDate(input, "");
   await click(input);
