@@ -11,7 +11,7 @@ import { enrichmentMessage, hasCompanyInformationOnly } from "@/data/company-pro
 import { basicInformationChanged, basicInformationRequest } from "@/data/company-profile/basic-information";
 import { profilePhotoErrorMessage, uploadCompanyProfilePhoto } from "@/data/company-profile/profile-photo";
 import { searchIndustries } from "@/data/company-onboarding/client";
-import { CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
+import { assessmentEntry, CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
 import { useRouter } from "@/lib/fixture-aware-router";
 import type { ProfileProposal, CompanyProfileDataStatusesResponse, CompanyProfileEnrichmentRunResponse } from "@/data/company-profile/api-types";
 
@@ -146,7 +146,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       const snapshot = await fetchProfile(); applySnapshot(snapshot);
       const pending = !snapshot.proposalsFailed && snapshot.data.proposals.some(proposal => proposal.items.some(item => item.status === "PENDING"));
       if (current.status === "COMPLETED" && pending && canReview) result = "updates";
-      else if (!snapshot.partial && canEdit && hasCompanyInformationOnly(current)) {
+      else if (!snapshot.partial && canEdit && hasCompanyInformationOnly(current) && assessmentEntry(snapshot.data)) {
         result = "partial";
         return;
       }

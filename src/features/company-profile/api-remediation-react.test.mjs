@@ -263,7 +263,9 @@ test("direct editing requires the Figma confirmation and keeps fixture navigatio
  assert.deepEqual(globalThis.__companyNavigation,["/preview/live/my/company/edit?state=company"]);
 });
 
-function companyRefreshServer(t, { industry = "SUCCESS", report = "NO_DATA", performance = "NO_DATA", readFailure = false, pending = false, respond = ok } = {}) {
+const noAssessments = { ...capabilities(), representativeAssessmentId: null, representativeStatus: "NONE", industries: [] };
+
+function companyRefreshServer(t, { empty = false, primary = basic().primaryIndustry, industry = "SUCCESS", report = "NO_DATA", performance = "NO_DATA", readFailure = false, pending = false, respond = ok } = {}) {
   profileServer(t);
   const baseFetch = globalThis.fetch;
   const steps = [
@@ -278,7 +280,8 @@ function companyRefreshServer(t, { industry = "SUCCESS", report = "NO_DATA", per
       refreshes++;
       return respond({ id: "run", status: "COMPLETED", totalSteps: 3, completedSteps: 3, steps });
     }
-    if (path.endsWith("/companies/77")) return ok({ ...basic(), verificationStatus: "UNVERIFIED" });
+    if (path.endsWith("/companies/77")) return ok({ ...basic(), primaryIndustry: primary, verificationStatus: "UNVERIFIED" });
+    if (empty && path.endsWith("/construction-capability-assessments")) return ok(noAssessments);
     if (!pending && path.endsWith("/profile-change-proposals")) return ok({ items: [], page: 0, size: 2, totalPages: 0, totalElements: 0 });
     if (refreshes && readFailure && path.endsWith("/public-certifications")) return Response.json({ isSuccess: false }, { status: 503 });
     return baseFetch(url, init);
@@ -300,7 +303,7 @@ test("미인증 회사는 응답을 기다리는 동안 조회 문구만 보이�
 });
 
 test("회사 정보만 가져온 경우 닫기와 다음에 하기는 그대로 두고 직접 입력하기만 편집 화면으로 이동한다", async t => {
-  const refreshes = companyRefreshServer(t);
+  const refreshes = companyRefreshServer(t, { empty: true });
   globalThis.__companyNavigation = [];
   t.after(() => { delete globalThis.__companyNavigation; });
   await mounted(t, React.createElement(Controller, { view: "detail" }));
@@ -318,6 +321,49 @@ test("회사 정보만 가져온 경우 닫기와 다음에 하기는 그대로 
   assert.deepEqual(globalThis.__companyNavigation, ["/my/company/edit"]);
 });
 
+test("첫 실적은 주력 업종과 코드가 같은 검색 결과로만 등록하며 검색 실패 후 다시 시도할 수 있다", async t => {
+  const creates = [], searches = [];
+  const other = { industryId: 50, code: "4992", name: "지붕판금", classificationCode: null, classificationName: null, categoryCodes: [] };
+  const reply = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/api/v1/industries") {
+      searches.push(searchParams.get("keyword"));
+      if (searches.length === 1) return Response.json({ isSuccess: false }, { status: 503 });
+      if (searches.length === 2) return ok({ items: [other], totalCount: 1 });
+      await reply.promise;
+      return ok({ items: [other, { ...other, industryId: 72, code: "4991" }], totalCount: 2 });
+    }
+    if (pathname === "/api/v1/companies/77/construction-capability-assessments" && init.method === "POST") {
+      creates.push(JSON.parse(init.body));
+      return ok(capabilities().industries[0].assessments[0]);
+    }
+    throw new Error(pathname);
+  });
+  await mounted(t, React.createElement(CapabilityManager, { data: { ...data(), capabilities: noAssessments }, onChanged: async () => { reads++; } }));
+  const submit = button("평가 항목 추가");
+  const form = submit.form;
+  assert.match(form.textContent, /지붕판금/);
+  const fields = form.querySelectorAll("input");
+  await inputValue(fields[0], "첫 평가");
+  await inputValue(fields[1], "120000000");
+  for (let i = 0; i < 2; i++) {
+    await click(submit);
+    assert.equal(creates.length, 0);
+    assert.equal(submit.disabled, false);
+    assert.match(document.querySelector('[role="status"]').textContent, /주력 업종/);
+  }
+  await click(submit);
+  assert.equal(submit.disabled, true);
+  await act(async () => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+  await act(async () => reply.resolve());
+  await settle();
+  assert.deepEqual(searches, ["지붕판금", "지붕판금", "지붕판금"]);
+  assert.deepEqual(creates, [{ industryId: 72, assessmentSubjectName: "첫 평가", amountKrw: "120000000", assessmentYear: null, representativeLicense: null }]);
+  assert.equal(reads, 1);
+});
+
 test("실적이 없더라도 검토 대기 중인 변경사항부터 보여준다", async t => {
   companyRefreshServer(t, { pending: true });
   await mounted(t, React.createElement(Controller, { view: "detail" }));
@@ -327,6 +373,7 @@ test("실적이 없더라도 검토 대기 중인 변경사항부터 보여준�
 });
 
 for (const [reason, options, message] of [
+  ["실적 업종과 주력 업종이 모두 없으면", { empty: true, primary: null }, /공공조달 실적: 자료 없음/],
   ["등록 업종도 비어 있으면", { industry: "NO_DATA" }, /등록 업종: 자료 없음/],
   ["조달업체 보고서를 가져오면", { report: "SUCCESS" }, /조달업체 정보: 확인 완료/],
   ["공공조달 실적을 가져오면", { performance: "SUCCESS" }, /공공조달 실적: 확인 완료/],
@@ -339,7 +386,7 @@ for (const [reason, options, message] of [
     companyRefreshServer(t, options);
     await mounted(t, React.createElement(Controller, { view: "detail" }));
     await click(button("최신 정보 불러오기"));
-    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(document.querySelectorAll('[role="dialog"]').length, 0);
     assert.match(document.body.textContent, message);
   });
 }
