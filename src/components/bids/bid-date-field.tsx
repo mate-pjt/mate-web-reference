@@ -46,8 +46,18 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
     function dismiss(event: PointerEvent) {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setCursor(null);
     }
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
     document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", closeOnEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", closeOnEscape, true);
+    };
   }, [open]);
 
   function toggle() {
@@ -101,13 +111,6 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
       className={`group/date relative flex items-center gap-2 focus-within:border-primary-400 ${className}`}
       onBlur={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setCursor(null);
-      }}
-      onKeyDownCapture={event => {
-        if (event.key === "Escape" && open) {
-          event.preventDefault();
-          event.stopPropagation();
-          close();
-        }
       }}
     >
       <span aria-hidden className={`min-w-0 flex-1 truncate ${value ? "" : "text-grayscale-500"}`}>
