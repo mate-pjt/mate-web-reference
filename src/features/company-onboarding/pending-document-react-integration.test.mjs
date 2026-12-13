@@ -325,8 +325,8 @@ function businessButton(label) {
   return element;
 }
 
-async function click(label) {
-  await act(async () => businessButton(label).click());
+async function click(...labels) {
+  for (const label of labels) await act(async () => businessButton(label).click());
 }
 
 async function enterNumber(value) {
@@ -500,8 +500,7 @@ test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아�
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     await click("정보 불러오기");
     await act(async () => t.mock.timers.tick(1200));
-    await click("다음");
-    await click("다시 올리기");
+    await click("다음", "다시 올리기");
     assert.ok(document.querySelector('input[type="file"]'));
   };
   await render("4051:75331");
@@ -514,9 +513,7 @@ test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아�
   assert.ok(document.querySelector('input[type="file"]'));
   await choose("사업자등록번호로 조회하기");
   await enterNumber("3058178663");
-  await click("조회하기");
-  await click("다음");
-  await click("다시 올리기");
+  await click("조회하기", "다음", "다시 올리기");
   assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
   await retryDocument();
   await render("4051:75412");
@@ -536,20 +533,18 @@ function performanceConnection(type, status) {
 for (const type of ["G2B_CAPABILITY_REPORT", "PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE"]) {
   test(type + " 조회 실패일 때 같은 사업자번호로 재조회하고 새 결과를 보여 준다", async t => {
     const { calls } = await renderBusiness(t, performanceConnection(type, "PERMANENT_FAILURE"), null, connection);
-    await click("다음");
-    await click("다음");
+    await click("다음", "다음");
     assert.match(document.body.textContent, /실적 정보를 불러오지 못했어요/);
     assert.match(document.body.textContent, /다시 올리거나 직접 입력해 주세요!/);
     await click("다시 올리기");
     assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE", "POST"]);
     assert.equal(JSON.parse(calls[2].body).businessNumber, connection.businessNumber);
-    await click("다음");
-    await click("다음");
+    await click("다음", "다음");
     assert.match(document.body.textContent, /34.7억 원/);
   });
 }
 
-for (const [failed, action] of [[true, "다시 올리기"], [true, "직접 입력하기"], [false, "다음"], [undefined, "다음"]]) {
+for (const [failed, action] of [[true, "다시 올리기"], [true, "직접 입력하기"], [false, "직접 입력하기"], [false, "다음"], [undefined, "다음"]]) {
   test(`서류 가입에서 실적 조회 실패 표시가 ${failed ?? "누락"}일 때 ‘${action}’ 버튼으로 진행한다`, async t => {
     resetBrowser();
     const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
@@ -582,8 +577,11 @@ for (const [failed, action] of [[true, "다시 올리기"], [true, "직접 입�
       return;
     }
     if (action === "직접 입력하기") {
-      for (const label of ["잘 모르겠어요!", "다음", "아니요, 없어요", "다음", "여성기업"]) await click(label);
+      await click("잘 모르겠어요!", "다음", "아니요, 없어요", "다음", "여성기업");
+      const lookupFailed = step => document.querySelector(`[data-registration-performance="${step}"]`).dataset.performanceLookupFailed;
+      assert.equal(lookupFailed("certifications"), String(failed));
       await act(async () => document.querySelector('button[type="submit"]').click());
+      assert.equal(lookupFailed("summary"), String(failed));
       assert.doesNotMatch(document.body.textContent, /다시 올리기/);
       await click("다음");
     }
@@ -593,8 +591,7 @@ for (const [failed, action] of [[true, "다시 올리기"], [true, "직접 입�
 
 test("실적 조회는 성공했지만 자료가 없으면 재조회 없이 다음으로 이동한다", async t => {
   const { calls } = await renderBusiness(t, performanceConnection("G2B_CAPABILITY_REPORT", "NO_DATA"));
-  await click("다음");
-  await click("다음");
+  await click("다음", "다음");
   assert.doesNotMatch(document.body.textContent, /실적 정보를 불러오지 못했어요/);
   await click("다음");
   assert.match(document.body.textContent, /네, 대표자예요/);

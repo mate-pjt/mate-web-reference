@@ -177,6 +177,7 @@ test("직접 입력 요약은 면허와 인증을 표시하고 금액 모름을 
     assert.deepEqual(values().slice(0, 2), ["34.7억 원", "보유"]);
     const amount = document.querySelector("dl dd");
     assert.deepEqual([...amount.childNodes].map(part => part.textContent), ["34.7", "억 원"]);
+    assert.ok(amount.lastElementChild.classList.contains("ml-0.5"));
     assert.equal(document.querySelector("dl dt").textContent, "24년 시공능력평가액");
     assert.equal(document.querySelector("dl").title, "조달청 공개자료 · 2024-07-31");
     await click("직접 입력하기");
