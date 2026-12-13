@@ -26,6 +26,7 @@ import {
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
 export const codeMismatch = "인증번호를 다시 확인해 주세요.";
+export const codeMismatchPanelClassName = "lg:-translate-x-[3px]";
 export const verificationComplete = "인증이 완료되었어요!";
 export const resendComplete = "인증번호 재전송 완료!";
 export const verificationToastClassName = "pointer-events-none z-[80]! w-max max-w-[calc(100%-24px)] bg-[#212529]! leading-[25px]! [@media(max-height:720px)]:bottom-1! [@media(max-height:720px)]:h-9!";
@@ -59,6 +60,7 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
     return () => clearTimeout(timer);
   }, [feedbackToast]);
   const [email, setEmail] = useState("");
+  const emailValidation = validateNotificationEmail(email);
   const [code, setCode] = useState("");
   const [verification, setVerification] = useState<NotificationEmailVerificationResponse | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
@@ -127,7 +129,7 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
   }
 
   async function startVerification() {
-    if (!authentication || !isNotificationEmail(email) || modalBusy) return;
+    if (!authentication || !emailValidation.valid || modalBusy) return;
     setModalBusy(true);
     setModalError(null);
     try {
@@ -252,12 +254,12 @@ function AccountNotificationEmailSettings({ authentication }: { authentication: 
             busy={modalBusy}
             code={code}
             email={email}
-            error={modalError?.message}
+            error={emailValidation.error ?? modalError?.message}
             onAction={() => void startVerification()}
             onClose={closeModal}
             onCodeChange={setCode}
             onEmailChange={(value) => { setEmail(value); setModalError(null); }}
-            primaryDisabled={!isNotificationEmail(email)}
+            primaryDisabled={!emailValidation.valid}
             step="email"
           />
       ) : null}
@@ -358,6 +360,7 @@ function VerificationCodeModal({
         onCodeChange={onCodeChange}
         onEmailChange={() => undefined}
         onResend={onResend}
+        panelClassName={remainingSeconds > 0 && error?.code === "NE004" ? codeMismatchPanelClassName : undefined}
         primaryDisabled={code.length !== 4 || remainingSeconds === 0 || error?.code === "NE004"}
         remainingTime={formatTimer(remainingSeconds)}
         resendDisabled={resendSeconds > 0}
@@ -394,8 +397,10 @@ function formatTimer(seconds: number): string {
   return `${String(minutes).padStart(2, "0")} :${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function isNotificationEmail(value: string): boolean {
-  return value.trim().length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+export function validateNotificationEmail(value: string) {
+  const normalized = value.trim().toLowerCase();
+  const valid = normalized.length <= 254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(normalized);
+  return { valid, error: normalized && !valid ? "이메일 주소를 다시 확인해 주세요." : undefined };
 }
 
 function notificationEmailErrorMessage(error: unknown): string {

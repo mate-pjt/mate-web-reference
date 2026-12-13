@@ -808,7 +808,7 @@ export function EmailVerificationPopup({
         <ReferenceDialog
             variant="form"
             wide={!codeStep}
-            panelClassName={panelClassName}
+            panelClassName={`inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700 ${codeStep ? "rounded-[20px]!" : "rounded-b-[20px]!"} ${panelClassName ?? ""}`}
             title={"알림 받을 사장님의\n이메일을 적어주세요!"}
             titleClassName="text-[#343a40]!"
             onClose={() => { if (!busy) onClose(); }}
@@ -842,7 +842,7 @@ export function EmailVerificationPopup({
                             />
                             {email && !busy ? <button aria-label="이메일 지우기" type="button" onClick={() => onEmailChange("")} className="absolute right-3 top-3.5 size-5"><Image src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" /></button> : null}
                             </span>
-                            {error ? <span className="pl-2 text-[#e65555] type-body-8">{error}</span> : null}
+                            {error ? <span className="pl-2 text-sm font-normal leading-5 text-[#e65555]">{error}</span> : null}
                         </label>
                     )}
                 </div>

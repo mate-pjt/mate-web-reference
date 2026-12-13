@@ -7,9 +7,10 @@ import { FigmaToast } from "@/components/ui/figma-page";
 import { EmailVerificationPopup } from "@/components/ui/popup";
 import {
   codeMismatch,
-  isNotificationEmail,
+  codeMismatchPanelClassName,
   RecipientRow,
   resendComplete,
+  validateNotificationEmail,
   verificationComplete,
   verificationToastClassName,
 } from "@/features/notification-settings/notification-email-settings";
@@ -26,6 +27,7 @@ export function FigmaNotificationSettings({ frameId = "3139:52591" }: { frameId?
   const [alternate, setAlternate] = useState(verified || failed ? previewEmail : "");
   const [modal, setModal] = useState<"email" | "code" | null>(isEmail ? "email" : isCode ? "code" : null);
   const [email, setEmail] = useState(frameId === "3139:56482" || isCode ? previewEmail : "");
+  const emailValidation = validateNotificationEmail(email);
   const [code, setCode] = useState(frameId === "3139:56956" || failed ? "0000" : "");
   const [error, setError] = useState(failed ? codeMismatch : "");
   const [toast, setToast] = useState(verified ? verificationComplete : failed ? resendComplete : "");
@@ -98,14 +100,14 @@ export function FigmaNotificationSettings({ frameId = "3139:52591" }: { frameId?
           step={modal}
           code={code}
           email={email}
-          error={error}
+          error={modal === "email" ? emailValidation.error : error}
           onAction={verify}
           onClose={() => reset(null)}
           onCodeChange={value => { setCode(value); setError(""); }}
           onEmailChange={setEmail}
           onResend={() => { setCode(""); setError(""); setToast(resendComplete); }}
-          panelClassName={failed && error ? "-translate-x-[3px]" : undefined}
-          primaryDisabled={modal === "email" ? !isNotificationEmail(email) : code.length !== 4 || Boolean(error)}
+          panelClassName={modal === "code" && error ? codeMismatchPanelClassName : undefined}
+          primaryDisabled={modal === "email" ? !emailValidation.valid : code.length !== 4 || Boolean(error)}
           remainingTime="02 :59"
         />
       )}
