@@ -438,7 +438,25 @@ test("기존 개업일이 있는 미인증 회사는 인증 안내와 개업일�
   assert.match(document.body.textContent, /인증필요/);
   assert.match(document.body.textContent, /2009\.02/);
   await act(async () => root.render(React.createElement(Screen, { view: "edit", data: { ...data(), basic: profile } })));
+  const summary = [...document.querySelectorAll("summary")].find(el => el.textContent.includes("2009년"));
+  assert.ok(summary, "보존된 개업 연·월을 펼쳐 볼 수 있어야 해요.");
+  assert.deepEqual([...summary.children].map(el => el.textContent), ["2009년", "2월"]);
+  const details = summary.closest("details");
+  assert.equal(details.open, false);
+  await click(summary);
+  assert.equal(details.open, true);
   assert.match(document.body.textContent, /2009년 2월 3일/);
+  assert.match(details.textContent, /사업자 인증 후 수정 가능/);
+  assert.equal(document.querySelector('[aria-label="개업 연도"]'), null);
+  assert.equal(details.querySelector("input, select, button"), null);
+  await click(summary);
+  assert.equal(details.open, false);
+});
+
+test("개업일이 없는 미인증 회사는 날짜를 채우지 않고 인증 안내를 보여 준다", async t => {
+  const profile = { ...basic(), verificationStatus: "UNVERIFIED", openingDate: null };
+  await mounted(t, React.createElement(Screen, { view: "edit", data: { ...data(), basic: profile } }));
+  assert.match(document.body.textContent, /사업자 인증을 마친 뒤 개업일을 입력할 수 있어요/);
   assert.equal(document.querySelector('[aria-label="개업 연도"]'), null);
 });
 
