@@ -255,7 +255,7 @@ export function BusinessNumberRegistrationClient({
   }
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
-    if (!connection || registering) return;
+    if (!connection || registering || selection.verifyCurrentCompanyId !== undefined) return;
     const draft = selection.manualPerformance ? { ...selection.manualPerformance, resolvedIndustry: selection.manualPerformance.resolvedIndustry ?? (connection.primaryIndustry?.code === selection.manualPerformance.primaryIndustryCode ? connection.primaryIndustry : null) } : null;
     // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것만 등록 뒤 따로 저장한다.
     const { manualProfile, afterRegistration } = splitRegistrationManualProfile(draft, connection.companyProfile);

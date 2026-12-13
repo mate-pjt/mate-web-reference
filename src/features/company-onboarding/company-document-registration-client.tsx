@@ -353,13 +353,14 @@ export function CompanyDocumentRegistrationClient({
     // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것과 기존 회사로 등록하는 선택(충돌·번호 정정)은 등록 뒤 따로 저장한다.
     const { manualProfile, afterRegistration } = splitRegistrationManualProfile(selection.manualPerformance ?? null, proposal.companyProfile, { existingCompany: registersIntoExistingCompany(selection) });
     setManualPerformance(afterRegistration);
-    const {
-      businessNumberCorrectionChoice,
-      conflictChoice,
-      positionName,
-      preferredBidNoticeAmountRange,
-      representative,
-    } = selection;
+    const registrationChoice = selection.verifyCurrentCompanyId !== undefined
+      ? { verifyCurrentCompanyId: selection.verifyCurrentCompanyId, conflictChoice: selection.conflictChoice }
+      : {
+          representative: selection.representative,
+          ...(selection.positionName ? { positionName: selection.positionName } : {}),
+          ...(selection.businessNumberCorrectionChoice ? { businessNumberCorrectionChoice: selection.businessNumberCorrectionChoice } : {}),
+          ...(selection.conflictChoice ? { conflictChoice: selection.conflictChoice } : {}),
+        };
     const primaryIndustryCode = selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
@@ -378,11 +379,8 @@ export function CompanyDocumentRegistrationClient({
         revision: proposal.revision,
         telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
-        preferredBidNoticeAmountRange,
-        representative,
-        ...(positionName ? { positionName } : {}),
-        ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
-        ...(conflictChoice ? { conflictChoice } : {}),
+        preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange,
+        ...registrationChoice,
         ...(manualProfile ? { manualProfile } : {}),
       };
       const payload = JSON.stringify(request);
