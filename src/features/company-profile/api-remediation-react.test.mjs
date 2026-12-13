@@ -511,19 +511,29 @@ async function addManagedAssessment(t) {
   await click(button("평가 항목 추가"));
 }
 
-async function deleteAssessment(t, { last = false, status = 204 } = {}) {
+async function deleteAssessment(t, { last = false, status = 204, missingCertifications = false, updates } = {}) {
   const writes = firstAssessmentServer(t, () => ok({ assessmentId: "새 실적", version: 1 }));
   const read = globalThis.fetch;
   const reload = Promise.withResolvers();
   const deletes = [];
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const path = new URL(url).pathname;
+    if (updates && path.endsWith("/public-certifications")) return ok({ items: [{ type: "WOMEN_OWNED", status: "NO", version: 1 }] });
+    if (updates && path.endsWith("/public-certifications/WOMEN_OWNED")) return Response.json({ isSuccess: false }, { status: 403 });
+    if (updates && path.endsWith("/construction-capability-assessments/b")) {
+      const { amountKrw, expectedVersion } = JSON.parse(init.body);
+      updates.push([amountKrw, expectedVersion]);
+      return ok({ ...capabilities().industries[0].assessments[0], assessmentId: "b", amountKrw, version: expectedVersion + 1 });
+    }
+    if (missingCertifications && path.endsWith("/public-certifications")) {
+      return deletes.length ? ok({ items: [{ type: "WOMEN_OWNED", status: "YES", version: 1 }] }) : Response.json({ isSuccess: false }, { status: 503 });
+    }
     if (init.method === "DELETE") {
       deletes.push(path);
       return status === 204 ? new Response(null, { status }) : Response.json({ isSuccess: false }, { status });
     }
     if (path.endsWith("/construction-capability-assessments") && init.method !== "POST") {
-      if (deletes.length) return reload.promise;
+      if (deletes.length) return (await reload.promise).clone();
       const profile = capabilities();
       const items = profile.industries[0].assessments;
       if (!last) items.push({ ...items[0], assessmentId: "b", assessmentSubjectName: "남은 항목", amountKrw: "200" });
@@ -538,6 +548,36 @@ async function deleteAssessment(t, { last = false, status = 204 } = {}) {
   assert.deepEqual(deletes, ["/api/v1/companies/77/construction-capability-assessments/a"]);
   return { writes, reload };
 }
+
+test("삭제 직후 목록이 늦게 도착해도 그사이 저장한 항목의 금액과 버전이 유지된다", async t => {
+  const updates = [];
+  const { reload } = await deleteAssessment(t, { updates });
+  const amount = () => document.querySelector('input[aria-label="시공능력평가액"]');
+  const stale = capabilities();
+  stale.representativeAssessmentId = "b";
+  Object.assign(stale.industries[0].assessments[0], { assessmentId: "b", amountKrw: "200" });
+  await inputValue(amount(), "300");
+  await click(button("여성기업"));
+  await click(button("저장하기"));
+  assert.match(document.body.textContent, /1개 항목은 저장.*권한/);
+  await act(async () => reload.resolve(ok(stale)));
+  await settle();
+  assert.equal(amount().value, "300");
+  await inputValue(amount(), "400");
+  await click(button("저장하기"));
+  assert.deepEqual(updates, [["300", 1], ["400", 2]]);
+});
+
+test("실적을 삭제한 뒤에도 처음 읽지 못한 기업 유형을 다시 불러올 수 있다", async t => {
+  const { reload } = await deleteAssessment(t, { last: true, missingCertifications: true });
+  await act(async () => reload.resolve(ok({ ...capabilities(), industries: [] })));
+  await settle();
+  assert.match(document.body.textContent, /평가 항목을 삭제했어요/);
+  assert.match(document.body.textContent, /일부 정보를 불러오지 못/);
+  await click(button("다시 불러오기"));
+  assert.equal(button("여성기업").getAttribute("aria-pressed"), "true");
+  assert.doesNotMatch(document.body.textContent, /다시 불러오기/);
+});
 
 test("삭제가 확정된 실적은 재조회 전부터 편집과 관리 목록에서 사라지고 재조회 실패 후에도 돌아오지 않는다", async t => {
   const { reload } = await deleteAssessment(t);
