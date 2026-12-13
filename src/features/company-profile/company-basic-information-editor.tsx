@@ -67,14 +67,16 @@ function IndustryPicker({ draft, onChange, onSearch }: EditorProps & { onSearch?
   }
 
   return <>
-    <div className="relative">
-      <SearchInput aria-label="주력업종 검색" disabled={searching} showSearchIcon={false}
-        className="h-[50px]! w-full! rounded-xl! border-transparent pl-[39px]! focus-within:border-primary-400 [&>input]:text-base [&>input]:font-medium"
-        placeholder="업종을 검색하고 추가해요." value={keyword}
-        onValueChange={value => { setKeyword(value); setResults(null); setError(""); }}
-        onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void search(); } }} />
-      <button type="button" className="absolute inset-y-0 left-0 flex w-10 items-center justify-end pr-1 text-grayscale-500 enabled:text-primary-400"
-        aria-label="검색" disabled={!keyword.trim() || !onSearch || searching} onClick={() => void search()}><SearchIcon className="size-5" /></button>
+    <div>
+      <div className="relative">
+        <SearchInput aria-label="주력업종 검색" disabled={searching} showSearchIcon={false}
+          className="h-[50px]! w-full! rounded-xl! border-transparent pl-[39px]! focus-within:border-primary-400 [&>input]:text-base [&>input]:font-medium"
+          placeholder="업종을 검색하고 추가해요." value={keyword}
+          onValueChange={value => { setKeyword(value); setResults(null); setError(""); }}
+          onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); void search(); } }} />
+        <button type="button" className="absolute inset-y-0 left-0 flex w-10 items-center justify-end pr-1 text-grayscale-500 enabled:text-primary-400"
+          aria-label="검색" disabled={!keyword.trim() || !onSearch || searching} onClick={() => void search()}><SearchIcon className="size-5" /></button>
+      </div>
       {searching && <p role="status" className="mt-2 text-sm">검색 중…</p>}
       {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
       {results && <ul aria-label="업종 검색 결과" className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-grayscale-200">
