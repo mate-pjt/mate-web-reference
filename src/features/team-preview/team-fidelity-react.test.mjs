@@ -50,9 +50,12 @@ test("actual requests screen merges invitation and application rows and approves
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog.className.includes("max-w-[640px]")); assert.match(dialog.textContent, /팀원으로 함께할지/);
   assert.equal(calls.some(call => call.init.method === "POST"), false);
+  await input(dialog.querySelector("textarea"), "승인에는 포함하지 않는 내용");
   await click(button("승인하기"));
   const approval = calls.find(call => call.path.endsWith("/approval"));
   assert.ok(approval); assert.equal(JSON.parse(approval.init.body).expectedVersion, 1);
+  assert.equal("reason" in JSON.parse(approval.init.body), false);
+  assert.equal(calls.some(call => call.path.endsWith("/rejection")), false);
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.doesNotMatch(document.body.textContent, /합류신청/);
 });
@@ -137,20 +140,42 @@ test("시안에서 승인한 신청자의 직급과 역할을 팀원 탭과 목�
   assert.doesNotMatch(document.body.textContent, /검토/);
 });
 
-test("시안의 거절과 검토 창을 함께 닫아도 처음의 스크롤 설정으로 복구한다", async t => {
+test("팀원 검토창에서 사유를 입력하면 별도 창 없이 한 번만 거절한다", async t => {
+  const { calls } = await mount(t);
+  await click(button("검토"));
+  const reason = document.querySelector("textarea");
+  const reject = button("거절하기");
+  assert.ok(reason);
+  assert.equal(reason.maxLength, 150);
+  assert.match(document.body.textContent, /0\/150/);
+  assert.equal(reject.disabled, true);
+  assert.equal(button("승인하기").disabled, false);
+  await input(reason, "  ");
+  assert.equal(reject.disabled, true);
+  await input(reason, "가".repeat(150));
+  assert.equal(reject.disabled, false);
+  assert.match(document.body.textContent, /150\/150/);
+  await input(reason, " 다른 회사의 신청이에요 ");
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
+  assert.equal(calls.some(call => call.init.method === "POST"), false);
+  await click(reject);
+  const submissions = calls.filter(call => call.init.method === "POST");
+  assert.equal(submissions.length, 1);
+  assert.match(submissions[0].path, /\/rejection$/);
+  assert.deepEqual(JSON.parse(submissions[0].init.body), { expectedVersion: 1, reason: "다른 회사의 신청이에요" });
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("시안의 팀원 검토창을 거절로 닫으면 처음의 스크롤 설정으로 복구한다", async t => {
   const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
   document.body.style.overflow = "auto";
   t.after(() => { document.body.style.overflow = ""; });
   await mount(t, "team", React.createElement(FigmaTeam, { frameId: "4054:77166" }));
+  assert.equal(document.querySelector("textarea"), null);
   await click(button("대표자"));
-  await click(button("거절하기"));
-  assert.equal(document.querySelectorAll('[role="dialog"]').length, 2);
   assert.equal(document.body.style.overflow, "hidden");
-  await click(button("돌아가기"));
-  assert.equal(document.body.style.overflow, "hidden");
+  await input(document.querySelector("textarea"), "다른 회사의 신청이에요");
   await click(button("거절하기"));
-  await input(document.getElementById("membership-rejection-reason"), "다른 회사의 신청이에요");
-  await click(button("신청 거절"));
   assert.equal(document.querySelectorAll('[role="dialog"]').length, 0);
   assert.equal(document.body.style.overflow, "auto");
   assert.ok(button("팀원 1"));
