@@ -644,6 +644,40 @@ test("미리보기에서 거절 뒤 다시 검토하면 기존 사원의 직급�
   });
 });
 
+test("기존 대표자는 검토 전과 거절 후 모두 명시적으로 소속 형태를 선택해야 승인할 수 있다", async () => {
+  await preview("3052:55919", async () => {
+    const edit = () => click(document.querySelector("tbody tr button"));
+    const unselected = () => {
+      assert.equal(button("팀원").getAttribute("aria-pressed"), "false");
+      assert.equal(button("대표자").getAttribute("aria-pressed"), "false");
+      assert.equal(button("승인하기").disabled, true);
+      assert.equal(button("거절하기").disabled, false);
+      assert.equal(button("관리자").getAttribute("aria-pressed"), "false");
+      assert.equal(button("대리인").disabled, true);
+      assert.match(document.querySelector('[role="dialog"]').textContent, /기존 대표자의 최종 소속 형태를 선택해 주세요/);
+    };
+    await edit();
+    unselected();
+    await click(button("팀원"));
+    assert.equal(button("승인하기").disabled, true);
+    const position = document.querySelector('select[aria-label="통합 팀원 직급"]');
+    await act(async () => {
+      position.value = "부장";
+      position.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("거절하기"));
+    await edit();
+    unselected();
+    await click(button("대표자"));
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+    assert.equal(button("승인하기").disabled, false);
+    await click(button("승인하기"));
+    await edit();
+    assert.equal(button("대표자").getAttribute("aria-pressed"), "true");
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+  });
+});
+
 test("공개 거절 완료 시안은 빈 목록과 완료 안내를 한 번만 보여 준다", async () => {
   const { findFigmaFrame, implementedFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
   const frameId = "4085:68709";
