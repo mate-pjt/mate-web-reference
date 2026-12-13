@@ -34,6 +34,7 @@ const documentOptionFrames: Readonly<Record<string, DocumentOptionFrame>> = {
   "4052:70467": { step: "role", representative: true, manual: true },
   "4052:70778": { step: "amount", representative: true, manual: true },
   "3135:79000": { step: "role", representative: true },
+  "3135:82035": { step: "amount", representative: false, positionName: "사원" },
   "4052:64965": { step: "amount", representative: true },
   "4052:67727": { step: "role", representative: false },
   "4052:68036": { step: "positions", representative: false },
@@ -42,8 +43,8 @@ const documentOptionFrames: Readonly<Record<string, DocumentOptionFrame>> = {
   "4052:71619": { step: "amount", representative: false, positionName: "매니저" },
 };
 
-export function previewDocumentOptions(frameId: string) {
-  const frame = documentOptionFrames[frameId];
+export function previewDocumentOptions(frameId: string | undefined) {
+  const frame = frameId ? documentOptionFrames[frameId] : undefined;
   const draft: CompanyRegistrationOptionsDraft = {
     representative: frame?.representative ?? null,
     positionName: frame?.positionName ?? "",

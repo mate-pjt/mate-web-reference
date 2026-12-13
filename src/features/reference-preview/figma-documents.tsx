@@ -33,8 +33,10 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
   const [manual, setManual] = useState(["3135:80670", "3135:81589"].includes(frameId));
   const [exists, setExists] = useState(!["3135:75612", "3135:80545", "3135:75651", "3135:75671", "3135:75691", "3135:79553", "3135:75711"].includes(frameId));
   const [detail, setDetail] = useState(["3135:75782", "3135:83161", "3135:76061", "3135:76219", "3135:82426", "3135:76377"].includes(frameId));
-  const preset = previewDocumentOptions(frameId);
-  const [modal, setModal] = useState<DocumentModal>(preset.step ? "final" : initialModal(frameId));
+  const initial = initialModal(frameId);
+  // 예전 사원 시안 번호를 실적 입력 단계에서 재사용하면 직급과 금액을 미리 선택하지 않는다.
+  const preset = previewDocumentOptions(initial === null || initial === "final" ? frameId : undefined);
+  const [modal, setModal] = useState<DocumentModal>(initial ?? (preset.step ? "final" : null));
   const [filename, setFilename] = useState(frameId === "3135:75691" ? "사업자등록증_파인엠이에스_2024.pdf" : frameId === "3135:75711" ? "사업자등록증명서_파인엠이에스_2024.pdf" : "");
   const [savedName, setSavedName] = useState("사업자등록증명서_파인엠이에스_2024.pdf");
   const [url, setUrl] = useState("");
