@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
-import { CalendarIcon, LeftArrowIcon, RightArrowIcon } from "@/components/icons";
+import { CalendarIcon, CloseIcon, LeftArrowIcon, RightArrowIcon } from "@/components/icons";
 
 import { localDate } from "./signup-validation";
 
@@ -77,6 +77,8 @@ export function BirthDateField({
     else move(new Date((value || max) + "T12:00:00"));
   }
 
+  const minYear = Number(min.slice(0, 4));
+  const maxYear = Number(max.slice(0, 4));
   const year = cursor?.getFullYear() ?? 0;
   const month = (cursor?.getMonth() ?? 0) + 1;
   const monthLabel = `${year}년 ${month}월`;
@@ -111,17 +113,18 @@ export function BirthDateField({
     <>
       <label htmlFor={inputId} className="mb-2 block text-base font-medium leading-[22px] text-grayscale-800">{label}(선택)</label>
       <div ref={root} className="relative">
-        <div className={`relative flex items-center gap-2 focus-within:border-primary-400 ${className}`}>
+        <div className={`group relative flex items-center gap-2 focus-within:border-primary-400 ${className}`}>
           <span aria-hidden className={`min-w-0 flex-1 truncate ${value ? "" : "text-grayscale-500"}`}>
             {value ? value.replaceAll("-", ".") : placeholder}
           </span>
-          <CalendarIcon aria-hidden className="size-5 shrink-0 text-grayscale-600" />
+          <span id={`${calendarId}-state`} className="sr-only">{open ? "달력 펼쳐짐" : "달력 접힘"}</span>
           <input
             id={inputId}
             ref={input}
             aria-label={label}
             aria-controls={open ? calendarId : undefined}
             aria-haspopup="dialog"
+            aria-describedby={`${calendarId}-state`}
             type="date"
             min={min}
             max={max}
@@ -137,6 +140,27 @@ export function BirthDateField({
               }
             }}
           />
+          {value && (
+            <button
+              type="button"
+              aria-label={`${label} 지우기`}
+              className="absolute right-9 flex size-10 cursor-pointer items-center justify-center rounded-lg text-grayscale-600 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+              onClick={() => { onChange(""); close(); }}
+            >
+              <CloseIcon aria-hidden className="size-5" />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={`${label} 달력 열기`}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-controls={open ? calendarId : undefined}
+            className="relative -m-2 flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-grayscale-600"
+            onClick={toggle}
+          >
+            <CalendarIcon aria-hidden className="size-5" />
+          </button>
         </div>
         {cursor && (
           <div
@@ -149,7 +173,19 @@ export function BirthDateField({
               <button type="button" aria-label="이전 달" disabled={localDate(first) <= min} onClick={() => moveMonth(-1)}>
                 <LeftArrowIcon aria-hidden className="size-5 text-grayscale-700" />
               </button>
-              <span aria-live="polite" className="text-base font-bold leading-[22px] text-grayscale-800">{monthLabel}</span>
+              <div className="relative rounded focus-within:outline-2 focus-within:outline-primary-300">
+                <span aria-live="polite" className="text-base font-bold leading-[22px] text-grayscale-800">{monthLabel}</span>
+                <select
+                  aria-label={`${label} 연도`}
+                  className="absolute inset-x-0 top-1/2 h-9 w-full -translate-y-1/2 cursor-pointer opacity-0"
+                  value={year}
+                  onChange={event => moveMonth((Number(event.target.value) - year) * 12)}
+                >
+                  {Array.from({ length: maxYear - minYear + 1 }, (_, i) => (
+                    <option key={maxYear - i} value={maxYear - i}>{maxYear - i}년</option>
+                  ))}
+                </select>
+              </div>
               <button type="button" aria-label="다음 달" disabled={localDate(last) >= max} onClick={() => moveMonth(1)}>
                 <RightArrowIcon aria-hidden className="size-5 text-grayscale-500 hover:text-grayscale-700" />
               </button>
