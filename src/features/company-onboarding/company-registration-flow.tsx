@@ -175,25 +175,40 @@ export function CompanyRegistrationFlow({
     );
   }
 
-  // 삭제한 업종의 조회 실적을 새 주력 업종의 실적으로 보여 주거나 저장하지 않는다.
-  const removed = primaryIndustrySelection?.multiple && importedCode && !industries.items.some(item => item.code === importedCode);
-  const performanceProfile: CompanyRegistrationProfileResponse = removed ? {
-    ...profile, primaryIndustry: primary ?? null,
-    capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
-  } : profile;
+  // 조회 실적은 원래 업종에 저장하고, 조회 업종을 알 수 없으면 직접 선택한 주력에 새로 입력한다.
+  const imported = industries.items.find(item => item.code === importedCode);
+  const target = primaryIndustrySelection?.multiple
+    ? (profile.capability.amountKrw !== null && imported ? imported : primary)
+    : initialResolvedIndustry ?? undefined;
+  const changedIndustry = primaryIndustrySelection?.multiple && target?.code !== importedCode;
+  // 업종을 특정할 수 없는 조회액은 확인 화면에만 표시하고 새 업종의 입력값으로 옮기지 않는다.
+  const showUnassignedAmount = changedIndustry && step === "PUBLIC_PROFILE" && !importedCode && profile.capability.amountKrw !== null;
+  // 제외한 업종의 빈 초안으로 재추가한 업종의 조회 실적을 덮지 않는다.
+  const performanceDraft = primaryIndustrySelection?.multiple && manualPerformance?.primaryIndustryCode === null ? null : manualPerformance;
+  const performanceProfile: CompanyRegistrationProfileResponse = {
+    ...profile,
+    ...(changedIndustry && !showUnassignedAmount ? {
+      primaryIndustry: target ?? null,
+      primaryIndustrySource: null,
+      capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
+    } : {}),
+    certifications: manualPerformance && (step === "PUBLIC_PROFILE" || !performanceDraft)
+      ? Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => {
+          const edited = manualPerformance.certifications[type as keyof typeof manualPerformance.certifications];
+          return [type, edited === undefined ? fact : {
+            status: edited === null ? "UNKNOWN" : edited ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null,
+          }];
+        })) as CompanyRegistrationProfileResponse["certifications"]
+      : profile.certifications,
+  };
 
   if (step === "MANUAL_PERFORMANCE") {
-    const fresh = primaryIndustrySelection?.multiple && performanceProfile.capability.amountKrw === null;
     return <ManualPerformanceEntry
-      profile={fresh && primary ? { ...performanceProfile, primaryIndustry: primary } : performanceProfile}
-      initial={manualPerformance}
+      profile={performanceProfile}
+      initial={performanceDraft}
       onBack={() => setStep("PUBLIC_PROFILE")}
       onConfirm={draft => {
-        // 불러온 실적을 수정하면 원래 업종에, 처음 입력하면 선택한 주력 업종에 연결한다.
-        const target = primaryIndustrySelection?.multiple
-          ? industryTarget(fresh ? primary : industries.items.find(item => item.code === importedCode))
-          : industryTarget(initialResolvedIndustry ?? undefined);
-        const resolved = draft.resolvedIndustry ?? (draft.primaryIndustryCode && draft.primaryIndustryCode !== target?.code ? null : target);
+        const resolved = draft.resolvedIndustry ?? (draft.primaryIndustryCode && draft.primaryIndustryCode !== target?.code ? null : industryTarget(target));
         const next = { ...draft, primaryIndustryCode: draft.primaryIndustryCode ?? resolved?.code ?? null, resolvedIndustry: resolved };
         setManualPerformance(next);
         setStep(nextStepAfterProfile(next));
@@ -209,7 +224,14 @@ export function CompanyRegistrationFlow({
         onEdit={() => setStep("MANUAL_PERFORMANCE")}
         onBack={() => setStep(primaryIndustrySelection?.multiple ? "INDUSTRIES" : "BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}
-        profile={manualPerformance ? { ...performanceProfile, capability: manualPerformance.amountKrw === "" ? performanceProfile.capability : { ...performanceProfile.capability, amountKrw: manualPerformance.amountKrw, assessmentYear: manualPerformance.assessmentYear, representativeLicenseStatus: manualPerformance.representativeLicense === null ? "UNKNOWN" : manualPerformance.representativeLicense ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null }, certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, type in manualPerformance.certifications ? { ...fact, status: manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] === null ? "UNKNOWN" : manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null } : fact])) as CompanyRegistrationProfileResponse["certifications"] } : performanceProfile}
+        profile={performanceDraft?.amountKrw ? {
+          ...performanceProfile,
+          capability: {
+            amountKrw: performanceDraft.amountKrw, assessmentYear: performanceDraft.assessmentYear,
+            representativeLicenseStatus: performanceDraft.representativeLicense === null ? "UNKNOWN" : performanceDraft.representativeLicense ? "YES" : "NO",
+            source: "USER_INPUT", sourceSnapshotDate: null,
+          },
+        } : performanceProfile}
         showCompanyInformation={separatePublicInformation}
       />
     );
