@@ -20,6 +20,7 @@ const menuClass = "max-h-[304px] w-full overflow-y-auto rounded-lg! py-[7px]! [&
 /**
  * PUT /api/v1/companies/{companyId}/basic-information으로 저장할 주력업종·주소·개업일 입력이다.
  * 업종은 GET /api/v1/industries 검색 결과에서만 고르고, 대표 업종은 선택한 업종 중 하나다.
+ * 주소의 시·도와 시·군·구는 GET /api/v1/regions에서 불러오고 선택한 지역으로 기본 주소 앞부분만 바꾼다.
  * 값은 부모가 들고 있다가 "저장하기"를 누를 때 한 번에 보낸다.
  */
 export function CompanyBasicInformationEditor({ draft, onChange, onSearchIndustries }: {
@@ -52,7 +53,8 @@ function AddressEditor({ draft, onChange }: {
   }, [attempt]);
 
   const address = draft.baseAddress.trim();
-  const matches = ({ fullName }: BidRegionOption) => address === fullName || address.startsWith(fullName + " ");
+  const words = Array.from(address.matchAll(/\S+/g));
+  const matches = ({ fullName }: BidRegionOption) => fullName.split(/\s+/).every((word, i) => words[i]?.[0] === word);
   const provinces = regions?.filter(region => region.parentCode === null) ?? [];
   const province = provinces.find(matches);
   // 출장소에는 시도가 빠진 이름이 오고 세종은 상·하위 이름이 같다.
@@ -63,7 +65,9 @@ function AddressEditor({ draft, onChange }: {
   // '수원시'와 '수원시 영통구'가 모두 일치하면 구까지 지역으로 보고 나머지 도로명을 유지한다.
   const district = districts.filter(matches).sort((a, b) => b.fullName.length - a.fullName.length)[0];
   const prefix = district?.fullName ?? province?.fullName ?? "";
-  const rest = address.slice(prefix.length).trimStart();
+  // 행정구역 사이 공백 수에 상관없이 도로명이 시작되는 원문 위치부터 그대로 둔다.
+  const firstRoadWord = words[prefix ? prefix.split(/\s+/).length : 0];
+  const rest = firstRoadWord ? address.slice(firstRoadWord.index) : "";
 
   function choose(fullName: string) {
     if (fullName === prefix || fullName === province?.fullName) return;

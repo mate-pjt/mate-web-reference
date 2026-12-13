@@ -22,7 +22,13 @@ const mockSchedule = {
   bidCloseAt: "2026-10-23T10:00:00+09:00",
   openAt: "2026-10-23T11:00:00+09:00",
 };
-const mockRegions = [...previewRegions, { code: "30110", name: "동구", fullName: "대전광역시 동구", parentCode: "30", depth: 2 }];
+const mockRegions = [
+  ...previewRegions,
+  { code: "30110", name: "동구", fullName: "대전광역시 동구", parentCode: "30", depth: 2 },
+  { code: "30230", name: "대덕구", fullName: "대전광역시 대덕구", parentCode: "30", depth: 2 },
+  { code: "48870", name: "함양군", fullName: "경상남도 함양군", parentCode: "48", depth: 2 },
+  { code: "11110", name: "종로구", fullName: "서울특별시 종로구", parentCode: "11", depth: 2 },
+];
 const mockCompanyFilter = { ...emptyPersonalBidNoticeFilter(), bidTypes: ["CONSTRUCTION"] as const, regionCodes: ["48"], industryCodes: ["4991"] };
 const ok = (data: unknown) => Response.json({ isSuccess: true, data });
 const fail = (status: number, code: string, message: string) => Response.json({ isSuccess: false, code, message }, { status });
