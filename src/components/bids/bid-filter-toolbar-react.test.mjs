@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 let dom;
+let createRoot;
 let vite;
 let BidFilterToolbar;
 
@@ -63,6 +63,8 @@ before(async () => {
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true, writable: true },
   });
 
+  // 금액 입력의 변경 이벤트를 감지하려면 DOM을 설정한 뒤 React를 연결한다.
+  ({ createRoot } = await import("react-dom/client"));
   vite = await createServer({
     root: PROJECT_ROOT,
     appType: "custom",
@@ -113,6 +115,39 @@ test("RESULT final-award range applies separately from the saved personal filter
     await click(button("~ 1억 원 미만"));
     await click(button("저장"));
     assert.deepEqual(calls, [[null, 99_999_999]]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("낙찰금액의 초기 표시, 명시한 0원 상한, 지우기와 초기화를 구분한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  const render = resultAmountMax => act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...props(), view: "RESULT", resultAmountMax,
+    onSaveResultAmount: async (min, max) => { saved.push([min, max]); return true; },
+  })));
+  const editMax = value => act(async () => {
+    const field = document.querySelector('[aria-label="최대 금액"]');
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(field, value);
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  try {
+    await render();
+    await click(button("낙찰금액"));
+    assert.match(document.body.textContent, /0원~0원/);
+    await editMax("0");
+    assert.equal(button("저장").disabled, false);
+    assert.match(document.body.textContent, /0원~0원/);
+    await editMax("");
+    assert.match(document.body.textContent, /금액 제한 없음/);
+    await editMax("0");
+    await click(button("저장"));
+    await render(0);
+    await click(button("낙찰금액 0원 이하"));
+    await click(button("초기화"));
+    assert.match(document.body.textContent, /금액 제한 없음/);
+    await click(button("저장"));
+    assert.deepEqual(saved, [[null, 0], [null, null]]);
   } finally { await act(async () => root.unmount()); }
 });
 
