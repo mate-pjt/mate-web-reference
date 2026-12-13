@@ -1,4 +1,4 @@
-import type { CompanyRegistrationOptionsDraft } from "@/features/company-onboarding/company-registration-options";
+import type { CompanyRegistrationOptionsDraft, RoleStep } from "@/features/company-onboarding/company-registration-options";
 
 /** 신규 회사 등록 시안에 보이는 선택만 초기값으로 채운다. */
 export function previewOptions(frameId: string) {
@@ -21,4 +21,33 @@ export function previewOptions(frameId: string) {
     step: amount ? "amount" : custom ? "custom" : positions ? "positions" : pickedTeam ? "role" : undefined,
     fromBusinessNumber: ["3141:55492", "3141:55594", "3141:55269", "3988:77128", "3988:76223", "4061:66908"].includes(frameId),
   } as const;
+}
+
+type DocumentOptionFrame = {
+  step: RoleStep | "amount";
+  representative: boolean;
+  positionName?: string;
+  manual?: boolean;
+};
+
+const documentOptionFrames: Readonly<Record<string, DocumentOptionFrame>> = {
+  "4052:70467": { step: "role", representative: true, manual: true },
+  "4052:70778": { step: "amount", representative: true, manual: true },
+  "3135:79000": { step: "role", representative: true },
+  "4052:64965": { step: "amount", representative: true },
+  "4052:67727": { step: "role", representative: false },
+  "4052:68036": { step: "positions", representative: false },
+  "4052:71288": { step: "custom", representative: false, positionName: "매니저" },
+  "4060:78607": { step: "custom", representative: false },
+  "4052:71619": { step: "amount", representative: false, positionName: "매니저" },
+};
+
+export function previewDocumentOptions(frameId: string) {
+  const frame = documentOptionFrames[frameId];
+  const draft: CompanyRegistrationOptionsDraft = {
+    representative: frame?.representative ?? null,
+    positionName: frame?.positionName ?? "",
+    preferredRange: frame?.step === "amount" ? "FROM_100_MILLION_TO_500_MILLION" : null,
+  };
+  return { draft, step: frame?.step, manual: frame?.manual };
 }

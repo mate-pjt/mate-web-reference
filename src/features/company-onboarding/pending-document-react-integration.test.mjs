@@ -940,17 +940,20 @@ test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유�
   assert.equal(document.querySelector("textarea").value, "");
 });
 
-async function registrationPreview(t) {
+async function registrationPreview(t, documents = false) {
   resetBrowser();
   const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
-  const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
+  const { readReferenceProfile, readReferenceAlerts } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
+  const Preview = documents
+    ? (await vite.ssrLoadModule("/src/features/reference-preview/figma-documents.tsx")).FigmaDocuments
+    : (await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx")).FigmaOnboarding;
   const root = createRoot(document.getElementById("root"));
   t.after(async () => { await act(async () => root.unmount()); });
   t.mock.method(window, "scrollTo", () => {});
   window.HTMLElement.prototype.scrollTo = () => {};
   t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
-  return frameId => act(async () => root.render(React.createElement(PreviewProvider, { key: frameId },
-    React.createElement(FigmaOnboarding, { frameId }))));
+  return frameId => act(async () => root.render(React.createElement(PreviewProvider, { key: frameId, initialProfile: readReferenceProfile(), initialAlerts: readReferenceAlerts() },
+    React.createElement(Preview, { frameId }))));
 }
 
 test("번호 가입 미리보기는 실적 직접 수정 여부에 따라 대표자의 마지막 문구를 구분한다", async t => {
@@ -1006,4 +1009,47 @@ test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 
   await click("다음");
   assert.equal(name(), undefined);
   assert.equal(businessButton("과장").getAttribute("aria-pressed"), "true");
+});
+
+test("서류함의 직급과 희망 금액 시안은 실제 등록 단계에서 열리고 선택을 보존한다", async t => {
+  const render = await registrationPreview(t, true);
+  const { documentFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  const open = async (id, step) => {
+    assert.ok(documentFrames.includes(id), id);
+    await render(id);
+    assert.ok(document.querySelector(`[data-company-entry="documents"] [data-registration-options="${step}"]`), id);
+  };
+  for (const id of ["4052:70467", "3135:79000"]) {
+    await open(id, "role");
+    assert.equal(businessButton("대표자예요").getAttribute("aria-pressed"), "true");
+    await click("다음");
+    assert.equal(businessButton("회사 등록하기").disabled, true);
+  }
+  for (const id of ["4052:70778", "4052:64965", "4052:71619"]) {
+    await open(id, "amount");
+    assert.equal(businessButton("1억 원 ~ 5억 원").getAttribute("aria-pressed"), "true");
+    assert.equal(businessButton("회사 등록하기").disabled, false);
+    await click("뒤로가기");
+    assert.equal(businessButton(id === "4052:71619" ? "팀원이에요" : "대표자예요").getAttribute("aria-pressed"), "true");
+  }
+  await open("4052:67727", "team");
+  assert.equal(businessButton("다음").disabled, true);
+  assert.equal(document.querySelector("fieldset"), null);
+  await click("팀원이에요");
+  assert.ok(businessButton("직접 입력"));
+  await open("4052:68036", "team");
+  assert.equal(businessButton("다음").disabled, true);
+  assert.ok(businessButton("직접 입력"));
+  await open("4052:71288", "team");
+  assert.equal(document.querySelector('input[aria-label="직급"]').value, "매니저");
+  await open("4060:78607", "team");
+  assert.equal(businessButton("다음").disabled, true);
+  await enterNumber("매니저");
+  await click("다음");
+  await click("1억 원 ~ 5억 원");
+  await click("뒤로가기");
+  assert.equal(document.querySelector('input[aria-label="직급"]').value, "매니저");
+  await click("다음");
+  await click("회사 등록하기");
+  assert.match(document.body.textContent, /회사 등록이 완료되었어요!/);
 });

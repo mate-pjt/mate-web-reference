@@ -8,7 +8,10 @@ import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { OnboardingButton, CompanySummary, BackButton } from "./figma-onboarding-ui";
 import { useReferencePreview } from "./preview-provider";
-import { RegistrationUpload, RegistrationPerformance, RegistrationManual, RegistrationFinal } from "./figma-company-steps";
+import { RegistrationUpload, RegistrationPerformance, RegistrationManual } from "./figma-company-steps";
+import { CompanyRegistrationOptions } from "@/features/company-onboarding/company-registration-options";
+import type { CompanyRegistrationSelection } from "@/data/company-onboarding/api-types";
+import { previewDocumentOptions } from "./figma-registration-options";
 
 type DocumentModal = "upload" | "replace" | "error" | "load-error" | "loading" | "company" | "performance" | "manual" | "final" | "delete" | "complete" | null;
 function initialModal(id: string): DocumentModal {
@@ -30,16 +33,16 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
   const [manual, setManual] = useState(["3135:80670", "3135:81589"].includes(frameId));
   const [exists, setExists] = useState(!["3135:75612", "3135:80545", "3135:75651", "3135:75671", "3135:75691", "3135:79553", "3135:75711"].includes(frameId));
   const [detail, setDetail] = useState(["3135:75782", "3135:83161", "3135:76061", "3135:76219", "3135:82426", "3135:76377"].includes(frameId));
-  const [modal, setModal] = useState<DocumentModal>(initialModal(frameId));
+  const preset = previewDocumentOptions(frameId);
+  const [modal, setModal] = useState<DocumentModal>(preset.step ? "final" : initialModal(frameId));
   const [filename, setFilename] = useState(frameId === "3135:75691" ? "사업자등록증_파인엠이에스_2024.pdf" : frameId === "3135:75711" ? "사업자등록증명서_파인엠이에스_2024.pdf" : "");
   const [savedName, setSavedName] = useState("사업자등록증명서_파인엠이에스_2024.pdf");
   const [url, setUrl] = useState("");
   const [toast, setToast] = useState(frameId === "3135:80545" ? "서류가 삭제되어 미인증 상태로 바뀌었어요!" : ["3135:83161", "3135:83447"].includes(frameId) ? "서류가 업데이트 되었어요!" : "");
   const [amount, setAmount] = useState(frameId === "3135:80670" ? "" : "3470000000");
   const [certifications, setCertifications] = useState([false, false, false, false]);
-  const [employee, setEmployee] = useState(frameId === "3135:82035");
-  const [position, setPosition] = useState("사원");
-  const [preference, setPreference] = useState(1);
+  const [options, setOptions] = useState(preset.draft);
+  const [optionsStep, setOptionsStep] = useState(preset.step);
   const [zoom, setZoom] = useState(100);
   const urls = useRef<string[]>([]), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { urls.current.forEach(URL.revokeObjectURL); if (timer.current) clearTimeout(timer.current); }, []);
@@ -54,10 +57,10 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
     try { link.click(); } finally { link.remove(); }
   }
   const close = () => setModal(null);
-  function finishRegistration() {
+  function finishRegistration(selection: CompanyRegistrationSelection) {
     setProfile(current => ({ ...current,
       basic: { ...current.basic, verificationStatus: "VERIFIED" },
-      preference: (["BELOW_100_MILLION", "FROM_100_MILLION_TO_500_MILLION", "FROM_500_MILLION_TO_1_BILLION", "FROM_1_BILLION_TO_5_BILLION", "AT_LEAST_5_BILLION", "ANY"] as const)[preference],
+      preference: selection.preferredBidNoticeAmountRange,
       capabilities: manual && current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(industry => ({ ...industry, assessments: industry.assessments.map(assessment => assessment.assessmentId === current.capabilities?.representativeAssessmentId ? { ...assessment, amountKrw: Number(amount), representativeLicense: certifications[0] } : assessment) })) } : current.capabilities,
       certifications: manual && current.certifications ? { items: current.certifications.items.map(certification => ({ ...certification, status: certifications[certification.type === "WOMEN_OWNED" ? 1 : certification.type === "DISABLED_OWNED" ? 2 : 3] ? "YES" : "NO" })) } : current.certifications,
     }));
@@ -80,7 +83,14 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
     {modal === "company" && <ReferenceDialog variant="flow" title={"(주)파인엠이에스\n회사가 맞나요?"} leading={<BackButton onClick={() => setModal("upload")} />} panelClassName="pr-6! [--grayscale-900:#343a40]" footerGap={130} onClose={close} footer={<><OnboardingButton secondary onClick={() => setModal("upload")}>다시 업로드하기</OnboardingButton><OnboardingButton onClick={() => setModal("performance")}>다음</OnboardingButton></>}><CompanySummary /></ReferenceDialog>}
     {modal === "performance" && <ReferenceDialog variant="flow" title={"불러온 회사 정보와 실적이\n모두 맞나요?"} leading={<BackButton onClick={() => setModal("company")} />} onClose={close} footer={<><OnboardingButton secondary onClick={() => { setManual(true); setModal("manual"); }}>직접 수정하기</OnboardingButton><OnboardingButton onClick={() => setModal("final")}>다음</OnboardingButton></>}><RegistrationPerformance /></ReferenceDialog>}
     {modal === "manual" && <ReferenceDialog variant="flow" title={`${frameId === "3135:80670" ? "실적 정보를 불러오지 못했어요." : "실적 정보가 다른 부분이 있나요?"}\n최근 실적을 직접 ${frameId === "3135:80670" ? "입력해 주세요!" : "입력해주세요!"}`} leading={<BackButton onClick={() => setModal("performance")} />} onClose={close} footer={<OnboardingButton disabled={!Number(amount)} onClick={() => setModal("final")}>다음</OnboardingButton>}><RegistrationManual amount={amount} onAmount={setAmount} amountLabel={!amount ? "원" : amount === "3470000000" ? "34억 7천만 원" : undefined} certifications={certifications} onCertification={(i, value) => setCertifications(v => v.map((c, j) => i === j ? value : c))} /></ReferenceDialog>}
-    {modal === "final" && <ReferenceDialog variant="flow" title={"몇 가지만 확인할까요?\n이제 마지막이에요!"} leading={<BackButton onClick={() => setModal("performance")} />} onClose={close} footer={<OnboardingButton disabled={employee && !position.trim()} onClick={finishRegistration}>회사 등록하기</OnboardingButton>}><RegistrationFinal employee={employee} onEmployee={setEmployee} position={position} onPosition={setPosition} preference={preference} onPreference={setPreference} /></ReferenceDialog>}
+    {modal === "final" && <ReferenceDialog variant="flow" title="직급과 희망 입찰공고 금액" titleClassName="sr-only" onClose={close}
+      panelClassName="pr-6! [&>button]:hidden [&>div]:mt-0!">
+      <div data-company-entry="documents">
+        <CompanyRegistrationOptions draft={options} onDraftChange={setOptions} initialStep={optionsStep}
+          hasManualPerformance={manual || preset.manual}
+          onBack={step => { setOptionsStep(step); setModal("performance"); }} onSubmit={finishRegistration} submitting={false} />
+      </div>
+    </ReferenceDialog>}
     {toast && <FigmaToast>{toast}</FigmaToast>}
   </div></div>;
 }
