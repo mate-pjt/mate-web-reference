@@ -102,8 +102,14 @@ export function createCompanyFixtureHandler(
   let positionConflictInjected = false;
   let positions = structuredClone(initialPositions), members = scenario === "team-empty" ? [] : structuredClone(initialMembers);
   // 파일 본문은 시나리오의 메모리에서만 보관하고 팀원 응답에는 임시 주소만 넣는다.
-  let photoUpload: { accountId: number; uploadId: string; contentType: string; sizeBytes: number; sha256: string; file?: Blob } | null = null;
+  const photoUploads = new Map<string, {
+    accountId: number; contentType: string; sizeBytes: number; sha256: string; expiresAt: number; file?: Blob;
+  }>();
   const uploadPath = "/preview/live/mock-files/account-photo/";
+  function activePhotoUpload(uploadId: string) {
+    const session = photoUploads.get(uploadId);
+    if (session && session.accountId === currentAccountId() && Date.now() < session.expiresAt) return session;
+  }
   // This scenario is deliberately read-only, including consent requests and self actions.
   if (viewer) members = members.map(member => ({ ...member, capabilities: {
     canChangePermissions: false, canChangePosition: false, canRemove: false,
@@ -206,18 +212,23 @@ export function createCompanyFixtureHandler(
       if (typeof sizeBytes !== "number" || !Number.isInteger(sizeBytes) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) return failure("C001", 400);
       if (sizeBytes > 5 * 1024 * 1024) return failure("ACCOUNT_PROFILE_PHOTO_TOO_LARGE", 413);
       if (sizeBytes < 1) return failure("ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", 422);
-      const uploadId = crypto.randomUUID();
-      photoUpload = { accountId, uploadId, contentType, sizeBytes, sha256 };
-      return ok({ uploadId, upload: { method: "PUT", url: uploadPath + uploadId, headers: { "Content-Type": contentType }, expiresAt: future } });
+      const issuedAt = Date.now();
+      for (const [id, session] of photoUploads) {
+        if (session.expiresAt <= issuedAt) photoUploads.delete(id);
+      }
+      const uploadId = crypto.randomUUID(), expiresAt = issuedAt + 10 * 60 * 1000;
+      photoUploads.set(uploadId, { accountId, contentType, sizeBytes, sha256, expiresAt });
+      return ok({ uploadId, upload: { method: "PUT", url: uploadPath + uploadId, headers: { "Content-Type": contentType }, expiresAt: new Date(expiresAt).toISOString() } });
     }
     if (path.startsWith(uploadPath) && method === "PUT") {
-      const session = photoUpload;
+      const uploadId = path.slice(uploadPath.length);
+      const session = activePhotoUpload(uploadId);
       const file = init.body;
-      if (!session || path !== uploadPath + session.uploadId || session.accountId !== currentAccountId()
-        || !(file instanceof Blob) || file.size !== session.sizeBytes || file.type !== session.contentType) return new Response(null, { status: 403 });
+      if (!session || !(file instanceof Blob) || file.size !== session.sizeBytes || file.type !== session.contentType) return new Response(null, { status: 403 });
       const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
       const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
       if (checksum !== session.sha256) return new Response(null, { status: 400 });
+      if (activePhotoUpload(uploadId) !== session) return new Response(null, { status: 403 });
       session.file = file;
       return new Response(null, { status: 200 });
     }
@@ -225,11 +236,11 @@ export function createCompanyFixtureHandler(
       const accountId = currentAccountId();
       if (!accountId) return failure("C004", 401);
       const member = members.find(row => row.accountId === accountId);
-      if (!member || !photoUpload?.file || photoUpload.accountId !== accountId || photoUpload.uploadId !== input.uploadId) {
-        return failure("ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", 422);
-      }
+      const uploadId = typeof input.uploadId === "string" ? input.uploadId : "";
+      const photoUpload = activePhotoUpload(uploadId);
+      if (!member || !photoUpload?.file) return failure("ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", 422);
       const profileImageUrl = URL.createObjectURL(photoUpload.file);
-      photoUpload = null;
+      photoUploads.delete(uploadId);
       if (member.profileImageUrl?.startsWith("blob:")) URL.revokeObjectURL(member.profileImageUrl);
       members = members.map(row => row.accountId === accountId ? { ...row, profileImageUrl } : row);
       return ok({ profileImageUrl });
@@ -445,7 +456,7 @@ export function createCompanyFixtureHandler(
   };
   return Object.assign(handler, {
     dispose() {
-      photoUpload = null;
+      photoUploads.clear();
       for (const member of members) {
         if (member.profileImageUrl?.startsWith("blob:")) URL.revokeObjectURL(member.profileImageUrl);
       }

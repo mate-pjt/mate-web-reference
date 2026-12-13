@@ -149,21 +149,67 @@ test("팀원 사진 미리보기는 외부 요청 없이 본인 사진만 바꾸
   assert.equal((await get(runtime.getLiveFixtureRuntime(scenario), base + "/12")).profileImageUrl, null);
 });
 
-test("사진 업로드를 시작한 계정과 확정하려는 계정이 다르거나 전송 내용이 다르면 거절한다", async () => {
+function photoRequests(t) {
   const session = runtime.createLiveFixtureRuntime("team");
+  t.after(session.dispose);
   const path = "/api/v1/me/profile-photo";
   const meta = { contentType: "image/png", sizeBytes: 3, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" };
-  const { upload, uploadId } = (await (await request(session, "POST", path + "/upload-sessions", meta)).json()).data;
-  const put = value => session.handler(new URL(upload.url, "https://fixture.invalid"), {
+  const issue = () => request(session, "POST", path + "/upload-sessions", meta);
+  const open = async () => (await (await issue()).json()).data;
+  const put = ({ upload }, value = "abc") => session.handler(new URL(upload.url, "https://fixture.invalid"), {
     method: upload.method, headers: upload.headers, body: new File([value], "photo.png", { type: meta.contentType }),
   });
-  assert.equal((await put("bad")).status, 400);
-  assert.equal((await request(session, "PUT", path, { uploadId })).status, 422);
-  assert.equal((await put("abc")).status, 200);
+  const confirm = ({ uploadId }) => request(session, "PUT", path, { uploadId });
+  return { session, issue, open, put, confirm };
+}
+
+test("사진 업로드를 시작한 계정과 확정하려는 계정이 다르거나 전송 내용이 다르면 거절한다", async t => {
+  const { session, issue, open, put, confirm } = photoRequests(t);
+  const ticket = await open();
+  assert.equal((await put(ticket, "bad")).status, 400);
+  assert.equal((await confirm(ticket)).status, 422);
+  assert.equal((await put(ticket)).status, 200);
   session.acceptAuthentication({ ...session.readAuthentication(), account: { id: 43, email: "next@example.test" } });
-  assert.equal((await request(session, "PUT", path, { uploadId })).status, 422);
+  assert.equal((await put(ticket)).status, 403);
+  assert.equal((await confirm(ticket)).status, 422);
   const list = (await (await request(session, "GET", "/api/v1/companies/77/members")).json()).data.content;
   assert.deepEqual(list.map(m => m.profileImageUrl), [null, null]);
   session.logout();
-  assert.equal((await request(session, "POST", path + "/upload-sessions", meta)).status, 401);
+  assert.equal((await issue()).status, 401);
+});
+
+test("두 사진 업로드 번호를 따로 사용하고 확정한 번호로는 전송과 재확정을 모두 막는다", async t => {
+  const { open, put, confirm } = photoRequests(t);
+  const first = await open(), second = await open();
+  assert.notEqual(first.uploadId, second.uploadId);
+  assert.equal((await put(first)).status, 200);
+  assert.equal((await put(second)).status, 200);
+  for (const ticket of [second, first]) {
+    assert.equal((await confirm(ticket)).status, 200);
+    assert.equal((await put(ticket)).status, 403);
+    assert.equal((await confirm(ticket)).status, 422);
+  }
+});
+
+test("각 번호를 발급하고 10분이 지나면 사진 전송과 확정을 막고 저장한 사진은 유지한다", async t => {
+  let now = Date.parse("2026-12-13T11:00:00+09:00");
+  t.mock.method(Date, "now", () => now);
+  const { session, open, put, confirm } = photoRequests(t);
+  const expiring = await open();
+  assert.equal(Date.parse(expiring.upload.expiresAt), now + 600_000);
+  now += 1;
+  const valid = await open();
+  now += 599_998;
+  assert.equal((await put(expiring)).status, 200);
+  now += 1;
+  assert.equal((await put(valid)).status, 200);
+  const saved = (await (await confirm(valid)).json()).data.profileImageUrl;
+  assert.equal((await put(expiring)).status, 403);
+  const expired = await confirm(expiring);
+  assert.equal(expired.status, 422);
+  assert.equal((await expired.json()).code, "ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID");
+  now += 600_000;
+  const member = (await (await request(session, "GET", "/api/v1/companies/77/members/12")).json()).data;
+  assert.equal(member.profileImageUrl, saved);
+  assert.equal(await resolveObjectURL(saved).text(), "abc");
 });
