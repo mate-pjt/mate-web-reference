@@ -188,6 +188,7 @@ export function CompanyRegistrationFlow({
         draft={optionsDraft}
         initialStep={roleStep}
         fromBusinessNumber={fromBusinessNumber}
+        hasManualPerformance={manualPerformance !== null}
         onDraftChange={setOptionsDraft}
         browseHref={browseHref}
         error={error}

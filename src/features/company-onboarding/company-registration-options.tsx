@@ -21,7 +21,7 @@ const positionClass = "min-h-12 rounded-xl bg-grayscale-50 text-base font-semibo
 export type RoleStep = "role" | "positions" | "custom";
 
 export function CompanyRegistrationOptions({
-  draft, onDraftChange, error, onBack, onSubmit, submitting, fromBusinessNumber, initialStep,
+  draft, onDraftChange, error, onBack, onSubmit, submitting, fromBusinessNumber, hasManualPerformance, initialStep,
 }: {
   readonly draft: CompanyRegistrationOptionsDraft;
   readonly onDraftChange: (draft: CompanyRegistrationOptionsDraft) => void;
@@ -31,6 +31,7 @@ export function CompanyRegistrationOptions({
   readonly onSubmit: (selection: CompanyRegistrationSelection) => void;
   readonly submitting: boolean;
   readonly fromBusinessNumber?: boolean;
+  readonly hasManualPerformance?: boolean;
   readonly initialStep?: RoleStep | "amount";
 }) {
   const { representative, positionName, preferredRange } = draft;
@@ -45,6 +46,7 @@ export function CompanyRegistrationOptions({
   const team = representative === false && role !== "role";
   const positionError = positionNameError(positionName);
   const selection = buildCompanyRegistrationSelection({ positionName, preferredBidNoticeAmountRange: preferredRange, representative });
+  const startMate = fromBusinessNumber && representative === true && !hasManualPerformance;
   const canContinue = representative === true || (team && !positionError);
 
   function chooseRepresentative(isRepresentative: boolean) {
@@ -78,7 +80,7 @@ export function CompanyRegistrationOptions({
     <CompanyRegistrationStep disabled={submitting} title={title} onBack={amount ? () => setAmount(false) : () => onBack(role)} actions={
       <Button className="h-16 w-full" size="lg" disabled={submitting || (amount ? !selection : !canContinue)}
         title="첫 구성원은 선택한 직급과 관계없이 관리자 권한으로 등록됩니다." onClick={next}>
-        {!amount ? "다음" : submitting ? "등록 중..." : fromBusinessNumber
+        {!amount ? "다음" : submitting ? "등록 중..." : startMate
           ? <><span className="[[data-company-entry=my]_&]:hidden">메이트 시작하기</span><span className="hidden [[data-company-entry=my]_&]:inline">회사 등록하기</span></>
           : "회사 등록하기"}
       </Button>

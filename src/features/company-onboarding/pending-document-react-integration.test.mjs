@@ -774,7 +774,7 @@ test("팀원은 추천 직급과 직접 입력을 전환하고 금액까지 선�
   await click("직접 입력");
   assert.equal(document.querySelector("input").value, " 매니저 ");
   await click("다음");
-  const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("메이트 시작하기"));
+  const submit = businessButton("회사 등록하기");
   assert.ok(submit.disabled);
   await click("1억 원 ~ 5억 원");
   await click("뒤로가기");
@@ -782,7 +782,7 @@ test("팀원은 추천 직급과 직접 입력을 전환하고 금액까지 선�
   await click("다음");
   assert.equal(businessButton("1억 원 ~ 5억 원").getAttribute("aria-pressed"), "true");
   assert.equal(calls.length, 1);
-  const save = [...document.querySelectorAll("button")].find(button => button.textContent.includes("메이트 시작하기"));
+  const save = businessButton("회사 등록하기");
   await act(async () => { save.click(); save.click(); });
   assert.equal(calls.length, 2);
   assert.deepEqual(JSON.parse(calls[1].body), {
@@ -808,7 +808,22 @@ test("등록에서 이전 단계에 다녀와도 추천 직급과 같은 직접 
   assert.equal(calls.length, 1);
 });
 
-test("추천 직급과 희망 금액을 유지하고 대표로 바꾸면 직급을 전송하지 않는다", async t => {
+test("번호 가입에서 실적을 직접 수정한 대표자는 회사 등록하기로 제출한다", async t => {
+  const { calls } = await renderBusiness(t, connection, 503);
+  await click("다음");
+  await click("다음");
+  await click("직접 수정하기");
+  await enterNumber("120000000");
+  await click("다음");
+  await click("대표자예요");
+  await click("다음");
+  await click("상관없어요");
+  await click("회사 등록하기");
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.parse(calls[1].body).representative, true);
+});
+
+test("번호 가입에서 실적 수정 없이 대표로 바꾸면 메이트 시작하기로 직급 없이 제출한다", async t => {
   const { calls } = await renderBusiness(t, connection, 503);
   await openRegistrationOptions();
   await click("팀원이에요");
