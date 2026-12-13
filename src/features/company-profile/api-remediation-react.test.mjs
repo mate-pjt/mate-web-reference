@@ -68,6 +68,42 @@ test("dashboard does not read data statuses",async t=>{
  assert.ok(paths.length>0);assert.ok(!paths.some(p=>p.endsWith("profile-data-statuses")));
 });
 
+for (const [name, verificationStatus, years, deniedPermission, expected] of [
+  ["미인증이면 이전 실적이 있어도 서류를 첨부하도록 안내한다", "UNVERIFIED", [2025], null, "verify"],
+  ["인증 후 이전 연도 실적만 있으면 회사 정보 갱신을 안내한다", "VERIFIED", [2024, 2025], null, "refresh"],
+  ["다른 업종에 올해 실적이 있으면 갱신을 안내하지 않는다", "VERIFIED", [2025, 2026]],
+  ["평가연도를 모르면 갱신을 안내하지 않는다", "VERIFIED", [2025, null]],
+  ["실적이 없으면 갱신을 안내하지 않는다", "VERIFIED", []],
+  ["서류 관리 권한이 없으면 첨부를 안내하지 않는다", "UNVERIFIED", [2025], "COMPANY_VERIFICATION_DOCUMENT_MANAGE"],
+  ["갱신 권한이 없으면 갱신을 안내하지 않는다", "VERIFIED", [2025], "COMPANY_INFORMATION_REFRESH_REQUEST"],
+]) {
+  test(`마이페이지에서 ${name}`, async t => {
+    t.mock.timers.enable({apis: ["Date"], now: Date.parse("2025-12-31T15:00:00Z")});
+    t.mock.method(globalThis.__companySession, "hasPermission", permission => permission !== deniedPermission);
+    const profile = capabilities();
+    const [industry] = profile.industries;
+    profile.industries = years.map((year, index) => ({
+      ...industry, industryId: 8 + index,
+      assessments: [{...industry.assessments[0], assessmentId: index ? "b" : "a", assessmentYear: year}],
+    }));
+    profileServer(t);
+    const read = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/companies/77")) return ok({...basic(), verificationStatus});
+      if (path.endsWith("construction-capability-assessments")) return ok(profile);
+      return read(url, init);
+    });
+    await mounted(t, React.createElement(Controller, {view: "dashboard"}));
+    assert.match(document.body.textContent, /테스트 회사 사장님/);
+    const banners = [...document.querySelectorAll("a")].filter(link => /첨부하러가기|최신 정보 불러오기/.test(link.textContent));
+    if (!expected) return assert.equal(banners.length, 0);
+    assert.equal(banners.length, 1);
+    assert.equal(banners[0].pathname, expected === "verify" ? "/my/documents" : "/my/company");
+    assert.match(banners[0].textContent, expected === "verify" ? /사업자등록증을 첨부하여 인증받으면/ : /해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!/);
+  });
+}
+
 test("capability proposals disclose year and representative-license changes even when the amount is unchanged",async t=>{
  const profile=data(),p=proposal(1);
  p.items=[
