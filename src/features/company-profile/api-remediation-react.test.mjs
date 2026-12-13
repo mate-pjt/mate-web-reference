@@ -556,6 +556,7 @@ test("서류함에서 새 회사를 등록하면 입찰공고로 이동하지 �
   const { requests } = await attachDocument(t, "documents-empty", (url, init, respond) => {
     if (url.pathname.endsWith("/documents") && ++reads === 2) return reload.promise.then(respond);
   });
+  assert.ok(button("다음").closest('[role="dialog"] [data-company-entry="documents"]'));
   for (const label of ["다음", "다음", "네, 대표자예요", "상관없어요!", "회사 등록하기"]) await click(button(label));
   assert.match(document.body.textContent, /회사 등록이 완료되었어요/);
   assert.deepEqual(globalThis.__companyReplacements, []);
