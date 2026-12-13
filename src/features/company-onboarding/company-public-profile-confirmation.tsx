@@ -84,13 +84,18 @@ function statusLabel(status: CompanyProfileFactStatus, license = false) {
 function ProfileFact({ icon, label, value, source, snapshot, amount = false }: {
   icon: string; label: string; value: string; source: string | null; snapshot?: string | null; amount?: boolean;
 }) {
+  const unit = "억 원";
   return (
     <dl className={`rounded-2xl bg-grayscale-50 p-6 [[data-company-entry=my]_&]:min-h-[146px] ${amount ? "col-span-2" : ""}`}
       title={[sourceLabel(source), snapshot].filter(Boolean).join(" · ")}>
       <dt className="flex items-center gap-1 text-sm font-medium leading-5 text-grayscale-700 [[data-company-entry=my]_&]:text-base [[data-company-entry=my]_&]:leading-[22px]">
         <Image unoptimized src={icon} width={24} height={24} alt="" />{label}
       </dt>
-      <dd className="mt-2.5 text-right text-base font-bold leading-[22px] text-grayscale-900 [[data-company-entry=my]_&]:mt-5 [[data-company-entry=my]_&]:text-2xl [[data-company-entry=my]_&]:leading-[34px]">{value}</dd>
+      <dd className="mt-2.5 text-right text-base font-bold leading-[22px] text-grayscale-900 [[data-company-entry=my]_&]:mt-5 [[data-company-entry=my]_&]:text-2xl [[data-company-entry=my]_&]:leading-[34px]">
+        {amount && value.endsWith(unit)
+          ? <><span>{value.slice(0, -unit.length)}</span><span className="ml-0.5">{unit}</span></>
+          : value}
+      </dd>
       {amount && <dd className="text-right text-sm font-medium leading-5 text-grayscale-600">-</dd>}
     </dl>
   );
