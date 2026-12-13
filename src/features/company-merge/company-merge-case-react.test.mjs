@@ -630,6 +630,50 @@ async function editRequest(value) {
   });
 }
 
+test("이전 요청을 철회한 뒤 받은 제안은 응답 권한과 무관하게 요청 양식 대신 표시한다", async () => {
+  for (const [status, canRespondToProposal] of [["ACTIVE", true], ["ACTIVE", false], [null, true]]) {
+    await mount(async () => success({
+      ...withdrawn, proposal: closed.proposal,
+      proposalRound: status && { ...withdrawn.requestRound, status },
+      actions: { ...withdrawn.actions, canResendRequest: false, canRespondToProposal },
+    }), 10, async () => {
+      assert.equal(button("제안 수락 · 검토 시작").disabled, !canRespondToProposal);
+      assert.ok(!button("통합 요청하기"));
+      assert.equal(document.querySelector("h1").textContent, "우리 회사의 통합 요청을 확인해 주세요!");
+    });
+  }
+});
+
+test("대체되거나 철회된 제안은 숨기고 현재 신청 상태 아래에 새로고침을 표시한다", async () => {
+  for (const [state, status, action] of [[sourceRequest, "SUPERSEDED", "요청 취소하기"], [withdrawn, "WITHDRAWN", "통합 요청하기"]]) {
+    await mount(async () => success({
+      ...state, proposal: closed.proposal, proposalRound: { ...state.requestRound, status },
+    }), 10, async () => {
+      assert.doesNotMatch(document.body.textContent, /제안합니다/);
+      assert.equal(button(action).disabled, false);
+      assert.ok(button("최신 상태 새로고침").parentElement.classList.contains("order-last"));
+    });
+  }
+});
+
+test("제안에 답했거나 응답 기한이 지난 경우에는 이전 신청 대신 제안 검토 경위를 보여 준다", async () => {
+  for (const [status, origin, notice] of [
+    ["RESPONDED", "SOURCE_ACCEPTED", /제안을 수락하여 검토가 시작/],
+    ["EXPIRED", "TARGET_PROPOSAL_TIMEOUT", /무응답으로 검토만 자동 시작/],
+  ]) {
+    await mount(async () => success({
+      ...withdrawn, proposal: closed.proposal, proposalRound: { ...withdrawn.requestRound, status },
+      reviewOpening: { ...opened.reviewOpening, origin },
+    }), 10, async () => {
+      assert.equal(document.querySelector("h1").textContent, "우리 회사의 통합 요청을 확인해 주세요!");
+      assert.match(document.body.textContent, notice);
+      assert.match(document.body.textContent, /제안합니다/);
+      assert.ok(!button("제안 수락 · 검토 시작"));
+      assert.ok(!button("통합 요청하기"));
+    });
+  }
+});
+
 test("신청을 한 번만 철회한 뒤 같은 회차에 재신청하고 서버가 확정한 내용만 표시한다", async () => {
   let state = sourceRequest;
   const posts = [];
@@ -682,6 +726,8 @@ test("회차나 철회 권한이 없거나 검토가 진행되면 이전 회차�
     assert.equal(button("요청 취소하기"), undefined);
     assert.match(document.body.textContent, /최신 상태를 확인한 뒤/);
     assert.deepEqual(toasts, []);
+    await click(button("최신 상태 새로고침"));
+    assert.doesNotMatch(document.body.textContent, /최신 상태를 확인한 뒤/);
   });
 });
 
@@ -764,6 +810,20 @@ test("통합 신청·재신청·취소 전에 사건이 사라지면 상세 재�
   }
 });
 
+test("재신청 응답과 자동 재조회를 놓쳐도 다시 불러와 접수를 확인하면 이전 실패 안내를 지운다", async () => {
+  let reads = 0;
+  await mount(async (_url, init) => {
+    if (init?.method === "POST" || ++reads === 2) throw new TypeError("연결 끊김");
+    return success(reads === 1 ? withdrawn : { ...sourceRequest, revision: 7 });
+  }, 10, async () => {
+    await click(button("통합 요청하기"));
+    await click(button("다시 불러오기"));
+    assert.equal(document.querySelector("h1").textContent, "관리자가 확인을 기다리고 있어요!");
+    assert.doesNotMatch(document.body.textContent, /작업을 처리하지 못했습니다/);
+    assert.deepEqual(toasts, []);
+  });
+});
+
 test("신청과 자동 재조회가 연달아 실패하면 같은 신청의 원문과 재신청 명령 번호를 유지한다", async () => {
   for (const initial of [unrequested, withdrawn]) {
     const posts = [];
@@ -784,6 +844,7 @@ test("신청과 자동 재조회가 연달아 실패하면 같은 신청의 원�
       assert.ok(button("다시 불러오기"));
       assert.deepEqual(toasts, []);
       await click(button("다시 불러오기"));
+      assert.doesNotMatch(document.body.textContent, /작업을 처리하지 못했습니다/);
       assert.equal(document.querySelector("#company-merge-request-message").value, draft);
       await click(button("통합 요청하기"));
       assert.equal(posts.length, 2);
