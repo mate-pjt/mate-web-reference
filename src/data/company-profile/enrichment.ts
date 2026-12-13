@@ -1,5 +1,14 @@
 import type { CompanyProfileEnrichmentRunResponse } from "./api-types.ts";
 
+export function hasSuccessfulProfileRefresh(run: CompanyProfileEnrichmentRunResponse): boolean {
+  if (run.status !== "COMPLETED" || run.completedSteps !== run.totalSteps || run.steps?.length !== run.totalSteps) return false;
+  if (!run.steps.every(step => step.status === "SUCCESS")) return false;
+  const sources = new Set(run.steps.map(step => step.type));
+  return sources.has("NARA_REGISTERED_INDUSTRIES")
+    && sources.has("G2B_CAPABILITY_REPORT")
+    && sources.has("PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE");
+}
+
 /** 등록 업종은 확인됐고 조달업체 보고서와 공공조달 실적은 모두 자료가 없는 경우다. */
 export function hasCompanyInformationOnly(run: CompanyProfileEnrichmentRunResponse): boolean {
   if (run.status !== "COMPLETED" || run.steps?.length !== 3) return false;

@@ -7,7 +7,7 @@ import { CompanyProfileScreen, type ProfileDraft, type ProfileScreenData } from 
 import { CompanyProfilePartialDialog, CompanyProfileRefreshLoading } from "./company-profile-dialogs";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 import * as api from "@/data/company-profile/client";
-import { enrichmentMessage, hasCompanyInformationOnly } from "@/data/company-profile/enrichment";
+import { enrichmentMessage, hasCompanyInformationOnly, hasSuccessfulProfileRefresh } from "@/data/company-profile/enrichment";
 import { basicInformationChanged, basicInformationRequest } from "@/data/company-profile/basic-information";
 import { profilePhotoErrorMessage, uploadCompanyProfilePhoto } from "@/data/company-profile/profile-photo";
 import { searchIndustries } from "@/data/company-onboarding/client";
@@ -173,11 +173,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       const snapshot = await fetchProfile(); applySnapshot(snapshot);
       const pending = !snapshot.proposalsFailed && snapshot.data.proposals.some(proposal => proposal.items.some(item => item.status === "PENDING"));
       if (current.status === "COMPLETED" && pending && canReview) result = "updates";
-      else if (
-        canReview && !snapshot.partial && snapshot.data.proposals.length === 0
-        && current.status === "COMPLETED" && current.totalSteps > 0 && current.completedSteps === current.totalSteps
-        && current.steps?.length === current.totalSteps && current.steps.every(step => step.status === "SUCCESS")
-      ) {
+      else if (canReview && !snapshot.partial && !pending && hasSuccessfulProfileRefresh(current)) {
         setToast(upToDateMessage);
         return;
       } else if (!snapshot.partial && canEdit && hasCompanyInformationOnly(current) && assessmentEntry(snapshot.data)) {

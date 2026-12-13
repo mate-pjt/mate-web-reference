@@ -271,7 +271,7 @@ for (const verification of ["VERIFIED", "UNVERIFIED"]) {
 
 const noAssessments = { ...capabilities(), representativeAssessmentId: null, representativeStatus: "NONE", industries: [] };
 
-function companyRefreshServer(t, { empty = false, primary = basic().primaryIndustry, industry = "SUCCESS", report = "NO_DATA", performance = "NO_DATA", readFailure = false, pending = false, respond = ok } = {}) {
+function companyRefreshServer(t, { empty = false, primary = basic().primaryIndustry, industry = "SUCCESS", report = "NO_DATA", performance = "NO_DATA", readFailure = false, pending = false, history = [], respond = ok } = {}) {
   profileServer(t);
   const baseFetch = globalThis.fetch;
   const steps = [
@@ -288,7 +288,7 @@ function companyRefreshServer(t, { empty = false, primary = basic().primaryIndus
     }
     if (path.endsWith("/companies/77")) return ok({ ...basic(), primaryIndustry: primary, verificationStatus: "UNVERIFIED" });
     if (empty && path.endsWith("/construction-capability-assessments")) return ok(noAssessments);
-    if (!pending && path.endsWith("/profile-change-proposals")) return ok({ items: [], page: 0, size: 2, totalPages: 0, totalElements: 0 });
+    if (!pending && path.endsWith("/profile-change-proposals")) return ok({ items: history, page: 0, size: 2, totalPages: history.length ? 1 : 0, totalElements: history.length });
     if (refreshes && readFailure && path.endsWith("/public-certifications")) return Response.json({ isSuccess: false }, { status: 503 });
     return baseFetch(url, init);
   });
@@ -659,10 +659,21 @@ test("모든 출처가 성공하고 다시 읽은 변경 제안이 없으면 최
   assert.doesNotMatch(document.body.textContent, /새로운 정보가 있으면/);
 });
 
+test("모든 출처가 성공하고 결정한 제안만 남으면 최신 상태를 안내한다", async t => {
+  const decided = { ...proposal(2), status: "DECIDED", items: [{ ...proposal(2).items[0], status: "ACCEPTED" }] };
+  companyRefreshServer(t, { report: "SUCCESS", performance: "SUCCESS", history: [decided] });
+  await mounted(t, React.createElement(Controller, { view: "detail" }));
+  await click(button("최신 정보 불러오기"));
+  assert.match(document.body.textContent, /이미 최신 정보로 유지되고 있어요!/);
+  assert.doesNotMatch(document.body.textContent, /새로운 정보가 있으면/);
+});
+
 for (const [reason, options] of [
   ["검토 권한이 없으면", { noReview: true }],
   ["제안이 남아 있으면", { pending: true }],
   ["재조회가 일부 실패하면", { readFailure: true }],
+  ["등록 업종 한 단계만 있으면", { respond: run => ok({ ...run, totalSteps: 1, completedSteps: 1, steps: run.steps.filter(step => step.type === "NARA_REGISTERED_INDUSTRIES") }) }],
+  ["조달업체 보고서가 중복되고 공공조달 실적이 빠지면", { respond: run => ok({ ...run, steps: [run.steps[0], run.steps[1], run.steps[0]] }) }],
   ["단계 결과가 누락되면", { respond: run => ok({ ...run, steps: run.steps.slice(1) }) }],
   ["실적 자료가 없으면", { performance: "NO_DATA" }],
   ["일부 출처가 실패하면", { report: "PERMANENT_FAILURE" }],
