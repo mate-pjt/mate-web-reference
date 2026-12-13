@@ -108,10 +108,99 @@ test("partial company save keeps the editor and retries only the failed write be
  failed=false;await click(button("저장하기"));assert.deepEqual(writes,["contact","capability","capability"]);assert.deepEqual(routes,["/my/company"]);
 });
 
-test("saving an unchanged company returns to detail without a write",async t=>{
+test("직접 편집은 대표 면허와 기업 유형을 개별 저장하고 모름을 골라도 기존 평가액을 덮어쓰지 않는다", async t => {
+  const profile = data();
+  profile.certifications = { items: ["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"].map(type => ({ type, version: 1, status: "NO" })) };
+  let saved;
+  await mounted(t, React.createElement(Screen, { data: profile, view: "edit", onSave: async draft => { saved = draft; } }));
+  assert.equal(button("저장하기").disabled, true);
+  await click(button("+1천 만원"));
+  await click(button("+1억"));
+  await click(button("+10억"));
+  assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "1110000100");
+  await click(button("잘 모르겠어요!"));
+  await click(button("네, 있어요"));
+  await click(button("여성기업"));
+  await click(button("사회적기업"));
+  assert.equal(button("해당 없어요").getAttribute("aria-pressed"), "false");
+  await click(button("저장하기"));
+  assert.deepEqual(saved.assessments.a, { amountKrw: "100", representativeLicense: true, assessmentYear: 2025 });
+  assert.deepEqual(saved.certifications, { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: true });
+  await click(button("해당 없어요"));
+  await click(button("저장하기"));
+  assert.deepEqual(saved.certifications, { WOMEN_OWNED: false, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: false });
+});
+
+test("서로 다른 평가 항목은 업종과 항목명으로 구별하며 선택해 바꾼 값만 반영한다", async t => {
+  const profile = data();
+  const items = profile.capabilities.industries[0].assessments;
+  items.push({ ...items[0], assessmentId: "b", assessmentSubjectName: "두 번째", amountKrw: "200" });
+  let saved;
+  await mounted(t, React.createElement(Screen, { data: profile, view: "edit", onSave: async draft => { saved = draft; } }));
+  await inputValue(document.querySelector('input[aria-label="지붕판금 · 두 번째 시공능력평가액"]'), "42000");
+  await click(button("저장하기"));
+  assert.equal(saved.assessments.a.amountKrw, "100");
+  assert.equal(saved.assessments.b.amountKrw, "42000");
+});
+
+function firstAssessmentServer(t, respond, code = "4991") {
+  profileServer(t);
+  const read = globalThis.fetch;
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/api/v1/industries" && searchParams.get("keyword") === "지붕판금") {
+      return ok({ items: [{ industryId: 11, code: "4990", name: "지붕판금공사" }, { industryId: 12, code, name: "지붕판금" }], totalCount: 2 });
+    }
+    if (pathname.endsWith("/construction-capability-assessments")) {
+      if (init.method !== "POST") return ok({ ...capabilities(), industries: [], representativeStatus: "NONE", representativeAssessmentId: null });
+      writes.push(JSON.parse(init.body));
+      return respond();
+    }
+    return read(url, init);
+  });
+  return writes;
+}
+
+test("등록할 평가가 없으면 주력업종의 코드가 일치한 검색 결과로 처음 등록한다", async t => {
+  const routes = recordReplacements(t);
+  const writes = firstAssessmentServer(t, () => ok({ assessmentId: "첫실적", version: 1 }));
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  await click(button("+1억"));
+  await click(button("아니요, 없어요"));
+  await click(button("저장하기"));
+  assert.deepEqual(writes, [{ amountKrw: "100000000", representativeLicense: false, industryId: 12, assessmentYear: null, assessmentSubjectName: "지붕판금" }]);
+  assert.deepEqual(routes, ["/my/company"]);
+});
+
+test("주력업종 코드와 일치하는 검색 결과가 없으면 첫 실적은 다른 업종으로 보내지 않는다", async t => {
+  const routes = recordReplacements(t);
+  const writes = firstAssessmentServer(t, () => ok({}), "4992");
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  await click(button("+1억"));
+  await click(button("저장하기"));
+  assert.deepEqual(writes, []);
+  assert.deepEqual(routes, []);
+  assert.match(document.body.textContent, /주력업종을 확인/);
+});
+
+test("첫 평가액 추가 응답을 받지 못하면 저장을 다시 눌러도 중복 요청을 보내지 않는다", async t => {
+  const routes = recordReplacements(t);
+  const writes = firstAssessmentServer(t, () => { throw new Error("응답 끊김"); });
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  await click(button("+1억"));
+  await click(button("저장하기"));
+  await click(button("저장하기"));
+  assert.equal(writes.length, 1);
+  assert.deepEqual(routes, []);
+  assert.match(document.body.textContent, /추가 결과를 확인하지 못/);
+  assert.ok(button("다시 불러오기"));
+});
+
+test("인증된 회사의 정보를 바꾸지 않으면 저장이 비활성화되고 요청을 보내지 않는다",async t=>{
  const routes=recordReplacements(t);profileServer(t);const read=globalThis.fetch;let writes=0;
  t.mock.method(globalThis,"fetch",async(url,init={})=>{if(init.method==="PATCH")writes++;return read(url,init);});
- await mounted(t,React.createElement(Controller,{view:"edit"}));await click(button("저장하기"));assert.equal(writes,0);assert.deepEqual(routes,["/my/company"]);
+ await mounted(t,React.createElement(Controller,{view:"edit"}));assert.equal(button("저장하기").disabled,true);await click(button("저장하기"));assert.equal(writes,0);assert.deepEqual(routes,[]);
 });
 test("live editor uses actual address and disables unsupported changes, preview keeps photo input",async t=>{
  const root=await mounted(t,React.createElement(Screen,{data:data(),view:"edit"}));
@@ -130,7 +219,7 @@ test("edit view uploads the photo immediately and shows the new photo from the c
 });
 test("save button stays disabled while the photo is uploading",async t=>{
  let finish;photoServer(t,()=>new Promise(resolve=>{finish=()=>resolve(ok({...basic(),profilePhotoUrl:"https://objects.example.test/new-photo"}));}));
- await mounted(t,React.createElement(Controller,{view:"edit"}));await choosePhoto(photoFile());
+ await mounted(t,React.createElement(Controller,{view:"edit"}));await inputValue(document.querySelector('input[type="tel"]'),"051-999-1111");await choosePhoto(photoFile());
  const saveButton=()=>[...document.querySelectorAll('button[type="submit"]')].find(b=>b.textContent.includes("저장"));
  assert.equal(saveButton().disabled,true);
  await act(async()=>finish());for(let i=0;i<5;i++)await settle();
@@ -200,6 +289,8 @@ test("live amount editor preserves twenty digits through display and submit",asy
  const input=document.querySelector('input[aria-label="시공능력평가액"]');
  assert.equal(input.maxLength,20);assert.equal(input.value,amount);
  assert.match(input.closest("label").textContent,/99,999,999,999,999,999,999원/);
+ assert.equal(button("+1천 만원").disabled,true);
+ await inputValue(document.querySelector('input[type="tel"]'),"051-222-3333");
  await act(async()=>document.querySelector("form").dispatchEvent(new window.Event("submit",{bubbles:true,cancelable:true})));
  assert.equal(saved.assessments.a.amountKrw,amount);
 });
@@ -244,6 +335,46 @@ test("leave conflict plus failed reload stays recoverable without an unhandled r
  let reads=0;t.mock.method(globalThis,"fetch",async()=>Response.json({isSuccess:false,error:{code:"COMPANY_MEMBERSHIP_VERSION_CONFLICT"}},{status:409}));
  await mounted(t,React.createElement(Leave,{member:{accountId:42,membershipId:12,version:7,capabilities:{canLeave:true}},accountId:42,accessToken:"test-token",refreshContext:async()=>{},reload:async()=>{if(reads++===0)throw new Error("offline")}}));await click(document.querySelector('input[type="checkbox"]'));await click(button("회사에서 나가기"));assert.match(document.body.textContent,/최신 회사 상태도 확인하지 못했어요/);assert.equal(button("회사에서 나가기").disabled,true);await click(button("회사 정보 다시 불러오기"));assert.match(document.body.textContent,/최신 회사 상태를 확인했어요/);assert.equal(document.querySelector('input[type="checkbox"]').disabled,false);assert.equal(reads,2);
 });
+test("추가 결과가 불확실하면 실적 관리창을 닫고 다시 열어도 목록 확인 전에는 중복으로 추가할 수 없다", async t => {
+  profileServer(t);
+  const read = globalThis.fetch;
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    if (init.method === "POST") { count++; throw new Error("응답 끊김"); }
+    return read(url, init);
+  });
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  await click(button("실적 항목 추가·삭제"));
+  const select = document.querySelector('select[aria-label="추가할 평가 업종"]');
+  await act(async () => { select.value = "8"; select.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  const fields = document.querySelectorAll('[role="dialog"] form input');
+  await inputValue(fields[0], "평가 추가");
+  await inputValue(fields[1], "1000");
+  await click(button("평가 항목 추가"));
+  assert.equal(count, 1);
+  await click(button("닫기"));
+  await click(button("실적 항목 추가·삭제"));
+  assert.equal(button("평가 항목 추가").disabled, true);
+  await click(button("추가 결과 다시 확인"));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  assert.equal(count, 1);
+});
+
+test("미인증 회사는 개업일을 임의로 만들지 않고 평가액이 없을 때 모름을 선택하면 신규 등록을 생략한다", async t => {
+  const profile = data();
+  profile.basic.verificationStatus = "UNVERIFIED";
+  profile.capabilities.industries = [];
+  let saved;
+  await mounted(t, React.createElement(Screen, { data: profile, view: "edit", onSave: async draft => { saved = draft; } }));
+  assert.equal(document.querySelector('[aria-label="개업 연도"]'), null);
+  await click(button("+1억"));
+  await click(button("네, 있어요"));
+  await click(button("잘 모르겠어요!"));
+  await click(button("저장하기"));
+  assert.equal(saved.firstAssessment, undefined);
+  assert.equal(saved.basicInformation.openingYear, "");
+});
+
 test("unknown capability create remains blocked when reload is partial",async t=>{
  let creates=0;let partial=true;t.mock.method(globalThis,"fetch",async()=>{creates++;throw new Error("network response lost")});await mounted(t,React.createElement(CapabilityManager,{data:data(),onChanged:async()=>partial}));
  const select=document.querySelector('select[aria-label="추가할 평가 업종"]');await act(async()=>{select.value="8";select.dispatchEvent(new window.Event("change",{bubbles:true}))});const fields=document.querySelectorAll('form input');

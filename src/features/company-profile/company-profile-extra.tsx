@@ -9,7 +9,9 @@ import type { CompanyProfileDataStatus, CompanyPublicProcurementPerformancesResp
 import { CompanyDataStatusBadge } from "./company-data-status-badge";
 import type { ProfileScreenData } from "./company-profile-screen";
 
-export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScreenData; onChanged: () => Promise<unknown> }) {
+export function CompanyCapabilityManager({ data, onChanged, open = true, onClose }: {
+  data: ProfileScreenData; onChanged: () => Promise<unknown>; open?: boolean; onClose?: () => void;
+}) {
   const { accessToken, companyId } = useCompanyTeamSession();
   const industries = data.capabilities?.industries ?? [];
   const [industryId, setIndustryId] = useState("");
@@ -45,12 +47,15 @@ export function CompanyCapabilityManager({ data, onChanged }: { data: ProfileScr
     catch { setMessage("삭제 결과를 확인하지 못했어요. 목록을 다시 확인해 주세요."); }
     finally { lock.current = false; setBusy(false); }
   }
-  return <section className="mt-8 rounded-xl border border-grayscale-200 p-6"><h2 className="text-lg font-bold">실적 항목 추가·삭제</h2><p className="my-3 text-sm text-grayscale-600">이미 실적이 등록된 업종에 평가 항목을 추가할 수 있어요. 새로운 업종의 첫 실적 추가는 준비 중이에요.</p>
-    {industries.length ? <form className="grid gap-4 sm:grid-cols-2" onSubmit={create}><Field label="업종"><select aria-label="추가할 평가 업종" className={fieldClass} value={industryId} onChange={e => setIndustryId(e.target.value)} required><option value="">업종 선택</option>{industries.map(i => <option value={i.industryId} key={i.industryId}>{i.industryName}</option>)}</select></Field><Field label="평가 항목명"><input required className={fieldClass} value={subject} onChange={e => setSubject(e.target.value)} /></Field><Field label="평가액 (원)"><input required pattern="[0-9]{1,20}" maxLength={20} inputMode="numeric" className={fieldClass} value={amount} onChange={e => setAmount(e.target.value.replace(/\D/g, ""))} /></Field><Field label="평가연도 (미확인 시 비워 두기)"><input type="number" step="1" className={fieldClass} value={year} onChange={e => setYear(e.target.value)} /></Field><Field label="대표면허 여부"><select className={fieldClass} value={license} onChange={e => setLicense(e.target.value)}><option value="unknown">미확인</option><option value="yes">해당</option><option value="no">미해당</option></select></Field><ActionButton type="submit" disabled={busy || uncertain}>평가 항목 추가</ActionButton></form> : <p>새 업종의 첫 실적 추가는 아직 지원하지 않아요.</p>}
+  // 창을 닫았다 다시 열어도 결과가 불분명한 등록은 다시 시도할 수 없다.
+  if (!open) return null;
+  const content = <section className="mt-8 rounded-xl border border-grayscale-200 p-6"><h2 className="text-lg font-bold">실적 항목 추가·삭제</h2><p className="my-3 text-sm text-grayscale-600">이미 실적이 등록된 업종에 평가 항목을 추가할 수 있어요.</p>
+    {industries.length ? <form className="grid gap-4 sm:grid-cols-2" onSubmit={create}><Field label="업종"><select aria-label="추가할 평가 업종" className={fieldClass} value={industryId} onChange={e => setIndustryId(e.target.value)} required><option value="">업종 선택</option>{industries.map(i => <option value={i.industryId} key={i.industryId}>{i.industryName}</option>)}</select></Field><Field label="평가 항목명"><input required className={fieldClass} value={subject} onChange={e => setSubject(e.target.value)} /></Field><Field label="평가액 (원)"><input required pattern="[0-9]{1,20}" maxLength={20} inputMode="numeric" className={fieldClass} value={amount} onChange={e => setAmount(e.target.value.replace(/\D/g, ""))} /></Field><Field label="평가연도 (미확인 시 비워 두기)"><input type="number" step="1" className={fieldClass} value={year} onChange={e => setYear(e.target.value)} /></Field><Field label="대표면허 여부"><select className={fieldClass} value={license} onChange={e => setLicense(e.target.value)}><option value="unknown">미확인</option><option value="yes">해당</option><option value="no">미해당</option></select></Field><ActionButton type="submit" disabled={busy || uncertain}>평가 항목 추가</ActionButton></form> : <p>직접 편집에서 주력업종의 첫 평가액을 입력해 주세요.</p>}
     <ul className="mt-5 space-y-3">{industries.flatMap(i => i.assessments.map(a => <li key={a.assessmentId} className="flex items-center justify-between gap-3"><span>{i.industryName} · {a.assessmentSubjectName} · {moneyLabel(a.amountKrw)}</span><ActionButton tone="danger" disabled={busy} onClick={() => setDeleting(a.assessmentId)}>항목 삭제</ActionButton></li>))}</ul>
     {message && <p className="mt-4" role="status">{message}</p>}{uncertain && <ActionButton tone="secondary" disabled={busy} onClick={async () => { try { const partial = await onChanged(); if (partial) { setMessage("실적 목록을 포함한 최신 정보를 확인하지 못했어요. 중복 추가를 막기 위해 다시 확인해 주세요."); return; } setUncertain(false); setMessage("최신 목록을 확인했어요. 동일 항목이 이미 추가됐는지 확인한 뒤 입력해 주세요."); } catch { setMessage("목록을 확인하지 못했어요. 다시 시도해 주세요."); } }}>추가 결과 다시 확인</ActionButton>}
     {deleting && <ReferenceDialog title="이 평가 항목을 삭제할까요?" onClose={() => { if (!busy) setDeleting(null); }} footer={<><ActionButton tone="secondary" disabled={busy} onClick={() => setDeleting(null)}>취소</ActionButton><ActionButton tone="danger" disabled={busy} onClick={() => void remove()}>평가 항목 삭제</ActionButton></>}><p>현재 저장된 항목을 즉시 삭제해요. 삭제할 평가 항목을 다시 확인해 주세요.</p></ReferenceDialog>}
   </section>;
+  return onClose ? <ReferenceDialog title="시공능력평가" wide onClose={() => { if (!busy && !deleting) onClose(); }}>{content}</ReferenceDialog> : content;
 }
 
 export function CompanyProcurementPerformance({ dataStatus }: { dataStatus?: CompanyProfileDataStatus | null } = {}) {

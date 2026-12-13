@@ -11,7 +11,7 @@ import { enrichmentMessage } from "@/data/company-profile/enrichment";
 import { basicInformationChanged, basicInformationRequest } from "@/data/company-profile/basic-information";
 import { profilePhotoErrorMessage, uploadCompanyProfilePhoto } from "@/data/company-profile/profile-photo";
 import { searchIndustries } from "@/data/company-onboarding/client";
-import { CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
+import { CompanyProcurementPerformance } from "./company-profile-extra";
 import { useRouter } from "@/lib/fixture-aware-router";
 import type { ProfileProposal, CompanyProfileDataStatusesResponse, CompanyProfileEnrichmentRunResponse } from "@/data/company-profile/api-types";
 
@@ -29,6 +29,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   const [refreshing, setRefreshing] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [formRevision, setFormRevision] = useState(0);
+  const [firstAssessmentLocked, setFirstAssessmentLocked] = useState(false);
   const [dataStatuses, setDataStatuses] = useState<CompanyProfileDataStatusesResponse | null>(null);
   const canEdit = hasPermission("COMPANY_INFORMATION_EDIT");
   const canReview = hasPermission("COMPANY_INFORMATION_CHANGE_REVIEW");
@@ -50,7 +51,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   }, [accessToken, companyId, canReview]);
   function applySnapshot(snapshot: Awaited<ReturnType<typeof fetchProfile>>) {
     setData(current => snapshot.proposalsFailed && current ? { ...snapshot.data, proposals: current.proposals } : snapshot.data);
-    if (!snapshot.partial) setFormRevision(v => v + 1);
+    if (!snapshot.partial) { setFormRevision(v => v + 1); setFirstAssessmentLocked(false); }
   }
   async function load() { const snapshot = await fetchProfile(); applySnapshot(snapshot); return snapshot.partial; }
   useEffect(() => {
@@ -88,14 +89,35 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     void api.getCompanyProfileDataStatuses(accessToken, companyId).then(next => { if (active) setDataStatuses(next); }).catch(() => { if (active) setDataStatuses(null); });
     return () => { active = false; };
   }, [accessToken, companyId, view, data, runStatus]);
+  // 추가·삭제 후에는 변경된 평가 목록을 다시 받아 새 항목 ID와 입력값을 함께 갱신한다.
+  async function reloadAssessments() {
+    const capabilities = await api.getCompanyConstructionCapabilities(accessToken, companyId);
+    setData(current => current && { ...current, capabilities });
+    setFormRevision(v => v + 1);
+    return false;
+  }
   async function save(draft: ProfileDraft) {
-    if (!data || !canEdit || mutationLock.current) return;
+    if (!data || !canEdit || mutationLock.current || firstAssessmentLocked) return;
     mutationLock.current = true;
     setBusy(true); setMessage("");
     // Apply acknowledged responses one by one so a later failure cannot cause stale-version retries.
     let current = data;
     let savedCount = 0;
     try {
+      let first;
+      if (draft.firstAssessment) {
+        const info = draft.basicInformation;
+        const primary = info?.industries.find(i => i.code === info.primaryIndustryCode);
+        if (!primary || !data.capabilities || data.capabilities.industries.some(i => i.assessments.length)) {
+          setMessage("주력업종과 현재 실적을 다시 불러온 뒤 확인해 주세요.");
+          return;
+        }
+        // 기본 정보에는 업종 코드만 있다. 이름으로 검색하되 같은 코드의 업종 ID만 사용한다.
+        const result = await searchIndustries(accessToken, primary.name);
+        const match = result.items.find(i => i.code === primary.code);
+        if (!match) { setMessage("실적을 등록할 주력업종을 확인하지 못했어요. 업종을 확인해 주세요."); return; }
+        first = { ...draft.firstAssessment, industryId: match.industryId, assessmentSubjectName: match.name };
+      }
       // 주력업종·주소·개업일은 PUT 한 번으로 저장되고, 실패하면 서버에서 아무것도 바뀌지 않는다.
       if (draft.basicInformation && basicInformationChanged(current.basic, draft.basicInformation)) {
         const built = basicInformationRequest(draft.basicInformation);
@@ -124,6 +146,18 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       if (draft.preference && draft.preference !== current.preference) {
         const updated = await api.updateCompanyBidPreference(accessToken, companyId, draft.preference);
         current = { ...current, preference: updated.preferredBidNoticeAmountRange }; setData(current); savedCount++;
+      }
+      // 신규 등록을 마지막에 실행해 앞선 저장의 재시도에서 POST가 반복되지 않게 한다.
+      if (first) {
+        try { await api.createCompanyCapability(accessToken, companyId, first); }
+        catch (error) {
+          if (error instanceof api.CompanyProfileApiError && error.status >= 400 && error.status < 500 && error.status !== 409) throw error;
+          setFirstAssessmentLocked(true);
+          setMessage(`${savedCount ? `${savedCount}개 항목은 저장했어요. ` : ""}실적 추가 결과를 확인하지 못했어요. 중복 등록을 막기 위해 다시 불러오기를 눌러 주세요.`);
+          return;
+        }
+        setFirstAssessmentLocked(true);
+        savedCount++;
       }
       setMessage(savedCount ? "회사 정보 변경사항을 저장했어요." : "서버에 저장할 변경사항이 없어요.");
       if (view === "edit") router.replace("/my/company");
@@ -175,7 +209,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   if (loading) return <p role="status" className="py-20 text-center text-grayscale-600">회사 정보를 불러오고 있어요.</p>;
   if (!data) return <div className="py-20 text-center"><p role="alert" className="mb-5">{message}</p><ActionButton onClick={() => { setLoading(true); void load().catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton></div>;
   if (view === "edit" && !canEdit) return <p className="py-20 text-center">회사 정보를 수정할 권한이 없어요.</p>;
-  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} onUploadPhoto={uploadPhoto} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={save} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "edit" && canEdit && <CompanyCapabilityManager data={data} onChanged={load} />}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{message.includes("불러오") || message.includes("다시 불러온") ? <ActionButton className="mt-4" tone="secondary" onClick={() => { setLoading(true); void load().then(partial => setMessage(partial ? "일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요." : "")).catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton> : null}</>;
+  return <><CompanyProfileScreen key={view === "edit" ? formRevision : 0} data={data} view={view} canEdit={canEdit} onSearchIndustries={onSearchIndustries} onUploadPhoto={uploadPhoto} canReview={canReview} canRefresh={hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")} busy={busy} message={message} onSave={firstAssessmentLocked ? undefined : save} onAssessmentsChanged={reloadAssessments} onRefresh={refresh} onDecide={decide} dataStatuses={view === "detail" ? dataStatuses : null} updatesOpen={updatesOpen} onUpdatesOpenChange={setUpdatesOpen} onDecisionsComplete={decision => { if (!lastDecisionReadPartial.current) setToast(decision === "ACCEPT" ? "정보가 새롭게 업데이트되었어요!" : "선택한 회사 정보를 유지했어요."); }} />{toast && <FigmaToast>{toast}</FigmaToast>}{run && <section className="mt-4 rounded-lg bg-grayscale-50 p-4" aria-label="회사 정보 조회 결과"><ul>{run.steps?.map(step => <li key={step.type}>{({ NARA_REGISTERED_INDUSTRIES: "등록 업종", G2B_CAPABILITY_REPORT: "조달업체 정보", PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE: "공공조달 실적" } as Record<string, string>)[step.type] ?? step.type}: {({ SUCCESS: "확인 완료", NO_DATA: "자료 없음", IDENTITY_MISMATCH: "회사 정보 불일치", PERMANENT_FAILURE: "조회 실패", CANCELLED: "취소", TRANSIENT_FAILURE: "재시도 대기", PENDING: "대기", RUNNING: "조회 중" } as Record<string, string>)[step.status] ?? "확인 중"}</li>)}</ul>{["PENDING", "RUNNING"].includes(run.status) && <ActionButton disabled={busy} onClick={() => void refresh()}>진행 상태 확인</ActionButton>}</section>}{view === "detail" && <CompanyProcurementPerformance dataStatus={dataStatuses?.publicProcurementPerformance} />}{message.includes("불러오") || message.includes("다시 불러온") ? <ActionButton className="mt-4" tone="secondary" onClick={() => { setLoading(true); void load().then(partial => setMessage(partial ? "일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요." : "")).catch(() => setMessage("회사 정보를 불러오지 못했어요.")).finally(() => setLoading(false)); }}>다시 불러오기</ActionButton> : null}</>;
 }
 
 /** 저장 실패 이유를 상태별로 알려 준다. 입력 오류(400)는 서버가 보낸 설명을 그대로 보여 준다. */
