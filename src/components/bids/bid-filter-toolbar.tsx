@@ -94,6 +94,7 @@ export function BidFilterToolbar({
   const rootRef = useRef<HTMLDivElement>(null);
   const [openFilter, setOpenFilter] = useState<FilterKey>();
   const [draft, setDraft] = useState(filter);
+  const [amountCleared, setAmountCleared] = useState(false);
   const [industryQuery, setIndustryQuery] = useState("");
   const [industryFocused, setIndustryFocused] = useState(false);
   const [industryOptions, setIndustryOptions] = useState<readonly BidIndustryOption[]>([]);
@@ -210,8 +211,18 @@ export function BidFilterToolbar({
     resetDisabled: disabled || (!draftChanged && !(resultAmountOpen ? resultAmountMin !== undefined || resultAmountMax !== undefined : hasResettableGroup(openFilter, { ...draft, contractMethods: draftMethods }))),
   };
 
+  function editAmount(
+    amountMin: number | null,
+    amountMax: number | null,
+    amountType: PersonalBidNoticeFilterValues["amountType"] = draft.amountType ?? "ESTIMATED_PRICE",
+  ) {
+    setAmountCleared(amountMin === null && amountMax === null);
+    setDraft({ ...draft, amountType, amountMin, amountMax });
+  }
+
   function open(name?: FilterKey) {
     if (disabled) return;
+    setAmountCleared(false);
     if (name) setDraft(name === "amount" && view === "RESULT" ? { ...cloneFilter(filter), amountType: "BASE_PRICE", amountMin: resultAmountMin ?? null, amountMax: resultAmountMax ?? null } : cloneFilter(filter));
     setValidationError("");
     setIndustryQuery("");
@@ -508,30 +519,24 @@ export function BidFilterToolbar({
               ))}
             </div>}
             <p className={`flex justify-center gap-2 text-sm font-bold leading-5 ${view === "RESULT" ? "" : "mt-6"}`}>
-              <span>{draft.amountMin?.toLocaleString("ko-KR") ?? "0"}원</span>
-              <span>~</span>
-              <span>{draft.amountMax === null && draft.amountMin !== null ? "상한 없음" : `${draft.amountMax?.toLocaleString("ko-KR") ?? "0"}원`}</span>
+              {amountCleared ? "금액 제한 없음" : <>
+                <span>{draft.amountMin?.toLocaleString("ko-KR") ?? "0"}원</span>
+                <span>~</span>
+                <span>{draft.amountMax === null && draft.amountMin !== null ? "상한 없음" : `${draft.amountMax?.toLocaleString("ko-KR") ?? "0"}원`}</span>
+              </>}
             </p>
-            <div className="relative mb-2.5 mt-5 h-4"><div className="absolute left-0 right-0 top-[5px] h-[6px] rounded-full bg-grayscale-200" /><input aria-label="최소 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMin ?? 0, 5000000000)} onChange={event => setDraft({ ...draft, amountMin: Number(event.target.value), amountType: draft.amountType ?? "ESTIMATED_PRICE" })} /><input aria-label="최대 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMax ?? 5000000000, 5000000000)} onChange={event => setDraft({ ...draft, amountMax: Number(event.target.value), amountType: draft.amountType ?? "ESTIMATED_PRICE" })} /></div>
+            <div className="relative mb-2.5 mt-5 h-4"><div className="absolute left-0 right-0 top-[5px] h-[6px] rounded-full bg-grayscale-200" /><input aria-label="최소 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMin ?? 0, 5000000000)} onChange={event => editAmount(Number(event.target.value), draft.amountMax)} /><input aria-label="최대 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMax ?? 5000000000, 5000000000)} onChange={event => editAmount(draft.amountMin, Number(event.target.value))} /></div>
             <div className="flex items-center gap-1 rounded-2xl bg-grayscale-50 p-4">
               <AmountInput
                 ariaLabel="최소 금액"
                 value={draft.amountMin}
-                onChange={(value) => setDraft({
-                  ...draft,
-                  amountMin: value,
-                  amountType: draft.amountType ?? "ESTIMATED_PRICE",
-                })}
+                onChange={value => editAmount(value, draft.amountMax)}
               />
               <span className="text-sm font-medium text-grayscale-600">~</span>
               <AmountInput
                 ariaLabel="최대 금액"
                 value={draft.amountMax}
-                onChange={(value) => setDraft({
-                  ...draft,
-                  amountMax: value,
-                  amountType: draft.amountType ?? "ESTIMATED_PRICE",
-                })}
+                onChange={value => editAmount(draft.amountMin, value)}
               />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2 [&>button:last-child]:col-span-2">
@@ -542,12 +547,7 @@ export function BidFilterToolbar({
                     draft.amountMin === preset.min &&
                     draft.amountMax === preset.max
                   }
-                  onClick={() => setDraft({
-                    ...draft,
-                    amountType: draft.amountType ?? "ESTIMATED_PRICE",
-                    amountMin: preset.min,
-                    amountMax: preset.max,
-                  })}
+                  onClick={() => editAmount(preset.min, preset.max)}
                 >
                   {preset.label}
                 </ChoiceButton>
@@ -555,12 +555,7 @@ export function BidFilterToolbar({
             </div>
             <PanelActions
               {...actionState}
-              onReset={() => setDraft({
-                ...draft,
-                amountType: null,
-                amountMin: null,
-                amountMax: null,
-              })}
+              onReset={() => editAmount(null, null, null)}
               onSave={save}
             />
           </Panel>
