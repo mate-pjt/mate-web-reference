@@ -6,7 +6,13 @@ import { InfoIcon, StrokeRightArrowIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import type { CompanyMergeCaseResponse } from "@/data/company-merge/api-types";
 
-import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen } from "./company-merge-proposal";
+import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen, visibleCompanyMergeProposal } from "./company-merge-proposal";
+
+export function isSourceRequestLayout(mergeCase: CompanyMergeCaseResponse) {
+  return mergeCase.type === "CROSS_COMPANY" && !visibleCompanyMergeProposal(mergeCase)
+    && (mergeCase.status === "REVIEW_PENDING" ||
+      (mergeCase.status === "REJECTED" && mergeCase.rejectionOrigin === "TARGET_REVIEW_REJECTED"));
+}
 
 export function CompanyMergeSourceStatus({
   mergeCase,
@@ -33,10 +39,7 @@ export function CompanyMergeSourceStatus({
 }) {
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const ownMember = mergeCase.members[0] ?? null;
-  const sourceRequestLayout = mergeCase.type === "CROSS_COMPANY"
-    && (!mergeCase.proposal || mergeCase.requestRound != null)
-    && (mergeCase.status === "REVIEW_PENDING" ||
-      (mergeCase.status === "REJECTED" && mergeCase.rejectionOrigin === "TARGET_REVIEW_REJECTED"));
+  const sourceRequestLayout = isSourceRequestLayout(mergeCase);
 
   return (
     <div>
@@ -107,7 +110,7 @@ export function CompanyMergeSourceStatus({
             />
           ) : null}
         </section>
-      ) : mergeCase.proposal ? null : (
+      ) : visibleCompanyMergeProposal(mergeCase) ? null : (
         <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
           <h2 className="type-heading-7 text-grayscale-900">회사 합치기를 요청해 주세요</h2>
           <p className="mt-2 type-body-8 text-grayscale-600">
@@ -361,7 +364,7 @@ export function CaseHeading({ mergeCase, review = false }: { readonly mergeCase:
           ? "기존 미인증 회사의 구성원과 직접 설정한 정보를 인증 회사로 합치는 절차입니다."
           : "회사는 그대로 유지하고 기존 구성원의 직급과 권한만 다시 확인합니다."}
       </p> : null}
-      {mergeCase.decisionDueAt && !mergeCase.proposal && !isCompanyMergeReviewOpen(mergeCase) ? (
+      {mergeCase.decisionDueAt && !visibleCompanyMergeProposal(mergeCase) && !isCompanyMergeReviewOpen(mergeCase) ? (
         <p className="mt-3 type-caption-3 text-grayscale-500">요청 기한 {formatDateTime(mergeCase.decisionDueAt)}</p>
       ) : null}
     </div>

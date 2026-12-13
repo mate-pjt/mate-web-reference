@@ -39,6 +39,7 @@ export type CompanyMergeCaseResponse = {
   readonly revision: number;
   readonly reviewRequested: boolean;
   readonly requestRound?: CompanyMergeRequestRound | null;
+  readonly proposalRound?: CompanyMergeRequestRound | null;
   readonly proposal?: { readonly message: string | null; readonly proposedAt: string; readonly responseDueAt: string } | null;
   readonly proposalResponse?: { readonly decision: "ACCEPT" | "DECLINE"; readonly respondedAt: string; readonly reason: string | null } | null;
   readonly reviewOpening?: { readonly openedAt: string; readonly origin: "SOURCE_REQUEST" | "SOURCE_ACCEPTED" | "TARGET_PROPOSAL_TIMEOUT" | "IN_PLACE_REGISTRATION" | "ADMIN_REVIEW_REQUIRED" } | null;

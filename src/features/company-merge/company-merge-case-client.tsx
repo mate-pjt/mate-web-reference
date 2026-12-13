@@ -39,8 +39,8 @@ import {
 import { CompanyMergeAccess } from "./company-merge-access";
 import { isRejectedByReviewer } from "./current-company-merge-case";
 import { CompanyMergeReview } from "./company-merge-review";
-import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen, formatMergeDateTime } from "./company-merge-proposal";
-import { CaseHeading, CompanyMergeSourceStatus } from "./company-merge-source-status";
+import { CompanyMergeProposal, ReviewOpeningNotice, isCompanyMergeReviewOpen, formatMergeDateTime, visibleCompanyMergeProposal } from "./company-merge-proposal";
+import { CaseHeading, CompanyMergeSourceStatus, isSourceRequestLayout } from "./company-merge-source-status";
 
 type ReviewDependencies = {
   readonly definitions: CompanyPermissionDefinitionResponse;
@@ -114,6 +114,7 @@ export function CompanyMergeCaseClient({
         : null;
       setMergeCase(nextCase);
       setDependencies(nextDependencies);
+      setOperationError(null);
       setLoadedScope(scope);
     } catch (cause) {
       setLoadError(loadErrorMessage(cause));
@@ -231,12 +232,9 @@ export function CompanyMergeCaseClient({
   }
   if (!mergeCase) return <StatePanel label="회사 합치기 상태를 찾을 수 없습니다." />;
   const draftKey = requestKey(mergeCase);
-  const refreshBelow = (mergeCase.status === "REJECTED" && mergeCase.actions.canRequest !== null) ||
-    mergeCase.status === "REVIEW_PENDING" && (
-    mergeCase.actions.canRequest !== null
-      ? mergeCase.type === "CROSS_COMPANY" && !mergeCase.proposal
-      : isCompanyMergeReviewOpen(mergeCase)
-  );
+  const refreshBelow = mergeCase.actions.canRequest !== null
+    ? mergeCase.status === "REJECTED" || isSourceRequestLayout(mergeCase)
+    : mergeCase.status === "REVIEW_PENDING" && isCompanyMergeReviewOpen(mergeCase);
 
   return (
     <div className={refreshBelow ? "relative flex flex-col" : "relative"}>
@@ -425,6 +423,6 @@ function targetSummary(mergeCase: CompanyMergeCaseResponse): string {
   if (mergeCase.status === "CLEANUP_PENDING") return "기존 회사 정리가 진행 중입니다.";
   if (mergeCase.status === "CLEANUP_COMPLETED") return "기존 회사 정리가 완료됐습니다.";
   if (mergeCase.status === "FINALIZED") return "회사 합치기가 완료됐습니다.";
-  if (mergeCase.actions.canPropose === undefined && !mergeCase.proposal) return `${mergeCase.sourceCompanyName}에서 합치기 요청을 보내면 구성원 검토를 시작할 수 있습니다.`;
+  if (mergeCase.actions.canPropose === undefined && !visibleCompanyMergeProposal(mergeCase)) return `${mergeCase.sourceCompanyName}에서 합치기 요청을 보내면 구성원 검토를 시작할 수 있습니다.`;
   return "검토가 시작되기 전에는 구성원 상세와 수동 설정을 확인할 수 없습니다. 기존 회사의 요청·제안 수락 또는 제안 후 7일 무응답에 따라 검토가 시작됩니다.";
 }
