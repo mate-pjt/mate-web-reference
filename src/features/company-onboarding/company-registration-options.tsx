@@ -46,7 +46,8 @@ export function CompanyRegistrationOptions({
   const team = representative === false && role !== "role";
   const positionError = positionNameError(positionName);
   const selection = buildCompanyRegistrationSelection({ positionName, preferredBidNoticeAmountRange: preferredRange, representative });
-  const startMate = fromBusinessNumber && representative === true && !hasManualPerformance;
+  const representativeWithoutEdits = representative === true && !hasManualPerformance;
+  const startMate = fromBusinessNumber && representativeWithoutEdits;
   const canContinue = representative === true || (team && !positionError);
 
   function chooseRepresentative(isRepresentative: boolean) {
@@ -95,7 +96,8 @@ export function CompanyRegistrationOptions({
             </button>
           ))}
         </div>
-        <div data-preference-hint className="mt-4 flex items-center gap-1 rounded-2xl bg-[#f8f9fa] p-6 text-sm font-semibold leading-5 text-grayscale-700">
+        <div data-preference-hint={!fromBusinessNumber && representativeWithoutEdits ? "document-representative" : ""}
+          className="mt-4 flex items-center gap-1 rounded-2xl bg-[#f8f9fa] p-6 text-sm font-semibold leading-5 text-grayscale-700">
           <Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />
           주로 참여하시는 입찰공고 금액을 알려주세요.
         </div>
@@ -103,6 +105,7 @@ export function CompanyRegistrationOptions({
       </> : <>
         <div className={`grid grid-cols-2 gap-4 ${team ? "[[data-company-entry=my]_&]:gap-[18px]" : ""}`}>
           {[true, false].map(value => <button key={String(value)} type="button" aria-pressed={value === representative}
+            data-initial-team={!value && representative === null ? (fromBusinessNumber ? "number" : "document") : undefined}
             className={`flex items-center justify-center rounded-3xl bg-grayscale-50 text-xl font-bold leading-7 text-[#343a40] aria-pressed:bg-[#343a40] aria-pressed:text-white motion-safe:transition-[height] ${team ? "h-[88px] gap-2" : "h-72 flex-col gap-4"}`}
             onClick={() => chooseRepresentative(value)}>
             <Image unoptimized alt="" width={team ? 40 : 100} height={team ? 40 : 100}
