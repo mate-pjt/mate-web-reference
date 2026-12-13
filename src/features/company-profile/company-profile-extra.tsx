@@ -64,19 +64,19 @@ export function CompanyCapabilityManager({ data, onChanged, open = true, onClose
       onClose?.();
       const partial = await onChanged(deleting).catch(() => true);
       setMessage(partial ? "평가 항목은 삭제했지만 최신 목록을 불러오지 못했어요." : "평가 항목을 삭제했어요.");
-    } catch { setMessage("삭제 결과를 확인하지 못했어요. 목록을 다시 확인해 주세요."); }
+    } catch { setDeleting(null); setMessage("삭제 결과를 확인하지 못했어요. 목록을 다시 확인해 주세요."); }
     finally { lock.current = false; setBusy(false); }
   }
   // 창을 닫았다 다시 열어도 결과가 불분명한 등록은 다시 시도할 수 없다.
   if (!open) return null;
+  if (deleting) return <ReferenceDialog key="delete" title="이 평가 항목을 삭제할까요?" onClose={() => { if (!busy) setDeleting(null); }} footer={<><ActionButton tone="secondary" disabled={busy} onClick={() => setDeleting(null)}>취소</ActionButton><ActionButton tone="danger" disabled={busy} onClick={() => void remove()}>평가 항목 삭제</ActionButton></>}><p>현재 저장된 항목을 즉시 삭제해요. 삭제할 평가 항목을 다시 확인해 주세요.</p></ReferenceDialog>;
   const content = <section className="mt-8 rounded-xl border border-grayscale-200 p-6"><h2 className="text-lg font-bold">실적 항목 추가·삭제</h2><p className="my-3 text-sm text-grayscale-600">이미 실적이 등록된 업종에 평가 항목을 추가할 수 있어요.</p>
     {industries.length ? <form className="grid gap-4 sm:grid-cols-2" onSubmit={create}><Field label="업종"><select aria-label="추가할 평가 업종" className={fieldClass} value={industryId} onChange={e => setIndustryId(e.target.value)} required><option value="">업종 선택</option>{industries.map(i => <option value={i.industryId} key={i.industryId}>{i.industryName}</option>)}</select></Field><Field label="평가 항목명"><input required className={fieldClass} value={subject} onChange={e => setSubject(e.target.value)} /></Field><Field label="평가액 (원)"><input required pattern="[0-9]{1,20}" maxLength={20} inputMode="numeric" className={fieldClass} value={amount} onChange={e => setAmount(e.target.value.replace(/\D/g, ""))} /></Field><Field label="평가연도 (미확인 시 비워 두기)"><input type="number" step="1" className={fieldClass} value={year} onChange={e => setYear(e.target.value)} /></Field><Field label="대표면허 여부"><select className={fieldClass} value={license} onChange={e => setLicense(e.target.value)}><option value="unknown">미확인</option><option value="yes">해당</option><option value="no">미해당</option></select></Field><ActionButton type="submit" disabled={busy || pendingCheck !== null}>평가 항목 추가</ActionButton></form> : <p>직접 편집에서 주력업종의 첫 평가액을 입력해 주세요.</p>}
     <ul className="mt-5 space-y-3">{industries.flatMap(i => i.assessments.map(a => <li key={a.assessmentId} className="flex items-center justify-between gap-3"><span>{i.industryName} · {a.assessmentSubjectName} · {moneyLabel(a.amountKrw)}</span><ActionButton tone="danger" disabled={busy || pendingCheck !== null} onClick={() => setDeleting(a.assessmentId)}>항목 삭제</ActionButton></li>))}</ul>
     {message && <p className="mt-4" role="status">{message}</p>}
     {pendingCheck && <ActionButton tone="secondary" disabled={busy} onClick={retryRead}>추가 결과 다시 확인</ActionButton>}
-    {deleting && <ReferenceDialog title="이 평가 항목을 삭제할까요?" onClose={() => { if (!busy) setDeleting(null); }} footer={<><ActionButton tone="secondary" disabled={busy} onClick={() => setDeleting(null)}>취소</ActionButton><ActionButton tone="danger" disabled={busy} onClick={() => void remove()}>평가 항목 삭제</ActionButton></>}><p>현재 저장된 항목을 즉시 삭제해요. 삭제할 평가 항목을 다시 확인해 주세요.</p></ReferenceDialog>}
   </section>;
-  return onClose ? <ReferenceDialog title="시공능력평가" wide onClose={() => { if (!lock.current && !deleting) onClose(); }}>{content}</ReferenceDialog> : content;
+  return onClose ? <ReferenceDialog title="시공능력평가" wide onClose={() => { if (!lock.current) onClose(); }}>{content}</ReferenceDialog> : content;
 }
 
 export function CompanyProcurementPerformance({ dataStatus }: { dataStatus?: CompanyProfileDataStatus | null } = {}) {

@@ -41,6 +41,7 @@ export type ProfileDraft = {
   preference: PreferredBidNoticeAmountRange | null;
 };
 type AssessmentEdit = { original: CapabilityWrite; value: CapabilityWrite; version: number };
+type ProfileEdits = Partial<Omit<ProfileDraft, "assessments">> & { assessments: Record<string, AssessmentEdit> };
 export type ProfileSubmission = ProfileDraft & { assessmentVersions: Record<string, number> };
 type SaveProfile = (draft: ProfileSubmission, onAssessmentSaved: (id: string) => void) => Promise<void>;
 
@@ -154,24 +155,24 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     const form = basicInformationDraft(data.basic);
     return preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form;
   });
-  const [edits, setEdits] = useState(() => ({ ...profileDraft(data), assessments: {} as Record<string, AssessmentEdit> }));
+  const [edits, setEdits] = useState<ProfileEdits>({ assessments: {} });
   const [photo, setPhoto] = useState(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [dialog, setDialog] = useState<"cancel" | "manage" | null>(null);
   const verified = data.basic.verificationStatus === "VERIFIED";
   const original = profileDraft(data);
   // 조회에 성공한 목록에서 사라진 실적은 같은 번호로 다시 나타나도 이전 편집값을 적용하지 않는다.
-  const removed = data.capabilities && Object.keys(edits.assessments).filter(id => !original.assessments[id]);
-  if (removed?.length) {
+  const removed = Object.keys(edits.assessments).filter(id => data.capabilities && !original.assessments[id]);
+  if (removed.length || (edits.firstAssessment && Object.keys(original.assessments).length)) {
     const assessments = { ...edits.assessments };
     for (const id of removed) delete assessments[id];
-    setEdits({ ...edits, assessments });
+    setEdits({ ...edits, assessments, firstAssessment: undefined });
   }
-  // 직접 바꾼 실적만 편집을 시작한 버전에 묶고 나머지는 재조회된 값을 그대로 사용한다.
+  // 직접 수정한 항목만 재조회 결과에 덮어쓴다. 실적은 편집을 시작한 버전에 묶는다.
   const draft: ProfileDraft = {
-    ...edits,
+    ...original, ...edits,
+    certifications: { ...original.certifications, ...edits.certifications },
     assessments: Object.fromEntries(Object.entries(original.assessments).map(([id, value]) => [id, edits.assessments[id]?.value ?? value])),
-    firstAssessment: Object.keys(original.assessments).length ? undefined : edits.firstAssessment,
   };
   const basicChanged = preview && data.presentation
     ? basicInformationChanged(data.basic, { ...basic, openingYear: "", openingMonth: "" }) || basic.openingYear !== data.presentation.year || basic.openingMonth !== data.presentation.month
@@ -271,7 +272,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
           <div className="grid grid-cols-2 gap-2">
             {Object.entries(certificationLabels).filter(([type]) => type in draft.certifications).map(([type, label]) =>
               <EditorChoice key={type} selected={draft.certifications[type] === true}
-                onSelect={() => setEdits({ ...edits, certifications: { ...draft.certifications, [type]: !draft.certifications[type] } })}>{label}</EditorChoice>)}
+                onSelect={() => setEdits({ ...edits, certifications: { ...edits.certifications, [type]: !draft.certifications[type] } })}>{label}</EditorChoice>)}
             <EditorChoice selected={none} onSelect={() => setEdits({ ...edits, certifications: Object.fromEntries(certifications.map(type => [type, false])) })}>해당 없어요</EditorChoice>
           </div>
           <EditorHint>해당하는 걸 모두 골라 주세요. 없으면 &apos;해당없음&apos;을 눌러주세요.</EditorHint>
