@@ -52,6 +52,7 @@ export function CompanyBasicInformationEditor({ draft, onChange, onSearchIndustr
 }
 
 function IndustryPicker({ draft, onChange, onSearch }: EditorProps & { onSearch?: IndustrySearch }) {
+  const [initialPrimary] = useState(() => draft.industries.find(item => item.code === draft.primaryIndustryCode));
   const [keyword, setKeyword] = useState("");
   const [results, setResults] = useState<readonly CompanyPrimaryIndustry[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -91,7 +92,7 @@ function IndustryPicker({ draft, onChange, onSearch }: EditorProps & { onSearch?
       </ul>}
     </div>
     <ul aria-label="보유 업종" className="h-[402px] space-y-2 overflow-y-auto">
-      {draft.industries.map(item => {
+      {[...draft.industries].sort((a, b) => Number(b === initialPrimary) - Number(a === initialPrimary)).map(item => {
         const primary = item.code === draft.primaryIndustryCode;
         return <li key={item.code} className={`flex min-h-[84px] items-center gap-4 rounded-2xl border-2 px-2 sm:px-6 ${primary ? "border-primary-400" : "border-transparent"}`}>
           <button type="button" aria-pressed={primary} aria-label={`${item.name} 대표 업종으로 지정`}
