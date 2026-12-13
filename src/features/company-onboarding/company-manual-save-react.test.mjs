@@ -156,6 +156,24 @@ test("조회된 기업 유형이 모두 NO인 경우만 처음부터 해당 없�
   } finally { await act(async () => root.unmount()); }
 });
 
+test("서류함 조회 실패 뒤 면허에서 돌아가면 직접 입력한 금액이 조회 금액으로 남지 않는다", async () => {
+  const { FigmaPerformance } = await vite.ssrLoadModule("/src/features/reference-preview/figma-performance.tsx");
+  const root = createRoot(document.getElementById("root"));
+  const render = manual => root.render(React.createElement(FigmaPerformance, {
+    frameId: "4052:69649", manual, draft: null, onBack: () => render(false), onEdit: () => render(true), onRetry() {},
+  }));
+  try {
+    await act(async () => render(true));
+    await click("뒤로가기");
+    assert.equal(input().value, "3,470,000,000");
+    await click("뒤로가기");
+    assert.ok(button("다시 올리기"));
+    assert.deepEqual([...document.querySelectorAll("dl")].map(card => card.querySelector("dd").textContent), ["-", "-", "-", "-", "-"]);
+    await click("직접 입력하기");
+    assert.equal(input().value, "");
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("직접 입력 요약은 면허와 인증을 표시하고 금액 모름을 0원으로 오인하지 않는다", async () => {
   const root = createRoot(document.getElementById("root"));
   const draft = {
