@@ -1,12 +1,12 @@
 "use client";
 
-import { FigmaToast } from "@/components/ui/figma-page";
 import { FilePreview } from "@/components/ui/file-preview";
 import { ResetIcon } from "@/components/icons";
 import { retryCompanyDocumentOcr, retryBusinessRegistrationVerification } from "@/data/company-onboarding/client";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { DocumentHistory, registrationActivity } from "./document-history";
 import { DocumentActions } from "./document-actions";
+import { DocumentReplacementToast, useDocumentReplacementToast } from "./document-upload-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   const [preview, setPreview] = useState<{ scope: string; url: string } | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [processingError, setProcessingError] = useState("");
-  const [uploaded, setUploaded] = useState(false);
+  const [uploaded, setUploaded] = useDocumentReplacementToast();
   const retryIntent = useRef<{ versionId: string; status: string; key: string } | null>(null);
   const retryLock = useRef(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -146,7 +146,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   if (!document) return <StatePanel label="문서를 찾을 수 없어요." />;
 
   return <div className="w-full text-grayscale-900 [--grayscale-900:#343a40] [--grayscale-800:#495057]">
-    {uploaded && <FigmaToast className="-ml-[0.5px] bg-[#212529]!">서류가 업데이트되었어요!</FigmaToast>}
+    {uploaded && <DocumentReplacementToast />}
     <section className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
       <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-4 break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={verified => { setUploaded(verified); return load(); }} /></div>
       <dl className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["업로드일", formatCompanyDocumentDate(document.uploadedAt)], ["최종수정", formatCompanyDocumentDate(document.modifiedAt ?? document.updatedAt)], ["파일크기", formatCompanyDocumentSize(document.sizeBytes)], ["업로드한 사람", document.uploaderDisplayName ?? "알 수 없음"]].map(([label, value]) => <div key={label} className="rounded-xl bg-grayscale-50 p-4"><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-5 text-base font-semibold leading-[22px]">{value}</dd></div>)}</dl>

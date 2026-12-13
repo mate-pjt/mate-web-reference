@@ -1,12 +1,37 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FigmaToast } from "@/components/ui/figma-page";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { RegistrationUpload } from "@/features/reference-preview/figma-company-steps";
 import { OnboardingButton } from "@/features/reference-preview/figma-onboarding-ui";
 import { CompanyOnboardingApiError } from "@/data/company-onboarding/client";
 import { formatCompanyDocumentSize } from "./company-document-presentation";
+
+export const documentReplacedMessage = "서류가 업데이트되었어요!";
+
+export function useDocumentReplacementToast() {
+  const [notice, setNotice] = useState(0);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(0), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function setUploaded(verified: boolean) {
+    setNotice(previous => verified ? previous + 1 : 0);
+  }
+  return [notice > 0, setUploaded] as const;
+}
+
+export function DocumentReplacementToast() {
+  return (
+    <FigmaToast className="-ml-[0.5px] h-auto! min-h-14 w-[253px] max-w-[calc(100vw-32px)] bg-[#212529]! py-2.5">
+      <span className="min-w-0 flex-1 text-center leading-[25px]">{documentReplacedMessage}</span>
+    </FigmaToast>
+  );
+}
 
 export function ReplaceConfirmation({ verified, onClose, onConfirm }: {
   verified: boolean;
