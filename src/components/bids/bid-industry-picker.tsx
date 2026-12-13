@@ -89,13 +89,13 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
     inputArea.current?.querySelector("input")?.blur();
   }
 
+  function focusSearch() {
+    inputArea.current?.querySelector("input")?.focus();
+  }
+
   function navigate(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Escape" && open) {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    } else if (event.key === "Enter" && open && items[active]) {
+    if (event.key === "Enter" && open && items[active]) {
       event.preventDefault();
       choose(items[active]);
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -114,6 +114,13 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
       <div
         ref={inputArea}
         className="group relative h-9"
+        onKeyDown={event => {
+          if (event.key !== "Escape" || !open || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          focusSearch();
+          close();
+        }}
         onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) close();
         }}
@@ -145,7 +152,10 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
             onMouseDown={event => event.preventDefault()}
           >
             {category && (
-              <button type="button" className="w-full px-[15px] pt-3 text-left text-grayscale-600" onClick={() => change("")}>
+              <button type="button" className="w-full px-[15px] pt-3 text-left text-grayscale-600" onClick={() => {
+                focusSearch();
+                change("");
+              }}>
                 {category.name} · 대분류 다시 선택
               </button>
             )}
@@ -184,6 +194,7 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
               <p role="status" className="px-4 pb-4">
                 {showCategories ? "대분류를 불러오지 못했어요. 전체 업종 검색은 사용할 수 있어요." : "업종을 불러오지 못했어요."}
                 <button type="button" className="ml-1 underline" onClick={() => {
+                  focusSearch();
                   if (showCategories) setCategories({ status: "loading" });
                   else setResults({ status: "loading" });
                   setRetry(count => count + 1);
