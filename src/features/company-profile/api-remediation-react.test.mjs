@@ -251,17 +251,23 @@ test("unknown capability create remains blocked when reload is partial",async t=
  await act(async()=>document.querySelector("form").dispatchEvent(new window.Event("submit",{bubbles:true,cancelable:true})));await settle();assert.equal(creates,1);assert.equal(button("평가 항목 추가").disabled,true);await click(button("추가 결과 다시 확인"));assert.equal(button("평가 항목 추가").disabled,true);partial=false;await click(button("추가 결과 다시 확인"));assert.equal(button("평가 항목 추가").disabled,false);
 });
 
-test("direct editing requires the Figma confirmation and keeps fixture navigation isolated",async t=>{
- globalThis.__companyNavigation=[];window.history.replaceState(null,"","/preview/live/my/company?state=company");
- t.after(()=>{delete globalThis.__companyNavigation;window.history.replaceState(null,"","/my/company")});
- const profile=data();profile.basic.verificationStatus="UNVERIFIED";
- await mounted(t,React.createElement(Screen,{data:profile,view:"detail"}));
- await click(button("직접 편집"));assert.equal(globalThis.__companyNavigation.length,0);
- assert.match(document.querySelector('[role="dialog"]').textContent,/회사 정보를 직접 입력할까요/);
- await click(button("다음에 하기"));assert.equal(document.querySelector('[role="dialog"]'),null);assert.equal(globalThis.__companyNavigation.length,0);
- await click(button("직접 편집"));await click(button("직접 입력하기"));
- assert.deepEqual(globalThis.__companyNavigation,["/preview/live/my/company/edit?state=company"]);
-});
+for (const verification of ["VERIFIED", "UNVERIFIED"]) {
+ test(`회사 직접 편집 전에 갱신 방법을 알리고 그대로 두면 이동하지 않는다 (${verification})`,async t=>{
+  globalThis.__companyNavigation=[];window.history.replaceState(null,"","/preview/live/my/company?state=company");
+  t.after(()=>{delete globalThis.__companyNavigation;window.history.replaceState(null,"","/my/company")});
+  const profile=data();profile.basic.verificationStatus=verification;
+  await mounted(t,React.createElement(Screen,{data:profile,view:"detail"}));
+  await click(button("직접 편집"));assert.equal(globalThis.__companyNavigation.length,0);
+  const dialog=document.querySelector('[role="dialog"]');
+  assert.equal(button(verification === "UNVERIFIED" ? "최신정보 불러오기" : "최신 정보 불러오기").disabled, false);
+  assert.equal(dialog.querySelector("h2").textContent,"회사 정보를 직접 입력할까요?");
+  assert.ok(dialog.textContent.includes("직접 수정한 정보로 내용을 변경할까요?[최신 정보 불러오기]를 통해 언제든자동 연동 데이터로 갱신할 수 있어요."));
+  assert.deepEqual([...dialog.querySelectorAll("button")].map(el=>el.getAttribute("aria-label")||el.textContent),["닫기","직접 입력하기","그대로 두기"]);
+  await click(button("그대로 두기"));assert.equal(document.querySelector('[role="dialog"]'),null);assert.equal(globalThis.__companyNavigation.length,0);
+  await click(button("직접 편집"));await click(button("직접 입력하기"));
+  assert.deepEqual(globalThis.__companyNavigation,["/preview/live/my/company/edit?state=company"]);
+ });
+}
 
 const noAssessments = { ...capabilities(), representativeAssessmentId: null, representativeStatus: "NONE", industries: [] };
 
@@ -640,6 +646,34 @@ for (const [scenario, failure, saveImmediately] of [
     await click(button("저장하기"));
     assert.deepEqual(contacts, [{ telephoneNumber: "051-888-0000" }]);
     assert.deepEqual(writes, failure ? ["DELETE"] : ["DELETE", "POST"]);
+  });
+}
+
+test("모든 출처가 성공하고 다시 읽은 변경 제안이 없으면 최신 상태를 안내한다", async t => {
+  companyRefreshServer(t, { report: "SUCCESS", performance: "SUCCESS" });
+  await mounted(t, React.createElement(Controller, { view: "detail" }));
+  await click(button("최신 정보 불러오기"));
+  const toast = [...document.querySelectorAll('[role="status"]')].find(el => el.textContent === "이미 최신 정보로 유지되고 있어요!");
+  assert.ok(toast);
+  assert.equal(toast.querySelector("img").getAttribute("src"), "/icon/figma/original-exclamation.png");
+  assert.doesNotMatch(document.body.textContent, /새로운 정보가 있으면/);
+});
+
+for (const [reason, options] of [
+  ["검토 권한이 없으면", { noReview: true }],
+  ["제안이 남아 있으면", { pending: true }],
+  ["재조회가 일부 실패하면", { readFailure: true }],
+  ["단계 결과가 누락되면", { respond: run => ok({ ...run, steps: run.steps.slice(1) }) }],
+  ["실적 자료가 없으면", { performance: "NO_DATA" }],
+  ["일부 출처가 실패하면", { report: "PERMANENT_FAILURE" }],
+]) {
+  test(`갱신 완료 후 ${reason} 최신 상태로 안내하지 않는다`, async t => {
+    if (options.noReview) t.mock.method(globalThis.__companySession, "hasPermission", key => key !== "COMPANY_INFORMATION_CHANGE_REVIEW");
+    companyRefreshServer(t, { report: "SUCCESS", performance: "SUCCESS", ...options });
+    await mounted(t, React.createElement(Controller, { view: "detail" }));
+    await click(button("최신 정보 불러오기"));
+    assert.doesNotMatch(document.body.textContent, /이미 최신 정보로 유지되고 있어요/);
+    if (options.pending) assert.equal(document.querySelector('[role="dialog"] h2').textContent, "업데이트할\n항목을 선택해 주세요!");
   });
 }
 
