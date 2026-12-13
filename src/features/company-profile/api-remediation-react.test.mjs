@@ -348,13 +348,11 @@ test("회사 정보 관리에서 최근 업데이트는 한국 날짜이고 사�
 });
 
 test("회사 사진 변경 알림은 확정 후 같은 계정과 회사의 상세 첫 진입에서만 보인다", async t => {
- const layoutPath = "/src/app/my/company/layout.tsx";
- const {existsSync} = await import("node:fs");
- const Layout = existsSync(PROJECT_ROOT + layoutPath) ? (await vite.ssrLoadModule(layoutPath)).default : React.Fragment;
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
  const page = (view, key) => React.createElement(Layout, null, React.createElement(Controller, {view, key}));
  const notice = /프로필 사진을 변경했어요!/;
- for (const [name, confirmed, accountId, companyId, expected] of [
-  ["저장하기로 돌아온 뒤 다시 진입", true, 42, 77, true],
+ for (const [name, confirmed, accountId, companyId, expected, save] of [
+  ["저장하기로 돌아온 뒤 다시 진입", true, 42, 77, true, true],
   ["사진이 이미 저장되어 돌아가기로 진입", true, 42, 77, true],
   ["확정 실패", false, 42, 77, false],
   ["계정 전환", true, 43, 77, false],
@@ -374,8 +372,9 @@ test("회사 사진 변경 알림은 확정 후 같은 계정과 회사의 상�
    const root = await mounted(t, page("edit","edit"));
    await choosePhoto(photoFile());
    assert.deepEqual(calls,["session","storage","confirm"]);
-   if(name.startsWith("저장하기")){
+   if(save){
     const routes=recordReplacements(t);
+    await inputValue(document.querySelector('input[type="tel"]'),"051-999-0000");
     await click(button("저장하기"));
     assert.deepEqual(routes,["/my/company"]);
    }

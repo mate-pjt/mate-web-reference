@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { CompanyProfileScreen, type ProfileDraft, type ProfileScreenData } from "./company-profile-screen";
+import { useCompanyPhotoNotice } from "./company-photo-notice";
 import { CompanyProfileRefreshLoading } from "./company-profile-dialogs";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
 import * as api from "@/data/company-profile/client";
@@ -17,7 +18,8 @@ import type { ProfileProposal, CompanyProfileDataStatusesResponse, CompanyProfil
 
 export function CompanyProfileController({ view = "dashboard" }: { view?: "dashboard" | "detail" | "edit" }) {
   const router = useRouter();
-  const { accessToken, companyId, hasPermission } = useCompanyTeamSession();
+  const { accessToken, accountId, companyId, hasPermission } = useCompanyTeamSession();
+  const photoNotice = useCompanyPhotoNotice();
   const [data, setData] = useState<ProfileScreenData | null>(null);
   const [busy, setBusy] = useState(false);
   const mutationLock = useRef(false);
@@ -60,9 +62,16 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   }, [toast]);
   useEffect(() => {
     let active = true;
-    void fetchProfile().then(snapshot => { if (!active) return; setData(snapshot.data); if (snapshot.partial) setMessage("일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요."); }).catch(() => { if (active) setMessage("회사 정보를 불러오지 못했어요."); }).finally(() => { if (active) setLoading(false); });
+    void fetchProfile().then(snapshot => {
+      if (!active) return;
+      setData(snapshot.data);
+      if (snapshot.partial) setMessage("일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요.");
+      if (view === "detail" && photoNotice?.consume({ accountId, companyId })) {
+        setToast("프로필 사진을 변경했어요!");
+      }
+    }).catch(() => { if (active) setMessage("회사 정보를 불러오지 못했어요."); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [fetchProfile]);
+  }, [fetchProfile, view, photoNotice, accountId, companyId]);
   /** 사진을 올리고 확정 응답의 기본 정보로 화면을 바꾼다. 실패하면 서버 사진이 그대로라 화면도 기존 사진을 유지한다. */
   async function uploadPhoto(file: File): Promise<string> {
     if (!canEdit) return "회사 정보를 수정할 권한이 없어요.";
@@ -71,6 +80,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     mutationLock.current = true;
     try {
       const basic = await uploadCompanyProfilePhoto(accessToken, companyId, file);
+      photoNotice?.confirm({ accountId, companyId });
       setData(current => current ? { ...current, basic } : current);
       return "프로필 사진을 바꿨어요.";
     } catch (error) {

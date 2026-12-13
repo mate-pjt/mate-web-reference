@@ -12,7 +12,7 @@ export function readReferenceMembers() {
 export function readReferenceProfile(withUpdates = false): ProfileScreenData {
   return {
     presentation: { photo: null, industries: ["지붕판금·건축물조립"], address: "대전광역시 대덕구", year: "2009", month: "2" },
-    basic: { companyId: 1, companyName: "(주)파인엠이에스", businessNumber: "305-81-78663", representativeName: "김용찬", verificationStatus: "VERIFIED", address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null }, telephoneNumber: "042-475-7731", establishedYear: 2009, primaryIndustry: { code: "4991", name: "지붕판금·건축물조립" }, updatedAt: "2026-05-24T09:00:00+09:00" },
+    basic: { companyId: 1, companyName: "(주)파인엠이에스", businessNumber: "305-81-78663", representativeName: "김용찬", verificationStatus: "VERIFIED", address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null }, telephoneNumber: "042-475-7731", establishedYear: 2009, primaryIndustry: { code: "4991", name: "지붕판금·건축물조립" }, updatedAt: "2026-11-25T09:00:00+09:00" },
     capabilities: { asOf: null, representativeStatus: "SELECTED", representativeAssessmentId: "preview-capability", industries: [{ industryId: 1, industryCode: "4991", industryName: "금속·창호·지붕·건축물조립", assessments: [{ assessmentId: "preview-capability", version: 1, assessmentSubjectName: "지붕판금·건축물조립", amountKrw: 3470000000, assessmentYear: 2025, representativeLicense: false }] }], unmappedObservationCount: 0 },
     certifications: { items: (["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"] as const).map(type => ({ type, status: "NO", snapshotDate: "2026-05-24", version: 1 })) },
     preference: "FROM_100_MILLION_TO_500_MILLION",
