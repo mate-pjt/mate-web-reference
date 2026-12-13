@@ -224,10 +224,11 @@ test("invalid guest amount range stays open with an explanation before onSave or
       onSave: async () => { saves++; return true; },
     })));
     await click(button("기초금액 · 200 ~ 100원"));
-    await click(button("적용"));
+    assert.equal(button("저장").title, "현재 주소에만 조건을 반영합니다.");
+    await click(button("저장"));
     assert.equal(saves, 0);
     assert.match(document.querySelector('[role="alert"]').textContent, /최소 금액은 최대 금액보다/);
-    assert.ok(button("적용"));
+    assert.ok(button("저장"));
   } finally { await act(async () => root.unmount()); }
 });
 
@@ -252,6 +253,7 @@ test("unchanged filters cannot save and reverting a selection disables save agai
       onSave: async () => { saves++; return true; },
     })));
     await click(button("계약방법"));
+    assert.equal(button("저장").title, "개인 필터에 저장합니다.");
     assert.equal(button("저장").disabled, true);
     assert.equal(button("초기화").disabled, true);
     await click(button("저장"));
@@ -348,6 +350,7 @@ test("industry category selection fetches actual category options even without a
   try {
     await act(async () => root.render(React.createElement(BidFilterToolbar, { ...props(), industrySearch: async (...args) => { calls.push(args); return [{ code: "001", name: "실제 업종" }]; } })));
     await click(button("업종"));
+    assert.ok(document.querySelector('input[placeholder="업종 검색"]'));
     const select = document.querySelector('[aria-label="업종 대분류"]');
     assert.match(select.textContent, /건설/);
     await act(async () => { select.value = "BUILD"; select.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
@@ -464,5 +467,27 @@ test("전체 탭에서 계약방법을 추가하거나 해제해도 보이지 �
     await click(button("일반경쟁"));
     await click(button("일반경쟁"));
     assert.equal(button("저장").disabled, true);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("개찰의 낙찰금액은 로그인 상태에서도 현재 주소에만 저장한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const amounts = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), view: "RESULT",
+      onSave: async () => { assert.fail("개인 조건 저장은 호출하지 않는다"); },
+      onSaveResultAmount: async (min, max) => { amounts.push([min, max]); return true; },
+    })));
+    await click(button("낙찰금액"));
+    assert.equal(button("저장").disabled, true);
+    assert.equal(button("저장").title, "현재 주소에만 조건을 반영합니다.");
+    assert.equal(document.querySelector('[aria-label="최소 금액"]').placeholder, "최소");
+    assert.equal(document.querySelector('[aria-label="최대 금액"]').placeholder, "최대");
+    await click(button("~ 1억 원 미만"));
+    await click(button("저장"));
+    assert.deepEqual(amounts, [[null, 99_999_999]]);
+    assert.equal(optionalButton("저장"), undefined);
   } finally { await act(async () => root.unmount()); }
 });

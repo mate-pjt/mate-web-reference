@@ -203,6 +203,9 @@ export function BidFilterToolbar({
     ? draft.amountMin !== (resultAmountMin ?? null) || draft.amountMax !== (resultAmountMax ?? null)
     : JSON.stringify(draft) !== JSON.stringify(filter);
   const actionState = {
+    saveDescription: persistsPersonalFilter && !(resultAmountOpen && onSaveResultAmount)
+      ? "개인 필터에 저장합니다."
+      : "현재 주소에만 조건을 반영합니다.",
     saveDisabled: disabled || (!draftChanged && !validateBidFilter(draft)),
     resetDisabled: disabled || (!draftChanged && !(resultAmountOpen ? resultAmountMin !== undefined || resultAmountMax !== undefined : hasResettableGroup(openFilter, { ...draft, contractMethods: draftMethods }))),
   };
@@ -279,7 +282,6 @@ export function BidFilterToolbar({
             })}
             onReset={() => setDraft({ ...draft, bidTypes: [] })}
             onSave={save}
-            saveLabel={persistsPersonalFilter ? "저장" : "적용"}
           />
         </FilterSlot>
 
@@ -288,13 +290,14 @@ export function BidFilterToolbar({
           disabled={disabled}
           label={currentRegion?.fullName ?? "지역"}
           name="region"
+          panelOffset={view === "ALL" ? "" : "ml-0.5"}
           onOpen={open}
           open={openFilter}
         >
           <Panel title="지역" minHeight={400} titleAction={<label className="flex items-center gap-2 text-sm font-medium text-grayscale-600">지역 업체만<input className="size-5 appearance-none rounded-[5px] border border-grayscale-200 bg-grayscale-100 checked:border-primary-400 checked:bg-primary-400" checked={draft.regionOnly} disabled={draft.regionCodes.length === 0} onChange={event => setDraft({ ...draft, regionOnly: event.target.checked })} type="checkbox" /></label>}>
             <Select ariaLabel="시·도 선택" boxClassName="w-full justify-between" className="w-full [&>button]:justify-between" menuClassName="max-h-64 w-full overflow-y-auto" size="xs" value={selectedProvince?.code ?? "all-regions"} placeholder="시 · 도 · 전체 선택" options={[{ label: "전국", value: "" }, ...regions.filter(region => region.parentCode === null).map(region => ({ label: region.name, value: region.code }))]} onValueChange={code => setDraft({ ...draft, regionCodes: code ? [code] : [], regionOnly: code ? draft.regionOnly : false })} />
             <Select ariaLabel="시·군·구 선택" boxClassName="w-full justify-between" className="mt-2 w-full [&>button]:justify-between" menuClassName="max-h-64 w-full overflow-y-auto" size="xs" disabled={!selectedProvince} value={selectedRegion?.parentCode ? selectedRegion.code : "all-districts"} placeholder="시 · 군 · 구 선택" options={[{ label: "전체", value: "" }, ...regions.filter(region => region.parentCode === selectedProvince?.code).map(region => ({ label: region.name, value: region.code }))]} onValueChange={code => setDraft({ ...draft, regionCodes: code ? [code] : selectedProvince ? [selectedProvince.code] : [] })} />
-            <h3 className="mb-4 mt-6 text-base font-bold text-grayscale-800">공동도급 여부</h3>
+            <h3 className="mb-4 mt-6 text-base font-bold leading-5 text-grayscale-800">공동도급 여부</h3>
             <div className="grid grid-cols-3 gap-2">
               {(["ALL", "REQUIRED", "AVAILABLE"] as const).map((value) => (
                 <ChoiceButton
@@ -315,7 +318,6 @@ export function BidFilterToolbar({
                 jointContract: "ALL",
               })}
               onSave={save}
-              saveLabel={persistsPersonalFilter ? "저장" : "적용"}
             />
           </Panel>
         </FilterSlot>
@@ -334,7 +336,7 @@ export function BidFilterToolbar({
               onClear={() => updateIndustryQuery("")}
               onFocus={() => setIndustryFocused(true)}
               onValueChange={updateIndustryQuery}
-              placeholder="업종 검색..."
+              placeholder="업종 검색"
               value={industryQuery}
               variant="popup"
             />
@@ -383,7 +385,6 @@ export function BidFilterToolbar({
               {...actionState}
               onReset={() => setDraft({ ...draft, industryCodes: [] })}
               onSave={save}
-              saveLabel={persistsPersonalFilter ? "저장" : "적용"}
             />
           </Panel>
         </FilterSlot>
@@ -393,6 +394,7 @@ export function BidFilterToolbar({
           disabled={disabled}
           label={appliedMethods.length ? `계약방법 · ${summarizeValues(appliedMethods, contractOptions, "계약방법")}` : "계약방법"}
           name="contractMethods"
+          panelOffset={view === "ALL" ? "-ml-0.5 -mt-0.5" : "-mt-0.5"}
           onOpen={open}
           open={openFilter}
         >
@@ -403,7 +405,6 @@ export function BidFilterToolbar({
             onChange={changeContractMethod}
             onReset={() => changeContractMethod("ALL")}
             onSave={save}
-            saveLabel={persistsPersonalFilter ? "저장" : "적용"}
           />
         </FilterSlot>
 
@@ -418,7 +419,7 @@ export function BidFilterToolbar({
           >
             <Panel title={view === "RESULT" ? "개찰일" : "기간"}>
             {view !== "RESULT" && (
-              <div className="flex h-9 shrink-0 rounded-lg bg-grayscale-100">
+              <div className="flex h-9 shrink-0 rounded-lg bg-grayscale-100 p-0.5">
                 {dateTypeOptions.map((option) => (
                   <button
                     key={option.value}
@@ -431,7 +432,7 @@ export function BidFilterToolbar({
                 ))}
               </div>
             )}
-            <div className={`${view === "RESULT" ? "mt-2" : "mt-6"} flex items-center gap-2`}>
+            <div className={`flex items-center gap-1 ${view === "RESULT" ? "" : "mt-6"}`}>
               <DateInput
                 ariaLabel="기간 시작일"
                 value={draft.dateFrom ?? ""}
@@ -479,7 +480,6 @@ export function BidFilterToolbar({
                 dateTo: null,
               })}
               onSave={save}
-              saveLabel={persistsPersonalFilter ? "저장" : "적용"}
             />
             </Panel>
           </FilterSlot>
@@ -490,11 +490,12 @@ export function BidFilterToolbar({
           disabled={disabled}
           label={view === "RESULT" ? resultAmountMin === undefined && resultAmountMax === undefined ? "낙찰금액" : amountLabel({ ...filter, amountType: null, amountMin: resultAmountMin ?? null, amountMax: resultAmountMax ?? null }).replace(/^금액/, "낙찰금액") : amountLabel(filter)}
           name="amount"
+          panelOffset={view === "CLOSING_SOON" ? "" : "ml-1"}
           onOpen={open}
           open={openFilter}
         >
-          <Panel title={view === "RESULT" ? "낙찰금액" : "금액"} minHeight={view === "RESULT" ? 416 : 460}>
-            {view !== "RESULT" && <div className="flex h-9 shrink-0 rounded-lg bg-grayscale-100">
+          <Panel title={view === "RESULT" ? "낙찰금액" : "금액"} minHeight={view === "RESULT" ? 400 : 460}>
+            {view !== "RESULT" && <div className="flex h-9 shrink-0 rounded-lg bg-grayscale-100 p-0.5">
               {amountTypeOptions.map((option) => (
                 <button
                   key={option.value}
@@ -506,8 +507,12 @@ export function BidFilterToolbar({
                 </button>
               ))}
             </div>}
-            <p className="mt-6 text-center text-sm font-bold">{draft.amountMin?.toLocaleString("ko-KR") ?? "0"}원 ~ {draft.amountMax === null ? "상한 없음" : `${draft.amountMax.toLocaleString("ko-KR")}원`}</p>
-            <div className="relative my-4 h-[14px]"><div className="absolute left-1 right-1 top-2 h-[6px] rounded-full bg-grayscale-200" /><input aria-label="최소 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMin ?? 0, 5000000000)} onChange={event => setDraft({ ...draft, amountMin: Number(event.target.value), amountType: draft.amountType ?? "ESTIMATED_PRICE" })} /><input aria-label="최대 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMax ?? 5000000000, 5000000000)} onChange={event => setDraft({ ...draft, amountMax: Number(event.target.value), amountType: draft.amountType ?? "ESTIMATED_PRICE" })} /></div>
+            <p className={`flex justify-center gap-2 text-sm font-bold leading-5 ${view === "RESULT" ? "" : "mt-6"}`}>
+              <span>{draft.amountMin?.toLocaleString("ko-KR") ?? "0"}원</span>
+              <span>~</span>
+              <span>{draft.amountMax === null && draft.amountMin !== null ? "상한 없음" : `${draft.amountMax?.toLocaleString("ko-KR") ?? "0"}원`}</span>
+            </p>
+            <div className="relative mb-2.5 mt-5 h-4"><div className="absolute left-0 right-0 top-[5px] h-[6px] rounded-full bg-grayscale-200" /><input aria-label="최소 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMin ?? 0, 5000000000)} onChange={event => setDraft({ ...draft, amountMin: Number(event.target.value), amountType: draft.amountType ?? "ESTIMATED_PRICE" })} /><input aria-label="최대 금액 범위" className="bid-range absolute inset-0 w-full" type="range" min="0" max="5000000000" step="10000000" value={Math.min(draft.amountMax ?? 5000000000, 5000000000)} onChange={event => setDraft({ ...draft, amountMax: Number(event.target.value), amountType: draft.amountType ?? "ESTIMATED_PRICE" })} /></div>
             <div className="flex items-center gap-1 rounded-2xl bg-grayscale-50 p-4">
               <AmountInput
                 ariaLabel="최소 금액"
@@ -557,7 +562,6 @@ export function BidFilterToolbar({
                 amountMax: null,
               })}
               onSave={save}
-              saveLabel={persistsPersonalFilter ? "저장" : "적용"}
             />
           </Panel>
         </FilterSlot>
@@ -589,6 +593,7 @@ function FilterSlot({
   name,
   onOpen,
   open,
+  panelOffset = "",
 }: {
   readonly active: boolean;
   readonly children: React.ReactNode;
@@ -597,6 +602,7 @@ function FilterSlot({
   readonly name: FilterKey;
   readonly onOpen: (name?: FilterKey) => void;
   readonly open?: FilterKey;
+  readonly panelOffset?: string;
 }) {
   const expanded = open === name;
   return (
@@ -609,11 +615,11 @@ function FilterSlot({
         title={label}
         type="button"
       >
-        <span className={`max-w-[calc(100vw-100px)] truncate leading-[22px] ${label === "계약방법" ? "min-w-14" : ["공사", "용역", "물품", "지역", "업종", "기간", "금액"].includes(label) ? "min-w-7" : ""}`}>{label}</span>
+        <span className={`max-w-[calc(100vw-100px)] truncate leading-[22px] ${label === "계약방법" || label === "낙찰금액" ? "min-w-14" : label === "개찰일" ? "min-w-[42px]" : ["공사", "용역", "물품", "지역", "업종", "기간", "금액"].includes(label) ? "min-w-7" : ""}`}>{label}</span>
         <DownArrowIcon aria-hidden className="size-4 shrink-0" focusable="false" />
       </button>
       {expanded && (
-        <div className={`absolute ${name === "amount" ? "left-1" : "left-0"} top-[calc(100%+10px)] z-30`}>
+        <div className={`absolute left-0 top-[calc(100%+10px)] z-30 ${panelOffset}`}>
           {children}
         </div>
       )}
@@ -624,7 +630,7 @@ function FilterSlot({
 function Panel({ children, title, titleAction, minHeight = 320 }: { readonly children: React.ReactNode; readonly title: string; readonly titleAction?: React.ReactNode; readonly minHeight?: number }) {
   return (
     <div style={{ minHeight }} className="flex w-[380px] flex-col rounded-2xl border border-grayscale-200 bg-white p-[23px] shadow-[0_4px_30px_0_#00000005]">
-      <div className="mb-4 flex h-[22px] shrink-0 items-center justify-between"><h2 className="text-base font-bold leading-[22px] text-grayscale-800">{title}</h2>{titleAction}</div>
+      <div className={`mb-4 flex shrink-0 items-center justify-between ${titleAction ? "h-6" : "h-[22px]"}`}><h2 className={`text-base leading-[22px] text-grayscale-800 ${title === "개찰일" ? "font-semibold" : "font-bold"}`}>{title}</h2>{titleAction}</div>
       {children}
     </div>
   );
@@ -635,7 +641,7 @@ function ChoicePanel({
   onReset,
   onSave,
   options,
-  saveLabel,
+  saveDescription,
   selected,
   saveDisabled,
   resetDisabled,
@@ -644,7 +650,7 @@ function ChoicePanel({
   readonly onReset: () => void;
   readonly onSave: () => Promise<void>;
   readonly options: readonly { readonly label: string; readonly value: string }[];
-  readonly saveLabel: string;
+  readonly saveDescription: string;
   readonly selected: readonly string[];
   readonly saveDisabled: boolean;
   readonly resetDisabled: boolean;
@@ -652,7 +658,7 @@ function ChoicePanel({
   const typeChoices = options[0]?.value === "CONSTRUCTION";
   return <div className={`relative flex flex-col rounded-2xl border border-grayscale-200 bg-white p-[23px] shadow-[0_4px_30px_0_#00000005] ${typeChoices ? "min-h-[260px] w-[307px]" : "min-h-[320px] w-[380px]"}`}>
     {typeChoices ? <><div>{options.map((option,index) => <button key={option.value} type="button" className={`flex h-10 w-full items-center gap-2 rounded-lg px-2 text-sm font-bold ${selected.includes(option.value) ? "bg-primary-100 text-primary-400" : "text-grayscale-800"}`} onClick={() => onChange(option.value)}><Image src={`/icon/24dp/${["crane", "service", "purchase"][index]}.svg`} width={24} height={24} alt="" /><span className="flex-1 text-left">{option.label}</span>{selected.includes(option.value) ? <CheckIcon className="size-5" /> : null}</button>)}</div><p className="mt-4 flex items-center gap-1 whitespace-nowrap text-sm font-medium leading-5 text-grayscale-500"><InfoIcon className="size-4 shrink-0" />유형을 변경하면 필터가 초기화될 수 있어요!</p></> : <><h2 className="mb-4 text-base font-bold leading-[22px]">계약방법</h2><Select ariaLabel="계약방법 선택" className="w-full [&>button]:justify-between" boxClassName="w-full justify-between" size="xs" placeholder="계약방법 선택" menuClassName="!w-full !rounded-lg !p-[7px] [&_svg]:size-4 [&_button]:font-medium [&_button>span]:translate-y-px" options={options} value={selected[0] ?? ""} onValueChange={onChange} />{selected.length > 1 ? <p className="mt-2 text-sm text-grayscale-600">{selected.map(value => options.find(option => option.value === value)?.label).join(", ")}</p> : null}</>}
-    <PanelActions onReset={onReset} onSave={onSave} saveLabel={saveLabel} saveDisabled={saveDisabled} resetDisabled={resetDisabled} />
+    <PanelActions onReset={onReset} onSave={onSave} saveDescription={saveDescription} saveDisabled={saveDisabled} resetDisabled={resetDisabled} />
   </div>;
 }
 
@@ -679,30 +685,30 @@ function ChoiceButton({
 function PanelActions({
   onReset,
   onSave,
-  saveLabel,
+  saveDescription,
   saveDisabled,
   resetDisabled,
 }: {
   readonly onReset: () => void;
   readonly onSave: () => Promise<void>;
-  readonly saveLabel: string;
+  readonly saveDescription: string;
   readonly saveDisabled: boolean;
   readonly resetDisabled: boolean;
 }) {
   return (
     <div className="mt-auto flex justify-end gap-2 pt-3">
-      <button className="h-8 min-w-[76px] rounded-lg px-3 text-sm font-medium text-grayscale-800 disabled:opacity-30" disabled={resetDisabled} onClick={onReset} type="button">초기화</button>
-      <button className="h-8 min-w-[76px] rounded-lg bg-primary-400 px-5 text-sm font-semibold text-white disabled:opacity-40" disabled={saveDisabled} onClick={() => void onSave()} type="button">{saveLabel}</button>
+      <button className="h-8 min-w-[76px] rounded-lg px-3 text-sm font-medium text-grayscale-800 disabled:opacity-40" disabled={resetDisabled} onClick={onReset} type="button">초기화</button>
+      <button className="h-8 min-w-[76px] rounded-lg bg-primary-400 px-5 text-sm font-semibold text-white disabled:opacity-40" disabled={saveDisabled} onClick={() => void onSave()} title={saveDescription} type="button">저장</button>
     </div>
   );
 }
 
 function DateInput({ ariaLabel, onChange, value }: { readonly ariaLabel: string; readonly onChange: (value: string) => void; readonly value: string }) {
-  return <DateField label={ariaLabel} value={value} onChange={onChange} iconSize={16} className="h-9 min-w-0 flex-1 rounded-lg border border-grayscale-200 px-2 text-sm font-medium leading-5 text-grayscale-800" />;
+  return <DateField label={ariaLabel} value={value} onChange={onChange} iconSize={16} className="h-8 min-w-0 flex-1 rounded-lg border border-grayscale-200 px-[11px] text-sm font-medium leading-5 text-grayscale-800" />;
 }
 
 function AmountInput({ ariaLabel, onChange, value }: { readonly ariaLabel: string; readonly onChange: (value: number | null) => void; readonly value: number | null }) {
-  return <label className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-lg border border-grayscale-200 bg-white px-3 text-sm font-medium text-grayscale-800"><input aria-label={ariaLabel} className="w-full min-w-0 outline-none placeholder:text-grayscale-700" inputMode="numeric" onChange={(event) => { const digits = event.target.value.replace(/\D/g, ""); onChange(digits ? Number(digits) : null); }} placeholder={ariaLabel.replace(" ", "")} value={value === null ? "" : value.toLocaleString("ko-KR")} />원</label>;
+  return <label className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-lg border border-grayscale-200 bg-white px-3 text-sm font-medium text-grayscale-800"><input aria-label={ariaLabel} className="w-full min-w-0 outline-none placeholder:text-grayscale-700" inputMode="numeric" onChange={(event) => { const digits = event.target.value.replace(/\D/g, ""); onChange(digits ? Number(digits) : null); }} placeholder={ariaLabel.replace(" 금액", "")} value={value === null ? "" : value.toLocaleString("ko-KR")} />원</label>;
 }
 
 function cloneFilter(filter: PersonalBidNoticeFilterValues): PersonalBidNoticeFilterValues {
