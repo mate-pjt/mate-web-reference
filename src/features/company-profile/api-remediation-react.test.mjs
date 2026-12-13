@@ -446,13 +446,14 @@ for (const scenario of ["실패 후 재시도", "실패 후 이탈", "상세 조
  });
 }
 
-test("열린 상세에서 사진을 확정한 뒤 제안을 승인하면 이전 실적이나 검토 대기 상태로 돌아가지 않는다", async t => {
+for (const photoFirst of [true, false]) {
+test(`열린 상세에서 ${photoFirst ? "사진을 확정한 뒤 제안을 승인" : "제안을 승인한 뒤 사진을 확정"}해도 사진과 승인한 실적을 유지한다`, async t => {
  const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
  const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
  const confirmed = Promise.withResolvers(), previous = Promise.withResolvers();
  const accepted = {...proposal(2), status:"DECIDED", items:proposal(2).items.map(item => ({...item, status:"ACCEPTED"}))};
  let updated = false, decided = false;
- const photo = () => ok({...basic(), updatedAt:decided ? "2026-10-20T00:00:00Z" : basic().updatedAt, profilePhotoUrl:"https://objects.example.test/" + (updated ? "new-photo" : "old-photo")});
+ const photo = () => ok({...basic(), updatedAt:(photoFirst ? decided : updated) ? "2026-10-20T00:00:00Z" : basic().updatedAt, profilePhotoUrl:"https://objects.example.test/" + (updated ? "new-photo" : "old-photo")});
  const calls = photoServer(t, async () => {
   await confirmed.promise;
   updated = true;
@@ -463,7 +464,7 @@ test("열린 상세에서 사진을 확정한 뒤 제안을 승인하면 이전 
   const path = new URL(url).pathname;
   if (path.endsWith("/companies/77")) {
    const profile = photo();
-   if (updated && !decided) await previous.promise;
+   if (photoFirst && updated && !decided) await previous.promise;
    return profile;
   }
   if (path.endsWith("/decisions")) {
@@ -471,10 +472,10 @@ test("열린 상세에서 사진을 확정한 뒤 제안을 승인하면 이전 
    return ok({proposal:accepted, conflictReason:null});
   }
   if (decided && path.endsWith("/profile-change-proposals")) return ok({items:[accepted], page:0, size:2, totalPages:1, totalElements:1});
-  if (updated && path.endsWith("/construction-capability-assessments")) {
-   if (!decided) { await previous.promise; return ok(capabilities()); }
+  if (path.endsWith("/construction-capability-assessments")) {
+   if (photoFirst ? updated && !decided : decided && !updated) await previous.promise;
    const cap = capabilities();
-   cap.industries[0].assessments[0].amountKrw = "200";
+   if (decided) cap.industries[0].assessments[0].amountKrw = "200";
    return ok(cap);
   }
   return read(url, init);
@@ -485,19 +486,65 @@ test("열린 상세에서 사진을 확정한 뒤 제안을 승인하면 이전 
  await act(async () => root.render(page("detail")));
  await settle();
  assert.match(document.body.textContent, /시공능력평가액100원/);
- await act(async () => confirmed.resolve());
- await settle();
+ const confirmPhoto = async () => { await act(async () => confirmed.resolve()); await settle(); };
+ if (photoFirst) await confirmPhoto();
  await click(button("새로 확인된 회사 정보"));
  await click(document.querySelector('input[type="checkbox"]'));
  await click(button("선택한 정보 업데이트"));
+ if (!photoFirst) await confirmPhoto();
+ const assertPhoto = () => assert.deepEqual({
+  date:document.body.textContent.match(/최근 업데이트 ([\d.]+)/)?.[1],
+  photo:document.querySelector('[role="img"][aria-label="회사 프로필"]').style.backgroundImage.match(/(new|old)-photo/)?.[0],
+ }, {date:"2026.10.20", photo:"new-photo"});
  const assertAccepted = () => {
   assert.match(document.body.textContent, /시공능력평가액200원/);
   assert.doesNotMatch(document.body.textContent, /새로 확인된 회사 정보/);
-  assert.match(document.body.textContent, /최근 업데이트 2026\.10\.20/);
-  assert.match(document.querySelector('[role="img"][aria-label="회사 프로필"]').style.backgroundImage, /new-photo/);
  };
- assertAccepted();
+ assertPhoto();
+ if (photoFirst) assertAccepted();
  await act(async () => previous.resolve());
  await settle();
+ assertPhoto();
  assertAccepted();
+});
+}
+
+test("최신 정보 조회가 6초 넘게 걸려도 사진 확정 안내는 조회 화면이 닫힌 뒤 5초 동안만 보인다", async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
+ const confirmed = Promise.withResolvers(), refresh = Promise.withResolvers();
+ const notice = /프로필 사진을 변경했어요!/;
+ let updated = false;
+ const photo = () => ok({...basic(), profilePhotoUrl:updated ? "https://objects.example.test/new-photo" : null});
+ photoServer(t, async () => { await confirmed.promise; updated = true; return photo(); });
+ const read = globalThis.fetch;
+ t.mock.method(globalThis, "fetch", async (url, init) => {
+  const path = new URL(url).pathname;
+  if (path.endsWith("/companies/77")) return photo();
+  if (path.endsWith("/profile-enrichment-runs")) return refresh.promise;
+  if (path.endsWith("/profile-change-proposals")) return ok({items:[], page:0, size:2, totalPages:0, totalElements:0});
+  return read(url, init);
+ });
+ const root = await mounted(t, page("edit"));
+ await choosePhoto(photoFile());
+ await act(async () => root.render(page("detail")));
+ await settle();
+ await click(button("최신 정보 불러오기"));
+ t.mock.timers.enable({apis:["setTimeout"]});
+ t.mock.method(window, "setTimeout", setTimeout);
+ t.mock.method(window, "clearTimeout", clearTimeout);
+ await act(async () => confirmed.resolve());
+ await act(async () => t.mock.timers.tick(6_100));
+ assert.match(document.body.textContent, /최신 정보를 불러오는중/);
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => refresh.resolve(ok({id:"run", status:"COMPLETED", totalSteps:1, completedSteps:1, steps:[{type:"NARA_REGISTERED_INDUSTRIES", status:"SUCCESS"}]})));
+ assert.doesNotMatch(document.body.textContent, /불러오는중/);
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(4_999));
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(1));
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => root.render(page("edit")));
+ await act(async () => root.render(page("detail")));
+ assert.doesNotMatch(document.body.textContent, notice);
 });

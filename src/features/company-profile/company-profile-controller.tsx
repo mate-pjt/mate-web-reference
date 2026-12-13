@@ -54,15 +54,26 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     return { data, partial: results.some(r => r.status === "rejected"), proposalsFailed: results[4].status === "rejected" };
   }, [accessToken, companyId, canReview]);
   const applySnapshot = useCallback((snapshot: Awaited<ReturnType<typeof fetchProfile>>) => {
-    setData(current => snapshot.proposalsFailed && current ? { ...snapshot.data, proposals: current.proposals } : snapshot.data);
+    setData(current => {
+      const next = snapshot.data;
+      if (!current || current.basic.companyId !== next.basic.companyId) return next;
+      // 실적을 기다리는 동안 사진 확정 응답이 먼저 반영될 수 있다.
+      const { profilePhotoUrl, updatedAt } = current.basic;
+      return {
+        ...next,
+        basic: Date.parse(updatedAt) > Date.parse(next.basic.updatedAt) ? { ...next.basic, profilePhotoUrl, updatedAt } : next.basic,
+        proposals: snapshot.proposalsFailed ? current.proposals : next.proposals,
+      };
+    });
     if (!snapshot.partial) setFormRevision(v => v + 1);
   }, []);
   async function load() { const snapshot = await fetchProfile(); applySnapshot(snapshot); return snapshot.partial; }
+  const toastHidden = refreshing || loading || !data;
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toastHidden) return;
     const timer = window.setTimeout(() => setToast(""), 5000);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [toast, toastHidden]);
   function retryProfile() {
     setLoading(true);
     if (view === "detail") {
