@@ -218,20 +218,20 @@ function SourceRequest({
         {state.kind === "reviewing" && <span className="shrink-0 rounded-lg bg-[#fff9ef] px-2.5 py-[5px] text-base font-semibold leading-[22px] text-[#e89300]">검토 중</span>}
         {state.kind === "rejected" && <span className="shrink-0 rounded-lg bg-[#fef3f3] px-2.5 py-[5px] text-base font-semibold leading-[22px] text-[#ee2f3f]">거절</span>}
       </div>
-      <p className="text-lg font-medium leading-[25px] text-grayscale-600">
+      <p className="text-lg font-medium leading-[25px] text-grayscale-600 wrap-anywhere">
         {state.kind === "rejected" ? `${mergeCase.verifiedCompanyName} 관리자가 통합 요청을 거절했어요!`
           : state.kind === "reviewing" ? `${mergeCase.verifiedCompanyName} 관리자가 확인한 뒤 통합 처리가 완료돼요.` : "관리자 승인 후 기존 팀원과 실적 정보가 하나로 통합돼요."}
       </p>
     </header>
-    <div className="mt-8 grid min-h-[126px] grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-2xl bg-grayscale-50 p-6 pb-8 md:grid-cols-3 md:gap-0">
-      <div className="mx-auto min-w-0 md:w-[164px]">
-        <span className="inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 text-grayscale-800">미인증 회사</span>
-        <p className="mt-2 break-words text-2xl font-bold leading-[34px] text-grayscale-900">{mergeCase.sourceCompanyName}</p>
+    <div className="mt-8 grid min-h-[126px] grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-2xl bg-grayscale-50 px-3 pt-6 pb-8 sm:gap-4 sm:px-6 md:grid-cols-3 md:gap-0">
+      <div className="mx-auto min-w-0 md:w-[164px] md:max-w-full">
+        <span className="inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 text-grayscale-700">미인증 회사</span>
+        <p className="relative top-px mt-2 text-2xl font-bold leading-[34px] text-[#343a40] wrap-anywhere">{mergeCase.sourceCompanyName}</p>
       </div>
       <StrokeRightArrowIcon aria-hidden className="mx-auto size-10 text-primary-400" />
-      <div className="mx-auto min-w-0 md:w-[164px]">
+      <div className="mx-auto min-w-0 md:w-[164px] md:max-w-full">
         <span className="inline-flex h-7 items-center rounded-md bg-primary-50 px-2 text-sm font-semibold leading-5 text-primary-400">새 인증 회사</span>
-        <p className="mt-2 break-words text-2xl font-bold leading-[34px] text-grayscale-900">{mergeCase.verifiedCompanyName}</p>
+        <p className="relative top-px mt-2 text-2xl font-bold leading-[34px] text-[#343a40] wrap-anywhere">{mergeCase.verifiedCompanyName}</p>
       </div>
     </div>
     {state.kind === "rejected" ? mergeCase.rejectionReason && <div className="mt-4 rounded-2xl bg-[#fef1f1] p-6">
@@ -239,7 +239,7 @@ function SourceRequest({
       <p className="mt-4 text-sm font-medium leading-5 whitespace-pre-wrap text-grayscale-800 wrap-anywhere">{mergeCase.rejectionReason}</p>
     </div> : state.kind === "reviewing" ? <div className="mt-4 rounded-2xl border border-grayscale-200 p-[23px]">
       <p className="text-sm font-medium leading-5 text-grayscale-600">전달메시지</p>
-      <p className="mt-5 whitespace-pre-wrap text-base font-medium leading-[22px] text-grayscale-800">{mergeCase.requestMessage ?? "남긴 메시지가 없습니다."}</p>
+      <p className="mt-5 whitespace-pre-wrap text-base font-medium leading-[22px] text-grayscale-800 wrap-anywhere">{mergeCase.requestMessage ?? "남긴 메시지가 없습니다."}</p>
     </div> : <textarea
       id="company-merge-request-message"
       aria-label="관리자에게 전달할 통합 메시지"
