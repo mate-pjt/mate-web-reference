@@ -115,7 +115,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     </div>
     </div>
     {view === "detail" && assessments.length > 1 ? <section className="mt-8"><h2 className="mb-4 font-semibold">업종별 시공능력평가액</h2><div className="divide-y divide-grayscale-100 rounded-xl bg-grayscale-50 px-6">{data.capabilities?.industries.map(i => i.assessments.map(a => <div key={a.assessmentId} className="flex justify-between gap-4 py-4 text-sm"><span>{i.industryName} · {a.assessmentSubjectName}</span><strong>{moneyLabel(a.amountKrw)}</strong></div>))}</div></section> : null}
-    {updatesOpen && canReview ? <ProfileUpdates proposals={pending} busy={busy} onClose={() => setUpdatesOpen(false)} onDecide={onDecide} onComplete={onDecisionsComplete} /> : null}
+    {updatesOpen && canReview ? <ProfileUpdates proposals={pending} multipleAssessments={assessments.length > 1} busy={busy} onClose={() => setUpdatesOpen(false)} onDecide={onDecide} onComplete={onDecisionsComplete} /> : null}
     {editConfirmationOpen && canEdit ? <CompanyProfileEditDialog unverified={basic.verificationStatus !== "VERIFIED"} onClose={() => setEditConfirmationOpen(false)} onConfirm={() => { setEditConfirmationOpen(false); router.push(`${prefix}/my/company/edit`); }} /> : null}
   </div>;
 }
@@ -193,6 +193,13 @@ type UpdateRow = {
   field?: CapabilityField;
 };
 
+export function capabilityDifferences({ beforeValue, afterValue }: ProposalItem) {
+  return {
+    amountChanged: String(beforeValue?.amountKrw) !== String(afterValue?.amountKrw),
+    licenseChanged: beforeValue?.representativeLicense !== afterValue?.representativeLicense,
+  };
+}
+
 function updateRows(item: ProposalItem, showSubject: boolean): UpdateRow[] {
   const { beforeValue: before, afterValue: after, target } = item;
   const subject = target.assessmentSubjectName ?? target.industryName;
@@ -205,8 +212,7 @@ function updateRows(item: ProposalItem, showSubject: boolean): UpdateRow[] {
     return [{ title: certificationLabels[target.type ?? ""] ?? "회사 정보", comparisons: [{ label: "", before: certification(before), after: certification(after) }] }];
   }
   if (item.fieldType === "CAPABILITY_AMOUNT" && before && after && before.assessmentYear === after.assessmentYear) {
-    const amountChanged = String(before.amountKrw) !== String(after.amountKrw);
-    const licenseChanged = before.representativeLicense !== after.representativeLicense;
+    const { amountChanged, licenseChanged } = capabilityDifferences(item);
     const split = item.canSelectCapabilityFields === true && amountChanged && licenseChanged;
     // 구버전 서버가 두 값을 한꺼번에 저장할 때는 선택도 하나만 제공한다.
     if (split || amountChanged !== licenseChanged) {
@@ -237,12 +243,12 @@ function updateRows(item: ProposalItem, showSubject: boolean): UpdateRow[] {
   return [{ title: subject ?? "회사 정보", comparisons: proposalComparisons(before, after) }];
 }
 
-export function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete, initiallySelected = false }: {
-  proposals: readonly ProfileProposal[]; busy: boolean; onClose: () => void; onDecide?: DecisionHandler;
+export function ProfileUpdates({ proposals, multipleAssessments = false, busy, onClose, onDecide, onComplete, initiallySelected = false }: {
+  proposals: readonly ProfileProposal[]; multipleAssessments?: boolean; busy: boolean; onClose: () => void; onDecide?: DecisionHandler;
   onComplete?: (decision: "ACCEPT" | "REJECT") => void; initiallySelected?: boolean;
 }) {
   const pending = proposals.flatMap(proposal => proposal.items.filter(item => item.status === "PENDING").map(item => ({ proposal, item })));
-  const showSubject = pending.filter(({ item }) => item.fieldType === "CAPABILITY_AMOUNT").length > 1;
+  const showSubject = multipleAssessments || pending.filter(({ item }) => item.fieldType === "CAPABILITY_AMOUNT").length > 1;
   const rows = pending.flatMap(({ proposal, item }) => updateRows(item, showSubject).map(row => ({
     ...row, proposal, item, key: JSON.stringify([proposal.proposalId, item.itemId, item.version, row.field]),
   })));

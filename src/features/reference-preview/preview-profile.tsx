@@ -9,7 +9,7 @@ import { findFigmaFrame } from "@/data/reference-preview/figma-coverage";
 import { useState } from "react";
 import { MyPageShell } from "@/components/my-page-shell";
 import { readReferenceProfile, readReferenceProfileUpdates } from "@/data/reference-preview/reader";
-import { CompanyProfileScreen, ProfileUpdates, type ProfileDraft } from "@/features/company-profile/company-profile-screen";
+import { capabilityDifferences, CompanyProfileScreen, ProfileUpdates, type ProfileDraft } from "@/features/company-profile/company-profile-screen";
 import { BidAlertBoardView } from "@/features/bid-alerts/bid-alert-board";
 import type { AlertCategory } from "@/data/bid-alerts/client";
 import { useReferencePreview } from "./preview-provider";
@@ -45,9 +45,12 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
         const selected = proposal.items.filter(item => ids.includes(item.itemId));
         const capability = selected.find(item => item.fieldType === "CAPABILITY_AMOUNT");
         const field = capability && fields.get(capability.itemId);
+        const differences = capability && capabilityDifferences(capability);
         const changes = {
-          ...(capability && field !== "REPRESENTATIVE_LICENSE" ? { amountKrw: capability.afterValue!.amountKrw! } : {}),
-          ...(capability && field !== "AMOUNT_KRW" ? { representativeLicense: capability.afterValue!.representativeLicense! } : {}),
+          ...(differences?.amountChanged && field !== "REPRESENTATIVE_LICENSE" && capability?.afterValue?.amountKrw !== undefined
+            ? { amountKrw: capability.afterValue.amountKrw } : {}),
+          ...(differences?.licenseChanged && field !== "AMOUNT_KRW" && capability?.afterValue?.representativeLicense !== undefined
+            ? { representativeLicense: capability.afterValue.representativeLicense } : {}),
         };
         if (decision === "ACCEPT") setProfile(current => ({ ...current,
           capabilities: capability && current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(i => ({

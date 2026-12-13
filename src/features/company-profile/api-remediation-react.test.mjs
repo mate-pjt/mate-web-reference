@@ -439,16 +439,51 @@ test("개별 수락 재시도는 선택을 보존하고 버전 충돌 뒤에는 
   assert.match(document.querySelector('[role="alert"]').textContent, /다른 사용자가 정보를 변경/);
 });
 
-test("변경 제안 미리보기에서 여성기업만 수락하면 장애인기업 기존 인증을 유지한다", async t => {
+async function mountUpdatePreview(t) {
   const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
   const { PreviewProfile } = await vite.ssrLoadModule("/src/features/reference-preview/preview-profile.tsx");
   const { readReferenceProfile } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
   await mounted(t, React.createElement(PreviewProvider, { initialProfile: readReferenceProfile(), initialAlerts: [] },
     React.createElement(PreviewProfile, { frameId: "3135:71126" })));
+}
+
+test("변경 제안 미리보기에서 여성기업만 수락하면 장애인기업 기존 인증을 유지한다", async t => {
+  await mountUpdatePreview(t);
   const certificationValues = () => ["여성기업", "장애인기업", "사회적기업"].map(label =>
     [...document.querySelectorAll("div")].find(el => el.textContent.startsWith(label) && el.nextElementSibling?.tagName === "P")?.nextElementSibling.textContent);
   assert.deepEqual(certificationValues(), ["해당", "해당", "미해당"]);
   await click(changes().find(el => el.textContent.startsWith("여성기업")).querySelector("input"));
   await click(button("선택한 정보 업데이트"));
   assert.deepEqual(certificationValues(), ["미해당", "해당", "미해당"]);
+});
+
+test("두 업종 중 한 업종의 대표면허만 변경돼도 선택 창에 평가 대상이 표시된다", async t => {
+  const profile = data(), p = capabilityProposal(), item = p.items[0];
+  const [first] = profile.capabilities.industries;
+  profile.capabilities.industries.push({
+    industryId: 9, industryCode: "2000", industryName: "건축공사업",
+    assessments: [{ ...first.assessments[0], assessmentId: "b", assessmentSubjectName: "건축공사업" }],
+  });
+  p.items = [{ ...item, canSelectCapabilityFields: false, target: { assessmentSubjectName: "건축공사업" },
+    beforeValue: { ...item.beforeValue, amountKrw: item.afterValue.amountKrw } }];
+  await mounted(t, React.createElement(Screen, { data: { ...profile, proposals: [p] }, view: "detail", updatesOpen: true }));
+  assert.deepEqual(changes().map(row => row.textContent), ["건축공사업 · 대표면허미보유보유"]);
+});
+
+test("평가액을 수락한 후 직접 고친 금액은 남은 대표면허를 수락해도 유지된다", async t => {
+  await mountUpdatePreview(t);
+  await checkChange(0);
+  await click(button("선택한 정보 업데이트"));
+  await click(button("직접 편집"));
+  await click(button("직접 입력하기"));
+  await inputValue(document.querySelector('input[aria-label="시공능력평가액"]'), "4000000000");
+  await click(button("저장하기"));
+  assert.match(document.body.textContent, /40억 원/);
+  t.mock.method(window, "setTimeout", callback => { callback(); return 0; }, { times: 1 });
+  await click(button("최신 정보 불러오기"));
+  assert.equal(changes()[0].textContent, "대표면허미보유보유");
+  await checkChange(0);
+  await click(button("선택한 정보 업데이트"));
+  assert.match(document.body.textContent, /40억 원/);
+  assert.match(document.body.textContent, /대표면허(?: 여부)?(?:해당|보유)/);
 });
