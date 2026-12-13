@@ -563,6 +563,27 @@ async function preview(frameId, run) {
   } finally { await act(async () => root.unmount()); }
 }
 
+for (const [frameId, target, showHelp] of [
+  ["3046:53262", "미인증 회사", false],
+  ["3043:58978", "새 인증 회사", true],
+]) {
+  test(`검토 중인 시안을 바로 열어 취소하면 ${target} 대상의 신청 화면으로 돌아간다`, async () => {
+    await preview(frameId, async () => {
+      const checkCompanies = expected => {
+        const badges = [...document.querySelectorAll("span")].filter(el => /^(미인증 회사|새 인증 회사)$/.test(el.textContent));
+        assert.deepEqual(badges.map(el => el.textContent), ["미인증 회사", expected]);
+        assert.ok(badges[1].classList.contains(expected === "새 인증 회사" ? "text-primary-400" : "text-grayscale-700"));
+        assert.equal(document.querySelector('a[href="/preview/qna"]').closest(".invisible") === null, showHelp);
+      };
+      checkCompanies("미인증 회사");
+      await click(button("요청 취소하기"));
+      checkCompanies(target);
+      await click(button("통합 요청하기"));
+      checkCompanies("미인증 회사");
+    });
+  });
+}
+
 test("시안 미리보기에서 요청 취소 후에 발송 알림이 남지 않고 거절 시 회사 찾기로 연결한다", async () => {
   await preview("3043:58792", async () => {
     assert.match(document.body.textContent, /궁금한점이 있나요\?/);
