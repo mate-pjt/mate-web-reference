@@ -374,6 +374,55 @@ for (const verificationRevoked of [false, true]) {
   });
 }
 
+test("삭제 직후 목록을 불러오는 도중 서류함을 떠나면 다시 들어와도 삭제 안내가 없다", async t => {
+  const { rememberDeletion } = await vite.ssrLoadModule("/src/features/company-documents/document-deletion.ts");
+  const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+  let finish;
+  t.mock.method(globalThis, "fetch", () => new Promise(resolve => { finish = resolve; }));
+  rememberDeletion(42, 77, true);
+  const root = await mounted(t, React.createElement(CompanyDocumentBox));
+  await act(async () => root.render(null));
+  await act(async () => finish(ok({ content: [], totalElements: 0 })));
+  await act(async () => root.render(React.createElement(CompanyDocumentBox)));
+  await act(async () => finish(ok({ content: [], totalElements: 0 })));
+  assert.doesNotMatch(document.body.textContent, /서류가 삭제되어/);
+});
+
+test("목록을 불러오는 중에도 같은 계정과 회사에서만 삭제 안내를 한 번 5초 동안 보여 준다", async t => {
+  const { rememberDeletion } = await vite.ssrLoadModule("/src/features/company-documents/document-deletion.ts");
+  const { CompanyDocumentBox } = await vite.ssrLoadModule("/src/features/company-documents/company-document-box.tsx");
+  t.mock.method(globalThis, "fetch", () => new Promise(() => {}));
+  const root = await mounted(t, null);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const enter = async (accountId, companyId) => {
+    rememberDeletion(accountId, companyId, true);
+    const box = React.createElement(CompanyDocumentBox, { key: [accountId, companyId].join("-") });
+    await act(async () => root.render(React.createElement(React.StrictMode, null, box)));
+  };
+  const notices = () => document.querySelectorAll('[role="status"]');
+  await enter(41, 77);
+  assert.equal(notices().length, 0);
+  await enter(42, 78);
+  assert.equal(notices().length, 0);
+  await enter(42, 77);
+  assert.equal(notices().length, 1);
+  await act(async () => t.mock.timers.tick(4999));
+  assert.match(notices()[0].textContent, /서류가 삭제되어/);
+  await act(async () => t.mock.timers.tick(1));
+  assert.equal(notices().length, 0);
+});
+
+test("권한 확인이 길어져 서류함에 10초 안에 진입하지 못하면 대기 중인 삭제 안내를 버린다", async t => {
+  const { rememberDeletion, takeDeletionNotice } = await vite.ssrLoadModule("/src/features/company-documents/document-deletion.ts");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  rememberDeletion(42, 77, true);
+  t.mock.timers.tick(9999);
+  assert.equal(takeDeletionNotice(42, 77), "서류가 삭제되어 미인증 상태로 바뀌었어요!");
+  rememberDeletion(42, 77, true);
+  t.mock.timers.tick(10000);
+  assert.equal(takeDeletionNotice(42, 77), undefined);
+});
+
 test("기존 개업일이 있는 미인증 회사는 인증 안내와 개업일을 보여 주고 날짜를 고치지 않는다", async t => {
   const profile = { ...basic(), verificationStatus: "UNVERIFIED", openingDate: "2009-02-03" };
   profileServer(t);
