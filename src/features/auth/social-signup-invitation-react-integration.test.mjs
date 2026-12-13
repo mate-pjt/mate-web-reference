@@ -140,6 +140,32 @@ test("new Google account resumes the fixed invitation handoff immediately after 
   }
 });
 
+for (const [provider, label, moving] of [
+  ["google", "Google로 로그인", "Google로 이동 중..."],
+  ["naver", "네이버 로그인", "네이버로 이동 중..."],
+]) {
+  test(`로그인 첫 화면에서 ${label}을 선택하면 복귀 경로를 전달하고 중복 선택을 막는다`, async () => {
+    setupGlobals();
+    const root = createRoot(document.getElementById("root"));
+    try {
+      await act(async () => root.render(React.createElement(GoogleAuthPanel, { returnTo: "/bids" })));
+      const google = button("Google로 로그인");
+      const naver = button("네이버 로그인");
+      assert.equal(google.disabled, false);
+      assert.equal(naver.disabled, false);
+
+      await click(button(label));
+      assert.equal(globalThis.__MATE_SIGNUP_RESTART_PROVIDER__, provider);
+      assert.equal(globalThis.__MATE_SIGNUP_RESTART__, "/bids");
+      assert.ok(button(moving));
+      assert.equal(google.disabled, true);
+      assert.equal(naver.disabled, true);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+}
+
 test("explicit live fixture login never starts external Google OAuth", async () => {
   setupGlobals();
   window.history.replaceState(null, "", "/preview/live/auth");
@@ -208,6 +234,7 @@ function setupGlobals() {
   delete globalThis.__MATE_SIGNUP_COMPLETE_OVERRIDE__;
   delete globalThis.__MATE_SIGNUP_REJECTION__;
   delete globalThis.__MATE_SIGNUP_RESTART__;
+  delete globalThis.__MATE_SIGNUP_RESTART_PROVIDER__;
   delete globalThis.__MATE_ACCEPTED_AUTH__;
   delete globalThis.__MATE_SIGNUP_COMMAND__;
   return routes;

@@ -53,7 +53,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
   if (!companyFromMy && (pathname === "/auth" || pathname.startsWith("/auth/"))) return null;
 
   const authPreview = pathname === "/preview/auth/signup" || (category === "13" && frameId !== "3140:121033");
-  if (authPreview) return <header className={`figma-auth-background flex h-14 items-center justify-between pl-[68px] ${frameId === "2306:88681" ? "pr-[67px]" : "pr-[60px]"}`}><Link className="flex items-center gap-[10px]" href="/preview/home"><Image src="/icon/mate-brand.svg" width={31.38} height={24} alt="" /><span className={`text-[18.46px] font-bold leading-[22px] ${frameId === "2306:88681" ? "text-primary-400" : ""}`}>메이트</span></Link><Link aria-label="가입 닫기" href="/preview/home" className={`grid place-items-center ${frameId === "2306:88681" ? "size-6" : "size-8"}`}><CloseIcon className={frameId === "2306:88681" ? "size-6" : "size-8"} /></Link></header>;
+  if (authPreview) return <header className={`figma-auth-background flex h-14 items-center justify-between pl-[68px] ${frameId === "2306:88681" ? "pr-[67px]" : "pr-[60px]"}`}><Link className="flex items-center gap-[10px]" href="/preview/home"><Image src="/icon/mate-brand.svg" width={31.38} height={24} alt="" /><span className={`text-[18.46px] font-bold leading-[22px] ${frameId === "2306:88681" ? "text-primary-400" : ""}`}>메이트</span></Link><Link aria-label="가입 닫기" href="/preview/home" className={`grid place-items-center ${frameId === "2306:88681" ? "size-6 text-grayscale-700" : "size-8"}`}><CloseIcon className={frameId === "2306:88681" ? "size-6" : "size-8"} /></Link></header>;
 
   return (
     <header className="bg-basic-white">
