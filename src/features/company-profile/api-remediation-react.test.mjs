@@ -264,15 +264,18 @@ test("삭제된 실적과 같은 번호의 항목이 다시 조회돼도 예전 
 
 test("직접 편집은 대표 면허와 기업 유형을 개별 저장하고 모름을 골라도 기존 평가액을 덮어쓰지 않는다", async t => {
   const profile = data();
+  profile.basic.primaryIndustries = [{ code: "1440", name: "토공" }, profile.basic.primaryIndustry];
   profile.certifications = { items: ["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"].map(type => ({ type, version: 1, status: "NO" })) };
   let saved;
   await mounted(t, React.createElement(Screen, { data: profile, view: "edit", onSave: async draft => { saved = draft; } }));
+  assert.equal(document.querySelector('[aria-label="보유 업종"] button').getAttribute("aria-label"), "지붕판금 대표 업종으로 지정");
   assert.equal(button("저장하기").disabled, true);
   await clickButtons("+1천 만원", "+1억", "+10억");
   assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "1110000100");
   await clickButtons("잘 모르겠어요!", "네, 있어요", "여성기업", "사회적기업");
   assert.equal(button("해당 없어요").getAttribute("aria-pressed"), "false");
   await click(button("저장하기"));
+  assert.deepEqual(saved.basicInformation.industries.map(item => item.code), ["1440", "4991"]);
   assert.deepEqual(saved.assessments.a, { amountKrw: "100", representativeLicense: true, assessmentYear: 2025 });
   assert.deepEqual(saved.certifications, { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: true });
   await clickButtons("해당 없어요", "저장하기");
