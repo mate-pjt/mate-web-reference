@@ -444,6 +444,26 @@ test("달력에서 연도를 바로 바꾸면 윤일과 오늘 경계를 지키�
   assert.equal(globalThis.__MATE_SIGNUP_WRITE_COUNT__, 0);
 });
 
+test("생년월일 연도를 연속으로 바꿔도 연도 선택칸에 포커스가 남고 날짜를 확정하지 않는다", async t => {
+  const input = await signupBirthDate(t);
+  await enterBirthDate(input, "2024-02-29");
+  await click(input);
+  const select = document.querySelector('select[aria-label="생년월일 연도"]');
+  await act(async () => select.focus());
+  for (const year of ["2023", "2022"]) {
+    await act(async () => {
+      select.value = year;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    assert.equal(document.activeElement.getAttribute("aria-label"), "생년월일 연도");
+    assert.equal(button(year + "년 2월 28일").tabIndex, 0);
+    assert.equal(input.value, "2024-02-29");
+  }
+  await pressKey(document.activeElement, "Escape");
+  assert.equal(document.activeElement, input);
+  assert.equal(input.value, "2024-02-29");
+});
+
 test("가입 달력은 1900년 1월 1일과 오늘을 넘어갈 수 없고 바깥을 누르면 닫힌다", async t => {
   const input = await signupBirthDate(t);
   assert.equal(input.min, "1900-01-01");
