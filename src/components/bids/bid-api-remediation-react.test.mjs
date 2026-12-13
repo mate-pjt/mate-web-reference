@@ -14,8 +14,8 @@ const mocks = {
   "next/image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
   "next/link": 'import React from "react"; export default function Link({children,...p}) { return React.createElement("a",p,children); }',
-  "@/components/icons": 'import React from "react"; export function CheckIcon(){return null;} export function RightArrowIcon() { return null; } export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;}',
-  "@/components/ui/figma-page": 'import React from "react"; export function FigmaPageHeading(){return null;} export function FigmaToast({children}){return React.createElement("p",null,children);}',
+  "@/components/icons": 'import React from "react"; export function CheckIcon(){return null;} export function RightArrowIcon() { return null; } export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function ShareIcon(){return null;} export function ShortcutIcon(){return null;} export function InfoIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;}',
+  "@/components/ui/figma-page": 'import React from "react"; export function FigmaPageHeading(){return null;} export function PageTopButton(){return null;} export function FigmaToast({children}){return React.createElement("p",null,children);}',
   "@/components/ui/file-preview": 'export function FilePreview(){return null;}',
   "@/components/ui/pagination": 'export function Pagination(){return null;}',
   "@/components/my-page-shell": 'import React from "react"; export function MyPageShell({children}){return React.createElement("main",null,children);}',
@@ -265,4 +265,71 @@ test("purchase table opens and closes, separates units, and never invents a tota
   assert.ok([...document.querySelectorAll("dd")].some(n=>n.textContent==="0 ~ 54,133,200"));
   await click(button("전체 품목 리스트 접기"));assert.equal(document.querySelector("table"),null);
   await settle(()=>root.unmount());
+});
+
+test("공고 상세 시안은 정정 입찰에서만 별도 자격사항을 표시하고 첨부파일은 항상 유지한다", async () => {
+  const { FigmaBidDetail } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-detail.tsx");
+  const { bidDetailFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  const withQualification = new Set(["2201:18876", "2208:20632", "2210:18751", "2210:20332", "2210:20928", "2210:20628"]);
+  for (const frameId of bidDetailFrames) {
+    const root = await mount(FigmaBidDetail, { frameId });
+    try {
+      const files = document.querySelector('section[aria-label="첨부파일"]');
+      assert.ok(files, frameId);
+      const actions = [...files.querySelectorAll("button")].map(b => b.textContent);
+      assert.equal(actions.filter(text => text === "다운로드").length, 3, frameId);
+      assert.equal(actions.filter(text => text === "미리보기").length, withQualification.has(frameId) ? 0 : 3, frameId);
+      const qualification = document.querySelector('section[aria-label="자격사항"]');
+      assert.equal(Boolean(qualification), withQualification.has(frameId), frameId);
+      for (const name of ["금액정보", "입찰정보", "입찰조건", "공고원문"]) {
+        assert.equal(Boolean(document.querySelector(`section[aria-label="${name}"]`)), withQualification.has(frameId), frameId);
+      }
+      if (qualification) {
+        assert.ok(qualification.nextElementSibling === files);
+        assert.equal(files.nextElementSibling.getAttribute("aria-label"), "공고원문");
+        const items = document.querySelector('section[aria-label="품목정보"]');
+        assert.equal(Boolean(items), ["2210:20332", "2210:20928", "2210:20628"].includes(frameId));
+        if (items) assert.equal(items.nextElementSibling.getAttribute("aria-label"), "입찰조건");
+        await click(qualification.querySelector("button"));
+        assert.equal(qualification.querySelector("button").textContent, "접기");
+      }
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+});
+
+test("물품 금액을 바꾼 시안도 품목은 접힌 상태에서 시작하고 직접 펼칠 수 있다", async () => {
+  const { FigmaBidDetail } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-detail.tsx");
+  const root = await mount(FigmaBidDetail, { frameId: "2196:21950" });
+  try {
+    const items = document.querySelector('section[aria-label="품목정보"]');
+    assert.equal(Boolean(items.querySelector("table")), false);
+    await click(button("전체 품목 리스트 보기"));
+    assert.ok(items.querySelector("table"));
+    await click(button("전체 품목 리스트 접기"));
+    assert.equal(Boolean(items.querySelector("table")), false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("공고 상태에 따라 별도 자격 안내만 바꾸고 입찰 조건과 원문 링크는 유지한다", async () => {
+  const { BidDetailView } = await vite.ssrLoadModule("/src/components/bids/bid-detail-view.tsx");
+  const { readReferenceBidDetail } = await vite.ssrLoadModule("/src/data/reference-preview/bids.ts");
+  globalThis.__bidTest = fixture();
+  for (const status of ["NORMAL", "MODIFIED"]) {
+    const detail = readReferenceBidDetail();
+    const noticeUrl = "https://www.g2b.go.kr/";
+    detail.header = { ...detail.header, status, noticeUrl };
+    const root = await mount(BidDetailView, { detail, returnTo: "/bids", preview: true, supplementaryContent: "첨부파일" });
+    try {
+      const headings = [...document.querySelectorAll("h2")].map(h => h.textContent);
+      assert.equal(headings.includes("자격사항"), status === "MODIFIED");
+      assert.ok(headings.includes("입찰조건 및 자격"));
+      assert.equal(document.querySelector('[aria-label="나라장터 원문 열기"]').href, noticeUrl);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
 });
