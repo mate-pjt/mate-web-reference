@@ -80,9 +80,9 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
     return () => { active = false; window.clearTimeout(timer); };
   }, [accessToken, documentId, versionId, reload]);
 
-  // 목록에는 판독 중인 후보가 바로 나타나지 않으므로 창만 닫고 해당 판본의 확인을 끝낸다.
+  // 대기 창을 닫은 뒤에도 실패 안내는 해당 서류에 남긴다.
   useEffect(() => {
-    if (dismissed && review.state !== "waiting" && review.state !== "unavailable") onFinish(review.state === "verified");
+    if (dismissed && review.state === "verified") onFinish(true);
   }, [dismissed, review.state, onFinish]);
 
   function retry() {
@@ -90,12 +90,15 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
     setReload(value => value + 1);
   }
   if (dismissed) {
-    if (review.state === "unavailable") return <>
-      <span role="alert" className="self-center text-sm text-danger">상태를 확인하지 못했어요.</span>
+    if (review.state === "waiting" || review.state === "verified") return <button className={actionClass} disabled>확인 중…</button>;
+    return <>
+      <span role="alert" className="self-center break-keep text-sm text-danger">
+        {review.state === "unavailable" ? "상태를 확인하지 못했어요." : notices[review.state][1]}
+      </span>
       <button className="h-9 rounded-lg border border-grayscale-200 bg-white px-4 text-base font-semibold text-grayscale-800" onClick={() => onFinish(false)}>닫기</button>
-      <button className={actionClass} onClick={retry}>상태 다시 확인</button>
+      {review.state === "unavailable" && <button className={actionClass} onClick={retry}>상태 다시 확인</button>}
+      {review.state === "reupload" && <button className={actionClass} onClick={() => onReupload()}>다시 업로드하기</button>}
     </>;
-    return <button className={actionClass} disabled>확인 중…</button>;
   }
   const basic = canReadProfile ? profile : null;
   if (review.state === "waiting") {
