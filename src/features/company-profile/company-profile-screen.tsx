@@ -84,6 +84,9 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   const [editConfirmationOpen, setEditConfirmationOpen] = useState(false);
   const prefix = preview ? "/preview" : "";
   const basic = data.basic;
+  const refreshLabel = presentationLabels.refresh ?? (
+    editConfirmationOpen && basic.verificationStatus === "UNVERIFIED" ? "최신정보 불러오기" : "최신 정보 불러오기"
+  );
   const assessments = data.capabilities?.industries.flatMap(i => i.assessments) ?? [];
   // The representative is selected by the server. Never add unrelated industry amounts together.
   const representative = assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
@@ -101,7 +104,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
       <div className="flex flex-wrap gap-2">
         {view === "dashboard" ? <><Link href={`${prefix}/my/documents`} className="rounded-lg bg-primary-100 px-4 py-2 text-base font-semibold leading-[22px] text-primary-400">서류함</Link><Link href={`${prefix}/my/company`} className="rounded-lg bg-primary-400 px-4 py-2 text-base font-semibold leading-[22px] text-white">회사 정보 관리</Link></> : <>
           {canEdit ? <button disabled={busy} className="h-12 rounded-xl bg-primary-100 px-[18px] text-base font-semibold text-primary-400 disabled:opacity-50" onClick={() => onEditRequest ? onEditRequest() : setEditConfirmationOpen(true)}>직접 편집</button> : null}
-          {canRefresh ? <ActionButton className="h-12 rounded-xl px-[18px] text-base! font-semibold!" disabled={busy} onClick={() => void onRefresh?.()}>{busy ? "최신 정보 확인 중…" : presentationLabels.refresh ?? "최신 정보 불러오기"}</ActionButton> : null}
+          {canRefresh ? <ActionButton className="h-12 rounded-xl px-[18px] text-base! font-semibold!" disabled={busy} onClick={() => void onRefresh?.()}>{busy ? "최신 정보 확인 중…" : refreshLabel}</ActionButton> : null}
         </>}
       </div>
     </div>
@@ -125,7 +128,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     </div>
     {view === "detail" && assessments.length > 1 ? <section className="mt-8"><h2 className="mb-4 font-semibold">업종별 시공능력평가액</h2><div className="divide-y divide-grayscale-100 rounded-xl bg-grayscale-50 px-6">{data.capabilities?.industries.map(i => i.assessments.map(a => <div key={a.assessmentId} className="flex justify-between gap-4 py-4 text-sm"><span>{i.industryName} · {a.assessmentSubjectName}</span><strong>{moneyLabel(a.amountKrw)}</strong></div>))}</div></section> : null}
     {updatesOpen && canReview ? <ProfileUpdates proposals={pending} busy={busy} onClose={() => setUpdatesOpen(false)} onDecide={onDecide} onComplete={onDecisionsComplete} /> : null}
-    {editConfirmationOpen && canEdit ? <CompanyProfileEditDialog unverified={basic.verificationStatus !== "VERIFIED"} onClose={() => setEditConfirmationOpen(false)} onConfirm={() => { setEditConfirmationOpen(false); router.push(`${prefix}/my/company/edit`); }} /> : null}
+    {editConfirmationOpen && canEdit ? <CompanyProfileEditDialog onClose={() => setEditConfirmationOpen(false)} onConfirm={() => { setEditConfirmationOpen(false); router.push(`${prefix}/my/company/edit`); }} /> : null}
   </div>;
 }
 
@@ -244,7 +247,7 @@ function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete }: { pr
         ? cause.message : "변경사항을 적용하지 못했어요. 선택한 항목을 유지했으니 다시 시도해 주세요.");
     } finally { lock.current = false; setSubmitting(false); }
   }
-  return <ReferenceDialog variant="form" backdropOpacity={0.4} title={"업데이트할\n항목을 선택해주세요!"} onClose={close} footer={<><button type="button" disabled={disabled} className="bg-grayscale-50 text-grayscale-600" onClick={close}>닫기</button><ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !activeSelection.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton></>}>
+  return <ReferenceDialog variant="form" backdropOpacity={0.4} title={"업데이트할\n항목을 선택해 주세요!"} onClose={close} footer={<><button type="button" disabled={disabled} className="bg-grayscale-50 text-grayscale-600" onClick={close}>닫기</button><ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !activeSelection.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton></>}>
     <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">{rows.map(({ item, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-900">
       <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => { setError(""); setSelected(current => e.target.checked ? [...current, key] : current.filter(value => value !== key)); }} />
       <span aria-hidden className="grid size-6 shrink-0 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-primary-400"><span className={`grid size-5 place-items-center rounded-full ${selected.includes(key) ? "bg-primary-400 text-white" : "bg-grayscale-100 text-grayscale-300"}`}><CheckIcon className="size-3.5" /></span></span>
