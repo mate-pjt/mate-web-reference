@@ -11,10 +11,6 @@ header:has(+ * [data-registration-performance]) a:has(img[alt="Mate"]) span {
   [data-onboarding-step-title] { font-size: 20px; line-height: 28px; }
   [data-registration-actions] { margin: 48px 2px 0 0; }
 
-  &:is([data-registration-performance="license"], [data-registration-performance="certifications"]) {
-    position: relative;
-    top: 0.5px;
-  }
   &[data-registration-performance="certifications"] [data-registration-scroll] > div {
     position: relative;
     bottom: 0.5px;
@@ -33,8 +29,14 @@ header:has(+ * [data-registration-performance]) a:has(img[alt="Mate"]) span {
   }
 }
 
-[data-company-entry="documents"] [data-registration-performance="certifications"][data-performance-lookup-failed="false"] {
-  top: 0;
+[data-company-entry="signup"] :is([data-registration-performance="license"], [data-registration-performance="certifications"]) {
+  position: relative;
+  top: 0.5px;
+}
+
+[role="dialog"]:has([data-company-entry="documents"] [data-registration-performance="license"]),
+[role="dialog"]:has([data-company-entry="documents"] [data-registration-performance="certifications"][data-performance-lookup-failed="true"]) {
+  translate: 0 0.5px;
 }
 
 @media (min-height: 800px) {
