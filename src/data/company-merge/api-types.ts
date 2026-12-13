@@ -15,6 +15,19 @@ export type CompanyMergeMemberDecision = "PENDING" | "APPROVED" | "REJECTED";
 export type CompanyMergeManualSettingsDecision = "PENDING" | "TRANSFER" | "SKIP" | "NOT_APPLICABLE";
 export type CompanyMergeRepresentativeApprovalState = "NOT_REQUIRED" | "REQUIRED" | "APPROVED";
 
+export type CompanyMergeRequestRound = {
+  readonly roundId: number;
+  readonly status: "ACTIVE" | "WITHDRAWN" | "RESPONDED" | "EXPIRED" | "SUPERSEDED";
+  readonly sentAt: string;
+  readonly message: string | null;
+};
+
+export type ResendCompanyMergeRequest = {
+  readonly expectedRevision: number;
+  readonly commandId: string;
+  readonly message: string | null;
+};
+
 export type CompanyMergeCaseResponse = {
   readonly caseId: number;
   readonly type: CompanyMergeCaseType;
@@ -25,6 +38,7 @@ export type CompanyMergeCaseResponse = {
   readonly sourceCompanyName: string;
   readonly revision: number;
   readonly reviewRequested: boolean;
+  readonly requestRound?: CompanyMergeRequestRound | null;
   readonly proposal?: { readonly message: string | null; readonly proposedAt: string; readonly responseDueAt: string } | null;
   readonly proposalResponse?: { readonly decision: "ACCEPT" | "DECLINE"; readonly respondedAt: string; readonly reason: string | null } | null;
   readonly reviewOpening?: { readonly openedAt: string; readonly origin: "SOURCE_REQUEST" | "SOURCE_ACCEPTED" | "TARGET_PROPOSAL_TIMEOUT" | "IN_PLACE_REGISTRATION" | "ADMIN_REVIEW_REQUIRED" } | null;
@@ -50,6 +64,8 @@ export type CompanyMergeActionAvailabilityResponse = {
   readonly canPropose?: boolean | null;
   readonly canRespondToProposal?: boolean | null;
   readonly canRequest: boolean | null;
+  readonly canWithdrawRequest?: boolean | null;
+  readonly canResendRequest?: boolean | null;
   readonly canReview: boolean | null;
   readonly canEditPosition: boolean | null;
   readonly canManagePermissions: boolean | null;

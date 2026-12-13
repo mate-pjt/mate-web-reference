@@ -58,7 +58,7 @@ before(async () => {
       },
       load(id) {
         if (id === "\0mate-test:image") return `import React from "react"; export default function Image({ unoptimized, priority, ...props }) { return React.createElement("img", props); }`;
-        if (id === "\0mate-test:router") return "export const routes = []; const router = { replace(path) { routes.push(path); } }; export function useRouter() { return router; }";
+        if (id === "\0mate-test:router") return "export const routes = []; const router = { replace(path) { routes.push(path); }, push(path) { routes.push(path); } }; export function useRouter() { return router; }";
         if (id === "\0mate-test:toast") return "export const toasts = []; export function showToast(message) { toasts.push(message); }";
         if (id === "\0mate-test:access") return "export function CompanyMergeAccess({children}) { return children({ accountId: 1, currentCompanyId: 20, accessToken: 'test' }); }";
         if (id !== "\0mate-test:button") return null;
@@ -182,12 +182,14 @@ test("source request keeps its message after failure and only shows review after
     assert.match(document.body.textContent, /작업을 처리하지 못했습니다/);
     assert.equal(message.value, "기존 실적을 확인해 주세요.");
     assert.doesNotMatch(document.querySelector("h1").textContent, /확인을 기다리고/);
+    assert.deepEqual(toasts, []);
     await click(button("통합 요청하기"));
     assert.equal(posts.length, 2);
     assert.ok(posts[0].pathname.endsWith("/companies/10/merge-cases/3/request"));
     assert.deepEqual(posts[0].body, { expectedRevision: 4, message: "기존 실적을 확인해 주세요." });
     assert.deepEqual(posts[1], posts[0]);
     assert.match(document.querySelector("h1").textContent, /확인을 기다리고/);
+    assert.deepEqual(toasts, ["관리자에게 통합 요청을 보냈어요!"]);
     assert.equal(button("통합 요청하기"), undefined);
     assert.equal(button("요청 취소하기"), undefined);
   });
@@ -604,5 +606,136 @@ test("reject dialog requires a reason and keeps conflict error visible without i
     assert.equal(reason.value, "다른 회사의 통합 요청입니다.");
     assert.deepEqual(routes, []);
     assert.deepEqual(toasts, []);
+  });
+});
+
+const sourceRequest = {
+  ...closed, proposal: null, reviewRequested: true, revision: 5, requestMessage: "확인해 주세요.",
+  reviewOpening: { origin: "SOURCE_REQUEST", openedAt: "2026-09-08T00:00:00Z" },
+  requestRound: { roundId: 81, status: "ACTIVE", sentAt: "2026-09-08T00:00:00Z", message: "확인해 주세요." },
+  actions: { canRequest: false, canReview: null, canWithdrawRequest: true, canResendRequest: false, canSubmitInquiry: true },
+};
+const withdrawn = {
+  ...sourceRequest, revision: 6, reviewOpening: null, reviewRequested: false, requestMessage: null,
+  requestRound: { ...sourceRequest.requestRound, status: "WITHDRAWN" },
+  actions: { ...sourceRequest.actions, canWithdrawRequest: false, canResendRequest: true },
+};
+const roundPath = "/api/v1/companies/10/merge-cases/3/request-rounds/81";
+
+async function editRequest(value) {
+  const message = document.querySelector("#company-merge-request-message");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(message, value);
+    message.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
+test("신청을 한 번만 철회한 뒤 같은 회차에 재신청하고 서버가 확정한 내용만 표시한다", async () => {
+  let state = sourceRequest;
+  const posts = [];
+  await mount(async (url, init) => {
+    if (init?.method === "POST") {
+      posts.push([new URL(url).pathname, JSON.parse(init.body)]);
+      state = posts.length === 1 ? withdrawn : {
+        ...sourceRequest, revision: 7, requestMessage: "새 요청",
+        requestRound: { ...sourceRequest.requestRound, roundId: 82, message: "새 요청" },
+      };
+    }
+    return success(state);
+  }, 10, async () => {
+    const cancel = button("요청 취소하기");
+    assert.ok(cancel);
+    await act(async () => { cancel.click(); cancel.click(); });
+    assert.deepEqual(posts, [[roundPath + "/withdrawals", { expectedRevision: 5 }]]);
+    assert.equal(button("요청 취소하기"), undefined);
+    assert.deepEqual(toasts, []);
+    await editRequest("  새 요청  ");
+    await click(button("통합 요청하기"));
+    const [path, { commandId, ...body }] = posts[1];
+    assert.equal(path, roundPath + "/resends");
+    assert.match(commandId, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/);
+    assert.deepEqual(body, { expectedRevision: 6, message: "새 요청" });
+    assert.match(document.body.textContent, /전달메시지새 요청/);
+    assert.ok(button("요청 취소하기"));
+    await click(button("최신 상태 새로고침"));
+    assert.deepEqual(toasts, ["관리자에게 통합 요청을 보냈어요!"]);
+  });
+});
+
+test("회차나 철회 권한이 없거나 검토가 진행되면 이전 회차를 취소할 수 없다", async () => {
+  for (const state of [
+    { ...sourceRequest, requestRound: null },
+    { ...sourceRequest, requestRound: { ...sourceRequest.requestRound, status: "EXPIRED" } },
+    { ...sourceRequest, actions: { ...sourceRequest.actions, canWithdrawRequest: false } },
+  ]) {
+    await mount(async () => success(state), 10, async () => {
+      assert.equal(button("요청 취소하기"), undefined);
+      assert.match(document.body.textContent, /검토 중/);
+    });
+  }
+  let reads = 0;
+  await mount(async (_url, init) => {
+    if (init?.method === "POST") return failure(409, "COMPANY_MERGE_REVISION_CONFLICT");
+    return success(++reads === 1 ? sourceRequest : { ...sourceRequest, actions: { ...sourceRequest.actions, canWithdrawRequest: false } });
+  }, 10, async () => {
+    await click(button("요청 취소하기"));
+    assert.equal(button("요청 취소하기"), undefined);
+    assert.match(document.body.textContent, /최신 상태를 확인한 뒤/);
+    assert.deepEqual(toasts, []);
+  });
+});
+
+test("재신청 응답 유실 후 최신 상태를 먼저 읽고 같은 요청만 원래 번호로 재시도한다", async () => {
+  const posts = [];
+  let reads = 0;
+  await mount(async (url, init) => {
+    if (init?.method !== "POST") { reads++; return success(withdrawn); }
+    posts.push([new URL(url).pathname, JSON.parse(init.body)]);
+    if (posts.length === 1) throw new TypeError("응답 유실");
+    if (posts.length === 2) return failure(503, "SERVICE_UNAVAILABLE");
+    return success(sourceRequest);
+  }, 10, async () => {
+    await editRequest("첫 요청");
+    await click(button("통합 요청하기"));
+    assert.equal(reads, 2);
+    assert.deepEqual(toasts, []);
+    await click(button("통합 요청하기"));
+    assert.equal(reads, 3);
+    assert.deepEqual(posts[1], posts[0]);
+    await editRequest("수정한 요청");
+    await click(button("통합 요청하기"));
+    assert.notEqual(posts[2][1].commandId, posts[0][1].commandId);
+    assert.equal(posts[2][1].message, "수정한 요청");
+  });
+});
+
+test("철회 응답을 받지 못해도 서버에서 이미 철회했다면 신청 화면으로 돌아간다", async () => {
+  let posts = 0;
+  await mount(async (_url, init) => {
+    if (init?.method === "POST") { posts++; return failure(500, "SERVER_ERROR"); }
+    return success(posts ? withdrawn : sourceRequest);
+  }, 10, async () => {
+    await click(button("요청 취소하기"));
+    assert.equal(button("요청 취소하기"), undefined);
+    assert.equal(button("통합 요청하기").disabled, false);
+    assert.equal(posts, 1);
+    assert.deepEqual(toasts, []);
+  });
+});
+
+test("검토자가 거절한 통합의 사유와 이의제기 기한을 보며 다른 회사를 찾을 수 있다", async () => {
+  await mount(async () => success({
+    ...sourceRequest, status: "REJECTED", rejectionOrigin: "TARGET_REVIEW_REJECTED",
+    rejectionReason: "사업자 정보를 확인해 주세요.", appealDueAt: "2026-09-11T00:00:00Z",
+    actions: { ...sourceRequest.actions, canWithdrawRequest: false, canAppeal: true },
+  }), 10, async () => {
+    assert.equal(document.querySelector("h1").textContent, "관리자가 통합 요청을 거절했어요!");
+    assert.match(document.body.textContent, /거절 사유사업자 정보를 확인해 주세요/);
+    assert.match(document.body.textContent, /3일 내 접수하면 정리가 보류/);
+    assert.ok(button("이의제기 접수"));
+    assert.equal(button("요청 취소하기"), undefined);
+    assert.equal(button("통합 요청하기"), undefined);
+    await click(button("다른 회사 찾기"));
+    assert.deepEqual(routes, ["/auth/company/find?entry=my"]);
   });
 });

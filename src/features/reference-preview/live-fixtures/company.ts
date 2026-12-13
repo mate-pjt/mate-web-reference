@@ -80,7 +80,10 @@ function page<T>(content: readonly T[], url: URL) {
 }
 function body(init: RequestInit): Record<string, unknown> { return typeof init.body === "string" ? JSON.parse(init.body) : {}; }
 
-export function createCompanyFixtureHandler(scenario: string): (url: URL, init: RequestInit) => Promise<Response | null> {
+export function createCompanyFixtureHandler(
+  scenario: string,
+  currentAccountId: () => number | undefined = () => companyFixtureIds.accountId,
+): (url: URL, init: RequestInit) => Promise<Response | null> {
   const viewer = scenario === "team-viewer";
   const unverified = scenario.split("-").includes("unverified");
   let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
@@ -140,9 +143,12 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       { ...initialMembers[1], membershipId: 15, accountId: 45, displayName: "홍지훈", contactEmail: "worker@example.invalid", googleVerifiedEmail: null },
     ] : [],
   ];
+  const resends = new Map<string, { roundId: number; revision: number; message: string | null }>();
+  const inquiries = new Map<string, string>();
   let mergeCase: CompanyMergeCaseResponse = {
     caseId: 3, type: "CROSS_COMPANY", status: scenario === "merge-rejected" ? "REJECTED" : scenario === "merge-completed" ? "FINALIZED" : "REVIEW_PENDING",
     verifiedCompanyId: mergeSourceView ? 88 : 77, verifiedCompanyName: basic.companyName, sourceCompanyId: mergeSourceView ? 77 : 88, sourceCompanyName: "파인엠이이에스(미인증)",
+    requestRound: scenario === "merge-source" ? { roundId: 1, sentAt: now, status: "ACTIVE", message: null } : null,
     revision: 1, reviewRequested: scenario !== "merge-request", proposal: null, proposalResponse: null, reviewOpening: scenario === "merge-request" ? null : { openedAt: now, origin: "SOURCE_REQUEST" }, requestMessage: null,
     manualSettingsDecision: scenario === "merge-completed" ? "TRANSFER" : "PENDING", decisionDueAt: future, rejectedAt: scenario === "merge-rejected" ? now : null, appealDueAt: scenario === "merge-rejected" ? future : null,
     rejectionOrigin: scenario === "merge-rejected" ? "TARGET_REVIEW_REJECTED" : null, rejectionReason: scenario === "merge-rejected" ? "제출한 사업자 정보와 구성원 명단을 확인할 수 없어 거절합니다." : null,
@@ -166,13 +172,59 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       : "NOT_REQUIRED";
     const complete = mergeCase.members.every(member => member.decision !== "PENDING") && mergeCase.manualSettingsDecision !== "PENDING" && representativeApprovalState !== "REQUIRED";
     mergeCase = { ...mergeCase, actions: { ...mergeCase.actions,
-      canRequest: mergeSourceView ? active && !mergeCase.reviewRequested : null,
+      canRequest: mergeSourceView ? active && !mergeCase.reviewRequested && !mergeCase.requestRound : null,
+      canWithdrawRequest: mergeSourceView ? active && mergeCase.requestRound?.status === "ACTIVE" : null,
+      canResendRequest: mergeSourceView ? active && !mergeCase.reviewOpening && mergeCase.requestRound?.status === "WITHDRAWN" : null,
       canReview: mergeSourceView ? null : active,
       canEditPosition: mergeSourceView ? null : active, canManagePermissions: mergeSourceView ? null : active, canAssignRepresentative: mergeSourceView ? null : active,
       canDecideManualSettings: mergeSourceView ? null : active, canApproveRepresentatives: mergeSourceView ? null : active && representativeApprovalState === "REQUIRED",
       canReject: mergeSourceView ? null : active, canFinalize: mergeSourceView ? null : active && complete,
       canAppeal: mergeSourceView ? mergeCase.status === "REJECTED" : null, representativeApprovalState: mergeSourceView ? null : representativeApprovalState,
     } };
+  }
+  function sourceCommand(path: string, input: Record<string, unknown>) {
+    const round = path.match(/^request-rounds\/(\d+)\/(withdrawals|resends)$/);
+    if (!round && path !== "request" && path !== "inquiries") return null;
+    if (!mergeSourceView) return failure("COMPANY_MERGE_REVIEW_FORBIDDEN", 403);
+    const { expectedRevision, commandId, idempotencyKey } = input;
+    if (typeof expectedRevision !== "number" || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1) return failure("C001", 400);
+    if (input.message != null && (typeof input.message !== "string" || input.message.length > 1000)) return failure("C001", 400);
+    const message = typeof input.message === "string" ? input.message.trim() || null : null;
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+    if (path === "inquiries") {
+      if (!mergeCase.actions.canSubmitInquiry) return failure("COMPANY_MERGE_REVIEW_FORBIDDEN", 403);
+      if (!message || typeof idempotencyKey !== "string" || !uuid.test(idempotencyKey)) return failure("C001", 400);
+      if (inquiries.has(idempotencyKey) && inquiries.get(idempotencyKey) !== message) return failure("COMPANY_MERGE_STATE_CONFLICT");
+      inquiries.set(idempotencyKey, message);
+      return ok(mergeCase);
+    }
+
+    const roundId = Number(round?.[1]);
+    const previous = mergeCase.requestRound;
+    const resend = round?.[2] === "resends";
+    if (resend) {
+      if (typeof commandId !== "string" || !uuid.test(commandId)) return failure("C001", 400);
+      const sent = resends.get(commandId);
+      if (sent) return sent.roundId === roundId && sent.revision === expectedRevision && sent.message === message
+        ? ok(mergeCase) : failure("COMPANY_MERGE_STATE_CONFLICT");
+    }
+    if (path === "request" && previous?.status === "ACTIVE" && previous.message === message) return ok(mergeCase);
+    if (mergeCase.revision !== expectedRevision) return failure("COMPANY_MERGE_REVISION_CONFLICT");
+    if (round && previous?.roundId !== roundId) return failure("COMPANY_MERGE_STATE_CONFLICT");
+
+    if (round?.[2] === "withdrawals") {
+      if (!previous || !mergeCase.actions.canWithdrawRequest) return failure("COMPANY_MERGE_STATE_CONFLICT");
+      mergeCase = { ...mergeCase, reviewRequested: false, reviewOpening: null, requestMessage: null,
+        requestRound: { ...previous, status: "WITHDRAWN" } };
+    } else {
+      if (!(resend ? mergeCase.actions.canResendRequest : mergeCase.actions.canRequest)) return failure("COMPANY_MERGE_STATE_CONFLICT");
+      if (resend && typeof commandId === "string") resends.set(commandId, { roundId, revision: expectedRevision, message });
+      mergeCase = { ...mergeCase, reviewRequested: true, requestMessage: message, reviewOpening: { openedAt: now, origin: "SOURCE_REQUEST" },
+        requestRound: { roundId: (previous?.roundId ?? 0) + 1, sentAt: now, status: "ACTIVE", message } };
+    }
+    mergeCase = { ...mergeCase, revision: mergeCase.revision + 1 };
+    refreshMergeActions();
+    return ok(mergeCase);
   }
   refreshMergeActions();
   let connectionSequence = 0;
@@ -332,8 +384,20 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       const next: CompanyInvitationResponse = { ...current, version: current.version + 1, status: method === "DELETE" ? "CANCELED" : "PENDING", updatedAt: now, ...(method === "PATCH" ? { inviteeDisplayName: String(input.inviteeDisplayName), representative: Boolean(input.representative), role: (input.preset ?? current.role) as "VIEWER" | "AGENT" | "ADMIN" } : {}) };
       invitations = invitations.map(i => i.invitationId === id ? next : i); return ok(next);
     }
-    if (/\/companies\/\d+\/merge-cases\/(?:current|\d+)$/.test(path) && method === "GET") return scenario === "merge-empty" ? new Response(null, { status: 204 }) : ok(mergeCase);
-    if (/\/companies\/\d+\/merge-cases\/\d+\//.test(path) && method === "POST") {
+    const mergePath = path.match(/^\/api\/v1\/companies\/(\d+)\/merge-cases\/(current|\d+)(?:\/(.+))?$/);
+    if (mergePath) {
+      const accountId = currentAccountId();
+      if (!accountId) return failure("ACCESS_TOKEN_INVALID", 401);
+      if (accountId !== companyFixtureIds.accountId) return failure("COMPANY_MERGE_REVIEW_FORBIDDEN", 403);
+      if (Number(mergePath[1]) !== companyFixtureIds.companyId || (mergePath[2] !== "current" && Number(mergePath[2]) !== mergeCase.caseId)) {
+        return failure("COMPANY_MERGE_CASE_NOT_FOUND", 404);
+      }
+      if (scenario === "merge-empty") return mergePath[2] === "current" && method === "GET" ? new Response(null, { status: 204 }) : failure("COMPANY_MERGE_CASE_NOT_FOUND", 404);
+      if (!mergePath[3] && method === "GET") return ok(mergeCase);
+    }
+    if (mergePath?.[3] && mergePath[2] !== "current" && method === "POST") {
+      const sourceResult = sourceCommand(mergePath[3], input);
+      if (sourceResult) return sourceResult;
       if (input.expectedRevision !== mergeCase.revision) return failure("VERSION_CONFLICT");
       if (/\/members\/(?:\d+\/)?decision$/.test(path)) {
         if (mergeCase.actions.canReview !== true) return failure("REVIEW_NOT_AVAILABLE", 403);
@@ -349,11 +413,7 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
       else if (path.endsWith("/finalization")) {
         if (mergeCase.actions.canFinalize !== true) return failure("REVIEW_INCOMPLETE");
         mergeCase = { ...mergeCase, status: "FINALIZED", finalizedAt: now, finalizedMemberCount: mergeCase.members.filter(m => m.decision === "APPROVED").length };
-      } else if (path.endsWith("/request")) {
-        if (mergeCase.actions.canRequest !== true) return failure("REQUEST_NOT_AVAILABLE", 403);
-        mergeCase = { ...mergeCase, reviewRequested: true, reviewOpening: { openedAt: now, origin: "SOURCE_REQUEST" }, requestMessage: typeof input.message === "string" ? input.message : null };
-      }
-      else return null;
+      } else return null;
       mergeCase = { ...mergeCase, revision: mergeCase.revision + 1 }; refreshMergeActions(); return ok(mergeCase);
     }
     if (path === "/api/v1/account-business-connections/current") {

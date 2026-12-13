@@ -8,6 +8,7 @@ import { useRouter } from "@/lib/fixture-aware-router";
 import type {
   CompanyMergeCaseResponse,
   CompanyMergeMemberDraftRequest,
+  ResendCompanyMergeRequest,
 } from "@/data/company-merge/api-types";
 import {
   appealCompanyMergeCase,
@@ -20,6 +21,8 @@ import {
   getCompanyMergeCase,
   rejectCompanyMergeCase,
   requestCompanyMerge,
+  resendCompanyMergeRequest,
+  withdrawCompanyMergeRequest,
   proposeCompanyMerge,
   respondToCompanyMergeProposal,
   submitCompanyMergeInquiry,
@@ -91,6 +94,7 @@ export function CompanyMergeCaseClient({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [operation, setOperation] = useState<string | null>(null);
   const mutationInFlight = useRef(false);
+  const resendAttempt = useRef<{ scope: string; roundId: number; command: ResendCompanyMergeRequest } | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -138,6 +142,20 @@ export function CompanyMergeCaseClient({
     };
   }, [accessToken, caseId, companyId, scope]);
 
+  function sendRequest(current: CompanyMergeCaseResponse, message: string | null) {
+    const { sourceCompanyId, caseId, revision, requestRound } = current;
+    if (!requestRound) return requestCompanyMerge(accessToken, sourceCompanyId, caseId, revision, message);
+
+    // 응답이 유실된 같은 요청만 최초에 사용한 번호로 다시 보낸다.
+    const { roundId } = requestRound;
+    const previous = resendAttempt.current;
+    const command = previous?.scope === scope && previous.roundId === roundId &&
+      previous.command.expectedRevision === revision && previous.command.message === message
+      ? previous.command : { commandId: crypto.randomUUID(), expectedRevision: revision, message };
+    resendAttempt.current = { scope, roundId, command };
+    return resendCompanyMergeRequest(accessToken, sourceCompanyId, caseId, roundId, command);
+  }
+
   async function mutate(
     operationName: string,
     command: (current: CompanyMergeCaseResponse) => Promise<CompanyMergeCaseResponse>,
@@ -153,6 +171,13 @@ export function CompanyMergeCaseClient({
         return true;
       }
       setMergeCase(nextCase);
+      if (operationName === "request") {
+        resendAttempt.current = null;
+        if (nextCase.status === "REVIEW_PENDING" && nextCase.reviewRequested &&
+          (!nextCase.requestRound || nextCase.requestRound.status === "ACTIVE")) {
+          showToast("관리자에게 통합 요청을 보냈어요!", { backgroundColor: "#212529" });
+        }
+      }
       if (operationName === "appeal" && nextCase.status !== "APPEAL_SUBMITTED") {
         setOperationError(nextCase.status === "REJECTED"
           ? "현재 거절에 대한 이의제기는 접수되지 않았습니다. 최신 거절과 기한을 확인한 뒤 새로 접수해 주세요."
@@ -162,13 +187,22 @@ export function CompanyMergeCaseClient({
       return true;
     } catch (cause) {
       setOperationError(operationErrorMessage(cause));
-      if (cause instanceof CompanyMergeApiError && (cause.status === 403 || cause.status === 409)) {
+      const sourceCommand = operationName === "request" || operationName === "withdraw-request";
+      const status = cause instanceof CompanyMergeApiError ? cause.status : null;
+      const uncertain = sourceCommand && (status === null || status >= 500);
+      if (operationName === "request" && !uncertain) resendAttempt.current = null;
+      if (sourceCommand && status === 404) {
+        router.replace("/my/company-merge");
+      } else if (uncertain || status === 403 || status === 409) {
         try {
           const nextCase = await getCompanyMergeCase(accessToken, companyId, caseId);
           const nextDependencies = nextCase.actions.canReview !== null && isCompanyMergeReviewOpen(nextCase)
             ? await loadReviewDependencies(accessToken, nextCase.verifiedCompanyId) : null;
           setMergeCase(nextCase);
           setDependencies(nextDependencies);
+          if (uncertain && nextCase.revision !== mergeCase.revision) {
+            setOperationError("응답을 확인하지 못해 최신 상태를 다시 불러왔어요.");
+          }
         } catch (refreshError) {
           setLoadError(loadErrorMessage(refreshError));
         }
@@ -190,7 +224,8 @@ export function CompanyMergeCaseClient({
     );
   }
   if (!mergeCase) return <StatePanel label="회사 합치기 상태를 찾을 수 없습니다." />;
-  const refreshBelow = mergeCase.status === "REVIEW_PENDING" && (
+  const refreshBelow = (mergeCase.status === "REJECTED" && mergeCase.actions.canRequest !== null) ||
+    mergeCase.status === "REVIEW_PENDING" && (
     mergeCase.actions.canRequest !== null
       ? mergeCase.type === "CROSS_COMPANY" && !mergeCase.proposal
       : isCompanyMergeReviewOpen(mergeCase)
@@ -227,13 +262,11 @@ export function CompanyMergeCaseClient({
           onRespond={(decision, reason) => void mutate("proposal-response", (current) => respondToCompanyMergeProposal(
             accessToken, current.sourceCompanyId, current.caseId, current.revision, decision, reason,
           ))}
-          onRequest={(message) => void mutate("request", (current) => requestCompanyMerge(
-            accessToken,
-            current.sourceCompanyId,
-            current.caseId,
-            current.revision,
-            message,
+          onRequest={(message) => void mutate("request", (current) => sendRequest(current, message))}
+          onWithdraw={(roundId) => void mutate("withdraw-request", (current) => withdrawCompanyMergeRequest(
+            accessToken, current.sourceCompanyId, current.caseId, roundId, current.revision,
           ))}
+          onFindCompany={() => router.push("/auth/company/find?entry=my")}
           operation={operation}
         />
       ) : !isCompanyMergeReviewOpen(mergeCase) ? (

@@ -104,3 +104,17 @@ test("deletion reload outage fixture preserves server deletion and recovers on l
   const restored = (await (await request(session, "GET", "/api/v1/me/notifications")).json()).data;
   assert.equal(restored.totalElements, 39); assert.equal(restored.content[0].notificationId, 2);
 });
+
+test("통합 요청을 보낸 미리보기 계정이 바뀌거나 로그아웃하면 기존 요청을 철회하지 못한다", async () => {
+  const session = runtime.createLiveFixtureRuntime("merge-request");
+  const owner = session.readAuthentication();
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const { data } = await (await request(session, "POST", path + "/request", { expectedRevision: 1 })).json();
+  const withdraw = path + "/request-rounds/" + data.requestRound.roundId + "/withdrawals";
+  session.acceptAuthentication({ ...owner, account: { ...owner.account, id: 60 } });
+  assert.equal((await request(session, "POST", withdraw, { expectedRevision: data.revision })).status, 403);
+  session.logout();
+  assert.equal((await request(session, "POST", withdraw, { expectedRevision: data.revision })).status, 401);
+  session.acceptAuthentication(owner);
+  assert.deepEqual((await (await request(session, "GET", path)).json()).data, data);
+});
