@@ -899,6 +899,52 @@ test("현재 서류를 다시 볼 때 다른 문서, 교체 후보나 조회 오
   await confirmLatestCertificate(t, calls);
 });
 
+const failedReplacement = { ...changedCertificate, status: "REUPLOAD_REQUIRED", extractedFields: null, proposalId: null };
+
+for (const status of ["REUPLOAD_REQUIRED", "OCR_FAILED", "VERIFICATION_REJECTED", "VERIFICATION_FAILED"]) {
+  test("판본 충돌 뒤 현재 서류를 다시 확인하고 실패한 판본만 교체한다 · " + status, async t => {
+    const failed = { ...failedReplacement, status };
+    const { calls, render } = await renderVerifiedCertificate(t, "가입", verifiedCertificate,
+      { content: [existingCompany] }, available, "COMPANY_DOCUMENT_VERSION_CONFLICT", failed, failed, 503);
+    await click("뒤로가기");
+    await submitFile(t, calls);
+    assert.match(document.body.textContent, /2번째 서류/);
+    assert.doesNotMatch(document.body.textContent, /305-81-78663|김용찬|상태 다시 확인/);
+    await click("이 서류 교체하기");
+    await render(undefined, "새로고침");
+    assert.match(document.body.textContent, /2번째 서류/);
+    assert.equal(document.querySelector('input[type="file"]'), null);
+    assert.equal(calls.filter(call => call.method === "POST").length, 1);
+    await click("이 서류 교체하기");
+    await assertReplacement(t, calls, "version-2");
+  });
+}
+
+for (const [status, endpoint] of [["OCR_FAILED", "ocr-attempts"], ["VERIFICATION_FAILED", "verification-attempts"]]) {
+  test("재확인한 서류가 같은 파일 재시도를 허용하면 현재 판본으로 다시 확인한다 · " + status, async t => {
+    const retryable = { ...failedReplacement, status, canRetry: true };
+    const { calls, render } = await renderVerifiedCertificate(t, "마이페이지", verifiedCertificate,
+      { content: [existingCompany] }, available, retryable, { status: "ACCEPTED" }, changedCertificate, 503);
+    await render(undefined, "새로고침");
+    assert.match(document.body.textContent, /2번째 서류/);
+    assert.doesNotMatch(document.body.textContent, /이 서류 교체하기|재업로드/);
+    await click("같은 파일로 다시 확인");
+    assert.deepEqual(calls.filter(call => call.method === "POST").map(call => call.path),
+      ["/api/v1/company-documents/document-1/versions/version-2/" + endpoint]);
+    await confirmLatestCertificate(t, calls);
+  });
+}
+
+test("재확인한 실패 서류가 다른 문서이거나 현재 판본이 아니면 교체나 재시도를 열지 않는다", async t => {
+  const { calls, render } = await renderVerifiedCertificate(t, "가입", verifiedCertificate,
+    { content: [existingCompany] }, available, { ...failedReplacement, current: false },
+    { ...failedReplacement, documentId: "document-2", canRetry: true });
+  await render(undefined, "새로고침");
+  await click("상태 다시 확인");
+  assert.doesNotMatch(document.body.textContent, /같은 파일로 다시 확인|이 서류 교체하기|재업로드/);
+  assert.ok(calls.every(call => call.method === "GET"));
+});
+
 test("판독 실패 후 재업로드는 기존 문서의 확인한 판본만 교체한다", async t => {
   const { calls } = await renderCertificate(t, "가입", { ...verifiedCertificate, status: "OCR_FAILED", proposalId: null }, 503);
   await click("재업로드");
