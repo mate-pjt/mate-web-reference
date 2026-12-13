@@ -840,3 +840,89 @@ test("번호 조회 결과와 신청서를 오가도 직급과 메시지를 유�
   await click("다음");
   assert.equal(document.querySelector("textarea").value, "");
 });
+
+async function openDocumentPosition(t, { reuseMode, correction }, ...responses) {
+  const { CompanyDocumentRegistrationAccess } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
+  const { documentId, versionId } = resolved(ACCOUNT_ID);
+  const proposal = {
+    ...connection.companyProfile, proposalId: "proposal", revision: 1, documentId, versionId,
+    primaryIndustry: { code: "4991", name: "금속창호ㆍ지붕건축물조립공사업" },
+    primaryIndustrySelectionRequired: false, companyProfile: connection.companyProfile,
+    conflict: reuseMode ? {
+      existingCompanyId: 77, existingCompanyName: "기존 회사", decisionRequired: true, reuseMode,
+      allowedChoices: reuseMode === "PROPOSE_MERGE" ? ["REUSE_EXISTING", "CREATE_NEW_VERIFIED"] : ["REUSE_EXISTING"],
+    } : null,
+    businessNumberCorrection: correction ? {
+      decisionRequired: true, currentCompanyId: 77, currentCompanyName: "현재 회사",
+      currentBusinessNumber: "1111111111", certificateBusinessNumber: connection.businessNumber,
+      allowedChoices: ["CORRECT_CURRENT_UNVERIFIED"],
+    } : null,
+  };
+  const processing = { documentId, versionId, status: "COMPANY_CONFIRMATION_REQUIRED", proposalId: proposal.proposalId };
+  const { calls, render } = await renderBusiness(t, 404, processing, proposal, ...responses);
+  window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(resolved(ACCOUNT_ID)));
+  await render(CompanyDocumentRegistrationAccess);
+  if (correction) await selectCompanyRegistrationChoice("현재 회사 번호를 증명서 번호로 바로잡기");
+  await click("다음");
+  await click("다음");
+  return calls;
+}
+
+async function selectCompanyRegistrationChoice(label) {
+  const choice = [...document.querySelectorAll("button")].find(button => button.textContent.startsWith(label));
+  assert.ok(choice, label);
+  await act(async () => choice.click());
+  await click("다음");
+}
+
+test("현재 회사 인증은 직급 없이 희망 금액만 묻고 뒤로가기와 재시도에도 인증 대상을 유지한다", async t => {
+  const calls = await openDocumentPosition(t, { reuseMode: "VERIFY_CURRENT_COMPANY" }, 503, 409);
+  await selectCompanyRegistrationChoice("현재 회사 인증");
+  assert.doesNotMatch(document.body.textContent, /대표자|직급/);
+  assert.match(document.body.textContent, /희망하시는 입찰공고 금액대가 있나요/);
+  assert.ok(businessButton("회사 등록하기").disabled);
+  await click("1억 원 ~ 5억 원");
+  await click("뒤로가기");
+  assert.match(document.body.textContent, /현재 회사 인증/);
+  assert.equal(calls.filter(call => call.method === "POST").length, 0);
+  await selectCompanyRegistrationChoice("현재 회사 인증");
+  assert.equal(businessButton("1억 원 ~ 5억 원").getAttribute("aria-pressed"), "true");
+  await click("회사 등록하기");
+  assert.match(document.body.textContent, /다시 시도/);
+  const request = calls.at(-1);
+  assert.equal(request.path, "/api/v1/company-registrations");
+  const body = JSON.parse(request.body);
+  assert.equal(body.conflictChoice, "REUSE_EXISTING");
+  assert.equal(body.verifyCurrentCompanyId, 77);
+  assert.equal(body.preferredBidNoticeAmountRange, "FROM_100_MILLION_TO_500_MILLION");
+  assert.ok(!("representative" in body) && !("positionName" in body));
+  await click("회사 등록하기");
+  assert.equal(calls.filter(call => call.method === "POST").length, 2);
+  assert.equal(calls.at(-1).body, request.body);
+  assert.ok(request.headers.get("Idempotency-Key"));
+  assert.equal(calls.at(-1).headers.get("Idempotency-Key"), request.headers.get("Idempotency-Key"));
+  assert.match(document.body.textContent, /최신 상태를 다시 확인/);
+});
+
+for (const [scenario, options, choice, conflictChoice] of [
+  ["외부인의 합치기 제안", { reuseMode: "PROPOSE_MERGE" }, "기존 회사에 합치기 제안", "REUSE_EXISTING"],
+  ["외부인의 새 인증 회사 등록", { reuseMode: "PROPOSE_MERGE" }, "새 인증 회사로 등록", "CREATE_NEW_VERIFIED"],
+  ["첫 서류 등록", {}, null, undefined],
+  ["사업자번호 정정", { correction: true }, null, undefined],
+]) {
+  test(scenario + "은 현재 회사 인증으로 간주하지 않고 직급을 받아 전송한다", async t => {
+    const calls = await openDocumentPosition(t, options, 503);
+    if (choice) await selectCompanyRegistrationChoice(choice);
+    await click("아니요");
+    await enterNumber("매니저");
+    await click("상관없어요!");
+    const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("회사 등록하기"));
+    await act(async () => submit.click());
+    const body = JSON.parse(calls.at(-1).body);
+    assert.equal(body.conflictChoice, conflictChoice);
+    assert.equal(body.businessNumberCorrectionChoice, options.correction ? "CORRECT_CURRENT_UNVERIFIED" : undefined);
+    assert.equal(body.representative, false);
+    assert.equal(body.positionName, "매니저");
+    assert.ok(!("verifyCurrentCompanyId" in body));
+  });
+}
