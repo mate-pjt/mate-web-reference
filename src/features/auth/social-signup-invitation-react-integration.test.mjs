@@ -75,6 +75,7 @@ before(async () => {
   dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
     url: "http://localhost/auth/signup",
   });
+  dom.window.scrollTo = dom.window.HTMLElement.prototype.scrollTo = () => {};
   Object.defineProperties(globalThis, {
     window: { configurable: true, value: dom.window },
     document: { configurable: true, value: dom.window.document },
@@ -171,27 +172,45 @@ for (const [provider, label, moving] of [
   });
 }
 
-test("일반 로그인과 시안별 로그인 미리보기는 같은 닫기 색상을 쓰고 가입 화면은 기존 색상을 유지한다", async () => {
-  setupGlobals();
-  const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
-  const root = createRoot(document.getElementById("root"));
-  try {
-    for (const [pathname, login] of [
-      ["/preview/auth/signup", true],
-      ["/preview/frames/2306-88681", true],
-      ["/preview/frames/3140-119739", false],
-    ]) {
-      window.history.replaceState(null, "", pathname);
-      await act(async () => root.render(React.createElement(SiteHeader)));
+for (const [pathname, frameId, provider] of [
+  ["/preview/auth/signup", undefined, "네이버 로그인"],
+  ["/preview/frames/2306-88681", "2306:88681", "Google로 로그인"],
+  ["/preview/frames/3140-119739", "3140:119739", null],
+]) {
+  test(`${pathname} 미리보기에서 주소가 그대로여도 로그인과 가입 단계에 맞는 헤더를 표시한다`, async () => {
+    setupGlobals();
+    const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
+    const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+    const { PreviewOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/preview-onboarding.tsx");
+    const root = createRoot(document.getElementById("root"));
+    window.history.replaceState(null, "", pathname);
+    function checkHeader(login) {
+      assert.equal(window.location.pathname, pathname);
+      assert.equal(document.querySelectorAll("header").length, 1);
       const close = document.querySelector('a[aria-label="가입 닫기"]');
-      assert.equal(close?.classList.contains("text-grayscale-700"), login, pathname);
       assert.equal(close?.getAttribute("href"), "/preview/home");
+      assert.equal(close.classList.contains("text-grayscale-700"), login);
+      assert.ok(close.classList.contains(login ? "size-6" : "size-8"));
+      assert.equal(document.querySelector("header span").classList.contains("text-primary-400"), login);
     }
-  } finally {
-    await act(async () => root.unmount());
-    window.history.replaceState(null, "", "/auth/signup");
-  }
-});
+    try {
+      await act(async () => root.render(React.createElement(PreviewProvider, { initialProfile: {}, initialAlerts: [] },
+        React.createElement(SiteHeader),
+        React.createElement(PreviewOnboarding, { signup: true, frameId }),
+      )));
+      if (provider) {
+        checkHeader(true);
+        await click(button(provider));
+      }
+      checkHeader(false);
+      await click(button("뒤로가기"));
+      checkHeader(true);
+    } finally {
+      await act(async () => root.unmount());
+      window.history.replaceState(null, "", "/auth/signup");
+    }
+  });
+}
 
 test("explicit live fixture login never starts external Google OAuth", async () => {
   setupGlobals();
