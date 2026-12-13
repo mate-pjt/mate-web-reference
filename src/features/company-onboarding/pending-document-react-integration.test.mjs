@@ -741,6 +741,24 @@ for (const businessStatus of ["SUSPENDED", null]) {
 const metal = { industryId: 10, code: "0111", name: "금속창호공사업" };
 const interior = { industryId: 11, code: "0123", name: "실내건축공사업" };
 
+test("업종 검색은 이미 추가한 업종을 맨 위에 모으고 가운데점이 다른 업종명도 찾아낸다", async t => {
+  const coating = { industryId: 12, code: "0124", name: "도장ㆍ습식공사업" };
+  await renderBusiness(t, {
+    ...connection, primaryIndustry: metal,
+    companyProfile: { ...connection.companyProfile, primaryIndustry: metal, registeredIndustries: [metal, interior] },
+  }, { items: [coating, metal, interior] });
+  await click("다음");
+  await click("다음");
+  await click("업종 직접 추가");
+  const rows = document.querySelectorAll('[role="dialog"] button[aria-label$="추가됨"], [role="dialog"] button[aria-label$="추가"]');
+  assert.deepEqual(Array.from(rows, row => [row.textContent, row.disabled]), [
+    [metal.name, true], [interior.name, true], [coating.name, false],
+  ]);
+  await enterNumber("도장·습식");
+  assert.equal(businessButton("도장ㆍ습식공사업 추가").disabled, false);
+  assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent, /실내건축/);
+});
+
 test("신규 등록은 빈 목록에서 다음을 막고 검색 취소·중복 방지·주력 변경·삭제 취소를 거쳐 한 번만 전송한다", async t => {
   const { calls } = await renderBusiness(t, {
     ...connection, primaryIndustry: null,
@@ -756,9 +774,16 @@ test("신규 등록은 빈 목록에서 다음을 막고 검색 취소·중복 �
   assert.equal(businessButton("다음").disabled, true);
   await click("업종을 직접 추가해 주세요.");
   await enterNumber("없는 업종");
-  assert.match(document.body.textContent, /검색 결과가 없어요/);
+  const dialog = document.querySelector('[role="dialog"]');
+  assert.match(dialog.textContent, /찾는 업종이 없나요[?]/);
+  assert.match(dialog.textContent, /다른 이름으로 찾아 보세요[.]계속 없다면 고객센터가 도와 드릴게요!/);
+  const help = dialog.querySelector('a[href="/qna"]');
+  assert.equal(help.textContent, "문의하기");
+  assert.equal(help.target, "_blank");
+  assert.equal(help.rel, "noopener noreferrer");
   await enterNumber("금속 창호");
-  assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent, /실내건축/);
+  assert.equal(dialog.querySelector("a"), null);
+  assert.doesNotMatch(dialog.textContent, /실내건축/);
   await click("금속창호공사업 추가");
   await click("되돌리기");
   assert.equal(businessButton("다음").disabled, true);
@@ -800,6 +825,7 @@ test("나라장터와 기존 주력에 같은 코드가 있어도 한 번만 표
   assert.equal(businessButton("실내건축공사업 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
   await click("실내건축공사업 삭제");
   await click("금속창호공사업 삭제");
+  assert.equal(document.querySelector('[role="status"]').textContent, "삭제했어요!되돌리기");
   assert.equal(businessButton("다음").disabled, true);
   await click("되돌리기");
   assert.equal(businessButton("다음").disabled, false);
