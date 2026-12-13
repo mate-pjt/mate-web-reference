@@ -31,7 +31,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [decisionToast, setDecisionToast] = useState("");
-  const [photoToast, setPhotoToast] = useState(false);
+  const [photoToast, setPhotoToast] = useState<"pending" | "visible" | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [formRevision, setFormRevision] = useState(0);
@@ -69,14 +69,17 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     if (!snapshot.partial) setFormRevision(v => v + 1);
   }, []);
   async function load() { const snapshot = await fetchProfile(); applySnapshot(snapshot); return snapshot.partial; }
-  // 제안 창이 가린 동안에는 기다리고, 결정 안내와 사진 안내가 겹치면 한 번에 하나씩 보여 준다.
   const toastHidden = refreshing || loading || !data || (updatesOpen && canReview);
-  const toast = toastHidden ? "" : decisionToast || (photoToast ? "프로필 사진을 변경했어요!" : "");
+  // 처음부터 가려진 안내만 기다린다. 이미 표시한 사진 안내는 다른 화면에 가려질 때 끝낸다.
+  const canShowPhoto = !toastHidden && !decisionToast;
+  if (photoToast === "pending" && canShowPhoto) setPhotoToast("visible");
+  if (photoToast === "visible" && !canShowPhoto) setPhotoToast(null);
+  const toast = toastHidden ? "" : decisionToast || (photoToast === "visible" ? "프로필 사진을 변경했어요!" : "");
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => {
       if (decisionToast) setDecisionToast("");
-      else setPhotoToast(false);
+      else setPhotoToast(null);
     }, 5000);
     return () => window.clearTimeout(timer);
   }, [toast, decisionToast]);
@@ -117,7 +120,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
       }
       if (pendingPhoto.current === scope) {
         pendingPhoto.current = null;
-        setPhotoToast(true);
+        setPhotoToast("pending");
       }
     }
     void readProfile().catch(() => { if (active) setMessage("회사 정보를 불러오지 못했어요."); }).finally(() => { if (active) setLoading(false); });

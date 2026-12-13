@@ -572,4 +572,50 @@ test(`최신 정보 조회와 변경 제안 검토 후 사진 확정 안내는 5
  await act(async () => root.render(page("detail")));
  assert.doesNotMatch(document.body.textContent, notice);
 });
+
+test(`이미 본 사진 안내는 다시 보이지 않고 다음 사진 변경은 알린다 · ${action === "제안 없음" ? "최신 정보 재조회" : action}`, async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
+ const notice = /프로필 사진을 변경했어요!/;
+ const calls = photoServer(t, () => ok({...basic(), profilePhotoUrl:"https://objects.example.test/new-photo"}));
+ const root = await mounted(t, page("edit"));
+ await choosePhoto(photoFile());
+ t.mock.timers.enable({apis:["setTimeout"]});
+ t.mock.method(window, "setTimeout", setTimeout);
+ t.mock.method(window, "clearTimeout", clearTimeout);
+ await act(async () => root.render(page("detail")));
+ await act(async () => t.mock.timers.tick(4_000));
+ assert.match(document.body.textContent, notice);
+ if (action === "제안 없음") {
+  const read = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+   const path = new URL(url).pathname;
+   if (path.endsWith("/profile-enrichment-runs")) return ok({id:"run", status:"COMPLETED", totalSteps:1, completedSteps:1, steps:[{type:"NARA_REGISTERED_INDUSTRIES", status:"SUCCESS"}]});
+   if (path.endsWith("/profile-change-proposals")) return ok({items:[], page:0, size:2, totalPages:0, totalElements:0});
+   return read(url, init);
+  });
+  await act(async () => button("최신 정보 불러오기").click());
+ } else {
+  await act(async () => button("새로 확인된 회사 정보").click());
+  assert.doesNotMatch(document.body.textContent, notice);
+  await act(async () => t.mock.timers.tick(2_000));
+  if (result) await act(async () => document.querySelector('input[type="checkbox"]').click());
+  await act(async () => button(action).click());
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  if (result) {
+   assert.match(document.body.textContent, result);
+   await act(async () => t.mock.timers.tick(5_000));
+   assert.doesNotMatch(document.body.textContent, result);
+  }
+ }
+ assert.doesNotMatch(document.body.textContent, notice);
+ window.setTimeout.mock.restore();
+ window.clearTimeout.mock.restore();
+ t.mock.timers.reset();
+ await act(async () => root.render(page("edit")));
+ await choosePhoto(photoFile("image/png", 8));
+ await act(async () => root.render(page("detail")));
+ assert.equal(calls.filter(call => call === "confirm").length, 2);
+ assert.match(document.body.textContent, notice);
+});
 }
