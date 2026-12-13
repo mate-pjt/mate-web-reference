@@ -119,7 +119,8 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
         for (const item of industry.assessments) {
           const value = draft.assessments[item.assessmentId];
           if (!value || value.amountKrw === String(item.amountKrw) && value.assessmentYear === item.assessmentYear && value.representativeLicense === item.representativeLicense) continue;
-          const updated = await api.updateCompanyCapability(accessToken, companyId, item.assessmentId, value, item.version);
+          const { version, ...changes } = value;
+          const updated = await api.updateCompanyCapability(accessToken, companyId, item.assessmentId, changes, version);
           current = { ...current, capabilities: { ...current.capabilities!, industries: current.capabilities!.industries.map(i => ({ ...i, assessments: i.assessments.map(a => a.assessmentId === item.assessmentId ? updated : a) })) } }; setData(current); savedCount++;
         }
       }

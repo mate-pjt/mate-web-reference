@@ -19,7 +19,7 @@ import { basicInformationDraft, openingDateLabel, type BasicInformationDraft } f
 import { CompanyBasicInformationEditor, type IndustrySearch } from "./company-basic-information-editor";
 import { CompanyDataStatusBadge } from "./company-data-status-badge";
 import { dataStatusBadge } from "@/data/company-profile/data-status";
-import type { CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyProfileDataStatus, CompanyProfileDataStatusesResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
+import type { CapabilityWrite, CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyProfileDataStatus, CompanyProfileDataStatusesResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
 
 export type ProfilePresentation = { photo: string | null; industries: string[]; address: string; year: string; month: string };
 export type ProfileScreenData = {
@@ -30,12 +30,19 @@ export type ProfileScreenData = {
   preference: PreferredBidNoticeAmountRange | null;
   proposals: readonly ProfileProposal[];
 };
+type AssessmentDraft = CapabilityWrite & { version: number };
+type AssessmentEdit = { initial: AssessmentDraft; value: AssessmentDraft };
+
+function sameAssessment(a: AssessmentDraft, b: AssessmentDraft) {
+  return a.amountKrw === b.amountKrw && a.assessmentYear === b.assessmentYear && a.representativeLicense === b.representativeLicense;
+}
+
 export type ProfileDraft = {
   presentation?: ProfilePresentation;
   /** 주력업종·주소·개업일 편집값. 실제 서버 화면에서만 채우고 PUT /basic-information으로 저장한다. */
   basicInformation?: BasicInformationDraft;
   telephoneNumber: string;
-  assessments: Record<string, { amountKrw: string; assessmentYear: number | null; representativeLicense: boolean | null }>;
+  assessments: Record<string, AssessmentDraft>;
   certifications: Record<string, boolean | null>;
   preference: PreferredBidNoticeAmountRange | null;
 };
@@ -46,10 +53,10 @@ export const amountRanges: Record<PreferredBidNoticeAmountRange, string> = {
 };
 const editorAmountRanges = { ...amountRanges, BELOW_100_MILLION: "~ 1억 원 미만", ANY: "상관없어요!" };
 const certificationLabels: Record<string, string> = { WOMEN_OWNED: "여성기업", DISABLED_OWNED: "장애인기업", SOCIAL_ENTERPRISE: "사회적기업" };
-export function profileDraft(data: ProfileScreenData): ProfileDraft {
+export function profileDraft(data: ProfileScreenData, preview = false): ProfileDraft {
   return {
-    telephoneNumber: data.basic.telephoneNumber ?? "",
-    assessments: Object.fromEntries(data.capabilities?.industries.flatMap(i => i.assessments.map(a => [a.assessmentId, { amountKrw: String(a.amountKrw), assessmentYear: a.assessmentYear, representativeLicense: a.representativeLicense }])) ?? []),
+    telephoneNumber: preview ? "042-365-3371" : data.basic.telephoneNumber ?? "",
+    assessments: Object.fromEntries(data.capabilities?.industries.flatMap(i => i.assessments.map(a => [a.assessmentId, { version: a.version, amountKrw: preview ? "120000000" : String(a.amountKrw), assessmentYear: a.assessmentYear, representativeLicense: a.representativeLicense }])) ?? []),
     certifications: Object.fromEntries(data.certifications?.items.map(c => [c.type, c.status === "UNKNOWN" ? null : c.status === "YES"]) ?? []),
     preference: data.preference,
   };
@@ -140,12 +147,8 @@ function Metric({ icon, title, value, tall = false, amount = false, status }: { 
 
 function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto }: { data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onSave?: (draft: ProfileDraft) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string> }) {
   const [basicInformation, setBasicInformation] = useState(() => basicInformationDraft(data.basic));
-  const current = profileDraft(data);
-  const [draft, setDraft] = useState<ProfileDraft>(() => preview ? {
-    ...current,
-    telephoneNumber: "042-365-3371",
-    assessments: Object.fromEntries(Object.entries(current.assessments).map(([id, a]) => [id, { ...a, amountKrw: "120000000" }])),
-  } : { ...current, assessments: {} });
+  const current = profileDraft(data, preview);
+  const [draft, setDraft] = useState(() => ({ ...current, assessments: {} as Record<string, AssessmentEdit> }));
   const [photo, setPhoto] = useState<string | null>(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [city, setCity] = useState(data.presentation?.address?.split(" ")[0] ?? "대전광역시"), [district, setDistrict] = useState(data.presentation?.address?.split(" ")[1] ?? "대덕구");
@@ -156,8 +159,19 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const [cancel, setCancel] = useState(false);
   const prefix = preview ? "/preview" : "";
   const selectClass = "w-full [&>button]:h-12 [&>button]:justify-between [&>button]:px-[9px] [&>button_svg]:text-grayscale-500 [&>button]:text-base [&>button]:font-medium [&>button]:text-grayscale-800";
-  // 최신 목록에 남은 항목만 보여 주고, 직접 수정한 값은 항목 ID로 이어 붙인다.
-  const assessmentEntries = Object.entries(current.assessments).map(([id, value]) => [id, draft.assessments[id] ?? value] as const);
+  // 편집을 시작한 값과 버전을 함께 보관한다. 원래 값으로 되돌리면 서버의 최신 값을 따른다.
+  function editAssessment(id: string, value: AssessmentDraft) {
+    const assessments = { ...draft.assessments };
+    const latest = current.assessments[id];
+    const initial = assessments[id]?.initial.version === value.version ? assessments[id].initial : latest;
+    if (sameAssessment(value, initial) || sameAssessment(value, latest)) delete assessments[id];
+    else assessments[id] = { initial, value };
+    setDraft({ ...draft, assessments });
+  }
+  const assessmentEntries = Object.entries(current.assessments).map(([id, latest]) => {
+    const edit = draft.assessments[id];
+    return [id, edit && !sameAssessment(edit.value, latest) ? edit.value : latest] as const;
+  });
   return <form className="text-grayscale-800 [&_input]:text-base [&_input]:font-medium" onSubmit={async e => { e.preventDefault(); await onSave?.({ ...draft, assessments: Object.fromEntries(assessmentEntries), presentation: { photo, industries, address: `${city} ${district}`, year, month }, basicInformation: preview ? undefined : basicInformation }); }}>
     <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>
     {!preview && <p className="mb-5 rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">프로필 사진은 고르는 즉시 저장돼요. 주력업종·주소·개업일·전화번호·실적·인증·희망 금액은 저장하기를 눌러 저장해요.</p>}
@@ -175,9 +189,9 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
       {preview && <EditorField label="개업일"><div className="grid grid-cols-2 gap-2"><Select className={selectClass} boxClassName="w-full" value={year} options={Array.from({ length: 100 }, (_, i) => ({ value: String(2026 - i), label: `${2026 - i}년` }))} onValueChange={v => { setYear(v); }} /><Select ariaLabel="개업 월" className={selectClass} boxClassName="w-full" value={month} options={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: `${i + 1}월` }))} onValueChange={v => { setMonth(v); }} /></div></EditorField>}
     </div>
     <div data-profile-divider="basic" className="my-6 border-t border-grayscale-200" />
-    {assessmentEntries.map(([id, assessment]) => <div key={id}><h2 className="mb-3 text-lg font-bold leading-[25px]">회사의 가장 최근 시공능력평가액은 얼마인가요?<span className="ml-1 text-base font-medium leading-[22px] text-primary-400" aria-hidden>*</span></h2><DigitAmountInput height={48} showLeadingSeparators maxLength={preview ? 15 : 20} value={assessment.amountKrw} onChange={amountKrw => setDraft({ ...draft, assessments: { ...draft.assessments, [id]: { ...assessment, amountKrw } } })} /><p className="mt-1.5 text-right text-sm font-semibold leading-5 text-primary-400">{amountInputLabel(assessment.amountKrw, { compactMan: true })}</p></div>)}
+    {assessmentEntries.map(([id, assessment]) => <div key={id}><h2 className="mb-3 text-lg font-bold leading-[25px]">회사의 가장 최근 시공능력평가액은 얼마인가요?<span className="ml-1 text-base font-medium leading-[22px] text-primary-400" aria-hidden>*</span></h2><DigitAmountInput height={48} showLeadingSeparators maxLength={preview ? 15 : 20} value={assessment.amountKrw} onChange={amountKrw => editAssessment(id, { ...assessment, amountKrw })} /><p className="mt-1.5 text-right text-sm font-semibold leading-5 text-primary-400">{amountInputLabel(assessment.amountKrw, { compactMan: true })}</p></div>)}
     {!assessmentEntries.length && <p className="rounded-lg bg-grayscale-50 p-4 text-sm text-grayscale-600">등록된 평가 항목이 없어요. 최근 정보 업데이트에서 업종과 실적을 먼저 확인해 주세요.</p>}
-    <div className="mt-5 space-y-8 rounded-lg bg-grayscale-50 p-6 [&_legend]:mb-3">{assessmentEntries.map(([id, assessment]) => <BooleanChoice key={id} label="회사를 대표하는 면허를 가지고 있나요?" value={assessment.representativeLicense} onChange={representativeLicense => setDraft({ ...draft, assessments: { ...draft.assessments, [id]: { ...assessment, representativeLicense } } })} />)}{data.certifications?.items.map(c => <BooleanChoice key={c.type} label={`회사가 ${certificationLabels[c.type]}에 해당하시나요?`} value={draft.certifications[c.type] ?? null} onChange={v => setDraft({ ...draft, certifications: { ...draft.certifications, [c.type]: v } })} />)}</div>
+    <div className="mt-5 space-y-8 rounded-lg bg-grayscale-50 p-6 [&_legend]:mb-3">{assessmentEntries.map(([id, assessment]) => <BooleanChoice key={id} label="회사를 대표하는 면허를 가지고 있나요?" value={assessment.representativeLicense} onChange={representativeLicense => editAssessment(id, { ...assessment, representativeLicense })} />)}{data.certifications?.items.map(c => <BooleanChoice key={c.type} label={`회사가 ${certificationLabels[c.type]}에 해당하시나요?`} value={draft.certifications[c.type] ?? null} onChange={v => setDraft({ ...draft, certifications: { ...draft.certifications, [c.type]: v } })} />)}</div>
     <div data-profile-divider="preferences" className="my-6 border-t border-grayscale-200" /><h2 className="mb-4 text-lg font-bold leading-[25px]">희망하시는 입찰공고 금액대가 있으신가요?</h2>
     <div className="grid grid-cols-2 gap-2">{Object.entries(editorAmountRanges).map(([value, label]) => <button key={value} type="button" aria-pressed={draft.preference === value} onClick={() => setDraft({ ...draft, preference: value as PreferredBidNoticeAmountRange })} className={`h-12 rounded-lg border text-base font-semibold ${draft.preference === value ? "border-primary-400 bg-primary-100 text-primary-400" : "border-grayscale-200"}`}>{label}</button>)}</div>
     {message ? <p role="status" className="mt-5 rounded-lg bg-primary-100 p-4 text-sm text-grayscale-700">{message}</p> : null}

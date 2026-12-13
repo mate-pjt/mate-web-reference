@@ -364,6 +364,65 @@ test("첫 실적은 주력 업종과 코드가 같은 검색 결과로만 등록
   assert.equal(reads, 1);
 });
 
+async function addAssessment() {
+  const select = document.querySelector('select[aria-label="추가할 평가 업종"]');
+  if (!select.disabled) await act(async () => { select.value = "8"; select.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  const fields = select.form.querySelectorAll("input");
+  await inputValue(fields[0], "추가 실적");
+  await inputValue(fields[1], "300");
+  await click(button("평가 항목 추가"));
+}
+
+for (const [scenario, inputs, conflict, restoreAfterReload] of [
+  ["평가액을 건드리지 않으면", [], false],
+  ["평가액을 원래대로 돌리면", ["150000000", "100000000"], false],
+  ["재조회 뒤 처음 금액으로 돌리면", ["150000000"], false, true],
+  ["평가액을 수정하면", ["150000000"], true],
+]) {
+  test(`다른 관리자가 1억을 2억으로 바꾼 뒤 실적을 추가할 때 ${scenario} ${conflict ? "수정 시작 버전으로 충돌을 알린다" : "전화번호만 저장한다"}`, async t => {
+    const routes = recordReplacements(t), contacts = [], patches = [];
+    profileServer(t, { contact: body => { contacts.push(body); return ok(body); } });
+    const read = globalThis.fetch;
+    const initial = capabilities().industries[0];
+    const item = { ...initial.assessments[0], amountKrw: "100000000" };
+    const latest = { ...item, amountKrw: "200000000", version: 2 };
+    const added = { ...item, assessmentId: "b", assessmentSubjectName: "추가 실적", amountKrw: "300" };
+    let created = false;
+    t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/construction-capability-assessments")) {
+        if (init.method === "POST") { created = true; return ok(added); }
+        return ok({ ...capabilities(), industries: [{ ...initial, assessments: created ? [latest, added] : [item] }] });
+      }
+      if (path.endsWith("/construction-capability-assessments/a") && init.method === "PATCH") {
+        const patch = JSON.parse(init.body);
+        patches.push(patch);
+        return patch.expectedVersion === 2 ? ok({ ...latest, amountKrw: patch.amountKrw, version: 3 }) : Response.json({ isSuccess: false }, { status: 409 });
+      }
+      return read(url, init);
+    });
+    await mounted(t, React.createElement(Controller, { view: "edit" }));
+    const amount = () => document.querySelector('input[aria-label="시공능력평가액"]');
+    await inputValue(document.querySelector('input[type="tel"]'), "051-888-0000");
+    for (const value of inputs) await inputValue(amount(), value);
+    await addAssessment();
+    if (restoreAfterReload) await inputValue(amount(), "100000000");
+    const displayed = amount().value;
+    await click(button("저장하기"));
+    assert.deepEqual(contacts, [{ telephoneNumber: "051-888-0000" }]);
+    if (conflict) {
+      assert.equal(displayed, "150000000");
+      assert.deepEqual(patches, [{ amountKrw: "150000000", assessmentYear: 2025, representativeLicense: false, expectedVersion: 1 }]);
+      assert.match(document.body.textContent, /다른 사용자가 변경한 정보/);
+      assert.deepEqual(routes, []);
+    } else {
+      assert.deepEqual(patches, []);
+      assert.equal(displayed, "200000000");
+      assert.deepEqual(routes, ["/my/company"]);
+    }
+  });
+}
+
 for (const [scenario, existing, retry] of [
   ["첫 실적을 등록할 때", false, false],
   ["기존 실적이 있을 때", true, false],
@@ -408,12 +467,7 @@ for (const [scenario, existing, retry] of [
     const amounts = () => [...document.querySelectorAll('input[aria-label="시공능력평가액"]')];
     await inputValue(phone(), "051-888-0000");
     if (existing) await inputValue(amounts()[0], "200");
-    const select = document.querySelector('select[aria-label="추가할 평가 업종"]');
-    if (existing) await act(async () => { select.value = "8"; select.dispatchEvent(new window.Event("change", { bubbles: true })); });
-    const fields = select.form.querySelectorAll("input");
-    await inputValue(fields[0], "추가 실적");
-    await inputValue(fields[1], "300");
-    await click(button("평가 항목 추가"));
+    await addAssessment();
     if (retry) {
       assert.match(document.body.textContent, /평가 항목은 추가했지만/);
       for (let attempt = 0; attempt < 3; attempt++) {
