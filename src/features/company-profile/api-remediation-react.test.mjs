@@ -263,6 +263,87 @@ test("direct editing requires the Figma confirmation and keeps fixture navigatio
  assert.deepEqual(globalThis.__companyNavigation,["/preview/live/my/company/edit?state=company"]);
 });
 
+function companyRefreshServer(t, { industry = "SUCCESS", report = "NO_DATA", performance = "NO_DATA", readFailure = false, pending = false, respond = ok } = {}) {
+  profileServer(t);
+  const baseFetch = globalThis.fetch;
+  const steps = [
+    { type: "G2B_CAPABILITY_REPORT", status: report },
+    { type: "NARA_REGISTERED_INDUSTRIES", status: industry },
+    { type: "PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE", status: performance },
+  ];
+  let refreshes = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/profile-enrichment-runs")) {
+      refreshes++;
+      return respond({ id: "run", status: "COMPLETED", totalSteps: 3, completedSteps: 3, steps });
+    }
+    if (path.endsWith("/companies/77")) return ok({ ...basic(), verificationStatus: "UNVERIFIED" });
+    if (!pending && path.endsWith("/profile-change-proposals")) return ok({ items: [], page: 0, size: 2, totalPages: 0, totalElements: 0 });
+    if (refreshes && readFailure && path.endsWith("/public-certifications")) return Response.json({ isSuccess: false }, { status: 503 });
+    return baseFetch(url, init);
+  });
+  return () => refreshes;
+}
+
+test("미인증 회사는 응답을 기다리는 동안 조회 문구만 보이고 조회가 끝나면 실적 안내를 보여준다", async t => {
+  const reply = Promise.withResolvers();
+  companyRefreshServer(t, { respond: async run => { await reply.promise; return ok(run); } });
+  await mounted(t, React.createElement(Controller, { view: "detail" }));
+  await click(button("최신 정보 불러오기"));
+  assert.equal(document.querySelector('[role="status"]').textContent, "최신정보를 불러오는중...");
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  await act(async () => reply.resolve());
+  await settle();
+  assert.doesNotMatch(document.body.textContent, /불러오는중/);
+  assert.match(document.querySelector('[role="dialog"]').textContent, /회사 정보만 먼저/);
+});
+
+test("회사 정보만 가져온 경우 닫기와 다음에 하기는 그대로 두고 직접 입력하기만 편집 화면으로 이동한다", async t => {
+  const refreshes = companyRefreshServer(t);
+  globalThis.__companyNavigation = [];
+  t.after(() => { delete globalThis.__companyNavigation; });
+  await mounted(t, React.createElement(Controller, { view: "detail" }));
+  for (const action of ["다음에 하기", "닫기", "직접 입력하기"]) {
+    await click(button("최신 정보 불러오기"));
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.ok(dialog, "실적이 없을 때 직접 입력 안내가 보여야 합니다.");
+    assert.match(dialog.textContent, /회사 정보만 먼저 불러왔어요!/);
+    assert.match(dialog.textContent, /실적은 불러올 수 없었어요/);
+    assert.deepEqual(globalThis.__companyNavigation, []);
+    await click(button(action));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  }
+  assert.equal(refreshes(), 3);
+  assert.deepEqual(globalThis.__companyNavigation, ["/my/company/edit"]);
+});
+
+test("실적이 없더라도 검토 대기 중인 변경사항부터 보여준다", async t => {
+  companyRefreshServer(t, { pending: true });
+  await mounted(t, React.createElement(Controller, { view: "detail" }));
+  await click(button("최신 정보 불러오기"));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /업데이트할/);
+  assert.doesNotMatch(document.body.textContent, /회사 정보만 먼저/);
+});
+
+for (const [reason, options, message] of [
+  ["등록 업종도 비어 있으면", { industry: "NO_DATA" }, /등록 업종: 자료 없음/],
+  ["조달업체 보고서를 가져오면", { report: "SUCCESS" }, /조달업체 정보: 확인 완료/],
+  ["공공조달 실적을 가져오면", { performance: "SUCCESS" }, /공공조달 실적: 확인 완료/],
+  ["공공조달 실적 조회가 실패하면", { performance: "PERMANENT_FAILURE" }, /공공조달 실적: 조회 실패/],
+  ["회사 정보 재조회에서 일부 요청이 실패하면", { readFailure: true }, /일부 회사 정보를 불러오지 못했어요/],
+  ["편집 권한이 없으면", { noEdit: true }, /공공조달 실적: 자료 없음/],
+]) {
+  test(`${reason} 실적 직접 입력을 제안하지 않는다`, async t => {
+    if (options.noEdit) t.mock.method(globalThis.__companySession, "hasPermission", key => key !== "COMPANY_INFORMATION_EDIT");
+    companyRefreshServer(t, options);
+    await mounted(t, React.createElement(Controller, { view: "detail" }));
+    await click(button("최신 정보 불러오기"));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.match(document.body.textContent, message);
+  });
+}
+
 test("completed refresh opens actual pending proposals only after the response is received",async t=>{
  profileServer(t);const baseFetch=globalThis.fetch;let finish,requests=0;
  t.mock.method(globalThis,"fetch",async(url,init)=>new URL(url).pathname.endsWith("/profile-enrichment-runs")?(requests++,await new Promise(resolve=>{finish=resolve})):baseFetch(url,init));
