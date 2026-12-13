@@ -338,3 +338,56 @@ test("acknowledged decision survives failed profile reads and recovery never res
  assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|정보가 새롭게 업데이트되었어요/);assert.equal(writes,1);
  failReads=false;await click(button("다시 불러오기"));assert.equal(writes,1);assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|결정은 저장했지만/);
 });
+
+test("회사 정보 관리에서 최근 업데이트는 한국 날짜이고 사진 편집은 직접 편집에만 있다", async t => {
+ const profile = {...data(), basic: {...basic(), updatedAt: "2026-11-24T15:00:00Z"}};
+ await mounted(t, React.createElement(Screen, {view:"detail", data:profile}));
+ assert.match(document.body.textContent, /최근 업데이트 2026\.11\.25/);
+ assert.doesNotMatch(document.body.textContent, /프로필 사진 업로드|프로필 사진은 직접 편집/);
+ assert.equal(document.querySelector('input[type="file"]'), null);
+});
+
+test("회사 사진 변경 알림은 확정 후 같은 계정과 회사의 상세 첫 진입에서만 보인다", async t => {
+ const layoutPath = "/src/app/my/company/layout.tsx";
+ const {existsSync} = await import("node:fs");
+ const Layout = existsSync(PROJECT_ROOT + layoutPath) ? (await vite.ssrLoadModule(layoutPath)).default : React.Fragment;
+ const page = (view, key) => React.createElement(Layout, null, React.createElement(Controller, {view, key}));
+ const notice = /프로필 사진을 변경했어요!/;
+ for (const [name, confirmed, accountId, companyId, expected] of [
+  ["저장하기로 돌아온 뒤 다시 진입", true, 42, 77, true],
+  ["사진이 이미 저장되어 돌아가기로 진입", true, 42, 77, true],
+  ["확정 실패", false, 42, 77, false],
+  ["계정 전환", true, 43, 77, false],
+  ["회사 전환", true, 42, 78, false],
+ ]) {
+  await t.test(name, async t => {
+   const original = globalThis.__companySession;
+   t.after(() => {globalThis.__companySession = original});
+   const calls = photoServer(t, () => confirmed
+    ? ok({...basic(), profilePhotoUrl:"https://objects.example.test/new-photo"})
+    : Response.json({isSuccess:false, code:"COMPANY_PROFILE_PHOTO_UPLOAD_NOT_FOUND"}, {status:404}));
+   const read = globalThis.fetch;
+   t.mock.method(globalThis,"fetch",async(url,init) => {
+    if(new URL(url).pathname.endsWith("/companies/78")) return ok({...basic(),companyId:78});
+    return read(String(url).replace("/companies/78/", "/companies/77/"),init);
+   });
+   const root = await mounted(t, page("edit","edit"));
+   await choosePhoto(photoFile());
+   assert.deepEqual(calls,["session","storage","confirm"]);
+   if(name.startsWith("저장하기")){
+    const routes=recordReplacements(t);
+    await click(button("저장하기"));
+    assert.deepEqual(routes,["/my/company"]);
+   }
+   globalThis.__companySession = {...original, accountId, companyId};
+   await act(async () => root.render(page("detail","first")));
+   await settle();
+   assert.match(document.body.textContent,/테스트 회사/);
+   assert.equal(notice.test(document.body.textContent),expected);
+   globalThis.__companySession = original;
+   await act(async () => root.render(page("detail","second")));
+   await settle();
+   assert.doesNotMatch(document.body.textContent,notice);
+  });
+ }
+});
