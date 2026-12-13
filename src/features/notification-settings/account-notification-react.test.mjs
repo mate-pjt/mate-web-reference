@@ -153,6 +153,38 @@ async function fill(selector, value) {
   });
 }
 
+for (const screen of ["알림 설정", "미리보기"]) {
+  test(`${screen}에서 잘못된 수신 주소는 발송을 막고 수정하거나 지우면 안내를 없앤다`, async () => {
+    setup();
+    const root = createRoot(document.getElementById("root"));
+    const warning = /이메일 주소를 다시 확인해 주세요\./;
+    try {
+      if (screen === "미리보기") {
+        await render(root, FigmaNotificationSettings, { frameId: "3139:52665" });
+      } else {
+        await render(root, NotificationEmailSettings);
+        await click(button("변경"));
+      }
+      const send = button("인증번호 보내기");
+      await fill('input[type="email"]', "   ");
+      assert.equal(send.disabled, true);
+      assert.doesNotMatch(document.body.textContent, warning);
+      for (const value of ["bad", "a@b.c", "name!@example.com", "a@b.123", "a".repeat(250) + "@b.co"]) {
+        await fill('input[type="email"]', value);
+        assert.equal(send.disabled, true, value);
+        assert.match(document.body.textContent, warning, value);
+      }
+      await click(button("이메일 지우기"));
+      assert.equal(send.disabled, true);
+      assert.doesNotMatch(document.body.textContent, warning);
+      await fill('input[type="email"]', "a@b.c");
+      await fill('input[type="email"]', "A+Tag@B.CO");
+      assert.equal(send.disabled, false);
+      assert.doesNotMatch(document.body.textContent, warning);
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
 test("수신 이메일 미리보기에서 주소를 입력한 후 잘못된 번호를 수정하거나 재전송할 수 있다", async () => {
   setup();
   const root = createRoot(document.getElementById("root"));
