@@ -25,17 +25,7 @@ const virtualModules = {
     export function ResetIcon() { return null; }
     export function SearchIcon() { return null; }
   `,
-  "@/components/ui/input": `
-    import React from "react";
-    export function SearchInput({ onValueChange, placeholder, value, onFocus, onClick, onKeyDown, "aria-label": label }) {
-      return React.createElement("input", {
-        onInput: (event) => onValueChange?.(event.currentTarget.value),
-        placeholder,
-        onFocus, onClick, onKeyDown, "aria-label": label,
-        value,
-      });
-    }
-  `,
+  "next/image": 'export default function Image(){return null;}',
   "@/components/ui/select": `
     import React from "react";
     export function Select({ placeholder, options = [], onValueChange }) {
@@ -346,14 +336,14 @@ async function click(target) {
   });
 }
 
-const industryInput = () => document.querySelector('input[placeholder^="업종 검색"]');
+const industryInput = () => document.querySelector('input[aria-label="업종 검색"]');
 const industryOption = name => [...document.querySelectorAll('[role="option"]')].find(item => item.textContent === name);
 const waitForSearch = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
 
 async function enterIndustry(value) {
   await act(async () => {
     const input = industryInput();
-    input.value = value;
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, value);
     input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
   });
 }
@@ -368,6 +358,67 @@ async function industryPopup(t, industrySearch, onSave = async () => true) {
   await click(button("업종"));
   assert.ok(industryInput());
 }
+
+async function pressIndustryKey(key) {
+  await act(async () => {
+    document.activeElement.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+}
+
+test("검색어 지우기와 대분류 다시 선택 버튼에서 Escape를 눌러도 저장 전 업종을 유지한다", async t => {
+  await industryPopup(t, async () => [{ code: "4991", name: "금속창호" }]);
+  await enterIndustry("금속");
+  await waitForSearch();
+  await click(industryOption("금속창호"));
+  await act(async () => industryInput().focus());
+  await enterIndustry("창호");
+  await act(async () => document.querySelector('[aria-label="검색어 지우기"]').focus());
+  await pressIndustryKey("Escape");
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+  assert.equal(industryInput().value, "창호");
+  await enterIndustry("");
+  await click(industryOption("건설"));
+  await act(async () => button("건설 · 대분류 다시 선택").focus());
+  await pressIndustryKey("Escape");
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+  assert.ok(document.activeElement === industryInput());
+  await pressIndustryKey("Escape");
+  assert.equal(industryInput(), null);
+});
+
+test("대분류 다시 선택 후 방향키와 Enter로 전체 업종을 바로 고른다", async t => {
+  await industryPopup(t, async () => []);
+  await act(async () => industryInput().focus());
+  await click(industryOption("건설"));
+  const reset = button("건설 · 대분류 다시 선택");
+  await act(async () => reset.focus());
+  await click(reset);
+  assert.ok(document.activeElement === industryInput());
+  await pressIndustryKey("ArrowDown");
+  await pressIndustryKey("Enter");
+  assert.ok(button("전체 · 대분류 다시 선택"));
+});
+
+test("업종 검색 재시도 후 입력란에서 방향키와 Enter로 결과를 고른다", async t => {
+  let failed = false;
+  await industryPopup(t, async () => {
+    if (!failed) { failed = true; throw new Error("조회 실패"); }
+    return [{ code: "4991", name: "금속창호" }];
+  });
+  await act(async () => industryInput().focus());
+  await enterIndustry("금속");
+  await waitForSearch();
+  const retry = button("다시 시도");
+  await act(async () => retry.focus());
+  await click(retry);
+  await waitForSearch();
+  assert.ok(document.activeElement === industryInput());
+  await pressIndustryKey("ArrowDown");
+  await pressIndustryKey("Enter");
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+});
 
 test("대분류만 골라도 해당 업종을 조회하고 창을 다시 열면 분류 선택이 초기화된다", async t => {
   const calls = [];
