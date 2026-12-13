@@ -39,7 +39,12 @@ function button(label) {
 }
 const next = () => document.querySelector('button[type="submit"]');
 const input = () => document.querySelector('[aria-label="시공능력평가액"]');
-const click = async element => act(async () => element.click());
+async function click(...steps) {
+  for (const step of steps) {
+    const target = typeof step === "string" ? button(step) : step();
+    await act(async () => target.click());
+  }
+}
 async function fillAmount(value) {
   const element = input();
   await act(async () => {
@@ -64,17 +69,15 @@ test("빈칸과 00은 진행을 막고 모름은 표시용 0원과 구분해 면
     await fillAmount("00");
     assert.equal(next().disabled, true);
     assert.match(document.body.textContent, /시공능력평가액을 입력해 주세요/);
-    await click(button("잘 모르겠어요!"));
+    await click("잘 모르겠어요!");
     assert.equal(input().value, "0");
     assert.equal(input().disabled, true);
     assert.match(document.body.textContent, /나중에 입력할게요/);
-    await click(next());
+    await click(next);
     assert.equal(next().disabled, true);
-    await click(button("아니요, 없어요"));
-    await click(next());
+    await click("아니요, 없어요", next);
     assert.equal(next().disabled, true);
-    await click(button("여성기업"));
-    await click(next());
+    await click("여성기업", next);
     assert.equal(submitted[0].amountKrw, "");
     assert.equal(submitted[0].representativeLicense, false);
     assert.equal(submitted[0].certifications.WOMEN_OWNED, true);
@@ -88,30 +91,23 @@ test("빠른 입력을 누적하고 이전 단계 복귀와 기업 유형 다중
   try {
     await act(async () => root.render(React.createElement(Entry, { profile: emptyProfile, initial: null, onBack() {}, onConfirm: draft => submitted.push(draft) })));
     await fillAmount("2,360,000,000원");
-    for (const label of ["+1천 만원", "+1억 원", "+10억 원"]) await click(button(label));
+    await click("+1천 만원", "+1억 원", "+10억 원");
     assert.equal(input().value, "3,470,000,000");
     assert.match(document.body.textContent, /34억 7천 만원/);
-    await click(button("잘 모르겠어요!"));
-    await click(button("잘 모르겠어요!"));
+    await click("잘 모르겠어요!", "잘 모르겠어요!");
     assert.equal(input().value, "3,470,000,000");
-    await click(next());
-    await click(button("네, 있어요"));
-    await click(next());
-    await click(button("여성기업"));
-    await click(button("사회적기업"));
-    await click(button("뒤로가기"));
+    await click(next, "네, 있어요", next, "여성기업", "사회적기업", "뒤로가기");
     assert.equal(button("네, 있어요").getAttribute("aria-pressed"), "true");
-    await click(button("뒤로가기"));
+    await click("뒤로가기");
     assert.equal(input().value, "3,470,000,000");
-    await click(next());
-    await click(next());
+    await click(next, next);
     for (const label of ["여성기업", "사회적기업"]) assert.equal(button(label).getAttribute("aria-pressed"), "true");
-    await click(button("해당 없어요"));
+    await click("해당 없어요");
     for (const label of ["여성기업", "사회적기업"]) assert.equal(button(label).getAttribute("aria-pressed"), "false");
-    await click(button("장애인기업"));
+    await click("장애인기업");
     assert.equal(button("해당 없어요").getAttribute("aria-pressed"), "false");
     assert.deepEqual(submitted, []);
-    await click(next());
+    await click(next);
     assert.equal(submitted[0].amountKrw, "3470000000");
     assert.deepEqual(submitted[0].certifications, { WOMEN_OWNED: false, DISABLED_OWNED: true, SOCIAL_ENTERPRISE: false });
   } finally { await act(async () => root.unmount()); }
@@ -127,10 +123,7 @@ test("manual input accepts zero without an existing capability and preserves unk
     const input = container.querySelector('[aria-label="시공능력평가액"]');
     assert.equal(input.disabled, false); assert.equal(input.value, "0");
     assert.equal(container.querySelector('button[type="submit"]').disabled, false);
-    await click(next());
-    await click(button("아니요, 없어요"));
-    await click(next());
-    await click(next());
+    await click(next, "아니요, 없어요", next, next);
     assert.equal(submitted[0].amountKrw, "0");
     assert.deepEqual(submitted[0].certifications, { WOMEN_OWNED: null, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: true });
     assert.equal(submitted[0].representativeLicense, false);
@@ -144,9 +137,7 @@ test("report values initialize the manual draft without losing 20-digit precisio
     await act(async () => root.render(React.createElement(Entry, { profile, initial: null, onBack() {}, onConfirm: draft => submitted.push(draft) })));
     assert.equal(container.querySelector('[aria-label="시공능력평가액"]').value, "99,999,999,999,999,999,999");
     assert.equal(button("+1천 만원").disabled, true);
-    await click(next());
-    await click(next());
-    await click(next());
+    await click(next, next, next);
     assert.deepEqual(submitted[0], { amountKrw: "99999999999999999999", assessmentYear: 2025, representativeLicense: true, primaryIndustryCode: "4991", certifications: { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: null } });
   } finally { await act(async () => root.unmount()); }
 });
@@ -184,14 +175,16 @@ test("직접 입력 요약은 면허와 인증을 표시하고 금액 모름을 
       ...emptyProfile, capability: { ...emptyProfile.capability, amountKrw: 3470000000, assessmentYear: 2024, source: "G2B_REPORT", sourceSnapshotDate: "2024-07-31" },
     });
     assert.deepEqual(values().slice(0, 2), ["34.7억 원", "보유"]);
+    const amount = document.querySelector("dl dd");
+    assert.deepEqual([...amount.childNodes].map(part => part.textContent), ["34.7", "억 원"]);
     assert.equal(document.querySelector("dl dt").textContent, "24년 시공능력평가액");
     assert.equal(document.querySelector("dl").title, "조달청 공개자료 · 2024-07-31");
-    await click(button("직접 입력하기"));
+    await click("직접 입력하기");
     assert.equal(edited, true);
     assert.equal(confirmed, false);
     await show({ ...draft, amountKrw: "3470000000", representativeLicense: false });
     assert.deepEqual(values().slice(0, 2), ["34.7억 원", "미보유"]);
-    await click(button("다음"));
+    await click("다음");
     assert.equal(confirmed, true);
   } finally { await act(async () => root.unmount()); }
 });
