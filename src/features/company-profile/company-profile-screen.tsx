@@ -1,6 +1,6 @@
 "use client";
 
-import { amountInputLabel, moneyLabel } from "@/data/company-profile/money";
+import { amountInputLabel, moneyLabel, wholeKrw } from "@/data/company-profile/money";
 export { amountInputLabel, moneyLabel } from "@/data/company-profile/money";
 import Image from "@/components/ui/figma-image";
 import Link from "@/components/ui/fixture-link";
@@ -19,7 +19,7 @@ import { basicInformationDraft, openingDateLabel, type BasicInformationDraft } f
 import { CompanyBasicInformationEditor, type IndustrySearch } from "./company-basic-information-editor";
 import { CompanyDataStatusBadge } from "./company-data-status-badge";
 import { dataStatusBadge } from "@/data/company-profile/data-status";
-import type { CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyProfileDataStatus, CompanyProfileDataStatusesResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
+import type { CapabilityField, CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyProfileDataStatus, CompanyProfileDataStatusesResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
 
 export type ProfilePresentation = { photo: string | null; industries: string[]; address: string; year: string; month: string };
 export type ProfileScreenData = {
@@ -62,7 +62,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   /** 편집 화면에서 고른 프로필 사진을 서버에 올리고, 사진 옆에 보여 줄 결과 문장을 돌려준다. */
   onUploadPhoto?: (file: File) => Promise<string>;
   onSave?: (draft: ProfileDraft) => Promise<void>; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
-  onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
+  onDecide?: DecisionHandler;
   updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
   onDecisionsComplete?: (decision: "ACCEPT" | "REJECT") => void;
   /** 회사 정보 관리 화면에서만 넘긴다. 없으면 상태 배지를 그리지 않는다. */
@@ -185,27 +185,93 @@ export function BooleanChoice({ label, value, onChange }: { label: string; value
   return <fieldset><legend className="mb-4 text-base font-bold leading-[22px]">{label}</legend><div className="grid grid-cols-2 gap-2">{[true, false].map(v => <button type="button" key={String(v)} aria-pressed={v === value} className={`h-12 rounded-xl border bg-white px-3 text-base font-semibold leading-[22px] ${value === v ? "border-primary-400 text-primary-400" : "border-grayscale-200"}`} onClick={() => onChange(v)}>{v ? "네, 있어요!" : "아니오, 없어요!"}</button>)}</div>{value === null ? <p className="mt-2 text-xs text-grayscale-500">아직 확인되지 않았어요</p> : null}</fieldset>;
 }
 
-function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete }: { proposals: readonly ProfileProposal[]; busy: boolean; onClose: () => void; onDecide?: (proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT") => Promise<void>; onComplete?: (decision: "ACCEPT" | "REJECT") => void }) {
-  const [selected, setSelected] = useState<string[]>([]);
+type ProposalItem = ProfileProposal["items"][number];
+type DecisionHandler = (proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT", fields: ReadonlyMap<string, CapabilityField>) => Promise<void>;
+type UpdateRow = {
+  title: string;
+  comparisons: { label: string; before: string; after: string }[];
+  field?: CapabilityField;
+};
+
+function updateRows(item: ProposalItem, showSubject: boolean): UpdateRow[] {
+  const { beforeValue: before, afterValue: after, target } = item;
+  const subject = target.assessmentSubjectName ?? target.industryName;
+  if (item.fieldType === "PUBLIC_CERTIFICATION") {
+    const certification = (value: ProfileProposalValue | null) => {
+      if (!value) return "정보 없음";
+      if (value.status === "NO") return target.type === "DISABLED_OWNED" ? "해당없어요" : "해당 없어요";
+      return value.status === "YES" ? "해당" : "미확인";
+    };
+    return [{ title: certificationLabels[target.type ?? ""] ?? "회사 정보", comparisons: [{ label: "", before: certification(before), after: certification(after) }] }];
+  }
+  if (item.fieldType === "CAPABILITY_AMOUNT" && before && after && before.assessmentYear === after.assessmentYear) {
+    const amountChanged = String(before.amountKrw) !== String(after.amountKrw);
+    const licenseChanged = before.representativeLicense !== after.representativeLicense;
+    const split = item.canSelectCapabilityFields === true && amountChanged && licenseChanged;
+    // 구버전 서버가 두 값을 한꺼번에 저장할 때는 선택도 하나만 제공한다.
+    if (split || amountChanged !== licenseChanged) {
+      const rows: UpdateRow[] = [];
+      const prefix = showSubject && subject ? `${subject} · ` : "";
+      if (amountChanged) {
+        const title = after.assessmentYear ? `${String(after.assessmentYear).slice(-2)}년 시공능력평가액` : "시공능력평가액";
+        const [oldAmount, newAmount] = [proposalValue(before), proposalValue(after)];
+        // 억 단위 반올림으로 차이가 사라지는 경우 원 단위로 비교한다.
+        const amount = (label: string, value: ProfileProposalValue) => {
+          if (oldAmount !== newAmount || value.amountKrw === undefined) return label;
+          const krw = wholeKrw(value.amountKrw);
+          return krw === null ? label : `${krw.toLocaleString("ko-KR")}원`;
+        };
+        rows.push({
+          title: !after.assessmentYear && subject && !showSubject ? subject : prefix + title,
+          field: split ? "AMOUNT_KRW" : undefined,
+          comparisons: [{ label: "", before: amount(oldAmount, before), after: amount(newAmount, after) }],
+        });
+      }
+      if (licenseChanged) {
+        const license = (value: ProfileProposalValue) => value.representativeLicense == null ? "미확인" : value.representativeLicense ? "보유" : "미보유";
+        rows.push({ title: prefix + "대표면허", field: split ? "REPRESENTATIVE_LICENSE" : undefined, comparisons: [{ label: "", before: license(before), after: license(after) }] });
+      }
+      return rows;
+    }
+  }
+  return [{ title: subject ?? "회사 정보", comparisons: proposalComparisons(before, after) }];
+}
+
+export function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete, initiallySelected = false }: {
+  proposals: readonly ProfileProposal[]; busy: boolean; onClose: () => void; onDecide?: DecisionHandler;
+  onComplete?: (decision: "ACCEPT" | "REJECT") => void; initiallySelected?: boolean;
+}) {
+  const pending = proposals.flatMap(proposal => proposal.items.filter(item => item.status === "PENDING").map(item => ({ proposal, item })));
+  const showSubject = pending.filter(({ item }) => item.fieldType === "CAPABILITY_AMOUNT").length > 1;
+  const rows = pending.flatMap(({ proposal, item }) => updateRows(item, showSubject).map(row => ({
+    ...row, proposal, item, key: JSON.stringify([proposal.proposalId, item.itemId, item.version, row.field]),
+  })));
+  const [selected, setSelected] = useState<string[]>(() => initiallySelected && rows.length ? [rows[0].key] : []);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const lock = useRef(false);
-  const rows = proposals.flatMap(proposal => proposal.items.filter(item => item.status === "PENDING").map(item => ({
-    proposal, item, key: JSON.stringify([proposal.proposalId, item.itemId, item.version]),
-  })));
-  // A refreshed version requires fresh consent; a transient failure keeps the selection.
-  const activeSelection = rows.filter(row => selected.includes(row.key));
+  // 같은 제안도 버전이 바뀌면 다시 선택한다. 다른 제안 사이에는 항목 번호가 겹칠 수 있다.
+  const batches = proposals.map(proposal => {
+    const selectedRows = rows.filter(row => row.proposal === proposal && selected.includes(row.key));
+    const ids = new Set<string>();
+    const fields = new Map<string, CapabilityField>();
+    for (const { item, field } of selectedRows) {
+      if (ids.has(item.itemId)) fields.delete(item.itemId);
+      else if (field) fields.set(item.itemId, field);
+      ids.add(item.itemId);
+    }
+    return { proposal, selectedRows, ids: [...ids], fields };
+  }).filter(batch => batch.ids.length);
+  const canReject = batches.length > 0 && batches.every(batch => batch.fields.size === 0);
   const disabled = busy || submitting;
   const close = () => { if (!disabled && !lock.current) onClose(); };
   async function decide(decision: "ACCEPT" | "REJECT") {
-    if (disabled || lock.current || !onDecide || !activeSelection.length) return;
+    if (disabled || lock.current || !onDecide || !batches.length || (decision === "REJECT" && !canReject)) return;
     lock.current = true; setSubmitting(true); setError("");
     try {
-      for (const proposal of proposals) {
-        const selectedRows = activeSelection.filter(row => row.proposal.proposalId === proposal.proposalId);
-        if (!selectedRows.length) continue;
-        await onDecide(proposal, selectedRows.map(row => row.item.itemId), decision);
-        // Do not submit an acknowledged proposal again if a later proposal fails.
+      for (const { proposal, selectedRows, ids, fields } of batches) {
+        await onDecide(proposal, ids, decision, fields);
+        // 뒤의 제안이 실패해도 이미 저장된 제안을 다시 보내지 않는다.
         setSelected(current => current.filter(key => !selectedRows.some(row => row.key === key)));
       }
       onComplete?.(decision);
@@ -215,14 +281,32 @@ function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete }: { pr
         ? cause.message : "변경사항을 적용하지 못했어요. 선택한 항목을 유지했으니 다시 시도해 주세요.");
     } finally { lock.current = false; setSubmitting(false); }
   }
-  return <ReferenceDialog variant="form" backdropOpacity={0.4} title={"업데이트할\n항목을 선택해주세요!"} onClose={close} footer={<><button type="button" disabled={disabled} className="bg-grayscale-50 text-grayscale-600" onClick={close}>닫기</button><ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !activeSelection.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton></>}>
-    <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">{rows.map(({ item, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-900">
-      <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => { setError(""); setSelected(current => e.target.checked ? [...current, key] : current.filter(value => value !== key)); }} />
-      <span aria-hidden className="grid size-6 shrink-0 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-primary-400"><span className={`grid size-5 place-items-center rounded-full ${selected.includes(key) ? "bg-primary-400 text-white" : "bg-grayscale-100 text-grayscale-300"}`}><CheckIcon className="size-3.5" /></span></span>
-      <strong className="min-w-0">{item.target.assessmentSubjectName ?? item.target.industryName ?? (certificationLabels[item.target.type ?? ""] ? `${certificationLabels[item.target.type!]} 인증여부` : "회사 정보")}</strong>
-      <span className="ml-auto flex min-w-0 flex-col gap-1 font-medium text-grayscale-800">{proposalComparisons(item.beforeValue, item.afterValue).map(comparison => <span key={comparison.label} className="flex flex-wrap items-center gap-1"><span>{comparison.label ? `${comparison.label} ` : ""}{comparison.before}</span><RightArrowIcon className="size-4 shrink-0" /><span className="font-bold text-primary-400">{comparison.after}</span></span>)}</span>
-    </label>)}</div>
-    {!rows.length && <p className="py-8 text-center">회사 정보가 모두 최신이에요.</p>}{activeSelection.length > 0 && <button type="button" disabled={disabled || !onDecide} className="mt-3 text-sm text-grayscale-600 underline" onClick={() => void decide("REJECT")}>선택 정보 유지</button>}{error && <p role="alert" className="mt-4 text-danger">{error}</p>}
+  return <ReferenceDialog variant="form" backdropOpacity={0.4} title={"업데이트할\n항목을 선택해 주세요!"} onClose={close}
+    panelClassName="rounded-[20px]! inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700" titleClassName="text-grayscale-800!"
+    footerGap={canReject ? 0 : 48}
+    footer={<>
+      <button type="button" disabled={disabled} className="bg-grayscale-50 text-grayscale-600" onClick={close}>닫기</button>
+      <ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !batches.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton>
+    </>}>
+    <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">
+      {rows.map(({ title, comparisons, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-800 shadow-[0_0_24px_#f1f3f5]">
+        <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => {
+          const checked = e.target.checked;
+          setError("");
+          setSelected(current => checked ? [...current, key] : current.filter(value => value !== key));
+        }} />
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-primary-400"><span className={`grid size-5 place-items-center rounded-full text-white ${selected.includes(key) ? "bg-primary-400" : "bg-grayscale-100"}`}><CheckIcon className="size-3.5 stroke-current stroke-1" /></span></span>
+        <strong className="min-w-0">{title}</strong>
+        <span className="ml-auto flex min-w-0 flex-col gap-1 font-medium text-grayscale-700">
+          {comparisons.map(comparison => <span key={comparison.label} className="flex flex-wrap items-center gap-1">
+            <span>{comparison.label ? `${comparison.label} ` : ""}{comparison.before}</span><RightArrowIcon className="size-4 shrink-0" /><span className="font-bold text-primary-400">{comparison.after}</span>
+          </span>)}
+        </span>
+      </label>)}
+      {!rows.length && <p className="py-8 text-center">회사 정보가 모두 최신이에요.</p>}
+    </div>
+    {canReject && <button type="button" disabled={disabled || !onDecide} className="h-12 text-sm text-grayscale-600 underline" onClick={() => void decide("REJECT")}>선택 정보 유지</button>}
+    {error && <p role="alert" className="mt-4 text-danger">{error}</p>}
   </ReferenceDialog>;
 }
 

@@ -12,7 +12,7 @@
 
 ## 2026-10-22 프론트 기능 3건 후속
 
-- 회사 변경 제안은 기존 `beforeValue/afterValue`의 평가액·평가연도·대표면허를 필드별로 표시한다. 결정 요청의 itemId/expectedVersion 계약은 유지한다.
+- 회사 변경 제안은 `beforeValue/afterValue`의 평가액·평가연도·대표면허를 비교한다. `canSelectCapabilityFields=true`일 때만 평가액과 대표면허를 나눠 선택한다. 한 값만 수락하면 `acceptedCapabilityField`에 `AMOUNT_KRW` 또는 `REPRESENTATIVE_LICENSE`를 보내고 재조회한 나머지 변경을 새 버전으로 다시 선택한다. 둘 다 선택하거나 필드가 없는 서버에서는 기존처럼 `itemId`, `expectedVersion`, `decision`만 한 번 보낸다. 거절은 항목 전체를 선택했을 때만 가능하다.
 - 회사 직접 편집은 모든 기존 PATCH 성공 후 `/my/company`로 replace한다. 부분 실패는 이동하지 않고 입력·성공한 응답을 보존하며 재시도에서 성공한 항목을 제외한다. 변경이 없으면 쓰기 없이 복귀한다.
 - 일반 가입 성공 후 `/auth/company`로 replace해 소비된 signup URL을 복귀/새로고침 대상으로 남기지 않는다. 초대 가입은 기존 고정 handoff로 이동한다.
 - 관련 60개 테스트·타입·lint와 실제 컴포넌트의 격리 목 브라우저 검증 완료. Backend 제품 변경·실제 DB/OAuth 검증과 구분한다. [증거와 범위](work/functional-fixes-2026-10-22/verification.json), [남은 기능 분류](FUNCTIONAL_REMAINING.md).

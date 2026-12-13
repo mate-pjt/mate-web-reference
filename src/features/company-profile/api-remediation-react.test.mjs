@@ -338,3 +338,117 @@ test("acknowledged decision survives failed profile reads and recovery never res
  assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|정보가 새롭게 업데이트되었어요/);assert.equal(writes,1);
  failReads=false;await click(button("다시 불러오기"));assert.equal(writes,1);assert.doesNotMatch(document.body.textContent,/새로 확인된 회사 정보|결정은 저장했지만/);
 });
+
+function capabilityProposal() {
+  const p = proposal(1);
+  return { ...p, items: [{ ...p.items[0], canSelectCapabilityFields: true,
+    beforeValue: { amountKrw: 3470000000, representativeLicense: false, assessmentYear: 2025 },
+    afterValue: { amountKrw: 3890000000, representativeLicense: true, assessmentYear: 2025 },
+  }] };
+}
+
+async function openChanges(t, current, decide) {
+  profileServer(t, { decision: decide });
+  const read = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init) => new URL(url).pathname.endsWith("/profile-change-proposals")
+    ? ok({ items: [current], page: 0, size: 2, totalPages: 1, totalElements: 1 }) : read(url, init));
+  await mounted(t, React.createElement(Controller, { view: "detail" }));
+  await click(button("새로 확인된 회사 정보"));
+}
+const changes = () => [...document.querySelectorAll('[role="dialog"] label')];
+const checkChange = index => click(changes()[index].querySelector("input"));
+
+for (const [index, field, nextDecision] of [[0, "AMOUNT_KRW", "REJECT"], [1, "REPRESENTATIVE_LICENSE", "ACCEPT"]]) {
+  test(`회사 정보에서 ${field}만 수락한 뒤 나머지 변경만 새 버전으로 다시 결정한다`, async t => {
+    const p = capabilityProposal(), writes = [];
+    await openChanges(t, p, body => {
+      writes.push(body);
+      const item = p.items[0];
+      const name = index === 0 ? "amountKrw" : "representativeLicense";
+      p.items = [{ ...item, version: item.version + 1, canSelectCapabilityFields: false,
+        beforeValue: { ...item.beforeValue, [name]: item.afterValue[name] },
+        status: writes.length === 1 ? "PENDING" : nextDecision === "REJECT" ? "REJECTED" : "ACCEPTED",
+      }];
+      return ok({ proposal: p, conflictReason: null });
+    });
+    const rows = ["25년 시공능력평가액34.7억원38.9억원", "대표면허미보유보유"];
+    assert.deepEqual(changes().map(el => el.textContent), rows);
+    assert.equal(button("선택한 정보 업데이트").disabled, true);
+    await checkChange(index);
+    assert.doesNotMatch(document.body.textContent, /선택 정보 유지/);
+    await click(button("선택한 정보 업데이트"));
+    assert.deepEqual(writes[0], { items: [{ itemId: "i", expectedVersion: 1, decision: "ACCEPT", acceptedCapabilityField: field }] });
+    await click(button("새로 확인된 회사 정보"));
+    assert.deepEqual(changes().map(el => el.textContent), [rows[1-index]]);
+    assert.equal(button("선택한 정보 업데이트").disabled, true);
+    await checkChange(0);
+    await click(button(nextDecision === "REJECT" ? "선택 정보 유지" : "선택한 정보 업데이트"));
+    assert.deepEqual(writes[1], { items: [{ itemId: "i", expectedVersion: 2, decision: nextDecision }] });
+    assert.doesNotMatch(document.body.textContent, /새로 확인된 회사 정보/);
+  });
+}
+
+for (const decision of ["ACCEPT", "REJECT"]) {
+  test(`두 값을 모두 선택한 ${decision}는 인증·업종과 함께 항목마다 한 번씩만 보낸다`, async t => {
+    const p = capabilityProposal(), writes = [];
+    p.items.push(
+      { itemId: "women", version: 3, status: "PENDING", fieldType: "PUBLIC_CERTIFICATION", target: { type: "WOMEN_OWNED" }, beforeValue: { status: "YES" }, afterValue: { status: "NO" } },
+      { itemId: "industry", version: 4, status: "PENDING", fieldType: "INDUSTRY", target: { industryName: "건축공사업" }, beforeValue: { present: false }, afterValue: { present: true } },
+    );
+    await openChanges(t, p, body => { writes.push(body); return ok({ proposal: p }); });
+    assert.equal(changes().length, 4);
+    assert.equal(changes()[2].textContent, "여성기업해당해당 없어요");
+    assert.equal(changes()[3].textContent, "건축공사업미등록등록");
+    for (const index of [2, 3, 1]) await checkChange(index);
+    assert.doesNotMatch(document.body.textContent, /선택 정보 유지/);
+    await checkChange(0);
+    await click(button(decision === "REJECT" ? "선택 정보 유지" : "선택한 정보 업데이트"));
+    assert.deepEqual(writes, [{ items: p.items.map(item => ({ itemId: item.itemId, expectedVersion: item.version, decision })) }]);
+  });
+}
+
+test("개별 선택을 지원하지 않는 서버의 금액·면허 변경은 하나로 결정한다", async t => {
+  const p = capabilityProposal(), writes = [];
+  delete p.items[0].canSelectCapabilityFields;
+  await openChanges(t, p, body => { writes.push(body); return ok({ proposal: p }); });
+  assert.equal(changes().length, 1);
+  assert.match(changes()[0].textContent, /34.7억원38.9억원.*대표면허/);
+  await checkChange(0);
+  await click(button("선택한 정보 업데이트"));
+  assert.deepEqual(writes, [{ items: [{ itemId: "i", expectedVersion: 1, decision: "ACCEPT" }] }]);
+});
+
+test("개별 수락 재시도는 선택을 보존하고 버전 충돌 뒤에는 남은 변경을 다시 선택한다", async t => {
+  const p = capabilityProposal(), writes = [];
+  await openChanges(t, p, body => {
+    writes.push(body);
+    if (writes.length === 1) return Response.json({ isSuccess: false }, { status: 503 });
+    const item = p.items[0];
+    p.items = [{ ...item, version: 2, canSelectCapabilityFields: false, beforeValue: { ...item.beforeValue, amountKrw: item.afterValue.amountKrw } }];
+    return Response.json({ isSuccess: false, data: { proposal: p, conflictReason: "VERSION_CONFLICT" } }, { status: 409 });
+  });
+  await checkChange(1);
+  await click(button("선택한 정보 업데이트"));
+  assert.equal(changes()[1].querySelector("input").checked, true);
+  await click(button("선택한 정보 업데이트"));
+  assert.deepEqual(writes[0], writes[1]);
+  assert.equal(writes[1].items[0].acceptedCapabilityField, "REPRESENTATIVE_LICENSE");
+  assert.deepEqual(changes().map(el => el.textContent), ["대표면허미보유보유"]);
+  assert.equal(changes()[0].querySelector("input").checked, false);
+  assert.equal(button("선택한 정보 업데이트").disabled, true);
+  assert.match(document.querySelector('[role="alert"]').textContent, /다른 사용자가 정보를 변경/);
+});
+
+test("변경 제안 미리보기에서 여성기업만 수락하면 장애인기업 기존 인증을 유지한다", async t => {
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const { PreviewProfile } = await vite.ssrLoadModule("/src/features/reference-preview/preview-profile.tsx");
+  const { readReferenceProfile } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
+  await mounted(t, React.createElement(PreviewProvider, { initialProfile: readReferenceProfile(), initialAlerts: [] },
+    React.createElement(PreviewProfile, { frameId: "3135:71126" })));
+  const certificationValues = () => ["여성기업", "장애인기업", "사회적기업"].map(label =>
+    [...document.querySelectorAll("div")].find(el => el.textContent.startsWith(label) && el.nextElementSibling?.tagName === "P")?.nextElementSibling.textContent);
+  assert.deepEqual(certificationValues(), ["해당", "해당", "미해당"]);
+  await click(changes().find(el => el.textContent.startsWith("여성기업")).querySelector("input"));
+  await click(button("선택한 정보 업데이트"));
+  assert.deepEqual(certificationValues(), ["미해당", "해당", "미해당"]);
+});
