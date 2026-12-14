@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import Image from "@/components/ui/figma-image";
+import { PositionForm, PositionRow } from "./team-position-presentation";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { TextInput } from "@/components/ui/input";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
@@ -169,20 +169,26 @@ export function PositionManagementPreview({
   }
   if (!currentPositions) return <StatePanel label="회사 직급을 불러오고 있어요." loading />;
 
-  return <div className="mt-12 px-6">
-    <form className="flex gap-2" onSubmit={event => { event.preventDefault(); void addPosition(); }}>
-      <TextInput aria-label="직급 이름" className="flex-1" disabled={pendingAction !== null} maxLength={30} onValueChange={setNewName} placeholder="추가할 직급 이름을 입력해주세요." value={newName} />
-      <button type="submit" disabled={!newName.trim() || pendingAction !== null} className="h-12 shrink-0 rounded-xl bg-primary-400 px-[18px] text-base font-semibold text-white disabled:opacity-40">{pendingAction === "create" ? "추가 중" : "직급 추가"}</button>
-    </form>
-    <div className="mt-4 flex min-h-[62px] items-center gap-1 rounded-xl bg-primary-50 p-5 text-base font-semibold text-primary-400"><Image src="/icon/24dp/exclamation.svg" width={20} height={20} alt="" />대표자 직급은 수정할 수 없으며, 일반 직급은 사용 중인 구성원의 직급을 먼저 바꾼 뒤 삭제할 수 있어요.</div>
+  return <div>
+    <PositionForm value={newName} onChange={setNewName} onSubmit={addPosition}
+      pending={pendingAction !== null} label={pendingAction === "create" ? "추가 중" : "직급 추가"} />
     {operationError && !deleteTarget && <p role="alert" className="mt-4 rounded-lg bg-danger-surface p-3 text-sm text-danger">{operationError}</p>}
-    <div className="mt-10 space-y-2">{!currentPositions.length ? <p className="py-10 text-center text-sm text-grayscale-500">등록된 회사 직급이 없습니다.</p> : currentPositions.map(position => {
-      const system = isSystemPosition(position);
-      return <div className="flex min-h-[78px] items-center gap-5 text-base font-medium leading-[22px] text-grayscale-800" key={position.id}>
-        {editingId === position.id ? <TextInput className="w-72" disabled={pendingAction !== null} maxLength={30} onValueChange={setEditingName} value={editingName} /> : <strong className="w-[88px] shrink-0">{position.name}</strong>}
-        <span className="rounded-md bg-primary-50 px-3 py-1 font-semibold text-primary-400">{system ? "기본 설정" : "사용자 지정"}</span>
-        <div className="ml-auto flex gap-2">{editingId === position.id ? <><button type="button" className="rounded-md bg-primary-400 px-3 py-2 font-semibold text-white disabled:opacity-40" disabled={!editingName.trim() || pendingAction !== null} onClick={() => void saveRename(position)}>{pendingAction ? "저장 중" : "저장"}</button><button type="button" disabled={pendingAction !== null} className="rounded-md bg-grayscale-50 px-3 py-2" onClick={() => setEditingId(null)}>취소</button></> : <><button type="button" disabled={system || pendingAction !== null} className="rounded-md bg-primary-50 px-3 py-2 font-semibold text-primary-400 disabled:opacity-30" onClick={() => { setEditingId(position.id); setEditingName(position.name); setOperationError(null); }}>이름변경</button><button type="button" disabled={system || pendingAction !== null} className="rounded-md bg-[#fff3f4] px-2 py-2 font-semibold text-[#ee2f3f] disabled:opacity-30" onClick={() => { setDeleteTarget(position); setOperationError(null); }}>{pendingAction === `delete:${position.id}` ? "삭제 중" : "삭제"}</button></>}</div>
-      </div>;
+    <div className="mt-4 space-y-2">{!currentPositions.length ? <p className="py-10 text-center text-sm text-grayscale-500">등록된 회사 직급이 없습니다.</p> : currentPositions.map(position => {
+      const editing = editingId === position.id;
+      return <PositionRow
+        key={position.id}
+        name={editing ? <TextInput className="w-72" disabled={pendingAction !== null} maxLength={30} onValueChange={setEditingName} value={editingName} /> : position.name}
+        system={isSystemPosition(position)}
+        pending={pendingAction !== null}
+        deleting={pendingAction === `delete:${position.id}`}
+        onRename={() => { setEditingId(position.id); setEditingName(position.name); setOperationError(null); }}
+        onDelete={() => { setDeleteTarget(position); setOperationError(null); }}
+      >
+        {editing ? <>
+          <button type="button" className="rounded-md bg-primary-400 px-3 py-2 font-semibold text-white disabled:opacity-40" disabled={!editingName.trim() || pendingAction !== null} onClick={() => void saveRename(position)}>{pendingAction ? "저장 중" : "저장"}</button>
+          <button type="button" disabled={pendingAction !== null} className="rounded-md bg-grayscale-50 px-3 py-2" onClick={() => setEditingId(null)}>취소</button>
+        </> : null}
+      </PositionRow>;
     })}</div>
     {deleteTarget && <ReferenceDialog
       variant="notice"
@@ -196,7 +202,7 @@ export function PositionManagementPreview({
       사용 중인 직급은 구성원의 직급을 먼저 변경해야 삭제할 수 있어요.
       {operationError && <p role="alert" className="mt-3 text-danger">{operationError}</p>}
     </ReferenceDialog>}
-    {notice && <FigmaToast>{notice}</FigmaToast>}
+    {notice && <FigmaToast className="bg-[#212529]!">{notice}</FigmaToast>}
   </div>;
 }
 
