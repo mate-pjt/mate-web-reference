@@ -14,7 +14,7 @@ export function detailFrameState(id: string) {
   const expanded = ["2181:69810", "2196:17440", "2196:21950"].includes(id);
   return { goods, result, corrected, expanded, service: name.includes("(용역)"),
     signedOut: name.includes("로그인전") || result || corrected,
-    unverified: name.includes("미인증"),
+    genericGreeting: id === "2181:10878",
     compactMoney: !result && (goods || expanded || id === "2196:17153" || [...alertBefore, ...alertOn, ...receiving, ...receivingDialog, ...releaseDialog, ...released].includes(id)),
     active: [...receiving, ...receivingDialog, ...releaseDialog].includes(id),
     toggle: [...alertOn, ...receivingDialog].includes(id),

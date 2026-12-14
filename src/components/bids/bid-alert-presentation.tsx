@@ -18,8 +18,8 @@ export function BidDeadlineCountdown({ seconds }: { seconds: number }) {
 export function BidAlertPrompt({ signedOut, active, countdown, children }: { signedOut: boolean; active: boolean; countdown: ReactNode; children: ReactNode }) {
   return <>
     <Image unoptimized src={`/icon/24dp/${signedOut ? "lock" : active ? "calendar_alarm" : "alarm_color"}.svg`} width={80} height={80} className="mx-auto" alt="" />
-    <p className={`mx-auto mt-4 max-w-full whitespace-pre-line text-center text-lg font-bold leading-[25px] ${signedOut ? "w-[283px]" : "w-[250px]"}`}>{signedOut ? "우리 회사에 딱 맞는 입찰공고,\n로그인하고 실시간 알림으로 받아보세요!" : active ? "이 입찰공고의 알림을 받고 있어요!" : "현재 보는 입찰공고를\n놓치지 않도록 알림을 켜둘까요?"}</p>
-    <div className="mt-[25px] flex min-h-14 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-grayscale-50 px-4 py-2 text-base font-bold leading-[22px]">
+    <p className={`mx-auto mt-4 max-w-full whitespace-pre-line text-center text-lg font-bold leading-[25px] text-[#343a40] ${signedOut ? "w-[283px]" : "w-[250px]"}`}>{signedOut ? "우리 회사에 딱 맞는 입찰공고,\n로그인하고 실시간 알림으로 받아보세요!" : active ? "이 입찰공고의 알림을 받고 있어요!" : "현재 보는 입찰공고를\n놓치지 않도록 알림을 켜둘까요?"}</p>
+    <div className="mt-[25px] flex min-h-14 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-grayscale-50 px-4 py-2 text-base font-bold leading-[22px] text-[#343a40]">
       <span className="flex shrink-0 items-center gap-2"><Image unoptimized src="/icon/24dp/clock_pri.svg" width={24} height={24} alt="" /><span className="min-w-14">입찰마감</span></span>{countdown}
     </div>
     {children}

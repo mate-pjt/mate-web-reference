@@ -132,8 +132,8 @@ export function CompanyMergeReview({
         <>
           <nav aria-label="회사 통합 검토 단계" className="mt-8 flex flex-wrap gap-2">
             {["기존 팀원", "회사 정보", "회사 통합"].map((label, index) => {
-              const complete = index === 0 ? pendingMembers.length === 0 : index === 1 ? mergeCase.manualSettingsDecision !== "PENDING" : mergeCase.actions.canFinalize === true;
-              return <button type="button" key={label} aria-current={step === index ? "step" : undefined} onClick={() => setStep(index)} className={`flex h-12 items-center gap-2 rounded-xl px-[18px] text-lg font-bold leading-[25px] ${complete ? "w-[228px]" : "w-[135px]"} ${step === index ? "bg-[#343a40] text-white" : "bg-grayscale-50 text-grayscale-700"} ${index === 2 && step !== 2 ? "opacity-40" : ""}`}>
+              const complete = index === 0 ? pendingMembers.length === 0 : index === 1 ? mergeCase.manualSettingsDecision !== "PENDING" : step === 2 && mergeCase.actions.canFinalize === true;
+              return <button type="button" key={label} aria-current={step === index ? "step" : undefined} onClick={() => setStep(index)} className={`flex h-12 items-center gap-2 whitespace-nowrap rounded-xl px-[18px] text-lg font-bold leading-[25px] ${complete ? "w-[228px]" : "w-[135px]"} ${step === index ? "bg-[#343a40] text-white" : "bg-grayscale-50 text-grayscale-700"} ${index === 2 && step !== 2 ? "opacity-40" : ""}`}>
                 <Image src={index === 0 ? "/icon/figma/society.png" : index === 1 ? "/icon/24dp/company.svg" : `/icon/figma/flag-${step === 2 ? "active" : "idle"}.png`} width={24} height={24} alt="" />
                 {label}
                 {complete ? <span className="ml-auto flex items-center gap-1 whitespace-nowrap px-2 text-sm font-semibold text-primary-300"><CheckIcon className="size-4" />검토완료</span> : null}
@@ -277,28 +277,28 @@ export function CompanyMergeReview({
           />
 
           </div>
-          <section hidden={step !== 2} className="mx-auto mt-[137px] max-w-[540px] text-center [hidden]:hidden">
+          <section hidden={step !== 2} className="mx-auto mt-[137px] max-w-[540px] text-center text-[#343a40] [hidden]:hidden">
             <Image src="/icon/24dp/check_circle.svg" width={80} height={80} alt="" className="mx-auto" />
             <h2 className="mt-4 text-xl font-bold leading-7">{mergeCase.actions.canFinalize === true ? "검토가 완료되었어요. 하나로 통합할까요?" : "통합 전 검토 결과를 확인해 주세요."}</h2>
             <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">팀원 권한 설정과 회사 정보 검토 결과가 적용돼요!</p>
             <dl className="mt-6 space-y-4 rounded-xl bg-grayscale-50 p-4 text-left">
               {[
                 ["회사명", mergeCase.verifiedCompanyName],
-                ["함께할 팀원", mergeCase.members.filter(member => member.decision === "APPROVED").map(member => `${member.displayName}(${member.targetRepresentative ? "대표" : member.targetPositionName ?? "직급 미정"})`).join(", ") || "함께할 팀원 없음"],
+                ["함께할 팀원", mergeCase.members.filter(member => member.decision === "APPROVED").map(member => `${member.displayName}(${member.targetRepresentative ? "대표" : targetPositionName(member, positions)})`).join(", ") || "함께할 팀원 없음"],
                 ["가져올 회사 정보", manualSettingsSummary(mergeCase)],
               ].map(([label, value]) => <div className="flex items-center justify-between gap-4" key={label}><dt className="shrink-0 text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="text-right text-base font-semibold leading-[22px]">{value}</dd></div>)}
             </dl>
             {mergeCase.actions.canFinalize !== true ? <p className="mt-4 text-sm text-grayscale-600">대기 중인 구성원·회사 정보·대표자 승인 조건을 먼저 완료해 주세요.</p> : null}
             <button type="button" className="mt-[50px] h-12 w-full rounded-xl bg-primary-400 text-base font-semibold text-white disabled:bg-[#adcdfb]" disabled={operation !== null || mergeCase.actions.canFinalize !== true} onClick={onFinalize}>{operation === "finalize" ? "통합 중..." : "검토 결과대로 통합하기"}</button>
-            <button type="button" className="mt-4 h-10 text-base font-semibold text-grayscale-600 underline disabled:opacity-50" disabled={operation !== null || mergeCase.actions.canReject !== true} onClick={() => setRejectOpen(true)}>통합 요청 거절하기</button>
+            <button type="button" className="mt-2 h-12 w-full text-base font-semibold text-grayscale-600 underline disabled:opacity-50" disabled={operation !== null || mergeCase.actions.canReject !== true} onClick={() => setRejectOpen(true)}>통합 요청 거절하기</button>
             {mergeCase.actions.canReject !== true ? <p className="mt-2 text-sm text-grayscale-500">현재 검토 유형이나 상태에서는 전체 요청을 거절할 수 없습니다.</p> : null}
           </section>
-          {rejectOpen ? <ReferenceDialog variant="notice" icon="no" title="회사 통합 요청을 거절할까요?" onClose={() => { if (operation === null) setRejectOpen(false); }} footer={<>
+          {rejectOpen ? <ReferenceDialog variant="notice" icon="no" footerGap={48} panelClassName="[&>div:last-child]:gap-2" title="회사 통합 요청을 거절할까요?" onClose={() => { if (operation === null) setRejectOpen(false); }} footer={<>
             <button type="button" className="bg-[#ffebee] text-[#ee2f3f] disabled:opacity-40" disabled={operation !== null || mergeCase.actions.canReject !== true || !rejectionReason.trim()} onClick={() => onRejectCase(rejectionReason.trim())}>{operation === "reject-case" ? "거절 중..." : "거절하기"}</button>
             <button type="button" className="bg-primary-400 text-white disabled:bg-[#adcdfb]" disabled={operation !== null} onClick={() => setRejectOpen(false)}>닫기</button>
           </>}>
-            <p>회사에게 거절 사유가 함께 전달돼요.<br />거절 이후의 처리는 회사 통합 정책을 따라요.</p>
-            <label className="mt-[30px] block text-left text-base font-semibold leading-[22px] text-grayscale-800">잠시만요! 어떤 사유로 거절하시나요?
+            <p>회사에게 거절 사유가 함께 전달돼요.<br />상대 회사는 3일 안에 이의제기를 할 수 있어요.</p>
+            <label className="mt-[30px] block text-left text-base font-semibold leading-[22px] text-grayscale-700">잠시만요! 거절 사유를 알려주세요.
               <span className="relative mt-2 block"><textarea aria-label="통합 거절 사유" disabled={operation !== null} className="block h-[150px] w-full resize-none rounded-lg border border-grayscale-200 p-3 pr-10 text-base font-medium leading-[22px] outline-none placeholder:text-base placeholder:text-grayscale-500" maxLength={150} onChange={event => setRejectionReason(event.target.value)} placeholder="회사에게 전달할 거절 사유를 적어주세요." value={rejectionReason} />
                 {rejectionReason ? <button type="button" aria-label="거절 사유 지우기" disabled={operation !== null} className="absolute right-3 top-3 size-5" onClick={() => setRejectionReason("")}><Image src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" /></button> : null}
               </span>
@@ -324,7 +324,7 @@ function ManualSettingsCard({ disabled, mergeCase, onDecide, operation, onNext }
   const decided = mergeCase.manualSettingsDecision !== "PENDING";
   const choose = (decision: "TRANSFER" | "SKIP") => { onDecide(decision); setChangingDecision(false); };
   return <section className="mt-6">
-    <div className="flex h-7 items-center justify-between"><h2 className="text-lg font-semibold leading-[25px] text-grayscale-800">회사 정보 요약</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold ${mergeCase.manualSettingsDecision === "TRANSFER" ? "bg-primary-50 text-primary-400" : "bg-grayscale-50 text-grayscale-800"}`}>{manualDecisionLabel(mergeCase.manualSettingsDecision)}</span></div>
+    <div className="flex h-7 items-center justify-between"><h2 className="text-lg font-semibold leading-[25px] text-grayscale-700">회사 정보 요약</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold ${mergeCase.manualSettingsDecision === "TRANSFER" ? "bg-primary-50 text-primary-400" : "bg-grayscale-50 text-grayscale-800"}`}>{manualDecisionLabel(mergeCase.manualSettingsDecision)}</span></div>
     <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
       <SettingCount label="확인업종" value={settings.userConfirmedIndustryCount} unit="개 업종 등록됨" />
       <SettingCount label="시공능력" value={settings.manualCapabilityCount} unit="건 보유 중" />
@@ -338,7 +338,7 @@ function ManualSettingsCard({ disabled, mergeCase, onDecide, operation, onNext }
       </> : <button type="button" className="h-12 w-[180px] rounded-xl bg-grayscale-50 text-lg font-bold leading-[25px] text-grayscale-600 disabled:opacity-50" disabled={disabled} onClick={() => setChangingDecision(true)}>결정 변경하기</button>}
     </div>
     {mergeCase.actions.canDecideManualSettings !== true ? <p className="mt-3 text-sm text-grayscale-500">회사 정보 편집 권한이 있는 검토자가 결정해야 합니다.</p> : null}
-    {decided ? <NextBanner title="회사 정보 검토가 끝났어요!" description="마지막 단계로 이동하여 통합을 최종 마무리해주세요." button="마지막 단계로 이동하기" onClick={onNext} /> : null}
+    {decided ? <NextBanner title="회사 정보 검토가 끝났어요!" description="마지막 단계로 이동하여 통합을 최종 마무리해 주세요." button="마지막 단계로 이동하기" onClick={onNext} /> : null}
   </section>;
 }
 
@@ -433,8 +433,11 @@ function decisionLabel(decision: string): string {
 function approvalSummary(member: CompanyMergeMemberDecisionResponse, positions: readonly CompanyPositionResponse[]): string {
   if (member.decision !== "APPROVED") return member.decision === "REJECTED" ? "권한 미부여" : "직급·권한 설정 필요";
   if (member.targetRepresentative) return "대표자 · 관리자";
-  const positionName = member.targetPositionName ?? positions.find(position => position.id === member.targetPositionId)?.name;
-  return `${positionName ?? "직급 미정"} · ${roleLabel(member.permissionPreset)}`;
+  return `${targetPositionName(member, positions)} · ${roleLabel(member.permissionPreset)}`;
+}
+
+function targetPositionName(member: CompanyMergeMemberDecisionResponse, positions: readonly CompanyPositionResponse[]): string {
+  return member.targetPositionName ?? positions.find(position => position.id === member.targetPositionId)?.name ?? "직급 미정";
 }
 
 function roleLabel(role: string | null): string {
@@ -451,7 +454,7 @@ function manualDecisionLabel(decision: string): string {
 }
 
 function SettingCount({ label, value, unit }: { readonly label: string; readonly value: number | string; readonly unit?: string }) {
-  return <div className="rounded-xl bg-grayscale-50 p-4"><p className="text-base font-semibold leading-[22px] text-grayscale-600">{label}</p><p className="mt-5"><strong className="text-[26px] font-bold leading-9">{value}</strong>{unit ? <span className="ml-1 text-sm font-medium text-grayscale-600">{unit}</span> : null}</p></div>;
+  return <div className="rounded-xl bg-grayscale-50 p-4"><p className="text-base font-semibold leading-[22px] text-grayscale-600">{label}</p><p className="mt-5"><strong className="text-[26px] font-bold leading-9 text-[#343a40]">{value}</strong>{unit ? <span className="ml-1 text-sm font-medium text-grayscale-600">{unit}</span> : null}</p></div>;
 }
 
 function manualSettingsSummary(mergeCase: CompanyMergeCaseResponse): string {

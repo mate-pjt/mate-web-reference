@@ -33,6 +33,6 @@ export function PreviewNotifications({ frameId = "2304:29131" }: { frameId?: str
         </Link>
       </li>)}</ul>
     </section> : <div data-figma-screen={frameId}><AlarmEmpty /></div>}
-    {message ? <FigmaToast>{message}</FigmaToast> : null}{notices.length ? <PageTopButton /> : null}
+    {message ? <FigmaToast className="bg-[#212529]!">{message}</FigmaToast> : notices.length ? <PageTopButton /> : null}
   </>;
 }
