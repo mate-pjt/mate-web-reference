@@ -43,7 +43,7 @@ export function BidViewSelector({ onValueChange, value, matched = false, onMatch
     <div className="relative inline-flex" ref={rootRef}>
       <button
         aria-expanded={open}
-        className="flex min-h-[45px] items-center gap-2 text-left text-grayscale-800 type-heading-1"
+        className="flex min-h-[45px] items-center gap-2 text-left text-[#343a40] type-heading-1"
         onClick={() => setOpen((current) => !current)}
         type="button"
       >
