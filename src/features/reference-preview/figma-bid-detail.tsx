@@ -40,6 +40,7 @@ export function FigmaBidDetail({ frameId = "2181:69353" }: { frameId?: string })
   );
   const [modal, setModal] = useState<"alert" | "attachment" | null>(initial.alertModal ? "alert" : null);
   const [toast, setToast] = useState(initial.toast);
+  const isBidAlertToast = toast?.startsWith("공고 알림을 ");
   useEffect(() => { if (!toast || toast === initial.toast) return; const timer = setTimeout(() => setToast(""), 4000); return () => clearTimeout(timer); }, [toast, initial.toast]);
   const recentTitleFirst = ["2210:20332", "2210:20628", "2210:20928", "2196:21087", "2196:21375", "2196:21663"].includes(frameId);
   const amount = compactMoney ? "10억 원" : "1,000,000,000원";
@@ -68,9 +69,10 @@ export function FigmaBidDetail({ frameId = "2181:69353" }: { frameId?: string })
       </div>
       {!initial.result && <aside className={`${card} mt-4 w-full xl:absolute xl:right-0 xl:top-10 xl:mt-0 xl:w-[372px]`} aria-label="공고 알림"><BidAlertPrompt signedOut={initial.signedOut} active={active} countdown={<BidDeadlineCountdown seconds={3 * 86400 + 17 * 3600 + 5 * 60 + 43} />}>{initial.signedOut ? <Link href="/preview/auth/signup" className="mt-[10px] flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white">로그인하고 알림 받기</Link> : <button onClick={editAlert} className={`mt-[10px] flex h-16 w-full items-center justify-center gap-2 rounded-2xl text-lg font-bold leading-[25px] ${active ? "bg-primary-100 text-primary-400" : "bg-primary-400 text-white"}`}>{active ? <><CheckIcon className="size-6" />알림 받는 중</> : "입찰공고 알림 받기"}</button>}</BidAlertPrompt></aside>}
     </div>
-    {modal === "alert" && <BidAlertSettingsDialog offsetY={initial.releasing ? -14 : 0} value={toggle} active={active} unchanged={toggle === active} onChange={setToggle} onClose={() => setModal(null)} onSave={() => { setActive(toggle); setToast(toggle ? "공고 알림을 설정했어요!" : "공고 알림을 해제했어요!"); setModal(null); }} />}
+    {modal === "alert" && <BidAlertSettingsDialog value={toggle} unchanged={toggle === active} onChange={setToggle} onClose={() => setModal(null)} onSave={() => { setActive(toggle); setToast(toggle ? "공고 알림을 설정했어요!" : "공고 알림을 해제했어요!"); setModal(null); }} />}
     {modal === "attachment" && <ReferenceDialog title="공고문 미리보기" onClose={() => setModal(null)}><p>이 화면의 첨부파일은 Figma 표시용 예시입니다. 실제 공고 파일은 API 연결 화면에서 확인할 수 있어요.</p><Link href="/bids" className="mt-4 block text-primary-400">실제 입찰공고 열기 ›</Link></ReferenceDialog>}
-    {toast && <FigmaToast icon={toast.includes("해제") ? "alarm_none_cancel" : "alarm_color"}>{toast}</FigmaToast>}<PageTopButton />
+    {toast && <FigmaToast className={isBidAlertToast ? "w-[242px] max-w-[calc(100vw-32px)] whitespace-nowrap bg-[#212529]!" : ""} icon={toast.includes("해제") ? "alarm_none_cancel" : "alarm_color"}>{toast}</FigmaToast>}
+    <div className={isBidAlertToast ? "max-sm:hidden" : ""}><PageTopButton /></div>
   </main>;
 }
 function ResultCard({ expanded, onExpand }: { expanded: boolean; onExpand: () => void }) {

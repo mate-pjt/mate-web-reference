@@ -20,7 +20,7 @@ const mocks = {
   "@/components/ui/pagination": 'export function Pagination(){return null;}',
   "@/components/my-page-shell": 'import React from "react"; export function MyPageShell({children}){return React.createElement("main",null,children);}',
   "@/components/ui/reference-controls": 'import React from "react"; export function ActionButton({children,tone,...p}){return React.createElement("button",p,children);}',
-  "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog"},title,children,footer);}',
+  "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog",tabIndex:-1},title,children,footer);}',
   "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__bidTest.session;}',
   "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__bidTest.list(...args);} export function getBidAlertStatus(...args){return globalThis.__bidTest.status(...args);} export function setBidAlert(...args){return globalThis.__bidTest.write(...args);}',
   "@/data/bids/detail-reader": 'export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(){return Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
@@ -100,6 +100,75 @@ test("sidebar resets account state and ignores a late mutation from the old acco
   await settle(()=>newStatus.resolve({active:false}));assert.equal(button("입찰공고 알림 받기").disabled,false);
   await settle(()=>root.unmount());
 });
+test("같은 계정에서 로그인이 갱신돼도 알림 설정 초안과 저장이 유지된다", async t=>{
+  const h=globalThis.__bidTest=fixture(), calls=[];
+  h.write=async(token,id,active)=>{calls.push({token,id,active});return {active};};
+  const props={bidNoticeId:7,closeAt:null};
+  const root=await mount(Sidebar,props);
+  t.after(()=>settle(()=>root.unmount()));
+  await click(button("입찰공고 알림 받기"));
+  await click(document.querySelector('[role="switch"]'));
+  h.session.authentication.accessToken="refreshed";
+  await settle(()=>root.render(React.createElement(Sidebar,props)));
+  assert.equal(document.querySelector('[role="switch"]')?.getAttribute("aria-checked"),"true");
+  await click(button("알림 설정하기"));
+  assert.deepEqual(calls,[{token:"refreshed",id:7,active:true}]);
+  assert.ok(button("알림 받는 중"));
+});
+
+for(const active of [false,true]){
+  test(`공고 알림 ${active?"해제":"설정"} 도중 같은 계정의 로그인 갱신이 저장을 중단하지 않는다`, async t=>{
+    const h=globalThis.__bidTest=fixture(),pending=deferred();
+    h.status=async()=>({active});
+    let signal;
+    h.write=(_token,_id,_active,abortSignal)=>{signal=abortSignal;return pending.promise;};
+    const props={bidNoticeId:7,closeAt:null};
+    const root=await mount(Sidebar,props);
+    t.after(()=>settle(()=>root.unmount()));
+    await click(button(active?"알림 받는 중":"입찰공고 알림 받기"));
+    await click(document.querySelector('[role="switch"]'));
+    await click(button("알림 설정하기"));
+    h.status=async()=>{throw Error("offline");};
+    h.session.authentication.accessToken="refreshed";
+    await settle(()=>root.render(React.createElement(Sidebar,props)));
+    assert.equal(signal.aborted,false);
+    await settle(()=>pending.resolve({active:!active}));
+    assert.equal(document.querySelector('[role="dialog"]'),null);
+    assert.equal(button(active?"입찰공고 알림 받기":"알림 받는 중").disabled,false);
+    assert.ok(document.body.textContent.includes(active?"공고 알림을 해제했어요!":"공고 알림을 설정했어요!"));
+  });
+}
+
+test("알림 저장에 실패해도 키보드 초점이 설정 창 안에 남는다", async t=>{
+  const h=globalThis.__bidTest=fixture();
+  h.write=async()=>{throw Error("offline");};
+  const root=await mount(Sidebar,{bidNoticeId:7,closeAt:null});
+  t.after(()=>settle(()=>root.unmount()));
+  await click(button("입찰공고 알림 받기"));
+  await click(document.querySelector('[role="switch"]'));
+  button("알림 설정하기").focus();
+  await click(button("알림 설정하기"));
+  assert.equal(document.activeElement.getAttribute("role"),"dialog");
+});
+
+test("알림 저장 실패 후 다음에 하기를 누르면 오류와 초안을 함께 지운다", async t=>{
+  const h=globalThis.__bidTest=fixture();
+  let writes=0;
+  h.write=async()=>{writes++;throw Error("offline");};
+  const root=await mount(Sidebar,{bidNoticeId:7,closeAt:null});
+  t.after(()=>settle(()=>root.unmount()));
+  await click(button("입찰공고 알림 받기"));
+  await click(document.querySelector('[role="switch"]'));
+  await click(button("알림 설정하기"));
+  assert.match(document.querySelector('[role="dialog"]').textContent,/알림 설정을 변경하지 못했어요/);
+  await click(button("다음에 하기"));
+  assert.equal(document.querySelectorAll('[role="alert"]').length,0);
+  await click(button("입찰공고 알림 받기"));
+  assert.equal(document.querySelector('[role="switch"]').getAttribute("aria-checked"),"false");
+  assert.equal(button("알림 설정하기").disabled,true);
+  assert.equal(writes,1);
+});
+
 test("alert draft cancellation never writes and failed save stays retryable without changing the active state", async()=>{
   const h=globalThis.__bidTest=fixture(), calls=[], pending=deferred();
   h.write=(token,id,active)=>{calls.push({id,active});return pending.promise;};
