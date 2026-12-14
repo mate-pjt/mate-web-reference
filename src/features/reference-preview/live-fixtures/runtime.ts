@@ -21,7 +21,10 @@ function initialAuthentication(scenario: string): AuthenticationResponse | null 
 /** One in-memory server/session per scenario, retained while navigating within that scenario. */
 export function createLiveFixtureRuntime(scenario: string) {
   let authentication = initialAuthentication(scenario);
-  const handlers = [createNotificationFixtureHandler(scenario), createAccountFixtureHandler(scenario), createCompanyFixtureHandler(scenario), createBidsFixtureHandler(scenario, () => authentication?.companyContext != null)];
+  const company = createCompanyFixtureHandler(scenario, () => authentication?.account.id);
+  const account = createAccountFixtureHandler(scenario, () =>
+    Boolean(authentication?.companyContext && company.requiresManagerTransfer(authentication.account.id)));
+  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidsFixtureHandler(scenario, () => authentication?.companyContext != null)];
   const handler: LiveFixtureHandler = async (url, init) => {
     for (const handle of handlers) {
       const response = await handle(url, init);
@@ -47,6 +50,7 @@ export function createLiveFixtureRuntime(scenario: string) {
   };
   return {
     handler,
+    dispose: company.dispose,
     readAuthentication: () => authentication,
     acceptAuthentication: (value: AuthenticationResponse) => {
       authentication = { ...value, accessToken: LIVE_FIXTURE_TOKEN };
@@ -62,4 +66,7 @@ export function getLiveFixtureRuntime(scenario: string) {
   if (!session) { session = createLiveFixtureRuntime(scenario); sessions.set(scenario, session); }
   return session;
 }
-export function resetLiveFixtureRuntime(scenario: string) { sessions.delete(scenario); }
+export function resetLiveFixtureRuntime(scenario: string) {
+  sessions.get(scenario)?.dispose();
+  sessions.delete(scenario);
+}

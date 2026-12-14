@@ -195,7 +195,7 @@ test("certification-only draft does not require a capability industry ID", async
     }
     try {
       await act(async () => root.render(React.createElement(Harness)));
-      await click(button("다음")); await click(button("수기 입력")); await click(button("인증만 입력 완료"));
+      await click(button("다음")); await click(button("수기 입력")); await click(button("인증만 입력 완료")); await click(button("공개정보 계속"));
       if (required) { assert.equal(button("업종 선택 완료").getAttribute("data-id-required"), "false"); await click(button("업종 선택 완료")); }
       await click(button("등록 선택 완료"));
       assert.equal(submissions[0].manualPerformance.amountKrw, ""); assert.equal(submissions[0].manualPerformance.certifications.WOMEN_OWNED, true);
@@ -218,7 +218,7 @@ test("manual capability selects the real industry once and sends the same draft 
     }
     try {
       await act(async () => root.render(React.createElement(Harness)));
-      await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+      await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료")); await click(button("공개정보 계속"));
       assert.equal(button("업종 선택 완료").getAttribute("data-id-required"), "true");
       await click(button("업종 선택 완료")); await click(button("등록 선택 완료"));
       assert.deepEqual(submissions[0].manualPerformance, { amountKrw: "99999999999999999999", assessmentYear: null, representativeLicense: true, primaryIndustryCode: "4991", resolvedIndustry: { industryId: 8, code: "4991", name: "지붕판금" }, certifications: { WOMEN_OWNED: true, DISABLED_OWNED: false, SOCIAL_ENTERPRISE: null } });
@@ -236,7 +236,7 @@ test("document primary-industry selection does not replace an existing reported 
   }
   try {
     await act(async () => root.render(React.createElement(Harness)));
-    await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+    await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료")); await click(button("공개정보 계속"));
     await click(button("업종 선택 완료")); await click(button("등록 선택 완료"));
     assert.equal(submissions[0].manualPerformance.primaryIndustryCode, "42");
     assert.equal(submissions[0].manualPerformance.resolvedIndustry, null);
@@ -253,7 +253,7 @@ test("changing the selected industry after going back keeps the new code and ID 
   }
   try {
     await act(async () => root.render(React.createElement(Harness)));
-    await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료"));
+    await click(button("다음")); await click(button("수기 입력")); await click(button("수기 입력 완료")); await click(button("공개정보 계속"));
     await click(button("업종 선택 완료")); await click(button("등록 이전")); await click(button("다른 업종 선택")); await click(button("등록 선택 완료"));
     assert.equal(submissions[0].manualPerformance.primaryIndustryCode, "0037");
     assert.deepEqual(submissions[0].manualPerformance.resolvedIndustry, { industryId: 9, code: "0037", name: "전기공사업" });

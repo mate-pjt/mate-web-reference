@@ -15,7 +15,7 @@ export function readReferenceProfile(withUpdates = false): ProfileScreenData {
   })) };
   return {
     presentation: { photo: null, industries: ["지붕판금·건축물조립"], address: "대전광역시 대덕구", year: "2009", month: "2" },
-    basic: { companyId: 1, companyName: "(주)파인엠이에스", businessNumber: "305-81-78663", representativeName: "김용찬", verificationStatus: "VERIFIED", address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null }, telephoneNumber: "042-475-7731", establishedYear: 2009, primaryIndustry: { code: "4991", name: "지붕판금·건축물조립" }, updatedAt: "2026-05-24T09:00:00+09:00" },
+    basic: { companyId: 1, companyName: "(주)파인엠이에스", businessNumber: "305-81-78663", representativeName: "김용찬", verificationStatus: "VERIFIED", address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null }, telephoneNumber: "042-475-7731", establishedYear: 2009, primaryIndustry: { code: "4991", name: "지붕판금·건축물조립" }, updatedAt: "2026-11-25T09:00:00+09:00" },
     capabilities: { asOf: null, representativeStatus: "SELECTED", representativeAssessmentId: "preview-capability", industries: [{ industryId: 1, industryCode: "4991", industryName: "금속·창호·지붕·건축물조립", assessments: [{ assessmentId: "preview-capability", version: 1, assessmentSubjectName: "지붕판금·건축물조립", amountKrw: 3470000000, assessmentYear: 2025, representativeLicense: false }] }], unmappedObservationCount: 0 },
     certifications,
     preference: "FROM_100_MILLION_TO_500_MILLION",
@@ -36,8 +36,8 @@ export function readReferenceProfileUpdates(certifications: ProfileScreenData["c
     })),
   ] }];
 }
-export function readReferenceAlerts(): BidAlert[] {
-  return Array.from({ length: 6 }, (_, index) => ({ bidNoticeId: index + 1, bidNtceNo: "R26BK01532990", bidNtceOrd: "000", noticeName: "함양 구남정사 보수공사", category: index < 6 ? "GENERAL" : index === 6 ? "CORRECTED" : index === 7 ? "CLOSED" : "RESULT_COMPLETED", status: "NORMAL", progressState: "OPEN", bidBeginAt: "2026-05-26T09:00:00+09:00", bidCloseAt: "2026-05-26T10:00:00+09:00", openAt: "2026-05-29T11:00:00+09:00", registeredAt: "2026-05-26T09:00:00+09:00" }));
+export function readReferenceAlerts(length: 6 | 9 = 6): BidAlert[] {
+  return Array.from({ length }, (_, index) => ({ bidNoticeId: index + 1, bidNtceNo: "R26BK01532990", bidNtceOrd: "000", noticeName: "함양 구남정사 보수공사", category: "GENERAL", status: "NORMAL", progressState: "OPEN", bidBeginAt: "2026-05-26T09:00:00+09:00", bidCloseAt: "2026-05-26T10:00:00+09:00", openAt: "2026-05-29T11:00:00+09:00", registeredAt: "2026-05-26T09:00:00+09:00" }));
 }
 export function readReferenceRegistration(): CompanyRegistrationProfileResponse {
   return { businessNumber: "3058178663", businessNumberSource: "USER_INPUT", companyName: "(주)파인엠이에스", representativeName: "김용찬", representativeNameSource: "NARA_COMPANY", openingDate: "2009-02-01", openingDateSource: "NARA_COMPANY", baseAddress: "대전광역시 대덕구", detailAddress: null, telephoneNumber: "042-475-7731", companyInformationSource: "NARA_COMPANY", companyInformationCheckedAt: "2026-05-24T09:00:00+09:00", primaryIndustry: { code: "4991", name: "지붕판금·건축물조립" }, primaryIndustrySource: "NARA_COMPANY", capability: { amountKrw: 3470000000, assessmentYear: 2025, representativeLicenseStatus: "NO", source: "G2B_REPORT", sourceSnapshotDate: "2026-05-24" }, certifications: { WOMEN_OWNED: { status: "NO", source: "G2B_REPORT", sourceSnapshotDate: "2026-05-24" }, DISABLED_OWNED: { status: "NO", source: "G2B_REPORT", sourceSnapshotDate: "2026-05-24" }, SOCIAL_ENTERPRISE: { status: "NO", source: "G2B_REPORT", sourceSnapshotDate: "2026-05-24" } } };

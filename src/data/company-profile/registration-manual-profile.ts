@@ -26,7 +26,7 @@ export function registersIntoExistingCompany(selection: { readonly conflictChoic
 /**
  * 직접 입력한 값을 등록 요청에 함께 보낼 부분과 등록 뒤 별도 API로 저장할 부분으로 나눈다.
  * 공개 실적 조회에서 시공능력평가액을 찾지 못해 직접 입력한 값이면 등록 요청에 싣는다. 인증은 조회 값과 다른 종류만 싣는다.
- * 조회된 실적을 고친 값, 기존 회사로 등록하는 선택(같은 번호 회사 충돌·미인증 회사 번호 정정: 기존 회사에 이미 값이 있을 수 있음)은 기존처럼 등록 뒤 별도 API로 고친다.
+ * 조회된 실적이나 기존 회사의 값은 등록 뒤 별도 API로 고친다. 단, 금액 없이 답한 대표 면허는 원본 평가와 별개로 등록 시 저장한다.
  * 업종 ID를 모르는 평가액은 등록 요청에 실을 수 없으므로 등록 뒤 저장 경로에 남겨 기존 안내를 그대로 보여 준다.
  */
 export function splitRegistrationManualProfile(
@@ -34,7 +34,16 @@ export function splitRegistrationManualProfile(
   profile: Pick<CompanyRegistrationProfileResponse, "capability" | "certifications">,
   { existingCompany = false }: { readonly existingCompany?: boolean } = {},
 ): RegistrationManualProfileSplit {
-  if (!draft || profile.capability.amountKrw !== null || existingCompany) return { afterRegistration: draft };
+  if (!draft) return { afterRegistration: null };
+  const licenseOnly = draft.amountKrw === "" && draft.representativeLicense !== null
+    ? { representativeLicense: draft.representativeLicense } : undefined;
+  if (profile.capability.amountKrw !== null || existingCompany) {
+    if (!licenseOnly) return { afterRegistration: draft };
+    return {
+      manualProfile: licenseOnly,
+      afterRegistration: Object.keys(draft.certifications).length ? { ...draft, representativeLicense: null } : null,
+    };
+  }
   const industry = draft.resolvedIndustry;
   const capabilityReady = draft.amountKrw !== "" && /^\d{1,20}$/.test(draft.amountKrw) && !!industry
     && industry.code === draft.primaryIndustryCode && Number.isSafeInteger(industry.industryId) && industry.industryId > 0;
@@ -50,8 +59,12 @@ export function splitRegistrationManualProfile(
     return (value ?? null) !== (status === "UNKNOWN" ? null : status === "YES");
   });
   const publicCertifications = changed.length ? Object.fromEntries(changed) as CompanyRegistrationManualProfileRequest["publicCertifications"] : undefined;
-  const manualProfile = constructionCapability || publicCertifications
-    ? { ...(constructionCapability ? { constructionCapability } : {}), ...(publicCertifications ? { publicCertifications } : {}) }
+  const manualProfile = constructionCapability || licenseOnly || publicCertifications
+    ? {
+        ...(constructionCapability ? { constructionCapability } : {}),
+        ...licenseOnly,
+        ...(publicCertifications ? { publicCertifications } : {}),
+      }
     : undefined;
   const afterRegistration = draft.amountKrw !== "" && !capabilityReady ? { ...draft, certifications: {} } : null;
   return { ...(manualProfile ? { manualProfile } : {}), afterRegistration };

@@ -1,6 +1,6 @@
 import { findFigmaFrame } from "./figma-coverage";
 
-export type OnboardingStep = "login" | "signup" | "empty" | "start" | "method" | "upload" | "loading" | "number" | "company" | "performance" | "manual" | "final" | "complete" | "find" | "join" | "pending" | "rejected" | "wrong-account" | "invitation" | "accepted" | "bids";
+export type OnboardingStep = "login" | "signup" | "empty" | "start" | "method" | "upload" | "loading" | "scanning" | "checking" | "number" | "company" | "performance" | "manual" | "final" | "complete" | "find" | "join" | "pending" | "rejected" | "wrong-account" | "invitation" | "accepted" | "bids";
 const groups: [OnboardingStep, string[]][] = [
   ["login", ["2306:88681"]],
   ["signup", ["3140:119739", "3140:119875", "3140:120573", "3141:56088"]],
@@ -11,9 +11,13 @@ const groups: [OnboardingStep, string[]][] = [
   ["loading", ["3162:51531", "3162:51537", "3140:123030", "3140:123075"]],
   ["number", ["3162:52075", "3162:52093", "3162:52111", "3141:52692", "3141:52750", "3141:52809", "3141:53001"]],
   ["company", ["3162:51543", "3162:52131", "3173:51667", "3162:55352", "3140:123143", "3175:51961", "3141:52871", "3175:52148"]],
-  ["performance", ["3162:51592", "3140:123224", "3141:52919"]],
-  ["manual", ["3162:51679", "3162:51750", "3162:51821", "3162:52001", "3141:53469", "3141:54055", "3141:54519", "3141:54963"]],
-  ["final", ["3162:51892", "3162:51950", "3140:123383", "3140:123469", "3141:55492", "3140:123674", "3141:55594", "3141:55269"]],
+  ["performance", ["3162:51592", "4051:82693", "4051:83848", "4051:76929", "3140:123224", "4061:66588", "3141:54055", "4000:68418", "4001:69347", "3141:52919", "3988:75756", "4061:66748", "4051:75331", "4051:75412"]],
+  ["manual", [
+    "3162:51679", "3162:51750", "3162:51821", "3162:52001", "3141:54519", "3141:54963",
+    "4051:81686", "4051:83345", "4051:83151", "4051:81951", "4051:83564", "4051:82129", "4051:83702",
+    "3141:53469", "4001:69241", "3140:123469", "4001:69269", "3140:123674", "4001:69300", "4051:75523", "4051:75551", "4051:75621",
+  ]],
+  ["final", ["3162:51892", "3162:51950", "3140:123383", "3141:55492", "3141:55594", "3141:55269"]],
   ["complete", ["3162:51941"]],
   ["find", ["3162:52186", "3162:52207", "3162:52343", "3140:121705", "3140:121777", "3140:121916"]],
   ["join", ["3162:52229", "3162:52284", "3140:121981", "3140:122094"]],
@@ -27,8 +31,12 @@ const groups: [OnboardingStep, string[]][] = [
 export const onboardingFrameIds = groups.flatMap(([, ids]) => ids);
 export function onboardingState(id: string) {
   const name = findFigmaFrame(id)?.name ?? "";
+  const step = groups.find(([, ids]) => ids.includes(id))?.[0] ?? "start";
+  // 번호 입력으로 시작하는 조회 불가 시안은 이름이 14.3으로 시작한다.
+  const registrationMethod: "number" | "upload" = step === "number" || name.startsWith("13.3.") || name.startsWith("3.2.") ? "number" : "upload";
   return {
-    step: groups.find(([, ids]) => ids.includes(id))?.[0] ?? "start",
+    registrationMethod,
+    step,
     signup: findFigmaFrame(id)?.category === "13",
     selectedChoice: id === "3140:120942" ? 2 : id === "3140:121614" ? 1 : ["3140:122322", "3140:122589", "3162:51335"].includes(id) ? 0 : id === "3140:123776" ? 1 : -1,
     attached: ["3162:51414", "3140:122773"].includes(id),
@@ -39,10 +47,7 @@ export function onboardingState(id: string) {
     numberFilled: ["3162:52093", "3162:52111", "3141:52750", "3141:52809", "3141:53001"].includes(id),
     numberError: ["3162:52111", "3141:52809"].includes(id),
     lookupFailed: id === "3141:53001",
-    manualMissing: ["3162:51750", "3141:54055", "3141:54963"].includes(id),
-    manualLookupFailed: ["3162:51750", "3162:51821", "3162:52001", "3141:54055", "3141:54963"].includes(id),
     numberResult: ["3162:52131", "3173:51667", "3141:52871", "3175:52148"].includes(id),
-    manualError: id === "3162:52001",
     searched: ["3162:52207", "3162:52343", "3140:121777", "3140:121916"].includes(id),
     searchFailed: ["3162:52343", "3140:121916"].includes(id),
     signupPartial: id === "3140:119875",

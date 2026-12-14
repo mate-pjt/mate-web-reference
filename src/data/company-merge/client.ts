@@ -6,6 +6,7 @@ import type {
   CompanyMergeManualSettingsDecision,
   DecideCompanyMergeMemberRequest,
   DecideCompanyMergeMembersRequest,
+  ResendCompanyMergeRequest,
 } from "./api-types";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
@@ -85,6 +86,18 @@ export function requestCompanyMerge(
   message: string | null,
 ): Promise<CompanyMergeCaseResponse> {
   return request(accessToken, `${casePath(companyId, caseId)}/request`, jsonRequest({ expectedRevision, message }));
+}
+
+export function withdrawCompanyMergeRequest(
+  accessToken: string, companyId: number, caseId: number, roundId: number, expectedRevision: number,
+): Promise<CompanyMergeCaseResponse> {
+  return request(accessToken, `${casePath(companyId, caseId)}/request-rounds/${roundId}/withdrawals`, jsonRequest({ expectedRevision }));
+}
+
+export function resendCompanyMergeRequest(
+  accessToken: string, companyId: number, caseId: number, roundId: number, command: ResendCompanyMergeRequest,
+): Promise<CompanyMergeCaseResponse> {
+  return request(accessToken, `${casePath(companyId, caseId)}/request-rounds/${roundId}/resends`, jsonRequest(command));
 }
 
 export function decideCompanyMergeMember(
