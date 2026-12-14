@@ -57,8 +57,8 @@ const initialPositions: CompanyPositionResponse[] = [
 ];
 const memberCapabilities = { canChangePermissions: true, canChangePosition: true, canRemove: true, canSelfDemote: false, canLeave: false, canRequestPermissionChange: false, canRequestPositionChange: false, canRequestRemoval: false, canAppointSelfRepresentative: false };
 const initialMembers: CompanyTeamMemberResponse[] = [
-  { membershipId: 12, accountId: 42, displayName: "김용찬", contactEmail: "finemes09@gmail.com", profileImageUrl: null, positionId: 1, positionName: "대표", positionType: "REPRESENTATIVE", role: "ADMIN", permissions: codes, joinedAt: "2024-03-15T09:00:00+09:00", lastLoginAt: now, version: 1, capabilities: { ...memberCapabilities, canRemove: false, canSelfDemote: true } },
-  { membershipId: 13, accountId: 43, displayName: "김인중", contactEmail: "injoong928@gmail.com", profileImageUrl: null, positionId: 2, positionName: "사원", positionType: "CUSTOM", role: "VIEWER", permissions: [codes[0], codes[4]], joinedAt: "2024-03-15T09:00:00+09:00", lastLoginAt: now, version: 1, capabilities: memberCapabilities },
+  { membershipId: 12, accountId: 42, displayName: "김용찬", contactEmail: "finemes09@gmail.com", profileImageUrl: null, birthDate: null, mobilePhone: null, positionId: 1, positionName: "대표", positionType: "REPRESENTATIVE", role: "ADMIN", permissions: codes, joinedAt: "2024-03-15T09:00:00+09:00", lastLoginAt: now, version: 1, capabilities: { ...memberCapabilities, canRemove: false, canSelfDemote: true } },
+  { membershipId: 13, accountId: 43, displayName: "김인중", contactEmail: "injoong928@gmail.com", profileImageUrl: null, birthDate: "1994-09-28", mobilePhone: "01000000000", positionId: 2, positionName: "사원", positionType: "CUSTOM", role: "VIEWER", permissions: [codes[0], codes[4]], joinedAt: "2024-03-15T09:00:00+09:00", lastLoginAt: now, version: 1, capabilities: memberCapabilities },
 ];
 
 const industryCatalog = [
@@ -431,7 +431,9 @@ export function createCompanyFixtureHandler(
       const id = Number(path.split("/").at(-2)), member = members.find(m => m.membershipId === id);
       if (!member) return failure("NOT_FOUND", 404); if (member.version !== input.expectedVersion) return failure("VERSION_CONFLICT");
       const position = positions.find(p => p.id === input.positionId);
-      const next = { ...member, ...(position ? { positionId: position.id, positionName: position.name, positionType: position.type } : {}), ...(Array.isArray(input.permissionCodes) ? { permissions: input.permissionCodes as string[] } : {}), version: member.version + 1 };
+      const permissions = Array.isArray(input.permissionCodes) ? input.permissionCodes as string[] : member.permissions;
+      const role = definitions.presets.findLast(preset => preset.permissionCodes.every(code => permissions.includes(code)))?.role ?? "VIEWER";
+      const next = { ...member, ...(position ? { positionId: position.id, positionName: position.name, positionType: position.type } : {}), permissions, role, version: member.version + 1 };
       members = members.map(m => m.membershipId === id ? next : m);
       return ok({ ...next, companyId: 77, status: "ACTIVE", endedAt: null, endedByAccountId: null, updatedAt: now });
     }
@@ -473,7 +475,7 @@ export function createCompanyFixtureHandler(
         const membershipId = Math.max(0, ...members.map(member => member.membershipId)) + 1;
         members = [...members, {
           membershipId, accountId: current.accountId, displayName: current.accountName,
-          contactEmail: current.googleVerifiedEmail ?? "", profileImageUrl: null,
+          contactEmail: current.googleVerifiedEmail ?? "", profileImageUrl: null, birthDate: null, mobilePhone: null,
           positionId: position.id, positionName: position.name, positionType: position.type,
           role, permissions, joinedAt: now, lastLoginAt: null, version: 1, capabilities: memberCapabilities,
         }];

@@ -399,3 +399,22 @@ test("통합 문의 미리보기에서 같은 문의를 재시도해도 신청 �
   assert.equal((await request(handler, path + "/inquiries", "POST", { ...inquiry, message: "다른 문의" })).status, 409);
   assert.deepEqual(await payload(await request(handler, path)), previous);
 });
+
+test("팀원 권한 변경 뒤 다시 연 목록과 상세가 같은 역할과 연락처를 보여 준다", async () => {
+  const handler = createCompanyFixtureHandler("default");
+  const base = "/api/v1/companies/77/members";
+  const before = await payload(await request(handler, base + "/13"));
+  assert.equal(before.role, "VIEWER");
+  const permissions = await payload(await request(handler, "/api/v1/company-permission-definitions"));
+  const permissionCodes = permissions.presets.find(preset => preset.role === "AGENT").permissionCodes;
+  const changed = await request(handler, "/api/v1/company-memberships/13/permissions", "PATCH", {
+    expectedVersion: before.version, permissionCodes,
+  });
+  assert.equal(changed.status, 200);
+  const detail = await payload(await request(handler, base + "/13"));
+  const list = await payload(await request(handler, base));
+  const row = list.content.find(item => item.membershipId === 13);
+  assert.equal(row.role, "AGENT");
+  assert.equal(row.mobilePhone, "01000000000");
+  assert.deepEqual(row, detail);
+});
