@@ -383,12 +383,17 @@ test("member approval keeps the editor and draft during a pending request and af
     assert.equal(button("승인하기").disabled, true);
     const position = document.querySelector('select[aria-label="통합 팀원 직급"]');
     assert.equal(position.value, "");
+    assert.equal(position.selectedOptions[0].textContent, "함께할 팀원의 직급을 선택해 주세요.");
+    assert.equal(document.querySelector('input[aria-label="새 직급 이름"]'), null);
     await act(async () => {
       position.value = "new";
       position.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
     });
     assert.equal(button("승인하기").disabled, true);
+    assert.equal(position.selectedOptions[0].textContent, "+ 직접 추가하기");
     await fillInput(document.querySelector('input[aria-label="새 직급 이름"]'), "검토전용");
+    assert.equal(position.closest("fieldset").querySelector('button[aria-label="입력값 지우기"]'), null);
+    assert.equal(button("승인하기").disabled, false);
     await click(button("대리인"));
     await click(button("승인하기"));
     assert.ok(document.querySelector('[role="dialog"]'));
@@ -450,6 +455,9 @@ test("member revision conflict refreshes editor data and revoked review permissi
     const dialog = document.querySelector('[role="dialog"]');
     assert.match(dialog.textContent, /최신 팀원 님의/);
     assert.match(dialog.querySelector('[role="alert"]').textContent, /다른 사용자가 먼저 변경/);
+    const position = dialog.querySelector('select[aria-label="통합 팀원 직급"]');
+    assert.equal(position.disabled, true);
+    assert.equal(position.selectedOptions[0].textContent, "새 직급 이름으로 적용");
     assert.equal(document.querySelector('input[aria-label="새 직급 이름"]').value, "대리");
     assert.equal(button("승인하기").disabled, true);
     await click(dialog.querySelector('button[aria-label="닫기"]'));
