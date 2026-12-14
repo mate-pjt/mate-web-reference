@@ -2370,6 +2370,37 @@ for (const review of [true, false]) {
   });
 }
 
+for (const [reason, change] of [
+  ["서류", { documentId: "another-document" }],
+  ["판본", { versionId: "another-version" }],
+  ["사업자번호", { businessNumber: "1234567891" }],
+  ["과거 판본", { current: false }],
+  ["일치", {}],
+]) {
+  test("서류함의 최종 등록에서 현재 서류와 제안이 일치할 때만 회사를 자동 검색한다 · " + reason, async t => {
+    const { requests } = await attachDocument(t, "documents-empty", async (url, init, respond) => {
+      if (url.pathname.endsWith("/company-registrations")) {
+        return Response.json({ isSuccess: false, code: "COMPANY_ALREADY_VERIFIED", message: "이미 인증된 회사" }, { status: 409 });
+      }
+      const response = await respond();
+      const proposal = url.pathname.includes("/company-registration-proposals/");
+      const processing = init.method === "GET" && url.pathname.includes("/company-documents/")
+        && (await response.clone().json()).data?.status === "COMPANY_CONFIRMATION_REQUIRED";
+      if (reason === "과거 판본" ? !processing : !proposal) return response;
+      const payload = await response.json();
+      return Response.json({ ...payload, data: { ...payload.data, ...change } });
+    });
+    for (const label of ["다음", "다음", "다음", "대표자예요", "다음", "상관없어요", "회사 등록하기"]) await click(button(label));
+    assert.equal(requests().filter(r => r.path.endsWith("/company-registrations")).length, 1);
+    assert.equal(requests().filter(r => r.path.startsWith("/api/v1/companies/search?")).length, reason === "일치" ? 1 : 0);
+    if (reason !== "일치") {
+      const link = [...document.links].find(a => a.textContent.includes("기존 회사에 소속 신청하기"));
+      assert.ok(link, document.body.textContent.slice(-110));
+      assert.match(link.pathname, /\/auth\/company\/find$/);
+    }
+  });
+}
+
 test("서류함은 이미 인증된 같은 번호의 회사를 확인하고 기존 소속이 있으면 중복 신청을 막는다", async t => {
   const { requests, writes } = await attachDocument(t, "document-entry-verified");
   assert.match(document.body.textContent, /이미 등록된 회사예요/);

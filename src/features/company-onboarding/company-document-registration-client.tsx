@@ -637,33 +637,33 @@ export function CompanyDocumentRegistrationClient({
     );
   }
 
-  if (phase === "already-verified" && onCloseDocumentBox) {
-    const fallback = (
-      <StatePanel
-        title="이미 Mate에 인증된 회사예요"
-        description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
-      >
-        <ButtonLink href="/auth/company/find" size="lg">
-          기존 회사에 소속 신청하기
-        </ButtonLink>
-      </StatePanel>
-    );
-    if (!processing?.extractedFields?.businessNumber) return documentStage(fallback);
-    return <DocumentCompanyMembership
-      accessToken={accessToken}
-      document={processing.extractedFields}
-      telephone={proposal?.versionId === processing.versionId ? proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber : null}
-      onClose={() => onCloseDocumentBox("close")}
-      fallback={fallback}
-    />;
-  }
-
   if (phase === "already-verified") {
     const document = processing?.extractedFields;
-    if (processing?.current && document?.businessNumber && browserState?.state === "RESOLVED" &&
+    const matchesDocument = processing?.current && document?.businessNumber && browserState?.state === "RESOLVED" &&
       browserState.documentId === processing.documentId && browserState.versionId === processing.versionId &&
       (!proposal || (proposal.documentId === processing.documentId && proposal.versionId === processing.versionId &&
-        normalizeBusinessNumber(proposal.businessNumber) === normalizeBusinessNumber(document.businessNumber)))) {
+        normalizeBusinessNumber(proposal.businessNumber) === normalizeBusinessNumber(document.businessNumber)));
+    if (onCloseDocumentBox) {
+      const fallback = (
+        <StatePanel
+          title="이미 Mate에 인증된 회사예요"
+          description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
+        >
+          <ButtonLink href="/auth/company/find" size="lg">
+            기존 회사에 소속 신청하기
+          </ButtonLink>
+        </StatePanel>
+      );
+      if (!matchesDocument) return documentStage(fallback);
+      return <DocumentCompanyMembership
+        accessToken={accessToken}
+        document={document}
+        telephone={proposal?.telephoneNumber ?? proposal?.companyProfile.telephoneNumber ?? null}
+        onClose={() => onCloseDocumentBox("close")}
+        fallback={fallback}
+      />;
+    }
+    if (matchesDocument) {
       return <VerifiedDocumentResult
         key={processing.versionId}
         accessToken={accessToken}
