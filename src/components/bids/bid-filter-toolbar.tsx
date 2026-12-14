@@ -747,7 +747,8 @@ function FilterSlot({
       </button>
       {expanded && (
         <div
-          ref={name === "date" ? positionDatePanel : undefined}
+          // 업종명이 늦게 표시되면 버튼이 다른 줄로 옮겨지므로 렌더할 때마다 위치를 다시 잰다.
+          ref={name === "date" ? panel => positionDatePanel(panel) : undefined}
           className={`absolute left-0 top-[calc(100%+10px)] z-30 ${name === "date" ? "w-max" : panelOffset}`}
         >
           {children}
