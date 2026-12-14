@@ -211,19 +211,33 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
 
 function SelectedIndustries({ codes, labels, onRemove }: Pick<Props, "codes" | "labels" | "onRemove">) {
   const container = useRef<HTMLDivElement>(null);
-  const [tip, setTip] = useState<{ name: string; top: number; left: number }>();
+  const hovered = useRef<HTMLSpanElement | null>(null);
+  const [tip, setTip] = useState<{ name: string; left: number; anchor: { top: number } | { bottom: number } }>();
 
-  function show(chip: HTMLElement, name: string) {
-    const text = chip.querySelector("span");
-    if (!text || text.scrollWidth <= text.clientWidth || !container.current) return;
-    const area = container.current.getBoundingClientRect();
-    const item = chip.getBoundingClientRect();
-    setTip({ name, top: item.bottom - area.top + 4, left: item.x - area.x });
+  function updateTip() {
+    const list = container.current;
+    if (!list) return;
+    const focused = list.querySelector("button:focus")?.parentElement;
+    for (const chip of [hovered.current, focused]) {
+      const text = chip?.querySelector("span");
+      if (!chip || !text || text.scrollWidth <= text.clientWidth) continue;
+      const area = list.getBoundingClientRect();
+      const item = chip.getBoundingClientRect();
+      if (item.bottom <= area.top || item.top >= area.bottom) continue;
+
+      // 목록 아래쪽에서는 말풍선이 초기화와 저장 버튼을 덮지 않도록 위로 연다.
+      const anchor = item.top > area.top + area.height / 2
+        ? { bottom: area.bottom - item.top + 4 }
+        : { top: item.bottom - area.top + 4 };
+      setTip({ name: text.textContent, left: item.left - area.left, anchor });
+      return;
+    }
+    setTip(undefined);
   }
 
   return (
     <div ref={container} className="relative mt-4">
-      <div className="flex max-h-[136px] flex-wrap gap-2 overflow-y-auto" onScroll={() => setTip(undefined)}>
+      <div className="flex max-h-[136px] flex-wrap gap-2 overflow-y-auto" onScroll={updateTip}>
         {codes.map(code => {
           const name = labels[code] ?? `업종 ${code}`;
           return (
@@ -232,10 +246,10 @@ function SelectedIndustries({ codes, labels, onRemove }: Pick<Props, "codes" | "
               className="max-w-full [&>span]:translate-y-px [&>span]:truncate"
               removeLabel={name + " 삭제"}
               onRemove={() => onRemove(code)}
-              onFocus={event => show(event.currentTarget, name)}
-              onBlur={() => setTip(undefined)}
-              onMouseEnter={event => show(event.currentTarget, name)}
-              onMouseLeave={() => setTip(undefined)}
+              onFocus={updateTip}
+              onBlur={updateTip}
+              onMouseEnter={event => { hovered.current = event.currentTarget; updateTip(); }}
+              onMouseLeave={() => { hovered.current = null; updateTip(); }}
             >
               {name}
             </IndustryChip>
@@ -243,8 +257,8 @@ function SelectedIndustries({ codes, labels, onRemove }: Pick<Props, "codes" | "
         })}
       </div>
       {tip && (
-        <span role="tooltip" style={{ top: tip.top, left: tip.left }}
-          className="pointer-events-none absolute z-10 w-max max-w-[min(432px,calc(100vw-48px))] break-words rounded-lg border border-grayscale-200 bg-white p-[5px] text-xs font-medium leading-[17px] text-grayscale-700">
+        <span role="tooltip" style={{ ...tip.anchor, left: tip.left }}
+          className="pointer-events-none absolute z-10 w-max max-w-[min(432px,calc(100vw-48px))] break-words rounded-lg border border-grayscale-200 bg-white px-[5px] pt-1.5 pb-1 text-xs font-medium leading-[17px] text-grayscale-700">
           {tip.name}
         </span>
       )}
