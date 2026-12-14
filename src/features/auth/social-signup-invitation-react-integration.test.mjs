@@ -26,6 +26,11 @@ const virtualModules = {
   `,
   "next/navigation": `
     export function useRouter() { return globalThis.__MATE_SIGNUP_ROUTER__; }
+    export function usePathname() { return window.location.pathname; }
+    export function useSearchParams() { return new URLSearchParams(window.location.search); }
+  `,
+  "@/features/notifications/notification-realtime-provider": `
+    export function useNotificationRealtime() { return { unreadCount: 0 }; }
   `,
   "next/link": `
     import React from "react";
@@ -70,6 +75,7 @@ before(async () => {
   dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
     url: "http://localhost/auth/signup",
   });
+  dom.window.scrollTo = dom.window.HTMLElement.prototype.scrollTo = () => {};
   Object.defineProperties(globalThis, {
     window: { configurable: true, value: dom.window },
     document: { configurable: true, value: dom.window.document },
@@ -141,6 +147,72 @@ test("new Google account resumes the fixed invitation handoff immediately after 
   }
 });
 
+for (const [provider, label, moving] of [
+  ["google", "Google로 로그인", "Google로 이동 중..."],
+  ["naver", "네이버 로그인", "네이버로 이동 중..."],
+]) {
+  test(`로그인 첫 화면에서 ${label}을 선택하면 복귀 경로를 전달하고 중복 선택을 막는다`, async () => {
+    setupGlobals();
+    const root = createRoot(document.getElementById("root"));
+    try {
+      await act(async () => root.render(React.createElement(GoogleAuthPanel, { returnTo: "/bids" })));
+      const google = button("Google로 로그인");
+      const naver = button("네이버 로그인");
+      assert.equal(google.disabled, false);
+      assert.equal(naver.disabled, false);
+
+      await click(button(label));
+      assert.equal(globalThis.__MATE_SIGNUP_RESTART_PROVIDER__, provider);
+      assert.equal(globalThis.__MATE_SIGNUP_RESTART__, "/bids");
+      assert.ok(button(moving));
+      assert.equal(google.disabled, true);
+      assert.equal(naver.disabled, true);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+}
+
+for (const [pathname, frameId, provider] of [
+  ["/preview/auth/signup", undefined, "네이버 로그인"],
+  ["/preview/frames/2306-88681", "2306:88681", "Google로 로그인"],
+  ["/preview/frames/3140-119739", "3140:119739", null],
+]) {
+  test(`${pathname} 미리보기에서 주소가 그대로여도 로그인과 가입 단계에 맞는 헤더를 표시한다`, async () => {
+    setupGlobals();
+    const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
+    const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+    const { PreviewOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/preview-onboarding.tsx");
+    const root = createRoot(document.getElementById("root"));
+    window.history.replaceState(null, "", pathname);
+    function checkHeader(login) {
+      assert.equal(window.location.pathname, pathname);
+      assert.equal(document.querySelectorAll("header").length, 1);
+      const close = document.querySelector('a[aria-label="가입 닫기"]');
+      assert.equal(close?.getAttribute("href"), "/preview/home");
+      assert.equal(close.classList.contains("text-grayscale-700"), login);
+      assert.ok(close.classList.contains(login ? "size-6" : "size-8"));
+      assert.equal(document.querySelector("header span").classList.contains("text-primary-400"), login);
+    }
+    try {
+      await act(async () => root.render(React.createElement(PreviewProvider, { initialProfile: {}, initialAlerts: [] },
+        React.createElement(SiteHeader),
+        React.createElement(PreviewOnboarding, { signup: true, frameId }),
+      )));
+      if (provider) {
+        checkHeader(true);
+        await click(button(provider));
+      }
+      checkHeader(false);
+      await click(button("뒤로가기"));
+      checkHeader(true);
+    } finally {
+      await act(async () => root.unmount());
+      window.history.replaceState(null, "", "/auth/signup");
+    }
+  });
+}
+
 test("explicit live fixture login never starts external Google OAuth", async () => {
   setupGlobals();
   window.history.replaceState(null, "", "/preview/live/auth");
@@ -209,6 +281,7 @@ function setupGlobals() {
   delete globalThis.__MATE_SIGNUP_COMPLETE_OVERRIDE__;
   delete globalThis.__MATE_SIGNUP_REJECTION__;
   delete globalThis.__MATE_SIGNUP_RESTART__;
+  delete globalThis.__MATE_SIGNUP_RESTART_PROVIDER__;
   delete globalThis.__MATE_ACCEPTED_AUTH__;
   delete globalThis.__MATE_SIGNUP_COMMAND__;
   return routes;
