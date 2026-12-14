@@ -66,6 +66,7 @@ export type CompanyDocumentProcessingResponse = {
   readonly retryExpiresAt: string | null;
   readonly proposalId: string | null;
   readonly updatedAt: string;
+  readonly proposedTelephoneNumber?: string | null;
   readonly extractedFields: BusinessRegistrationExtractedFields | null;
   readonly current: boolean;
 };
@@ -145,6 +146,7 @@ export type CompanyRegistrationProfileResponse = {
     readonly code: string;
     readonly name: string;
   } | null;
+  readonly registeredIndustries?: readonly Pick<IndustrySearchItemResponse, "industryId" | "code" | "name">[];
   readonly primaryIndustrySource: string | null;
   readonly capability: {
     readonly amountKrw: number | string | null;
@@ -181,12 +183,15 @@ export type CurrentCompanyRegistrationRequest = {
   readonly revision: number;
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
+  readonly industryCodes?: readonly string[];
   readonly conflictChoice?: CompanyRegistrationConflictChoice;
   readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
 } & CompanyRegistrationSelection;
 
 export type UnverifiedCompanyRegistrationRequest = {
+  readonly primaryIndustryCode?: string;
+  readonly industryCodes?: readonly string[];
   readonly connectionId: string;
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
 } & CompanyRegistrationSelection;

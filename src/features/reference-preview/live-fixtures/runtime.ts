@@ -48,6 +48,7 @@ export function createLiveFixtureRuntime(scenario: string) {
   };
   return {
     handler,
+    dispose: company.dispose,
     readAuthentication: () => authentication,
     acceptAuthentication: (value: AuthenticationResponse) => {
       authentication = { ...value, accessToken: LIVE_FIXTURE_TOKEN };
@@ -63,4 +64,7 @@ export function getLiveFixtureRuntime(scenario: string) {
   if (!session) { session = createLiveFixtureRuntime(scenario); sessions.set(scenario, session); }
   return session;
 }
-export function resetLiveFixtureRuntime(scenario: string) { sessions.delete(scenario); }
+export function resetLiveFixtureRuntime(scenario: string) {
+  sessions.get(scenario)?.dispose();
+  sessions.delete(scenario);
+}

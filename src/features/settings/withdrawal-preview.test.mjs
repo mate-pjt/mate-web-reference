@@ -129,3 +129,15 @@ test("실제 계정에서는 완료 시안 번호가 전달되어도 탈퇴 버�
   assert.equal(screen.querySelector('[role="dialog"]'), null);
   assert.doesNotMatch(screen.textContent, /탈퇴완료/);
 });
+
+for (const preview of [true, false]) {
+  test(`${preview ? "미리보기" : "설정 화면"}에서 로그아웃 확인 문구와 두 동작을 표시하고 취소하거나 닫을 수 있다`, t => {
+    const screen = render(t, { page: "main", preview, initialModal: "logout" });
+    const dialog = screen.querySelector('[role="dialog"]');
+    assert.equal(dialog.querySelector("h2").textContent, "정말 로그아웃할까요?");
+    assert.match(dialog.textContent, /안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요\./);
+    assert.deepEqual([...dialog.querySelectorAll("button:not([aria-label])")].map(node => node.textContent), ["로그아웃하기", "취소"]);
+    click(button(dialog, preview ? "닫기" : "취소"));
+    assert.equal(screen.querySelector('[role="dialog"]'), null);
+  });
+}
