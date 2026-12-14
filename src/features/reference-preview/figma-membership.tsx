@@ -26,6 +26,7 @@ const companies: Company[] = [
 // 선택 전후 시안의 예시 번호가 달라 최초 진입한 시안의 번호를 신청까지 유지한다.
 const myCompanies = companies.slice(0, 2);
 const selectedCompanies = [companies[0], { ...companies[1], businessNumber: "3052312345" }];
+const signupPosition = "매니저";
 const message = "승인부탁드립니다.";
 const date = "2026-08-26T00:00:00+09:00";
 
@@ -59,10 +60,15 @@ function startScreen(frame: MembershipFrame, my: boolean): Screen {
       return { step: "status", request: requestFor(companies[0], { companyId: draft.companyId, representative: true, message }, frame === "rejected") };
     case "message":
     case "written":
-      return { step: "apply", form: "message", draft: { ...draft, representative: true, message: frame === "written" ? message : "" } };
+      return { step: "apply", form: "message", draft: {
+        ...draft,
+        representative: my,
+        position: my ? draft.position : { kind: "PROPOSED", name: signupPosition },
+        message: frame === "written" ? message : "",
+      } };
     case "typed":
     case "custom":
-      return { step: "apply", form: "role", draft: { ...draft, representative: false, position: { kind: "PROPOSED", name: frame === "typed" ? (my ? "예)매니저, 팀장" : "매니저") : "" } } };
+      return { step: "apply", form: "role", draft: { ...draft, representative: false, position: { kind: "PROPOSED", name: frame === "typed" ? (my ? "예)매니저, 팀장" : signupPosition) : "" } } };
     case "positions":
     case "teamHover":
     case "representative":
