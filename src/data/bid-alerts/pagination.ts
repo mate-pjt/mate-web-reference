@@ -1,6 +1,6 @@
 import type { AlertCategory, BidAlert, BidAlertPage } from "./client";
 
-export const alertCategories: readonly AlertCategory[] = ["GENERAL", "CORRECTED", "CLOSED", "RESULT_COMPLETED"];
+export const alertCategories: readonly AlertCategory[] = ["GENERAL", "CORRECTED", "CLOSED", "RESULT_COMPLETED", "CANCELLED"];
 
 export type AlertCursor = { items: BidAlert[]; nextPage: number | null };
 export type AlertCursors = Partial<Record<AlertCategory, AlertCursor>>;

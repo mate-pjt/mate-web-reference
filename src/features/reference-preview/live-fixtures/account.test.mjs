@@ -71,14 +71,65 @@ test("signup fixture exercises stale agreement recovery and rejects a consumed f
   assert.equal((await request(handler, "GET", currentPath)).status, 410);
 });
 
-test("미리보기는 상세·야간 설정의 기본값과 부분 변경 계약을 따른다", async () => {
+test("미리보기는 맞춤·상세·야간을 바꾼 시각을 구분하고 같은 값의 재저장은 무시한다", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-06-03T02:28:31Z") });
   const handler = createAccountFixtureHandler("default");
   const path = "/api/v1/me/notification-settings";
-  assert.deepEqual((await request(handler, "GET", path)).data, { detailAlertsEnabled: true, nightAlertsEnabled: false });
+  const matched = "/api/v1/me/matched-bid-notice-email-settings";
+  const initial = { detailAlertsEnabled: true, nightAlertsEnabled: false, detailAlertsChangedAt: null, nightAlertsChangedAt: null };
+  assert.deepEqual((await request(handler, "GET", path)).data, initial);
+  assert.deepEqual((await request(handler, "GET", matched)).data, { enabled: true, changedAt: null });
   assert.equal((await request(handler, "PATCH", path, {})).code, "C001");
   assert.equal((await request(handler, "PATCH", path, { detailAlertsEnabled: null })).code, "C001");
-  assert.deepEqual((await request(handler, "PATCH", path, { detailAlertsEnabled: false })).data, { detailAlertsEnabled: false, nightAlertsEnabled: false });
   assert.equal((await request(handler, "PATCH", path, { nightAlertsEnabled: "yes" })).code, "C001");
-  assert.equal((await request(handler, "PATCH", path, { nightAlertsEnabled: true })).data.nightAlertsEnabled, true);
-  assert.deepEqual((await request(handler, "GET", path)).data, { detailAlertsEnabled: false, nightAlertsEnabled: true });
+  assert.deepEqual((await request(handler, "PATCH", path, { detailAlertsEnabled: true })).data, initial);
+  const first = { ...initial, detailAlertsEnabled: false, detailAlertsChangedAt: new Date().toISOString() };
+  assert.deepEqual((await request(handler, "PATCH", path, { detailAlertsEnabled: false })).data, first);
+  t.mock.timers.tick(1000);
+  const second = { ...first, nightAlertsEnabled: true, nightAlertsChangedAt: new Date().toISOString() };
+  assert.deepEqual((await request(handler, "PATCH", path, { nightAlertsEnabled: true })).data, second);
+  t.mock.timers.tick(1000);
+  const email = { enabled: false, changedAt: new Date().toISOString() };
+  assert.deepEqual((await request(handler, "PATCH", matched, { enabled: false })).data, email);
+  t.mock.timers.tick(1000);
+  assert.deepEqual((await request(handler, "PATCH", path, { nightAlertsEnabled: true })).data, second);
+  assert.deepEqual((await request(handler, "PATCH", matched, { enabled: false })).data, email);
+  assert.deepEqual((await request(handler, "GET", path)).data, second);
+  assert.deepEqual((await request(handler, "GET", matched)).data, email);
+});
+
+test("의견 미리보기는 공백과 초과 입력을 거절하고 같은 요청 키에 다른 의견을 받지 않는다", async () => {
+  const handler = createAccountFixtureHandler("default");
+  const url = new URL("https://fixture.invalid/api/v1/feedback");
+  const submit = message => handler(url, {
+    method: "POST", body: JSON.stringify({ message }), headers: { "Idempotency-Key": "00000000-0000-4000-8000-000000000567" },
+  });
+  for (const message of [" ", "🙂".repeat(2001), 17, "\0", "\ud800"]) {
+    const response = await submit(message);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, "C001");
+  }
+  for (const message of [" 🙂", "🙂"]) {
+    const response = await submit(message);
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), { isSuccess: true });
+  }
+  const conflict = await submit("다른 의견");
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).code, "C007");
+});
+
+test("라이브 탈퇴 미리보기는 동의와 정확한 문구가 모두 있어야 성공한다", async () => {
+  const handler = createAccountFixtureHandler("default");
+  const path = "/api/v1/me/withdrawal";
+  for (const body of [
+    { acknowledged: false, confirmation: "확인했어요" },
+    { acknowledged: true, confirmation: "확인했어요 " },
+    { acknowledged: true, confirmation: "확인했어요", accountId: 42 },
+  ]) {
+    assert.equal((await request(handler, "POST", path, body)).code, "C001");
+  }
+  assert.deepEqual(await request(handler, "POST", path, { acknowledged: true, confirmation: "확인했어요" }), {
+    status: 200, isSuccess: true,
+  });
 });

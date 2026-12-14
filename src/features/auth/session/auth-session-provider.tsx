@@ -11,12 +11,14 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 
-import type { AuthenticationResponse } from "@/data/auth/api-types";
+import type { AccountWithdrawalConfirmation, AuthenticationResponse } from "@/data/auth/api-types";
 import {
   logoutBrowserSession,
   refreshBrowserSession,
+  withdrawMyAccount,
 } from "@/data/auth/client";
 import { setAuthenticatedFetchSession } from "@/data/auth/authenticated-fetch";
+import { clearCompanyDocumentBrowserState } from "@/data/company-onboarding/document-session";
 import { shouldBootstrapBrowserSession } from "./session-bootstrap-policy";
 
 export type AuthSessionStatus =
@@ -24,6 +26,8 @@ export type AuthSessionStatus =
   | "authenticated"
   | "unauthenticated"
   | "error";
+
+type WithdrawalResult = boolean | "expired" | "unconfirmed";
 
 export type AuthSessionContextValue = {
   readonly status: AuthSessionStatus;
@@ -33,6 +37,7 @@ export type AuthSessionContextValue = {
   ) => void;
   readonly refreshAuthentication: () => Promise<AuthenticationResponse>;
   readonly logout: () => Promise<void>;
+  readonly withdrawAccount: (input: AccountWithdrawalConfirmation) => Promise<WithdrawalResult>;
 };
 
 const AuthSessionContext = createContext<AuthSessionContextValue | null>(null);
@@ -107,13 +112,15 @@ function AuthSessionStateProvider({
 
   const authenticationRef = useRef<AuthenticationResponse | null>(null);
   const generationRef = useRef(0);
+  const expiredGeneration = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const refreshRef = useRef<Promise<AuthenticationResponse> | null>(null);
   const refreshCallbackRef = useRef<() => Promise<AuthenticationResponse>>(async () => { throw new Error("Session is not initialized"); });
   const [expiresAt, setExpiresAt] = useState(0);
 
-  const expireAuthentication = useCallback(() => {
+  const expireAuthentication = useCallback((expired = true) => {
     if (!mountedRef.current) return;
+    expiredGeneration.current = expired ? generationRef.current : null;
     generationRef.current += 1;
     authenticationRef.current = null;
     refreshRef.current = null;
@@ -147,7 +154,7 @@ function AuthSessionStateProvider({
     const pending = refreshBrowserSession().then((result) => {
       if (!mountedRef.current || scope !== generationRef.current) throw new Error("Session changed during refresh");
       if (before && result.account.id !== before.account.id) {
-        expireAuthentication();
+        expireAuthentication(false);
         throw new Error("Session account changed during refresh");
       }
       // An explicit authentication accepted while refresh was in flight wins.
@@ -217,9 +224,34 @@ function AuthSessionStateProvider({
   const logout = useCallback(async () => {
     if (!mountedRef.current) return;
     // Prevent pending API responses from surviving the logout intent.
-    expireAuthentication();
+    expireAuthentication(false);
     await logoutBrowserSession();
   }, [expireAuthentication]);
+
+  const withdrawAccount = useCallback(async (input: AccountWithdrawalConfirmation): Promise<WithdrawalResult> => {
+    if (!mountedRef.current || !authentication || authenticationRef.current !== authentication) return false;
+    const scope = generationRef.current;
+    const applies = () => mountedRef.current && (
+      scope === generationRef.current ||
+      (scope === expiredGeneration.current && generationRef.current === scope + 1 && !authenticationRef.current)
+    );
+    try {
+      await withdrawMyAccount(authentication.accessToken, input);
+    } catch (cause) {
+      if (!applies()) return false;
+      if (!authenticationRef.current) return isExpiredSession(cause) ? "expired" : "unconfirmed";
+      throw cause;
+    }
+    if (!applies()) return false;
+    // 알림 조회가 먼저 세션 만료를 알렸다면 종료 처리를 반복하지 않는다.
+    if (authenticationRef.current) expireAuthentication(false);
+    try {
+      clearCompanyDocumentBrowserState(window.sessionStorage, authentication.account.id);
+    } catch {
+      // 브라우저 저장소 접근이 차단돼도 서버가 완료한 탈퇴 결과는 유지한다.
+    }
+    return true;
+  }, [authentication, expireAuthentication]);
 
   const value = useMemo<AuthSessionContextValue>(
     () => ({
@@ -228,8 +260,9 @@ function AuthSessionStateProvider({
       acceptAuthentication,
       refreshAuthentication,
       logout,
+      withdrawAccount,
     }),
-    [acceptAuthentication, authentication, logout, refreshAuthentication, status],
+    [acceptAuthentication, authentication, logout, refreshAuthentication, status, withdrawAccount],
   );
 
   return (

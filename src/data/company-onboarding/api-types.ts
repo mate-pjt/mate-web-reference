@@ -66,6 +66,7 @@ export type CompanyDocumentProcessingResponse = {
   readonly retryExpiresAt: string | null;
   readonly proposalId: string | null;
   readonly updatedAt: string;
+  readonly proposedTelephoneNumber?: string | null;
   readonly extractedFields: BusinessRegistrationExtractedFields | null;
   readonly current: boolean;
 };
@@ -103,6 +104,7 @@ export type CompanyRegistrationConflictChoice =
   | "CREATE_NEW_VERIFIED";
 
 export type CompanyRegistrationConflictResponse = {
+  readonly currentCompanyIndustrySelectionAllowed?: boolean;
   readonly reuseMode?: "VERIFY_CURRENT_COMPANY" | "PROPOSE_MERGE" | null;
   readonly existingCompanyId: number;
   readonly existingCompanyName: string;
@@ -146,6 +148,7 @@ export type CompanyRegistrationProfileResponse = {
     readonly code: string;
     readonly name: string;
   } | null;
+  readonly registeredIndustries?: readonly Pick<IndustrySearchItemResponse, "industryId" | "code" | "name">[];
   readonly primaryIndustrySource: string | null;
   readonly capability: {
     readonly amountKrw: number | string | null;
@@ -175,6 +178,21 @@ export type CompanyRegistrationSelection = {
   readonly positionName?: string;
 };
 
+export type DocumentRegistrationChoice =
+  | (CompanyRegistrationSelection & {
+      readonly verifyCurrentCompanyId?: never;
+      readonly conflictChoice?: CompanyRegistrationConflictChoice;
+      readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
+    })
+  | {
+      readonly verifyCurrentCompanyId: number;
+      readonly conflictChoice: "REUSE_EXISTING";
+      readonly preferredBidNoticeAmountRange: PreferredBidNoticeAmountRange;
+      readonly representative?: never;
+      readonly positionName?: never;
+      readonly businessNumberCorrectionChoice?: never;
+    };
+
 export type CurrentCompanyRegistrationRequest = {
   readonly proposalId: string;
   readonly documentId: string;
@@ -182,12 +200,13 @@ export type CurrentCompanyRegistrationRequest = {
   readonly revision: number;
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
-  readonly conflictChoice?: CompanyRegistrationConflictChoice;
-  readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
+  readonly industryCodes?: readonly string[];
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
-} & CompanyRegistrationSelection;
+} & DocumentRegistrationChoice;
 
 export type UnverifiedCompanyRegistrationRequest = {
+  readonly primaryIndustryCode?: string;
+  readonly industryCodes?: readonly string[];
   readonly connectionId: string;
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
 } & CompanyRegistrationSelection;

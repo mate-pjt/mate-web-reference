@@ -1,3 +1,4 @@
+import { contractMethods } from "./contract-methods.ts";
 import type {
   BidIndustryOption,
   BidRegionOption,
@@ -10,7 +11,6 @@ import type { PublicBidListRow } from "@/types/bid";
 const bidTypes = ["CONSTRUCTION", "SERVICE", "GOODS"] as const;
 const noticeStatuses = ["NORMAL", "MODIFIED", "CANCELLED", "REBID"] as const;
 const progressStates = ["UPCOMING", "OPEN", "CLOSED", "RESULT_AVAILABLE", "CANCELLED"] as const;
-const contractMethods = ["GENERAL", "LIMITED", "NOMINATION", "PRIVATE"] as const;
 const enrichmentStatuses = ["UNKNOWN", "HAS_ROWS", "NO_ROWS", "FETCH_FAILED"] as const;
 const regionMappingStatuses = [
   "MATCHED_EXACT",

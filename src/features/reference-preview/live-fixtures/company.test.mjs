@@ -320,3 +320,114 @@ test("기등록 회사는 인증 회사의 신청 정보를 반환하며 폐업 
   const next = await payload(await request(closed, base, "POST", { businessNumber: "1234567891" }));
   assert.equal(next.businessStatus, "ACTIVE");
 });
+
+test("서류·번호 신규 등록 미리보기는 전송한 주력과 보유 업종을 회사 정보에 반영한다", async () => {
+  for (const endpoint of ["company-registrations", "unverified-company-registrations"]) {
+    const handler = createCompanyFixtureHandler("onboarding-number-result");
+    const { items } = await payload(await request(handler, "/api/v1/industries?keyword="));
+    const industryCodes = [items[1].code, items[3].code];
+    const { companyId } = await payload(await request(handler, "/api/v1/" + endpoint, "POST", {
+      industryCodes, primaryIndustryCode: items[3].code, preferredBidNoticeAmountRange: "ANY", representative: true,
+    }));
+    const company = await payload(await request(handler, "/api/v1/companies/" + companyId));
+    assert.equal(company.primaryIndustry.code, items[3].code);
+    assert.deepEqual(company.primaryIndustries.map(item => item.code), industryCodes);
+  }
+});
+
+test("회사 정보 편집에서 새로 고른 주력 업종의 이름을 저장하고 다시 불러온다", async () => {
+  const handler = createCompanyFixtureHandler("onboarding-number-result");
+  const { items } = await payload(await request(handler, "/api/v1/industries?keyword=실내건축"));
+  const { code, name } = items[0];
+  const base = "/api/v1/companies/77";
+  const saved = await payload(await request(handler, base + "/basic-information", "PUT", {
+    industryCodes: [code], primaryIndustryCode: code, address: null, openingDate: null,
+  }));
+  assert.deepEqual(saved.primaryIndustry, { code, name });
+  const company = await payload(await request(handler, base));
+  assert.deepEqual(company.primaryIndustries, [{ code, name }]);
+});
+
+test("공고 알림 미리보기는 서울 기준 새해에도 기본·변경 제안·지난 연도를 구분한다", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2028-12-31T15:00:00Z") });
+  for (const [scenario, year, pending] of [
+    ["bid-alerts-default", 2029, false],
+    ["bid-alerts-updates", 2029, true],
+    ["bid-alerts-previous-year", 2028, false],
+    ["bid-alerts-cancelled", 2029, false],
+  ]) {
+    const handler = createCompanyFixtureHandler(scenario);
+    const base = "/api/v1/companies/77";
+    const data = await payload(await request(handler, base + "/construction-capability-assessments"));
+    assert.deepEqual(data.industries.flatMap(i => i.assessments.map(a => a.assessmentYear)), [year], scenario);
+    const proposals = await payload(await request(handler, base + "/profile-change-proposals"));
+    const items = proposals.items.flatMap(p => p.items.filter(i => i.status === "PENDING"));
+    assert.equal(items.length > 0, pending, scenario);
+    if (pending) {
+      const amount = items.find(i => i.fieldType === "CAPABILITY_AMOUNT");
+      assert.equal(amount.beforeValue.assessmentYear, year);
+      assert.equal(amount.afterValue.assessmentYear, year);
+    }
+  }
+});
+
+test("통합 신청 미리보기에서 철회하고 재신청하면 새 회차를 열고 같은 명령에는 현재 상태를 돌려준다", async () => {
+  const handler = createCompanyFixtureHandler("merge-request");
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const first = await payload(await request(handler, path + "/request", "POST", { expectedRevision: 1, message: " 확인 " }));
+  assert.equal(first.requestRound.status, "ACTIVE");
+  assert.equal(first.requestMessage, "확인");
+  assert.equal(first.actions.canWithdrawRequest, true);
+  const round = path + "/request-rounds/" + first.requestRound.roundId;
+  const withdraw = { expectedRevision: first.revision };
+  assert.equal((await request(handler, round.replace("companies/77", "companies/88") + "/withdrawals", "POST", withdraw)).status, 404);
+  assert.equal((await request(handler, path + "/request-rounds/999/withdrawals", "POST", withdraw)).ok, false);
+  const withdrawn = await payload(await request(handler, round + "/withdrawals", "POST", withdraw));
+  assert.equal(withdrawn.requestRound.status, "WITHDRAWN");
+  assert.equal(withdrawn.reviewOpening, null);
+  assert.equal(withdrawn.reviewRequested, false);
+  assert.equal(withdrawn.actions.canRequest, false);
+  assert.equal(withdrawn.actions.canResendRequest, true);
+  assert.equal((await request(handler, path + "/request", "POST", { expectedRevision: withdrawn.revision })).ok, false);
+  const resend = { expectedRevision: withdrawn.revision, commandId: crypto.randomUUID(), message: "다시" };
+  assert.equal((await request(handler, round + "/resends", "POST", { ...resend, commandId: "bad" })).status, 400);
+  const sent = await payload(await request(handler, round + "/resends", "POST", resend));
+  assert.notEqual(sent.requestRound.roundId, first.requestRound.roundId);
+  assert.equal(sent.requestMessage, "다시");
+  assert.equal(sent.actions.canResendRequest, false);
+  assert.equal(sent.actions.canWithdrawRequest, true);
+  assert.deepEqual(await payload(await request(handler, round + "/resends", "POST", resend)), sent);
+  assert.equal((await request(handler, round + "/resends", "POST", { ...resend, message: "변경" })).status, 409);
+  assert.deepEqual(await payload(await request(handler, path)), sent);
+});
+
+test("통합 문의 미리보기에서 같은 문의를 재시도해도 신청 회차와 기한은 그대로이고 다른 내용에 같은 키를 쓸 수 없다", async () => {
+  const handler = createCompanyFixtureHandler("merge-source");
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const previous = await payload(await request(handler, path));
+  const inquiry = { expectedRevision: previous.revision, idempotencyKey: crypto.randomUUID(), message: "신청 확인" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await payload(await request(handler, path + "/inquiries", "POST", inquiry)), previous);
+  }
+  assert.equal((await request(handler, path + "/inquiries", "POST", { ...inquiry, message: "다른 문의" })).status, 409);
+  assert.deepEqual(await payload(await request(handler, path)), previous);
+});
+
+test("팀원 권한 변경 뒤 다시 연 목록과 상세가 같은 역할과 연락처를 보여 준다", async () => {
+  const handler = createCompanyFixtureHandler("default");
+  const base = "/api/v1/companies/77/members";
+  const before = await payload(await request(handler, base + "/13"));
+  assert.equal(before.role, "VIEWER");
+  const permissions = await payload(await request(handler, "/api/v1/company-permission-definitions"));
+  const permissionCodes = permissions.presets.find(preset => preset.role === "AGENT").permissionCodes;
+  const changed = await request(handler, "/api/v1/company-memberships/13/permissions", "PATCH", {
+    expectedVersion: before.version, permissionCodes,
+  });
+  assert.equal(changed.status, 200);
+  const detail = await payload(await request(handler, base + "/13"));
+  const list = await payload(await request(handler, base));
+  const row = list.content.find(item => item.membershipId === 13);
+  assert.equal(row.role, "AGENT");
+  assert.equal(row.mobilePhone, "01000000000");
+  assert.deepEqual(row, detail);
+});

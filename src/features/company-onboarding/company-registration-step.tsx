@@ -1,5 +1,31 @@
 import type { ReactNode } from "react";
+import Image from "@/components/ui/figma-image";
 import { OnboardingStepBack } from "./onboarding-step-back";
+
+export function documentUploadCopy({ myPage, attached, invalid }: {
+  myPage: boolean;
+  attached: boolean;
+  invalid: boolean;
+}) {
+  const ending = !myPage || invalid ? "올려주세요!" : attached ? "올려 주세요." : "올려주세요.";
+  return {
+    hint: `최근 30일 이내에 정부24에서 발급받은 사업자등록증명서를 ${ending}`,
+    select: myPage && !invalid ? "클릭하여 선택해 주세요!" : "클릭하여 선택해주세요!",
+  };
+}
+
+export function CompanyDocumentProgress({ phase, companyName }: {
+  phase: "uploading" | "scanning" | "checking";
+  companyName?: string;
+}) {
+  const title = phase === "uploading" ? "사업자등록증명서 업로드 중..."
+    : phase === "scanning" ? "사업자등록증명서 텍스트 스캔 중..."
+    : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
+  return <div data-document-processing className="-translate-y-5 text-center" role="status">
+    <Image src="/icon/figma/search-company.png" unoptimized loading="eager" width={80} height={80} alt="" className="mx-auto" />
+    <h2 className="mx-auto mt-4 w-[286px] max-w-full text-xl font-bold leading-7 text-[#343a40]">{title}</h2>
+  </div>;
+}
 
 /** My-page registration keeps its actions visible while the form scrolls. */
 export function CompanyRegistrationStep({ title, children, actions, onBack, back, disabled = false, bodyHeight = 621 }: {
@@ -19,5 +45,19 @@ export function CompanyRegistrationStep({ title, children, actions, onBack, back
       <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-[90px] bg-[linear-gradient(180deg,transparent_0%,white_75.556%)] [[data-company-entry=my]_&]:block" />
     </div>
     <div data-registration-actions className="mt-[30px] [[data-company-entry=my]_&]:mt-0 [&_button]:rounded-2xl! [&_button]:text-lg [&_button]:font-bold [&_button]:leading-[25px]">{actions}</div>
+  </div>;
+}
+
+export function SignupAttachmentStep({ title, back, children, actions }: {
+  title: ReactNode;
+  back: ReactNode;
+  children: ReactNode;
+  actions: ReactNode;
+}) {
+  return <div data-signup-attachment>
+    <div data-onboarding-step-back className="mb-2.5 flex h-6 justify-end">{back}</div>
+    <h2 data-onboarding-step-title className="text-xl font-bold leading-7 text-[#343a40]">{title}</h2>
+    <div className="mt-6">{children}</div>
+    <div className="mt-12 [&_button]:rounded-2xl! [&_button]:text-lg [&_button]:font-bold [&_button]:leading-[25px]">{actions}</div>
   </div>;
 }
