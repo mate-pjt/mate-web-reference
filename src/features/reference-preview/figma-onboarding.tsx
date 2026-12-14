@@ -158,7 +158,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
       className={signup ? "figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center p-4" : "mx-auto w-full max-w-[594px] px-4 pt-[142px] sm:px-0"}>
       <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6" : ""}>
         <CompanyRegistrationOptions draft={options} onDraftChange={setOptions} initialStep={optionsStep}
-          fromBusinessNumber={preset.fromBusinessNumber || !!number}
+          fromBusinessNumber={registrationMethod === "number"}
           hasManualPerformance={Boolean(performance)}
           onBack={current => { setOptionsStep(current); back(); }} onSubmit={finish} submitting={false} />
       </section>

@@ -2718,6 +2718,13 @@ async function registrationPreview(t, documents = false) {
     React.createElement(Preview, { frameId }))));
 }
 
+test("번호 가입 실적 시안에서 바로 시작해도 대표자가 수정 없이 넘어가면 메이트 시작하기를 표시한다", async t => {
+  const render = await registrationPreview(t);
+  await render("3988:75756");
+  await click("다음", "대표자예요", "다음");
+  assert.ok([...document.querySelectorAll("button")].some(button => button.textContent.includes("메이트 시작하기")));
+});
+
 test("번호 가입 미리보기는 실적 직접 수정 여부에 따라 대표자의 마지막 문구를 구분한다", async t => {
   const render = await registrationPreview(t);
   await render("3141:52692");
