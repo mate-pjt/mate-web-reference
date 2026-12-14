@@ -4,22 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import Image from "@/components/ui/figma-image";
 import { Chip } from "@/components/ui/chip";
-import { DateField } from "@/components/ui/date-field";
+import { BidDateField as DateField } from "./bid-date-field";
 import { DownArrowIcon, CheckIcon, InfoIcon, ResetIcon } from "@/components/icons";
-import { SearchInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { BidApiError } from "@/data/bids/api-client";
 import { contractMethodsForView, contractOptionsForView } from "@/data/bids/contract-methods";
 import { validateBidFilter } from "@/data/bids/filter-validation";
-import { searchBidIndustries, loadBidIndustryCategories, type BidIndustryCategory } from "@/data/bids/browser-reader";
+import { searchBidIndustries } from "@/data/bids/browser-reader";
 import type {
-  BidIndustryOption,
   BidRegionOption,
   PersonalBidNoticeFilterValues,
   PublicBidListView,
   PublicBidType,
   PublicContractMethod,
 } from "@/data/bids/contracts";
+
+import { BidIndustryPicker } from "./bid-industry-picker";
 
 type FilterKey =
   | "bidTypes"
@@ -121,17 +120,9 @@ export function BidFilterToolbar({
   // 최초 표시와 저장한 제한 해제는 모두 빈 범위다. 일반 금액과 낙찰금액은 따로 기억한다.
   const savedAmountCleared = useRef({ personal: false, result: false });
   const amountScope = view === "RESULT" ? "result" : "personal";
-  const [industryQuery, setIndustryQuery] = useState("");
-  const [industryFocused, setIndustryFocused] = useState(false);
-  const [industryOptions, setIndustryOptions] = useState<readonly BidIndustryOption[]>([]);
   const [industryLabels, setIndustryLabels] = useState<Record<string, string>>({});
-  const [industryLoading, setIndustryLoading] = useState(false);
-  const [industryError, setIndustryError] = useState(false);
+  const [industryResetKey, setIndustryResetKey] = useState(0);
   const [validationError, setValidationError] = useState("");
-  const [industryCategory, setIndustryCategory] = useState("");
-  const [industryCategories, setIndustryCategories] = useState<readonly BidIndustryCategory[]>([]);
-  const [categoryError, setCategoryError] = useState(false);
-  const [industryAttempt, setIndustryAttempt] = useState(0);
   const committedIndustryCodes = filter.industryCodes.join(",");
   useEffect(() => {
     if (!committedIndustryCodes) return;
@@ -147,15 +138,6 @@ export function BidFilterToolbar({
     return () => controller.abort();
   }, [committedIndustryCodes, industrySearch]);
   useEffect(() => {
-    if (openFilter !== "industryCodes") return;
-    const controller = new AbortController();
-    void loadBidIndustryCategories(controller.signal).then(rows => {
-      if (!controller.signal.aborted) { setIndustryCategories(rows.filter(row => row.displayMode === "VISIBLE")); setCategoryError(false); }
-    }).catch(() => { if (!controller.signal.aborted) setCategoryError(true); });
-    return () => controller.abort();
-  }, [openFilter, industryAttempt]);
-
-  useEffect(() => {
     if (!openFilter) return;
     function closeOnPointerDown(event: PointerEvent) {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
@@ -163,7 +145,7 @@ export function BidFilterToolbar({
       }
     }
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpenFilter(undefined);
+      if (event.key === "Escape" && !event.defaultPrevented) setOpenFilter(undefined);
     }
     document.addEventListener("pointerdown", closeOnPointerDown);
     document.addEventListener("keydown", closeOnEscape);
@@ -172,36 +154,6 @@ export function BidFilterToolbar({
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [openFilter]);
-
-  useEffect(() => {
-    if (openFilter !== "industryCodes") return;
-    const abort = new AbortController();
-    const timer = window.setTimeout(() => {
-      setIndustryLoading(true);
-      setIndustryError(false);
-      void industrySearch(industryQuery, abort.signal, industryCategory || undefined)
-        .then((options) => {
-          if (abort.signal.aborted) return;
-          setIndustryOptions(options);
-          setIndustryLabels((current) => ({
-            ...current,
-            ...Object.fromEntries(options.map((option) => [option.code, option.name])),
-          }));
-        })
-        .catch((error: unknown) => {
-          if (!isAbort(error)) {
-            setIndustryError(true);
-          }
-        })
-        .finally(() => {
-          if (!abort.signal.aborted) setIndustryLoading(false);
-        });
-    }, 250);
-    return () => {
-      window.clearTimeout(timer);
-      abort.abort();
-    };
-  }, [industryQuery, openFilter, industrySearch, industryCategory, industryAttempt]);
 
   const regionByCode = useMemo(
     () => new Map(regions.map((region) => [region.code, region])),
@@ -265,11 +217,6 @@ export function BidFilterToolbar({
       setDraft(next);
     }
     setValidationError("");
-    setIndustryQuery("");
-    setIndustryFocused(false);
-    setIndustryOptions([]);
-    setIndustryLoading(false);
-    setIndustryError(false);
     setOpenFilter(name);
   }
 
@@ -306,14 +253,6 @@ export function BidFilterToolbar({
     const unchanged = next.length === filter.contractMethods.length &&
       next.every(method => filter.contractMethods.includes(method));
     setDraft({ ...draft, contractMethods: unchanged ? filter.contractMethods : next });
-  }
-
-  function updateIndustryQuery(value: string) {
-    setIndustryQuery(value);
-    if (value.trim()) return;
-    setIndustryOptions([]);
-    setIndustryLoading(false);
-    setIndustryError(false);
   }
 
   async function save() {
@@ -454,59 +393,28 @@ export function BidFilterToolbar({
           open={openFilter}
         >
           <Panel title="업종">
-            <SearchInput
-              className="w-full"
-              onClear={() => updateIndustryQuery("")}
-              onFocus={() => setIndustryFocused(true)}
-              onValueChange={updateIndustryQuery}
-              placeholder="업종 검색"
-              value={industryQuery}
-              variant="popup"
+            <BidIndustryPicker
+              key={industryResetKey}
+              codes={draft.industryCodes}
+              labels={industryLabels}
+              search={industrySearch}
+              onSelect={({ code, name }) => {
+                setIndustryLabels(current => ({ ...current, [code]: name }));
+                if (!draft.industryCodes.includes(code)) {
+                  setDraft({ ...draft, industryCodes: [...draft.industryCodes, code] });
+                }
+              }}
+              onRemove={code => setDraft({
+                ...draft,
+                industryCodes: draft.industryCodes.filter(item => item !== code),
+              })}
             />
-            <label className={`mt-3 text-sm ${industryFocused || industryQuery.trim() || industryCategory ? "block" : "hidden"}`}>업종 대분류<select aria-label="업종 대분류" className="mt-1 w-full rounded-lg border border-grayscale-200 p-2" value={industryCategory} onChange={event => setIndustryCategory(event.target.value)}><option value="">전체</option>{industryCategories.map(category => <option key={category.code} value={category.code}>{category.name} ({category.industryCount})</option>)}</select></label>
-            {categoryError && (industryFocused || industryQuery.trim() || industryCategory) ? <p role="status" className="mt-2 text-xs">대분류를 불러오지 못했어요. 전체 업종 검색은 사용할 수 있어요.<button className="ml-1 underline" onClick={() => setIndustryAttempt(v => v + 1)}>다시 시도</button></p> : null}
-            {draft.industryCodes.length > 0 && (
-              <div className="mt-3 flex max-h-20 flex-wrap gap-2 overflow-y-auto">
-                {draft.industryCodes.map((code) => (
-                  <button
-                    className="rounded-full bg-primary-100 px-3 py-1 text-primary-500 type-body-7"
-                    key={code}
-                    onClick={() => setDraft({
-                      ...draft,
-                      industryCodes: draft.industryCodes.filter((item) => item !== code),
-                    })}
-                    type="button"
-                  >
-                    {industryLabels[code] ?? code} ×
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className={`mt-3 max-h-28 overflow-y-auto rounded-[8px] ${industryFocused || industryQuery.trim() || industryCategory ? "" : "hidden"}`}>
-              {industryLoading && <p className="px-3 py-2 text-grayscale-500 type-body-7">검색 중...</p>}
-              {industryError && <p className="px-3 py-2 text-red-500 type-body-7">업종을 불러오지 못했어요.<button className="ml-1 underline" onClick={() => setIndustryAttempt(v => v + 1)}>다시 시도</button></p>}
-              {industryOptions.map((option) => (
-                <button
-                  className="flex w-full justify-between px-3 py-2 text-left hover:bg-grayscale-50 type-body-7"
-                  key={option.code}
-                  onClick={() => {
-                    if (!draft.industryCodes.includes(option.code)) {
-                      setDraft({
-                        ...draft,
-                        industryCodes: [...draft.industryCodes, option.code],
-                      });
-                    }
-                  }}
-                  type="button"
-                >
-                  <span>{option.name}</span>
-                  <span className="text-grayscale-500">{option.code}</span>
-                </button>
-              ))}
-            </div>
             <PanelActions
               {...actionState}
-              onReset={() => setDraft({ ...draft, industryCodes: [] })}
+              onReset={() => {
+                setDraft({ ...draft, industryCodes: [] });
+                setIndustryResetKey(key => key + 1);
+              }}
               onSave={save}
             />
           </Panel>
@@ -1009,11 +917,4 @@ function toLocalDate(value: Date): string {
   const month = String(value.getMonth() + 1).padStart(2, "0");
   const day = String(value.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-function isAbort(error: unknown): boolean {
-  if (error instanceof DOMException && error.name === "AbortError") return true;
-  return error instanceof BidApiError &&
-    error.cause instanceof DOMException &&
-    error.cause.name === "AbortError";
 }
