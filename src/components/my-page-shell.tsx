@@ -18,7 +18,7 @@ export function MyPageShell({ children, current, visible, preview = false, onLog
   children: ReactNode; current: MySection; visible?: readonly MySection[]; preview?: boolean; onLogout?: () => void;
 }) {
   return <div className="mx-auto grid w-full max-w-[1668px] gap-6 px-5 py-[30px] md:grid-cols-[220px_minmax(0,1fr)] md:gap-6 md:px-8 md:py-[30px] xl:px-0">
-    <aside className="md:pt-0">
+    <aside className="min-w-0 md:pt-0">
       <nav aria-label="마이페이지 메뉴" className="flex gap-1 overflow-x-auto md:block">
         {navigation.filter(item => !visible || visible.includes(item.section)).map(item => <Link key={item.section} href={preview ? `/preview${item.href}` : item.href} aria-current={current === item.section || current === "documents" && item.section === "company" ? "page" : undefined} className={`flex shrink-0 items-center gap-2 h-[46px] rounded-lg px-3 py-3 text-base font-semibold leading-[22px] transition-colors ${current === item.section || current === "documents" && item.section === "company" ? "bg-grayscale-50 font-semibold text-grayscale-800" : "text-grayscale-500 hover:bg-grayscale-50 hover:text-grayscale-800"}`}>
           {item.section === "company" ? <CompanyIcon className="size-5 shrink-0" /> : item.section === "team" ? <PersonIcon className="size-5 shrink-0" /> : item.section === "merge" ? <Image unoptimized src={`/icon/figma/person-add${current === "merge" ? "-active" : ""}.png`} width={20} height={20} alt="" /> : item.section === "settings" ? <SettingIcon className="size-5 shrink-0" /> : <Image unoptimized src={item.section === "alerts" && current === "alerts" ? "/icon/figma/alarm-active.png" : `/icon/24dp/${item.icon}.svg`} width={20} height={20} alt="" />}{item.label}

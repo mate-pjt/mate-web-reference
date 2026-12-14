@@ -66,6 +66,7 @@ export type CompanyDocumentProcessingResponse = {
   readonly retryExpiresAt: string | null;
   readonly proposalId: string | null;
   readonly updatedAt: string;
+  readonly proposedTelephoneNumber?: string | null;
   readonly extractedFields: BusinessRegistrationExtractedFields | null;
   readonly current: boolean;
 };
@@ -87,6 +88,7 @@ export type CompanyRegistrationProposalResponse = {
     readonly name: string;
   } | null;
   readonly primaryIndustrySelectionRequired: boolean;
+  readonly performanceLookupFailed?: boolean;
   readonly publicInformationComparison: {
     readonly source: "NARA_COMPANY";
     readonly companyNameDiffers: boolean | null;
@@ -102,6 +104,7 @@ export type CompanyRegistrationConflictChoice =
   | "CREATE_NEW_VERIFIED";
 
 export type CompanyRegistrationConflictResponse = {
+  readonly currentCompanyIndustrySelectionAllowed?: boolean;
   readonly reuseMode?: "VERIFY_CURRENT_COMPANY" | "PROPOSE_MERGE" | null;
   readonly existingCompanyId: number;
   readonly existingCompanyName: string;
@@ -145,6 +148,7 @@ export type CompanyRegistrationProfileResponse = {
     readonly code: string;
     readonly name: string;
   } | null;
+  readonly registeredIndustries?: readonly Pick<IndustrySearchItemResponse, "industryId" | "code" | "name">[];
   readonly primaryIndustrySource: string | null;
   readonly capability: {
     readonly amountKrw: number | string | null;
@@ -174,6 +178,21 @@ export type CompanyRegistrationSelection = {
   readonly positionName?: string;
 };
 
+export type DocumentRegistrationChoice =
+  | (CompanyRegistrationSelection & {
+      readonly verifyCurrentCompanyId?: never;
+      readonly conflictChoice?: CompanyRegistrationConflictChoice;
+      readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
+    })
+  | {
+      readonly verifyCurrentCompanyId: number;
+      readonly conflictChoice: "REUSE_EXISTING";
+      readonly preferredBidNoticeAmountRange: PreferredBidNoticeAmountRange;
+      readonly representative?: never;
+      readonly positionName?: never;
+      readonly businessNumberCorrectionChoice?: never;
+    };
+
 export type CurrentCompanyRegistrationRequest = {
   readonly proposalId: string;
   readonly documentId: string;
@@ -181,21 +200,24 @@ export type CurrentCompanyRegistrationRequest = {
   readonly revision: number;
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
-  readonly conflictChoice?: CompanyRegistrationConflictChoice;
-  readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
+  readonly industryCodes?: readonly string[];
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
-} & CompanyRegistrationSelection;
+} & DocumentRegistrationChoice;
 
 export type UnverifiedCompanyRegistrationRequest = {
+  readonly primaryIndustryCode?: string;
+  readonly industryCodes?: readonly string[];
   readonly connectionId: string;
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
 } & CompanyRegistrationSelection;
 
 /**
- * 공개 실적 조회가 비어 직접 입력한 값이다. 회사 등록 요청에 함께 보내면 서버가 회사 생성과 같은 transaction에서 저장한다.
+ * 등록 중 직접 입력한 실적이나 금액 없이 답한 면허 여부다. 서버가 회사 등록과 같은 트랜잭션에서 저장한다.
  * 하나라도 저장하지 못하면 회사도 만들어지지 않는다(400 값 오류, 404 업종 없음, 409 중복).
  */
 export type CompanyRegistrationManualProfileRequest = {
+  /** 시평액을 모르는 경우에만 면허 답변을 따로 보낸다. */
+  readonly representativeLicense?: boolean;
   readonly constructionCapability?: {
     readonly industryId: number;
     readonly assessmentSubjectName: string;

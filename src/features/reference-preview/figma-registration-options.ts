@@ -2,8 +2,8 @@ import type { CompanyRegistrationOptionsDraft, RoleStep } from "@/features/compa
 
 /** 신규 회사 등록 시안에 보이는 선택만 초기값으로 채운다. */
 export function previewOptions(frameId: string) {
-  const previousTeam = ["3162:51950", "3140:123469", "3141:55492"].includes(frameId);
-  const cleared = ["3140:123674", "3141:55594"].includes(frameId);
+  const previousTeam = ["3162:51950", "3141:55492"].includes(frameId);
+  const cleared = frameId === "3141:55594";
   const previousRepresentative = ["3162:51892", "3140:123383", "3141:55269"].includes(frameId);
   const amount = ["4051:78204", "4051:83040", "4051:84195", "4051:79533", "4000:68009", "4000:68925", "3988:77128", "4051:75582", "3988:77224", "4026:69389"].includes(frameId);
   const representative = previousRepresentative || ["4051:77795", "4051:82898", "4051:84053", "4000:68669", "3988:76223", "4051:75493"].includes(frameId);

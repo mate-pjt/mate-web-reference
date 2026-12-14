@@ -137,3 +137,54 @@ export function CompanyRegistrationOptions({
     </CompanyRegistrationStep>
   </div>;
 }
+
+export function CurrentCompanyAmount({
+  selected,
+  onSelect,
+  onBack,
+  onSubmit,
+  error,
+  submitting,
+}: {
+  readonly selected: PreferredBidNoticeAmountRange | null;
+  readonly onSelect: (range: PreferredBidNoticeAmountRange) => void;
+  readonly onBack: () => void;
+  readonly onSubmit: (range: PreferredBidNoticeAmountRange) => void;
+  readonly error?: string | null;
+  readonly submitting: boolean;
+}) {
+  return (
+    <div data-registration-options="amount" className="[&_[data-registration-scroll]]:min-h-[434px] [&_[data-onboarding-step-title]]:text-xl/7 [&_[data-onboarding-step-title]]:text-[#343a40] [&_[data-registration-actions]]:mt-12">
+      <CompanyRegistrationStep
+        title={<>마지막이에요!<br />희망하시는 입찰공고 금액대가 있나요?</>}
+        disabled={submitting}
+        onBack={onBack}
+        actions={
+          <Button className="h-16 w-full" size="lg" disabled={submitting || !selected} onClick={() => selected && onSubmit(selected)}>
+            {submitting ? "등록 중..." : "회사 등록하기"}
+          </Button>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2">
+          {preferredBidNoticeAmountOptions.map(option => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={selected === option.value}
+              disabled={submitting}
+              className="h-14 rounded-[14px] border border-grayscale-200 bg-white text-base font-semibold leading-[22px] text-grayscale-700 aria-pressed:border-primary-400 aria-pressed:text-primary-400"
+              onClick={() => onSelect(option.value)}
+            >
+              {option.value === "BELOW_100_MILLION" ? "~ " : ""}{option.label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 -mr-0.5 flex items-center gap-1 rounded-2xl bg-[#f8f9fa] p-6 text-sm font-semibold leading-5 text-grayscale-700">
+          <Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />
+          주로 참여하시는 입찰공고 금액을 알려주세요.
+        </div>
+        {error ? <p className="mt-4 type-body-8 text-danger" role="alert">{error}</p> : null}
+      </CompanyRegistrationStep>
+    </div>
+  );
+}
