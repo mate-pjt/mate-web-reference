@@ -320,6 +320,12 @@ async function renderDocumentPreview(t, frameId) {
 for (const [entry, frameId] of [["마이페이지", "3162:51414"], ["가입", "3140:122773"]]) {
   test(`${entry} 미리보기는 스캔, 회사 확인, 확인 화면을 차례로 보여 준다`, async (t) => {
     await renderDocumentPreview(t, frameId);
+    if (entry === "가입") {
+      const header = document.querySelector("header");
+      assert.match(header.textContent, /메이트/);
+      assert.equal(header.querySelector('a[aria-label="가입 닫기"]').getAttribute("href"), "/preview/home");
+      assert.ok(document.querySelector('button[aria-label="서류 첨부 닫기"]'));
+    }
     t.mock.timers.enable({ apis: ["setTimeout"] });
     await click("정보 불러오기");
     assert.match(document.body.textContent, /사업자등록증명서 텍스트 스캔 중/);

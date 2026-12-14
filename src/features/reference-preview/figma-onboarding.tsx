@@ -163,14 +163,14 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
       : <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요.</>}
   </ReferenceDialog>;
   if (signup && step === "upload") {
-    return <div data-figma-screen={frameId} data-figma-onboarding="auth" className="figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center px-4 pb-14">
+    return <>{header}<div data-figma-screen={frameId} data-figma-onboarding="auth" className="figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center px-4 pb-14">
       <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6">
         <SignupAttachmentStep title={title} actions={footer} back={
           <button type="button" aria-label="서류 첨부 닫기" onClick={back} className="size-6 text-grayscale-700"><CloseIcon className="size-6" /></button>
         }>{content}</SignupAttachmentStep>
       </section>
       {fileErrorDialog}
-    </div>;
+    </div></>;
   }
   const cardWidth = step === "start" && signup ? "max-w-[692px]" : step === "method" ? "max-w-[640px] pr-6! shadow-[inset_0_0_0_1px_#e9ecef,0_0_40px_#3182f60a]!" : "max-w-[640px]";
   const shifted = signup && ["find", "join", "pending"].includes(step);
