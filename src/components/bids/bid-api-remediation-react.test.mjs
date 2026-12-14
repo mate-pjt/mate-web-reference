@@ -138,6 +138,33 @@ test("a known deadline renders on the initial clock tick and never counts below 
   await settle(()=>root.unmount());
 });
 
+test("마감 직전 남은 1초를 표시하고 변경된 마감 시각에 맞춰 종료한다", async t => {
+  globalThis.__bidTest = fixture();
+  const start = Date.parse("2026-12-13T10:00:00+09:00");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+  const props = ms => ({ bidNoticeId: 8, closeAt: new Date(start + ms).toISOString() });
+  const tick = ms => settle(() => t.mock.timers.tick(ms));
+  const root = await mount(Sidebar, props(501));
+  try {
+    await tick(0);
+    assert.match(document.body.textContent, /D-000:00:01/);
+    await tick(500);
+    assert.match(document.body.textContent, /D-000:00:01/);
+    await tick(1);
+    assert.match(document.body.textContent, /입찰 마감/);
+
+    await settle(() => root.render(React.createElement(Sidebar, props(2501))));
+    await tick(0);
+    assert.match(document.body.textContent, /D-000:00:02/);
+    await tick(1000);
+    assert.match(document.body.textContent, /D-000:00:01/);
+    await tick(1000);
+    assert.match(document.body.textContent, /입찰 마감/);
+  } finally {
+    await settle(() => root.unmount());
+  }
+});
+
 test("failed initial alert status keeps saving unavailable until its retry succeeds", async()=>{
   const h=globalThis.__bidTest=fixture();h.status=async()=>{throw Error("offline");};
   const root=await mount(Sidebar,{bidNoticeId:8,closeAt:null});
