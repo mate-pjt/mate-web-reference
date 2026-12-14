@@ -1,3 +1,4 @@
+import type { PublicContractMethod } from "../data/bids/contracts";
 export type BidStatus = "open" | "closing-soon" | "closed";
 
 export type BidKind = "construction" | "service" | "purchase";
@@ -95,7 +96,7 @@ export type PublicBidListRow = {
   readonly progressState: BidNoticeProgressState;
   readonly noticePublishedAt: string | null;
   readonly qualificationRegistrationDeadlineAt: string | null;
-  readonly contractMethod: "GENERAL" | "LIMITED" | "NOMINATION" | "PRIVATE" | null;
+  readonly contractMethod: PublicContractMethod | null;
   readonly noticeAgencyName: string | null;
   readonly demandAgencyName: string | null;
   readonly bidBeginAt: string | null;

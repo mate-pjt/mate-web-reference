@@ -9,7 +9,17 @@ import { createServer } from "vite";
 
 let dom, vite, Search, Dialog, Prompt, Empty, MoneyMode, MoneyAmount, Countdown;
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const searchQuery = { view: "ALL", regionCodes: ["28"], bidTypes: ["CONSTRUCTION"], industryCodes: ["4991"], page: 2, size: 20 };
+const bidRow = noticeName => ({ noticeName, noticeNumber: "R26B0001", noticeAgencyName: null, demandAgencyName: null });
+const choices = label => [...document.querySelectorAll(`[aria-label="${label}"] button`)].map(node => node.textContent);
 const mocks = {
+  "@/data/bids/browser-reader": "export const loadPublicBidList=(...args)=>globalThis.__loadBidKeywords(...args);",
+  "next/navigation": "export const usePathname=()=>window.location.pathname, useSearchParams=()=>new URLSearchParams(window.location.search);",
+  "@/components/ui/fixture-link": 'export default "a";',
+  "@/features/auth/session/auth-session-provider": 'export const useAuthSession=()=>({status:"authenticated"});',
+  "@/features/notifications/notification-realtime-provider": "export const useNotificationRealtime=()=>({unreadCount:0});",
+  "./alarms/notification-bell": "export function NotificationBell(){return null;}",
+  "./alarms/preview-notification-bell": "export function PreviewNotificationBell(){return null;}",
   "@/components/icons": "export function LimitIcon(){return null;}",
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({unoptimized,...props}){return React.createElement("img",props);}',
   "@/components/ui/input": 'import React from "react"; export function SearchInput({onValueChange,onClear,...props}){return React.createElement("div",null,React.createElement("input",{...props,onInput:e=>onValueChange(e.target.value)}),React.createElement("button",{type:"button",onClick:onClear},"지우기"));}',
@@ -41,9 +51,32 @@ async function mount(component, props) { const host=document.createElement("div"
 async function event(element, name) { await act(async()=>element.dispatchEvent(new dom.window.Event(name,{bubbles:true,cancelable:true}))); }
 const button = name => [...document.querySelectorAll("button")].find(node => node.textContent===name);
 
+test("미인증 공고 상세에서 공사는 일반 인사말을, 용역과 물품은 회사명을 표시한다", async () => {
+  const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
+  const { framePath } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  const original = window.location.href;
+  try {
+    for (const [frameId, greeting] of [
+      ["2181:10878", "반가운 사장님"],
+      ["2196:16865", "(주)파인엠이에스님"],
+      ["2196:21375", "(주)파인엠이에스님"],
+    ]) {
+      window.history.replaceState(null, "", framePath(frameId));
+      const root = await mount(SiteHeader, {});
+      try {
+        assert.equal(document.querySelector('header a[href="/preview/my"]')?.textContent, greeting, frameId);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  } finally {
+    window.history.replaceState(null, "", original);
+  }
+});
+
 test("live search recalls only actually submitted terms and clear restores the unsearched list", async () => {
   sessionStorage.clear(); const queries=[], active=[];
-  const root=await mount(Search,{initialValue:"",onSearch:value=>queries.push(value),onActiveChange:value=>active.push(value)});
+  const root=await mount(Search,{initialValue:"",query:searchQuery,items:[],onSearch:value=>queries.push(value),onActiveChange:value=>active.push(value)});
   const input=document.querySelector("input");
   await event(input,"focusin"); input.value="  실내공사  "; await event(input,"input"); await event(document.querySelector("form"),"submit");
   assert.deepEqual(queries,["실내공사"]); assert.equal(active.at(-1),false);
@@ -57,8 +90,16 @@ test("shared alert dialog requires an explicit changed toggle before saving", as
   let current=false, saved=0;
   function Harness(){const [value,setValue]=React.useState(false);current=value;return React.createElement(Dialog,{value,unchanged:!value,onChange:setValue,onClose:()=>{},onSave:()=>saved++});}
   const root=await mount(Harness);
+  const checkAlertGuide = () => {
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.deepEqual([...dialog.querySelectorAll('[aria-label="알림 대상"] li')].map(item => item.textContent), ["정정", "마감", "개찰 완료", "취소"]);
+    assert.match(dialog.textContent, /알림이 오지 않는다면 마이페이지 > 알림 설정을 확인해 주세요\./);
+    assert.match(dialog.textContent, /나의 알림에서 모든 알림 관리가 가능해요\./);
+  };
+  checkAlertGuide();
   assert.equal(button("알림 설정하기").disabled,true);
   await event(document.querySelector('[role="switch"]'),"click");
+  checkAlertGuide();
   assert.equal(current,true);assert.equal(button("알림 설정하기").disabled,false);assert.equal(saved,0);
   await event(button("알림 설정하기"),"click");assert.equal(saved,1);
   await act(async()=>root.unmount());
@@ -72,7 +113,7 @@ test("guest prompt and empty results reuse the exact source assets and text", as
   await act(async()=>root.render(React.createElement(Empty)));
   assert.equal(document.querySelector("img").getAttribute("src"),"/images/alarms/no-result.png");
   assert.equal(document.querySelector("img").getAttribute("width"),"80");
-  assert.match(document.body.textContent,/입찰공고를 찾지 못했어요!필터를 바꾸거나 다시 검색해보세요./);
+  assert.match(document.body.textContent,/입찰공고를 찾지 못했어요!필터를 바꾸거나 다시 검색해 보세요./);
   await act(async()=>root.unmount());
 });
 
@@ -97,4 +138,143 @@ test("deadline countdown separates days and fixed two-digit clock fields without
   await act(async()=>root.render(React.createElement(Countdown,{seconds:59})));
   assert.equal(document.body.textContent,"D-000:00:59");
   await act(async()=>root.unmount());
+});
+
+test("입력 중에는 같은 탭과 필터의 실제 단어만 제안하고, 선택할 때만 검색·기록한다", async t => {
+  sessionStorage.clear();
+  sessionStorage.setItem("mate-public-bid-search-history", JSON.stringify(["신축", "공사"]));
+  const searches = [], requests = [];
+  globalThis.__loadBidKeywords = async (query, signal) => {
+    requests.push({ query, signal });
+    return { items: [bidRow("대전 실내공사"), bidRow("실내공사 (실내건축)"), bidRow("실내디자인")] };
+  };
+  const root = await mount(Search, { initialValue: "", query: searchQuery, items: [], onSearch: text => searches.push(text) });
+  t.after(async () => { delete globalThis.__loadBidKeywords; await act(async () => root.unmount()); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const input = document.querySelector("input");
+  await event(input, "focusin");
+  assert.deepEqual(choices("최근 검색어"), ["신축", "공사"]);
+  input.value = "실내";
+  await event(input, "input");
+  await act(async () => t.mock.timers.tick(500));
+  assert.deepEqual(requests.map(r => r.query), [{ ...searchQuery, keyword: "실내", page: 1, size: 10 }]);
+  assert.deepEqual(choices("추천 검색어"), ["실내", "실내공사", "실내건축"]);
+  assert.deepEqual(searches, []);
+  assert.deepEqual(JSON.parse(sessionStorage.getItem("mate-public-bid-search-history")), ["신축", "공사"]);
+  await event(button("실내건축"), "click");
+  assert.deepEqual(searches, ["실내건축"]);
+  assert.deepEqual(JSON.parse(sessionStorage.getItem("mate-public-bid-search-history")), ["실내건축", "신축", "공사"]);
+  assert.deepEqual(choices("추천 검색어"), []);
+});
+
+test("공개 목록의 두 기관명은 별도 요청 없이 추천한다", async t => {
+  sessionStorage.clear();
+  const requests = [];
+  globalThis.__loadBidKeywords = async query => { requests.push(query); return { items: [] }; };
+  const items = [{
+    ...bidRow("환경개선공사"), noticeAgencyName: "실내협회", demandAgencyName: "실내연구소",
+  }];
+  const root = await mount(Search, { initialValue: "실내", query: searchQuery, items, onSearch: () => {} });
+  t.after(async () => { delete globalThis.__loadBidKeywords; await act(async () => root.unmount()); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await event(document.querySelector("input"), "focusin");
+  await act(async () => t.mock.timers.tick(500));
+  assert.deepEqual(choices("추천 검색어"), ["실내", "실내협회", "실내연구소"]);
+  assert.equal(requests.length, 0);
+});
+
+for (const [view, expected] of [
+  ["ALL", ["실내"]],
+  ["CLOSING_SOON", ["실내"]],
+  ["RESULT", ["실내", "실내종합건설"]],
+]) {
+  test(`${view}에서 업종명은 제외하고 업체명은 개찰 탭에서만 추천한다`, async t => {
+    sessionStorage.clear();
+    const requests = [];
+    globalThis.__loadBidKeywords = async query => { requests.push(query); return { items: [] }; };
+    const items = [{
+      ...bidRow("환경개선공사"), noticeAgencyName: "건설협회", demandAgencyName: "환경연구소",
+      representativeIndustry: { name: "실내장식" }, resultSummary: { openingFirstPlace: { companyName: "실내종합건설" } },
+    }];
+    const query = { ...searchQuery, view };
+    const root = await mount(Search, { initialValue: "실내", query, items, onSearch: () => {} });
+    t.after(async () => { delete globalThis.__loadBidKeywords; await act(async () => root.unmount()); });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await event(document.querySelector("input"), "focusin");
+    await act(async () => t.mock.timers.tick(500));
+    assert.deepEqual(requests, [{ ...query, keyword: "실내", page: 1, size: 10 }]);
+    assert.deepEqual(choices("추천 검색어"), expected);
+  });
+}
+
+test("늦은 추천 응답은 바꾼 입력값을 덮지 않고 실패해도 검색을 실행한다", async t => {
+  sessionStorage.clear();
+  const calls = [], searches = [];
+  globalThis.__loadBidKeywords = (query, signal) => {
+    const request = Promise.withResolvers();
+    calls.push({ query, signal, ...request });
+    return request.promise;
+  };
+  const root = await mount(Search, { initialValue: "", query: { ...searchQuery, view: "RESULT" }, items: [], onSearch: term => searches.push(term) });
+  t.after(async () => { delete globalThis.__loadBidKeywords; await act(async () => root.unmount()); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const input = document.querySelector("input");
+  async function enter(value) {
+    input.value = value;
+    await event(input, "input");
+    await act(async () => t.mock.timers.tick(500));
+  }
+  await enter("실내");
+  await enter("도장");
+  assert.equal(calls[0].signal.aborted, true);
+  await act(async () => calls[1].resolve({ items: [{
+    ...bidRow("도장공사"), resultSummary: { openingFirstPlace: { companyName: "도장건설" } },
+  }] }));
+  await act(async () => calls[0].resolve({ items: [bidRow("실내공사")] }));
+  assert.deepEqual(choices("추천 검색어"), ["도장", "도장공사", "도장건설"]);
+  await enter("새 검색");
+  await act(async () => calls[2].reject(new Error("offline")));
+  assert.deepEqual(choices("추천 검색어"), ["새 검색"]);
+  await event(document.querySelector("form"), "submit");
+  assert.deepEqual(searches, ["새 검색"]);
+});
+
+test("새 빈 화면은 마감 공고로 열리고 개찰 검색 결과와 구분된다", async () => {
+  const { bidFrameState } = await vite.ssrLoadModule("/src/data/reference-preview/figma-bids.ts");
+  const { bidListFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  assert.ok(bidListFrames.includes("4070:66227"));
+  const empty = bidFrameState("4070:66227");
+  assert.equal(empty.view, "CLOSING_SOON");
+  assert.equal(empty.empty, true);
+  assert.equal(empty.filtered, true);
+  assert.equal(empty.result, false);
+  const results = bidFrameState("3131:58887");
+  assert.equal(results.view, "RESULT");
+  assert.equal(results.result, true);
+  assert.equal(results.empty, false);
+});
+
+test("검색 중 뒤로가기로 입력창이 바뀌면 대기 중인 추천 조회와 화면 흐림을 해제한다", async t => {
+  const requests = [], active = [];
+  globalThis.__loadBidKeywords = async (_, signal) => { requests.push(signal); return { items: [] }; };
+  const props = { query: searchQuery, items: [], onSearch: () => {}, onActiveChange: value => active.push(value) };
+  const root = await mount(Search, { ...props, key: "공사", initialValue: "공사" });
+  t.after(async () => { delete globalThis.__loadBidKeywords; await act(async () => root.unmount()); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await event(document.querySelector("input"), "focusin");
+  await act(async () => t.mock.timers.tick(500));
+  assert.equal(active.at(-1), true);
+  await act(async () => root.render(React.createElement(Search, { ...props, key: "신축", initialValue: "신축" })));
+  assert.equal(requests[0].aborted, true);
+  assert.equal(active.at(-1), false);
+  assert.equal(document.querySelector("input").value, "신축");
+  assert.deepEqual(choices("추천 검색어"), []);
+});
+
+test("개찰 검색의 1순위 업체명과 투찰률은 시안 행에 실제로 표시된다", async () => {
+  const { readFigmaBidRows } = await vite.ssrLoadModule("/src/data/reference-preview/figma-bids.ts");
+  const { presentPublicBidListRow } = await vite.ssrLoadModule("/src/components/bids/bid-list-presentation.ts");
+  const row = presentPublicBidListRow(readFigmaBidRows(1)[0], "/preview/bids");
+  assert.equal(row.firstPlaceName, "(주)파인엠이에스");
+  assert.equal(row.firstPlaceBidRate, "87.745%");
 });

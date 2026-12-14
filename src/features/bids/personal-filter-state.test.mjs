@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { serializePublicBidListQuery } from "../../data/bids/query.ts";
 
 import {
   buildPublicBidListQuery,
@@ -32,6 +33,36 @@ function snapshot(filter, overrides = {}) {
     ...overrides,
   };
 }
+
+for (const view of ["ALL", "CLOSING_SOON"]) {
+  test(`${view} 조회에서 저장값과 URL을 합친 금액이 모두 비면 종류도 보내지 않는다`, () => {
+    const filter = { ...emptyPersonalBidNoticeFilter(), amountType: "BASE_PRICE" };
+    const query = (params, saved) => {
+      const state = readPublicBidListUrlState(new URLSearchParams({ view, ...params }));
+      return serializePublicBidListQuery(buildPublicBidListQuery(state, snapshot(saved)));
+    };
+    for (const request of [query({}, filter), query({ amountMax: "" }, { ...filter, amountMax: 100 })]) {
+      assert.equal(request.has("amountType"), false);
+      assert.equal(request.has("amountMin"), false);
+      assert.equal(request.has("amountMax"), false);
+    }
+    assert.equal(filter.amountType, "BASE_PRICE");
+  });
+}
+
+test("URL이 금액 0원 또는 금액 종류만 지정하면 저장된 나머지 조건은 유지한다", () => {
+  const filter = { ...emptyPersonalBidNoticeFilter(), amountType: "BASE_PRICE" };
+  for (const field of ["amountMin", "amountMax"]) {
+    const state = readPublicBidListUrlState(new URLSearchParams({ [field]: "0" }));
+    const request = serializePublicBidListQuery(buildPublicBidListQuery(state, snapshot(filter)));
+    assert.equal(request.get(field), "0");
+    assert.equal(request.get("amountType"), "BASE_PRICE");
+  }
+  const state = readPublicBidListUrlState(new URLSearchParams("view=CLOSING_SOON&amountType=ESTIMATED_PRICE"));
+  const request = serializePublicBidListQuery(buildPublicBidListQuery(state, snapshot({ ...filter, amountMax: 100 })));
+  assert.equal(request.get("amountType"), "ESTIMATED_PRICE");
+  assert.equal(request.get("amountMax"), "100");
+});
 
 test("RESULT award bounds round-trip independently of personal filter and other views", () => {
   const state = readPublicBidListUrlState(new URLSearchParams("view=RESULT&successfulBidAmountMin=0&successfulBidAmountMax=100"));
@@ -236,4 +267,26 @@ test("sort is URL-only, restores allowed values, and rejects a view mismatch", (
     ),
     /sort/,
   );
+});
+
+test("협상계약을 저장한 경우 전체 탭의 표시 조건에서만 제외하고 다른 계약방법과 지역은 유지한다", () => {
+  const saved = snapshot({ ...emptyPersonalBidNoticeFilter(), contractMethods: ["GENERAL", "NEGOTIATED"], regionCodes: ["11"] });
+  for (const view of ["CLOSING_SOON", "ALL", "RESULT"]) {
+    const query = buildPublicBidListQuery(url({ view }), saved);
+    assert.deepEqual(query.contractMethods, view === "ALL" ? ["GENERAL"] : ["GENERAL", "NEGOTIATED"]);
+    assert.deepEqual(query.regionCodes, ["11"]);
+  }
+  assert.deepEqual(saved.filter.contractMethods, ["GENERAL", "NEGOTIATED"]);
+});
+
+test("마감과 개찰의 URL은 협상계약을 복원하고 전체 탭을 공유할 때에는 제외한다", () => {
+  for (const view of ["CLOSING_SOON", "RESULT"]) {
+    const query = new URLSearchParams({ view, contractMethods: "NEGOTIATED", regionCodes: "11" });
+    const state = readPublicBidListUrlState(query);
+    assert.deepEqual(buildPublicBidListQuery(state, null).contractMethods, ["NEGOTIATED"]);
+    assert.deepEqual(serializePublicBidListUrlState(state).getAll("contractMethods"), ["NEGOTIATED"]);
+    const all = serializePublicBidListUrlState({ ...state, view: "ALL", sort: defaultPublicBidListSort("ALL") });
+    assert.ok(!all.getAll("contractMethods").includes("NEGOTIATED"));
+    assert.deepEqual(all.getAll("regionCodes"), ["11"]);
+  }
 });

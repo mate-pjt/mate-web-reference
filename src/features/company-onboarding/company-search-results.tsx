@@ -6,8 +6,11 @@ import type { CompanyMembershipCompanySummaryResponse as Company, CompanySearchP
 const verificationLabel = { VERIFIED: "인증", UNVERIFIED: "미인증", LEGACY: "기존 회사" };
 const verificationDetail = { VERIFIED: "사업자 인증 완료 기업", UNVERIFIED: "사업자 미인증 기업", LEGACY: "기존 회사" };
 
-export function CompanySearchEmpty({ searched, my }: { searched: boolean; my: boolean }) {
-  const register = <Link href="/auth/company/register" className={`inline-flex items-center font-semibold text-primary-700 ${my ? "h-[38px] text-base" : "h-8 text-sm"}`}>회사 등록하기</Link>;
+export function CompanySearchEmpty({ searched, my, onRegister }: { searched: boolean; my: boolean; onRegister?: () => void }) {
+  const className = `inline-flex items-center font-semibold text-primary-700 ${my ? "h-[38px] text-base" : "h-8 text-sm"}`;
+  const register = onRegister
+    ? <button type="button" onClick={onRegister} className={className}>회사 등록하기</button>
+    : <Link href="/auth/company/register" className={className}>회사 등록하기</Link>;
   if (!my && !searched) return (
     <p className="mt-auto mb-12 flex items-center justify-center gap-3 pr-3 text-sm font-medium text-grayscale-700">
       찾는 회사가 없나요?{register}

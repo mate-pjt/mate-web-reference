@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FigmaToast } from "@/components/ui/figma-page";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { RegistrationUpload } from "@/features/reference-preview/figma-company-steps";
@@ -8,7 +9,45 @@ import { OnboardingButton } from "@/features/reference-preview/figma-onboarding-
 import { CompanyOnboardingApiError } from "@/data/company-onboarding/client";
 import { formatCompanyDocumentSize } from "./company-document-presentation";
 
-export function DocumentUploadDialog({ onClose, onUpload, onRestart }: {
+export const documentReplacedMessage = "서류가 업데이트되었어요!";
+
+export function useDocumentReplacementToast() {
+  const [notice, setNotice] = useState(0);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(0), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  function setUploaded(verified: boolean) {
+    setNotice(previous => verified ? previous + 1 : 0);
+  }
+  return [notice > 0, setUploaded] as const;
+}
+
+export function DocumentReplacementToast() {
+  return (
+    <FigmaToast className="-ml-[0.5px] h-auto! min-h-14 w-[253px] max-w-[calc(100vw-32px)] bg-[#212529]! py-2.5">
+      <span className="min-w-0 flex-1 text-center leading-[25px]">{documentReplacedMessage}</span>
+    </FigmaToast>
+  );
+}
+
+export function ReplaceConfirmation({ verified, onClose, onConfirm }: {
+  verified: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return <ReferenceDialog variant="notice" footerGap={48} panelClassName="rounded-[20px]! [&>div:last-child]:gap-2!"
+    title={verified ? "이미 인증이 완료된 서류예요.\n새로운 서류로 변경할까요?" : "새로운 서류로 변경할까요?"}
+    onClose={onClose} footer={<>
+      <OnboardingButton secondary onClick={onClose}>유지하기</OnboardingButton>
+      <OnboardingButton onClick={onConfirm}>다시 업로드하기</OnboardingButton>
+    </>} />;
+}
+
+export function DocumentUploadDialog({ onClose, onUpload, onRestart, fromList }: {
+  fromList: boolean;
   onRestart?: () => Promise<void>;
   onClose: () => void;
   onUpload: (file: File) => Promise<void>;
@@ -38,7 +77,6 @@ export function DocumentUploadDialog({ onClose, onUpload, onRestart }: {
     setError("");
     try {
       await onUpload(file);
-      onClose();
     } catch (cause) {
       setError(cause instanceof CompanyOnboardingApiError && cause.code === "COMPANY_DOCUMENT_UPLOAD_FAILED"
         ? "파일을 업로드하지 못했어요. 같은 파일로 다시 시도해 주세요."
@@ -54,9 +92,9 @@ export function DocumentUploadDialog({ onClose, onUpload, onRestart }: {
     사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 10MB 이하로 올려주세요!
   </ReferenceDialog>;
 
-  return <ReferenceDialog title="" variant="form" wide onClose={() => { if (!lock.current) onClose(); }}
+  return <ReferenceDialog title="" variant="form" wide panelClassName="rounded-[20px]!" onClose={() => { if (!lock.current) onClose(); }}
     footer={<><OnboardingButton secondary disabled={busy} onClick={onClose}>닫기</OnboardingButton><OnboardingButton disabled={!file || busy || Boolean(onRestart)} onClick={() => void upload()}>{busy ? "업로드 중…" : "업로드하기"}</OnboardingButton></>}>
-    <RegistrationUpload dialog filename={file?.name ?? ""} fileSize={file ? formatCompanyDocumentSize(file.size).replace(" ", "") : ""} disabled={busy}
+    <RegistrationUpload dialog replacementFrom={fromList ? "list" : "detail"} filename={file?.name ?? ""} fileSize={file ? formatCompanyDocumentSize(file.size).replace(" ", "") : ""} disabled={busy}
       onFile={select} onRemove={() => { setFile(null); setError(""); }} />
     {onRestart && <ActionButton className="mt-4" disabled={busy} tone="secondary" onClick={async () => {
       if (lock.current) return;

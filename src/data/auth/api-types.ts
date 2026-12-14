@@ -31,10 +31,16 @@ export type AuthenticationResponse = {
   };
 };
 
+export type AccountWithdrawalConfirmation = {
+  readonly acknowledged: true;
+  readonly confirmation: "확인했어요";
+};
+
 export type RequiredAgreement = {
   readonly code: string;
   readonly version: string;
   readonly title: string;
+  readonly content: string | null;
 };
 
 export type SocialSignupContextResponse = {

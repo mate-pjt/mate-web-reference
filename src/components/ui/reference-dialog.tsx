@@ -4,7 +4,10 @@ import Image from "@/components/ui/figma-image";
 import { CloseIcon } from "@/components/icons";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-/** Shared keyboard-accessible modal for the reference screens. */
+// 중첩 창의 닫힘 순서와 관계없이 첫 창을 열기 전의 설정으로 복구한다.
+let dialogCount = 0;
+let previousOverflow = "";
+
 export function ReferenceDialog({ title, children, onClose, footer, wide = false, variant = "default", icon = "exclamation", leading, backdropOpacity = 0.3, footerGap, offsetY = 0, titleClassName = "", paddingBottom, panelClassName = "" }: {
   title: string; children?: ReactNode; onClose: () => void; footer?: ReactNode; wide?: boolean; variant?: "default" | "notice" | "form" | "flow"; icon?: string; leading?: ReactNode; backdropOpacity?: number; footerGap?: number; offsetY?: number; titleClassName?: string; paddingBottom?: number; panelClassName?: string;
 }) {
@@ -14,16 +17,23 @@ export function ReferenceDialog({ title, children, onClose, footer, wide = false
   useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    if (dialogCount === 0) {
+      previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    dialogCount += 1;
     ref.current?.focus();
-    return () => { document.body.style.overflow = overflow; previous?.focus(); };
+    return () => {
+      dialogCount -= 1;
+      if (dialogCount === 0) document.body.style.overflow = previousOverflow;
+      previous?.focus();
+    };
   }, []);
   return <div className={`fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto p-5`} style={{ backgroundColor: `rgba(0,0,0,${backdropOpacity})` }} onMouseDown={e => { if (e.target === e.currentTarget) close.current(); }}>
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ ...(offsetY ? { transform: `translateY(${offsetY}px)` } : {}), ...(paddingBottom !== undefined ? { paddingBottom } : {}) }} className={`${panelClassName} relative max-h-[90dvh] w-full overflow-y-auto bg-white outline-none ${variant === "notice" ? "max-w-[420px] rounded-3xl px-6 pb-6 pt-[58px]" : variant === "flow" ? "max-w-[640px] rounded-[20px] p-6 pr-[22px]" : variant === "form" ? `rounded-3xl px-6 pb-6 pt-[58px] ${wide ? "max-w-[640px]" : "max-w-[458px]"}` : `rounded-2xl p-6 shadow-xl sm:p-8 ${wide ? "max-w-[760px]" : "max-w-[480px]"}`}`} onKeyDown={e => {
       if (e.key === "Escape") { e.stopPropagation(); close.current(); }
       if (e.key !== "Tab") return;
-      const elements = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? []).filter(el => el.getClientRects().length);
+      const elements = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? []).filter(el => !el.closest("[inert]") && el.getClientRects().length);
       const first = elements[0], last = elements.at(-1);
       if (!first) { e.preventDefault(); return; }
       if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last?.focus(); }

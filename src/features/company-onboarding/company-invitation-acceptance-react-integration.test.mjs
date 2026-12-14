@@ -11,6 +11,7 @@ import { createServer } from "vite";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const NOW = "2026-08-26T12:00:00Z";
+const invitationDetails = ["초대받은 회사", "초대 대상", "사원", "뷰어", "2026.08.26", "함께 일해요."];
 
 let dom;
 let vite;
@@ -87,7 +88,7 @@ test("mail fragment is removed before authenticated resume and decisions never r
     act(() => flushSync(() => root.render(React.createElement(CompanyInvitationAcceptance))));
     assert.equal(window.location.hash, "");
     await flushEffects();
-    assert.match(document.body.textContent, /초대받은 회사/);
+    for (const detail of invitationDetails) assert.ok(document.body.textContent.includes(detail), detail);
 
     await click(button("초대 수락하기"));
     await flushEffects();
@@ -101,7 +102,8 @@ test("mail fragment is removed before authenticated resume and decisions never r
     assert.equal(JSON.stringify([resume, acceptance]).includes("raw-mail-secret"), false);
     assert.equal(globalThis.__MATE_INVITATION_REFRESH_COUNT__, 1);
     assert.match(document.body.textContent, /초대받은 회사 팀에합류했어요!/);
-    assert.ok(button("팀원 화면으로 이동하기"));
+    await click(button("팀원 화면으로 이동하기"));
+    assert.equal(window.location.pathname, "/my/team");
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
@@ -134,33 +136,48 @@ test("unauthenticated recipient previews first and then starts Google with only 
   }
 });
 
-test("authenticated email mismatch can restart Google login without reusing the raw token", async () => {
-  resetDom("");
-  globalThis.__MATE_INVITATION_AUTH__ = authenticated();
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      isSuccess: true,
-      data: { ...invitation(), emailMatched: false, canAccept: false },
-    }),
+for (const forbidden of [false, true]) {
+  test(`초대 계정 불일치 ${forbidden ? "CI006 오류" : "응답"}에서 초대를 노출하지 않고 계정을 전환한다`, async () => {
+    resetDom(forbidden ? "#token=invitation-preview" : "");
+    globalThis.__MATE_INVITATION_AUTH__ = authenticated();
+    const originalFetch = globalThis.fetch;
+    delete globalThis.__MATE_GOOGLE_RETURN_TO__;
+    const calls = [];
+    globalThis.fetch = async (url) => {
+      calls.push(String(url).split("/").at(-1));
+      const preview = String(url).endsWith("/preview");
+      if (forbidden && !preview) return {
+        ok: false,
+        status: 403,
+        json: async () => ({ isSuccess: false, code: "CI006", message: "초대받은 Google 계정으로 로그인해 주세요." }),
+      };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          isSuccess: true,
+          data: { ...invitation(), emailMatched: preview ? null : false, canAccept: false },
+        }),
+      };
+    };
+    const root = createRoot(document.getElementById("root"));
+    try {
+      act(() => flushSync(() => root.render(React.createElement(CompanyInvitationAcceptance))));
+      await flushEffects();
+      assert.deepEqual(calls, forbidden ? ["preview", "resume"] : ["resume"]);
+      assert.match(document.body.textContent, /초대받은 Google 계정이 아니에요!/);
+      for (const detail of invitationDetails) assert.equal(document.body.textContent.includes(detail), false, detail);
+      assert.doesNotMatch(document.body.textContent, /member@example\.com/);
+      assert.equal([...document.querySelectorAll("button")].some((element) => element.textContent.includes("수락")), false);
+      await click(button("다른 Google 계정으로 로그인"));
+      assert.equal(globalThis.__MATE_INVITATION_LOGOUT_COUNT__, 1);
+      assert.equal(globalThis.__MATE_GOOGLE_RETURN_TO__, "/auth/company/invitations");
+    } finally {
+      await act(async () => root.unmount());
+      globalThis.fetch = originalFetch;
+    }
   });
-  const root = createRoot(document.getElementById("root"));
-  try {
-    act(() => flushSync(() => root.render(React.createElement(CompanyInvitationAcceptance))));
-    await flushEffects();
-    assert.match(document.body.textContent, /초대받은 Google 계정이 아니에요!/);
-    assert.doesNotMatch(document.body.textContent, /member@example.com/);
-    assert.equal([...document.querySelectorAll("button")].some((element) => element.textContent.includes("수락")), false);
-    await click(button("다른 Google 계정으로 로그인"));
-    assert.equal(globalThis.__MATE_INVITATION_LOGOUT_COUNT__, 1);
-    assert.equal(globalThis.__MATE_GOOGLE_RETURN_TO__, "/auth/company/invitations");
-  } finally {
-    await act(async () => root.unmount());
-    globalThis.fetch = originalFetch;
-  }
-});
+}
 
 test("invalid invitation does not offer Google account switching", async () => {
   resetDom("");
@@ -188,6 +205,44 @@ test("invalid invitation does not offer Google account switching", async () => {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
   }
+});
+
+async function renderInvitationPreview(t, frameId) {
+  resetDom("");
+  t.mock.method(window, "scrollTo", () => {});
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value() {} });
+  t.after(() => { delete HTMLElement.prototype.scrollTo; });
+  const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  await act(async () => root.render(React.createElement(PreviewProvider, { initialProfile: {}, initialAlerts: [] },
+    React.createElement(FigmaOnboarding, { frameId }))));
+}
+
+for (const frameId of ["3141:56082", "3141:56085"]) {
+  test(`초대 미리보기 ${frameId}에서 계정을 바꾸고 가입하면 원래 초대를 수락할 수 있다`, async t => {
+    await renderInvitationPreview(t, frameId);
+    assert.equal(document.querySelector("h1").textContent, "초대받은 Google 계정이 아니에요!");
+    await click(button("다른 Google 계정으로 로그인"));
+    await click(document.querySelector('[aria-label="필수 약관에 모두 동의"]'));
+    await click(button("메이트 시작하기"));
+    assert.equal(document.querySelector("h1").textContent, "(주)파인엠이에스에서보낸 초대가 도착했어요!");
+    assert.deepEqual([...document.querySelectorAll("dd")].map(dd => dd.textContent), ["김인중", "사원", "뷰어", "2026.09.02"]);
+    await click(button("초대 수락하기"));
+    assert.equal(document.querySelector("h1").textContent, "(주)파인엠이에스 팀에합류했어요!");
+    assert.equal(document.querySelector('a[href="/preview/my/team"]')?.textContent, "팀원 화면으로 이동하기");
+  });
+}
+
+test("초대 미리보기에서 거절하면 거절 결과와 입찰공고 이동을 보여 준다", async t => {
+  await renderInvitationPreview(t, "3141:56135");
+  await click(button("뒤로가기"));
+  await click(document.querySelector('[aria-label="필수 약관에 모두 동의"]'));
+  await click(button("메이트 시작하기"));
+  await click(button("초대 거절하기"));
+  assert.match(document.body.textContent, /회사 초대를 거절했습니다/);
+  assert.equal(document.querySelector('a[href="/preview/bids"]')?.textContent, "입찰공고 보러가기");
 });
 
 function invitationRecipientApi(calls) {
