@@ -127,6 +127,7 @@ export type CompanyProfileProposalPageResponse = {
       readonly target: { readonly industryName?: string; readonly assessmentSubjectName?: string; readonly type?: string };
       readonly beforeValue: ProfileProposalValue | null;
       readonly afterValue: ProfileProposalValue | null;
+      readonly canSelectCapabilityFields?: boolean;
       readonly fieldType: "CAPABILITY_AMOUNT" | "PUBLIC_CERTIFICATION" | "INDUSTRY";
       readonly status: "PENDING" | "ACCEPTED" | "REJECTED" | "SUPERSEDED" | "INVALIDATED";
     }[];
@@ -136,6 +137,8 @@ export type CompanyProfileProposalPageResponse = {
   readonly totalElements: number;
   readonly totalPages: number;
 };
+
+export type CapabilityField = "AMOUNT_KRW" | "REPRESENTATIVE_LICENSE";
 
 export type ProfileProposalValue = {
   readonly amountKrw?: number | string;

@@ -14,7 +14,7 @@ import { profilePhotoErrorMessage, uploadCompanyProfilePhoto } from "@/data/comp
 import { searchIndustries } from "@/data/company-onboarding/client";
 import { assessmentEntry, type AssessmentChange, CompanyCapabilityManager, CompanyProcurementPerformance } from "./company-profile-extra";
 import { useRouter } from "@/lib/fixture-aware-router";
-import type { ProfileProposal, CompanyProfileDataStatusesResponse, CompanyProfileEnrichmentRunResponse } from "@/data/company-profile/api-types";
+import type { CapabilityField, ProfileProposal, CompanyProfileDataStatusesResponse, CompanyProfileEnrichmentRunResponse } from "@/data/company-profile/api-types";
 
 const upToDateMessage = "이미 최신 정보로 유지되고 있어요!";
 type RefreshDialog = "loading" | "updates" | "partial" | null;
@@ -265,11 +265,15 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     } catch { setMessage("최근 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요."); }
     finally { mutationLock.current = false; setBusy(false); setRefreshDialog(result); }
   }
-  async function decide(proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT") {
+  async function decide(proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT", fields: ReadonlyMap<string, CapabilityField>) {
     if (mutationLock.current) return;
     mutationLock.current = true; setBusy(true); setDecisionToast("");
     try {
-      const acknowledged = await api.decideCompanyProfileProposal(accessToken, companyId, proposal.proposalId, proposal.items.filter(i => ids.includes(i.itemId)).map(i => ({ itemId: i.itemId, expectedVersion: i.version, decision })));
+      const items = proposal.items.filter(item => ids.includes(item.itemId)).map(item => ({
+        itemId: item.itemId, expectedVersion: item.version, decision,
+        ...(decision === "ACCEPT" && fields.has(item.itemId) ? { acceptedCapabilityField: fields.get(item.itemId) } : {}),
+      }));
+      const acknowledged = await api.decideCompanyProfileProposal(accessToken, companyId, proposal.proposalId, items);
       setData(current => current ? { ...current, proposals: current.proposals.map(item => item.proposalId === acknowledged.proposal.proposalId ? acknowledged.proposal : item) } : current);
       // A read failure after an acknowledged write must not invite resubmitting that write.
       let partial = true;
