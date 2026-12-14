@@ -1,7 +1,7 @@
 "use client";
 import { CheckIcon } from "@/components/icons";
 import Link from "@/components/ui/fixture-link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { BidAlertPrompt, BidAlertSettingsDialog, BidDeadlineCountdown } from "./bid-alert-presentation";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { getBidAlertStatus, setBidAlert } from "@/data/bid-alerts/client";
@@ -15,7 +15,7 @@ export function BidAlertSidebar(props: SidebarProps) {
 function ScopedBidAlertSidebar({ bidNoticeId, closeAt, preview = false, previewActive, onPreviewChange }: { bidNoticeId: number; closeAt: string | null; preview?: boolean; previewActive?: boolean; onPreviewChange?: (active: boolean) => void }) {
   const { authentication, status } = useAuthSession();
   const [active, setActive] = useState(false);
-  const [loaded, setLoaded] = useState(preview);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [draftActive, setDraftActive] = useState(false);
@@ -25,8 +25,8 @@ function ScopedBidAlertSidebar({ bidNoticeId, closeAt, preview = false, previewA
   const [attempt, setAttempt] = useState(0);
   const token = authentication?.accessToken;
   const mutation = useRef<AbortController | null>(null);
-  const [loadedToken, setLoadedToken] = useState<string>();
-  const statusReady = preview || (loaded && loadedToken === token);
+  const getCurrentToken = useEffectEvent(() => token);
+  const statusReady = preview || loaded;
   const isActive = preview ? (previewActive ?? active) : active;
   useEffect(() => { if (!message) return; const timer = setTimeout(() => setMessage(""), 4000); return () => clearTimeout(timer); }, [message]);
   useEffect(() => {
@@ -36,13 +36,14 @@ function ScopedBidAlertSidebar({ bidNoticeId, closeAt, preview = false, previewA
     return () => { clearTimeout(initialTick); clearInterval(timer); };
   }, []);
   useEffect(() => {
-    if (!token || preview) return;
+    const accessToken = getCurrentToken();
+    if (!accessToken || preview) return;
     const controller = new AbortController();
-    void getBidAlertStatus(token, bidNoticeId, controller.signal).then(result => {
-      if (!controller.signal.aborted) { setActive(result.active); setLoaded(true); setLoadedToken(token); setBusy(false); setConfirm(false); setError(""); }
+    void getBidAlertStatus(accessToken, bidNoticeId, controller.signal).then(result => {
+      if (!controller.signal.aborted) { setActive(result.active); setLoaded(true); setBusy(false); setConfirm(false); setError(""); }
     }).catch(() => { if (!controller.signal.aborted) setError("알림 설정을 확인하지 못했어요."); });
     return () => { controller.abort(); mutation.current?.abort(); };
-  }, [token, bidNoticeId, preview, attempt]);
+  }, [bidNoticeId, preview, attempt]);
   async function change() {
     if (preview) { setActive(draftActive); onPreviewChange?.(draftActive); setConfirm(false); return; }
     if (!token || busy || !statusReady) return;
@@ -55,12 +56,12 @@ function ScopedBidAlertSidebar({ bidNoticeId, closeAt, preview = false, previewA
   const seconds = milliseconds === null || !Number.isFinite(milliseconds) ? null : Math.max(0, Math.floor(milliseconds / 1000));
   const countdown = seconds === null ? (closeAt ? "일정 확인 중" : "마감일 미제공") : seconds === 0 ? "입찰 마감" : <BidDeadlineCountdown seconds={seconds} />;
   const signedOut = !preview && !token;
-  return <aside className="sticky top-5 rounded-[20px] bg-white p-6 shadow-[0_0_20px_rgba(0,0,0,0.02)] group-has-[[data-bid-results=true]]/detail:hidden" aria-label="공고 알림">
+  return <aside className={`sticky top-5 min-w-0 rounded-[20px] bg-white p-6 shadow-[0_0_20px_rgba(0,0,0,0.02)] max-xl:mb-10 group-has-[[data-bid-results=true]]/detail:hidden ${confirm ? "z-70" : ""}`} aria-label="공고 알림">
     <BidAlertPrompt signedOut={signedOut} active={isActive} countdown={countdown}>
       {signedOut ? <Link className="mt-[10px] flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white" href={`/auth?returnTo=${encodeURIComponent(`/bids/${bidNoticeId}`)}`}>{status === "loading" ? "로그인 확인 중…" : "로그인하고 알림 받기"}</Link> : <button className={`mt-[10px] flex h-16 w-full items-center justify-center gap-2 rounded-2xl text-lg font-bold leading-[25px] disabled:opacity-40 ${isActive ? "bg-primary-100 text-primary-400" : "bg-primary-400 text-white"}`} disabled={busy || !statusReady} onClick={() => { setDraftActive(isActive); setError(""); setConfirm(true); }}>{isActive ? <><CheckIcon className="size-6" />알림 받는 중</> : "입찰공고 알림 받기"}</button>}
     </BidAlertPrompt>
     {error && !confirm ? <p role="alert" className="mt-3 text-xs text-danger">{error}{!statusReady ? <button className="ml-1 underline" onClick={() => setAttempt(v => v + 1)}>다시 시도</button> : null}</p> : null}
-    {confirm ? <BidAlertSettingsDialog value={draftActive} unchanged={draftActive === isActive} busy={busy} error={error} onChange={setDraftActive} onClose={() => { if (!busy) setConfirm(false); }} onSave={() => void change()} /> : null}
-    {message ? <FigmaToast className="bg-[#212529]!" icon={isActive ? "alarm_color" : "alarm_none_cancel"}>{message}</FigmaToast> : null}
+    {confirm ? <BidAlertSettingsDialog value={draftActive} unchanged={draftActive === isActive} busy={busy} error={error} onChange={setDraftActive} onClose={() => { if (!busy) { setConfirm(false); setError(""); } }} onSave={() => void change()} /> : null}
+    {message ? <FigmaToast className="w-[242px] max-w-[calc(100vw-32px)] whitespace-nowrap bg-[#212529]!" icon={isActive ? "alarm_color" : "alarm_none_cancel"}>{message}</FigmaToast> : null}
   </aside>;
 }

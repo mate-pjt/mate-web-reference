@@ -59,7 +59,7 @@ export function BidDetailView({
   ]);
 
   return (
-    <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 pb-20 pt-[30px]" id="bid-detail-top">
+    <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 pb-20 pt-[30px] max-sm:[&:has(aside_[role=status])>button]:invisible" id="bid-detail-top">
       <BidDetailMoneyMode>
         <nav aria-label="현재 위치" className="mb-4 flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-600">
           <Link className="hover:text-primary-500" href={returnTo}>입찰공고</Link>

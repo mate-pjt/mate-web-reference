@@ -19,8 +19,8 @@ export function BidAlertPrompt({ signedOut, active, countdown, children }: { sig
   return <>
     <Image unoptimized src={`/icon/24dp/${signedOut ? "lock" : active ? "calendar_alarm" : "alarm_color"}.svg`} width={80} height={80} className="mx-auto" alt="" />
     <p className={`mx-auto mt-4 max-w-full whitespace-pre-line text-center text-lg font-bold leading-[25px] ${signedOut ? "w-[283px]" : "w-[250px]"}`}>{signedOut ? "우리 회사에 딱 맞는 입찰공고,\n로그인하고 실시간 알림으로 받아보세요!" : active ? "이 입찰공고의 알림을 받고 있어요!" : "현재 보는 입찰공고를\n놓치지 않도록 알림을 켜둘까요?"}</p>
-    <div className="mt-[25px] flex h-14 items-center justify-between rounded-lg bg-grayscale-50 px-4 text-base font-bold leading-[22px]">
-      <span className="flex items-center gap-2"><Image unoptimized src="/icon/24dp/clock_pri.svg" width={24} height={24} alt="" /><span className="min-w-14">입찰마감</span></span>{countdown}
+    <div className="mt-[25px] flex min-h-14 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg bg-grayscale-50 px-4 py-2 text-base font-bold leading-[22px]">
+      <span className="flex shrink-0 items-center gap-2"><Image unoptimized src="/icon/24dp/clock_pri.svg" width={24} height={24} alt="" /><span className="min-w-14">입찰마감</span></span>{countdown}
     </div>
     {children}
   </>;
@@ -39,7 +39,10 @@ export function BidAlertSettingsDialog({ value, unchanged, busy = false, error, 
 }) {
   return <ReferenceDialog variant="form" titleClassName="text-[#343a40]!" title={"이 입찰공고 놓치는 일 없게,\n메이트가 미리 알려드릴게요!"} onClose={onClose} footer={<>
     <button className="bg-grayscale-50 text-grayscale-600 disabled:opacity-40" disabled={busy} onClick={onClose}>다음에 하기</button>
-    <button className="bg-primary-400 text-white disabled:opacity-40" disabled={busy || unchanged} onClick={onSave}>{busy ? "변경 중…" : "알림 설정하기"}</button>
+    <button className="bg-primary-400 text-white disabled:opacity-40" disabled={busy || unchanged} onClick={e => {
+      e.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+      onSave();
+    }}>{busy ? "변경 중…" : "알림 설정하기"}</button>
   </>}>
     <div className="flex h-6 items-start justify-between text-base font-bold leading-[22px] text-grayscale-700"><span>입찰공고 알림 받기</span><button type="button" role="switch" aria-label="입찰공고 알림 받기" aria-checked={value} disabled={busy} onClick={() => onChange(!value)} className={`relative h-6 w-12 rounded-full disabled:opacity-40 ${value ? "bg-primary-400" : "bg-grayscale-100"}`}><span className={`absolute top-0.5 size-5 rounded-full bg-white shadow-sm ${value ? "right-0.5" : "left-0.5"}`} /></button></div>
     <ul aria-label="알림 대상" className="mt-4 grid grid-cols-2 items-center gap-2 rounded-xl bg-grayscale-50 p-4 text-base font-semibold leading-[22px] text-grayscale-700 min-[498px]:grid-cols-[repeat(4,88px)]">

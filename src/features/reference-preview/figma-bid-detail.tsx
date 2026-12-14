@@ -32,6 +32,7 @@ export function FigmaBidDetail({ frameId = "2181:69353" }: { frameId?: string })
   const [historicalNotice, setHistoricalNotice] = useState({ label: "2차 정정 입찰공고", date: "2026.05.22" });
   const [modal, setModal] = useState<"alert" | "history" | "attachment" | null>(initial.alertModal ? "alert" : initial.historyModal ? "history" : null);
   const [toast, setToast] = useState(initial.toast);
+  const isBidAlertToast = toast?.startsWith("공고 알림을 ");
   useEffect(() => { if (!toast || toast === initial.toast) return; const timer = setTimeout(() => setToast(""), 4000); return () => clearTimeout(timer); }, [toast, initial.toast]);
   const recentTitleFirst = ["2210:20332", "2210:20628", "2210:20928", "2196:21087", "2196:21375", "2196:21663"].includes(frameId);
   const amount = compactMoney ? "10억 원" : "1,000,000,000원";
@@ -63,7 +64,8 @@ export function FigmaBidDetail({ frameId = "2181:69353" }: { frameId?: string })
     {modal === "alert" && <BidAlertSettingsDialog value={toggle} unchanged={toggle === active} onChange={setToggle} onClose={() => setModal(null)} onSave={() => { setActive(toggle); setToast(toggle ? "공고 알림을 설정했어요!" : "공고 알림을 해제했어요!"); setModal(null); }} />}
     {modal === "history" && <ReferenceDialog variant="form" footerGap={48} title={"변경되기 전,\n입찰공고들을 모아뒀어요!"} onClose={() => setModal(null)} footer={<><OnboardingButton secondary onClick={() => setModal(null)}>닫기</OnboardingButton><OnboardingButton disabled={revision === 3} onClick={() => { setHistorical(revision < 3); setHistoricalNotice({ label: revision ? `${revision}차 정정 입찰공고` : "최초 입찰공고", date: `2026.05.${[21, 22, 24, 27][revision]}` }); setModal(null); }}>입찰공고 확인하기</OnboardingButton></>}><fieldset className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] rounded-2xl bg-grayscale-50 p-4" aria-label="정정 이력">{[3, 2, 1, 0].map((value, i) => <label key={value} className="flex h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 text-base font-medium leading-[22px] text-grayscale-900"><span className="relative size-6 shrink-0"><input type="radio" name="revision" checked={revision === value} onChange={() => setRevision(value)} className="peer absolute inset-0 cursor-pointer opacity-0" /><Image unoptimized loading="eager" src={`/icon/24dp/check_circle${revision === value ? "" : "_unselected"}.svg`} alt="" width={24} height={24} className="pointer-events-none rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-primary-400" /></span><span className="font-semibold">{value ? `${value}차 정정 입찰공고` : "최초 입찰공고"}</span><span className="ml-auto text-sm">2026.05.{[27, 24, 22, 21][i]}</span></label>)}</fieldset></ReferenceDialog>}
     {modal === "attachment" && <ReferenceDialog title="공고문 미리보기" onClose={() => setModal(null)}><p>이 화면의 첨부파일은 Figma 표시용 예시입니다. 실제 공고 파일은 API 연결 화면에서 확인할 수 있어요.</p><Link href="/bids" className="mt-4 block text-primary-400">실제 입찰공고 열기 ›</Link></ReferenceDialog>}
-    {toast && <FigmaToast className={toast.startsWith("공고 알림을 ") ? "bg-[#212529]!" : ""} icon={toast.includes("해제") ? "alarm_none_cancel" : "alarm_color"}>{toast}</FigmaToast>}<PageTopButton />
+    {toast && <FigmaToast className={isBidAlertToast ? "w-[242px] max-w-[calc(100vw-32px)] whitespace-nowrap bg-[#212529]!" : ""} icon={toast.includes("해제") ? "alarm_none_cancel" : "alarm_color"}>{toast}</FigmaToast>}
+    <div className={isBidAlertToast ? "max-sm:hidden" : ""}><PageTopButton /></div>
   </main>;
 }
 function ResultCard({ expanded, onExpand }: { expanded: boolean; onExpand: () => void }) {
