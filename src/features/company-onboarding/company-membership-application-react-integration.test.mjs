@@ -833,6 +833,35 @@ test("미리보기에서 다른 회사 선택, 직급 직접 입력, 신청과 �
   }
 });
 
+for (const [id, role, position] of [
+  ["4050:68806", "팀원이에요", "매니저"],
+  ["4050:69008", "팀원이에요", "매니저"],
+  ["4051:92344", "대표자예요", "대표자"],
+  ["4051:92698", "대표자예요", "대표자"],
+]) test(`메시지 시안 ${id}에서 뒤로 갔다가 신청해도 직급 ${position}와 입력한 메시지를 유지한다`, async () => {
+  resetDom();
+  const { onboardingState } = await vite.ssrLoadModule("/src/data/reference-preview/figma-onboarding.ts");
+  const { FigmaMembership } = await vite.ssrLoadModule("/src/features/reference-preview/figma-membership.tsx");
+  const state = onboardingState(id);
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(FigmaMembership, {
+      frame: state.membership, my: !state.signup, onSubmitted: () => {},
+    })));
+    await setTextArea(document.querySelector("textarea"), "확인 부탁드립니다.");
+    await click(button("뒤로가기"));
+    assert.equal(button(role).getAttribute("aria-pressed"), "true");
+    if (role === "팀원이에요") assert.equal(document.querySelector('input[aria-label="새 직급 이름"]').value, position);
+    await click(button("다음"));
+    assert.equal(document.querySelector("textarea").value, "확인 부탁드립니다.");
+    await click(button("다음"));
+    assert.ok(document.body.textContent.includes("신청직급" + position));
+    assert.match(document.body.textContent, /확인 부탁드립니다\./);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test("메시지 작성 예시의 첫 글자 수는 시안과 같고 추천 버튼을 누르거나 편집하면 즉시 다시 센다", async () => {
   resetDom();
   const { FigmaMembership } = await vite.ssrLoadModule("/src/features/reference-preview/figma-membership.tsx");
