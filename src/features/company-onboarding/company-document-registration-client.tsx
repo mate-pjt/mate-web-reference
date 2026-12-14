@@ -32,6 +32,7 @@ import {
   shouldClearCompanyDocumentStateAfterReadError,
   type CompanyDocumentBrowserState,
 } from "@/data/company-onboarding/document-session";
+import { industryTarget } from "@/data/company-onboarding/registration-industries";
 import { resolvePendingDocumentRecoveryUi } from "@/data/company-onboarding/document-recovery-ui";
 import { companyRegistrationFlowKey } from "@/data/company-onboarding/company-business-number-correction-state";
 import {
@@ -67,6 +68,15 @@ type Phase =
   | "error"
   | "complete";
 type Recovery = "upload" | "status" | null;
+
+function confirmedPrimaryIndustry(proposal: CompanyRegistrationProposalResponse) {
+  const { companyProfile, conflict, primaryIndustry } = proposal;
+  if (conflict?.reuseMode !== "VERIFY_CURRENT_COMPANY" || proposal.businessNumberCorrection
+    || proposal.primaryIndustrySelectionRequired !== false
+    || !primaryIndustry?.code.trim() || primaryIndustry.code !== companyProfile.primaryIndustry?.code) return null;
+  const matches = companyProfile.registeredIndustries?.filter(item => item.code === primaryIndustry.code);
+  return matches?.length === 1 ? industryTarget(matches[0]) : null;
+}
 
 export function CompanyDocumentRegistrationAccess() {
   return (
@@ -109,6 +119,10 @@ export function CompanyDocumentRegistrationClient({
   const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registering, setRegistering] = useState(false);
+  // 통합 제안은 별도 인증 회사를 생성한다. 현재 회사 인증과 번호 정정만 기존 보유 업종을 유지한다.
+  const preserveIndustries = proposal?.businessNumberCorrection?.decisionRequired ||
+    (proposal?.conflict?.decisionRequired && proposal.conflict.reuseMode !== "PROPOSE_MERGE" &&
+      !proposal.conflict.allowedChoices.includes("CREATE_NEW_VERIFIED"));
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
 
   const loadProcessing = useCallback(async (documentId: string) => {
@@ -360,7 +374,7 @@ export function CompanyDocumentRegistrationClient({
       preferredBidNoticeAmountRange,
       representative,
     } = selection;
-    const primaryIndustryCode = selectedPrimaryIndustry?.code
+    const primaryIndustryCode = selection.primaryIndustryCode ?? selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
     if (!primaryIndustryCode) {
@@ -378,6 +392,7 @@ export function CompanyDocumentRegistrationClient({
         revision: proposal.revision,
         telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
+        ...(selection.industryCodes && !preserveIndustries ? { industryCodes: selection.industryCodes } : {}),
         preferredBidNoticeAmountRange,
         representative,
         ...(positionName ? { positionName } : {}),
@@ -473,15 +488,16 @@ export function CompanyDocumentRegistrationClient({
         description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
         differenceNotice={getPublicInformationComparisonNotice(proposal.publicInformationComparison)}
         error={registrationError}
+        initialResolvedIndustry={preserveIndustries && !selectedPrimaryIndustry ? confirmedPrimaryIndustry(proposal) : null}
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{
+        primaryIndustrySelection={preserveIndustries ? {
           accessToken,
           onSelect: setSelectedPrimaryIndustry,
           selected: selectedPrimaryIndustry,
           required: proposal.primaryIndustrySelectionRequired,
-        }}
+        } : { accessToken, multiple: true }}
         profile={{
           ...proposal.companyProfile,
           companyName: proposal.companyName,

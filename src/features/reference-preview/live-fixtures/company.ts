@@ -61,7 +61,16 @@ const initialMembers: CompanyTeamMemberResponse[] = [
   { membershipId: 13, accountId: 43, displayName: "김인중", contactEmail: "injoong928@gmail.com", profileImageUrl: null, positionId: 2, positionName: "사원", positionType: "CUSTOM", role: "VIEWER", permissions: [codes[0], codes[4]], joinedAt: "2024-03-15T09:00:00+09:00", lastLoginAt: now, version: 1, capabilities: memberCapabilities },
 ];
 
+const industryCatalog = [
+  { ...basicProfile.primaryIndustry!, industryId: 8 },
+  { code: "TEST-IND-02", name: "실내건축공사업", industryId: 9 },
+  { code: "TEST-IND-03", name: "철근콘크리트공사업", industryId: 10 },
+  { code: "TEST-IND-04", name: "도장·습식·방수·석공사업", industryId: 11 },
+  { code: "TEST-IND-05", name: "조경식재·시설물공사업", industryId: 12 },
+  { code: "TEST-IND-06", name: "상·하수도설비공사업", industryId: 13 },
+];
 const registrationProfile: CompanyRegistrationProfileResponse = {
+  registeredIndustries: industryCatalog.slice(0, 3),
   businessNumber: basicProfile.businessNumber, businessNumberSource: "USER_INPUT", companyName: basicProfile.companyName,
   representativeName: basicProfile.representativeName, representativeNameSource: "NARA_COMPANY", openingDate: "20090203", openingDateSource: "BUSINESS_REGISTRATION_CERTIFICATE",
   baseAddress: basicProfile.address!.baseAddress, detailAddress: basicProfile.address!.detailAddress, telephoneNumber: basicProfile.telephoneNumber,
@@ -267,7 +276,7 @@ export function createCompanyFixtureHandler(
     if (/\/companies\/\d+\/memberships\/me$/.test(path) && method === "GET") return ok({ membershipId: 12, companyId: 77, permissionCodes: viewer ? [codes[0], codes[4]] : codes });
     if (/\/companies\/77$/.test(path) && method === "GET") return ok(basic);
     if (path.endsWith("/basic-information") && method === "PUT") {
-      const known = [...(basic.primaryIndustries ?? []), basicProfile.primaryIndustry!];
+      const known = [...industryCatalog.map(({ code, name }) => ({ code, name })), ...(basic.primaryIndustries ?? [])];
       const industries = (input.industryCodes as string[]).map(code => known.find(i => i.code === code) ?? { code, name: code });
       basic = { ...basic, address: input.address as CompanyBasicProfileResponse["address"], openingDate: input.openingDate as string | null, primaryIndustries: industries, primaryIndustry: industries.find(i => i.code === input.primaryIndustryCode) ?? null, updatedAt: now };
       return ok(basic);
@@ -458,9 +467,21 @@ export function createCompanyFixtureHandler(
       connection = createConnection(String(input.businessNumber));
       return Response.json({ isSuccess: true, data: connection }, { status: 201 });
     }
-    if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
+    if (path === "/api/v1/industries" && method === "GET") {
+      const keyword = url.searchParams.get("keyword")?.trim() ?? "";
+      const items = industryCatalog.filter(item => item.name.includes(keyword) || item.code.includes(keyword))
+        .map(item => ({ ...item, classificationCode: null, classificationName: null, categoryCodes: [] }));
+      return ok({ items, totalCount: items.length });
+    }
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
       if (path.includes("unverified") && connection?.businessStatus === "CLOSED") return failure("COMPANY_REGISTRATION_BUSINESS_CLOSED");
+      if (Array.isArray(input.industryCodes)) {
+        const selected = input.industryCodes;
+        const primaryIndustries = industryCatalog.filter(item => selected.includes(item.code)).map(({ code, name }) => ({ code, name }));
+        const primaryIndustry = primaryIndustries.find(item => item.code === input.primaryIndustryCode);
+        if (!primaryIndustry || primaryIndustries.length !== input.industryCodes.length) return failure("INVALID_INPUT", 400);
+        basic = { ...basic, primaryIndustries, primaryIndustry };
+      }
       basic = path.includes("unverified")
         ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
         : { ...basic, verificationStatus: "VERIFIED" };
