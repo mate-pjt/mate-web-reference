@@ -212,6 +212,8 @@ test("취소 탭은 마감과 구분하고 편집 중에는 이동을 막으며 
 const permissions = ["COMPANY_INFORMATION_VIEW", "COMPANY_INFORMATION_REFRESH_REQUEST", "COMPANY_INFORMATION_CHANGE_REVIEW"];
 const refresh = "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!";
 const pending = "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!";
+const yearEnd = "2026-12-31T23:59:59.999+09:00";
+const newYear = "2027-01-01T00:00:00+09:00";
 const julyEnd = "2026-07-31T23:59:59.999+09:00";
 for (const [name, years, review, text, options = {}] of [
   ["7월 말에는 갱신을 안내하지 않는다", [2025], false, undefined, { now: julyEnd }],
@@ -220,8 +222,9 @@ for (const [name, years, review, text, options = {}] of [
   ["8월에는 갱신 안내가 제안보다 우선한다", [2025], true, refresh],
   ["미인증 회사도 지난 연도 실적 갱신을 안내한다", [2025], false, refresh, { status: "UNVERIFIED" }],
   ["인증 상태를 알 수 없으면 갱신을 안내하지 않는다", [2025], false, undefined, { status: "UNKNOWN" }],
-  ["연말까지 갱신을 안내한다", [2025], false, refresh, { now: "2026-12-31T23:59:59.999+09:00" }],
-  ["새해가 되면 갱신 안내를 거둔다", [2025], false, undefined, { now: "2027-01-01T00:00:00+09:00" }],
+  ["연말까지 갱신을 안내한다", [2025], false, refresh, { now: yearEnd }],
+  ["연말에 실적을 요청하고 새해에 응답이 오면 검토할 제안을 안내한다", [2025], true, pending, { now: yearEnd, crossYear: true }],
+  ["새해가 되면 갱신 안내를 거둔다", [2025], false, undefined, { now: newYear }],
   ["올해 실적이 있으면 검토할 제안을 안내한다", [2026], true, pending],
   ["올해 실적이 섞여 있으면 갱신을 안내하지 않는다", [2025, 2026], false, undefined],
   ["평가 연도가 누락되면 갱신을 안내하지 않는다", [2025, null], false, undefined],
@@ -239,6 +242,7 @@ for (const [name, years, review, text, options = {}] of [
     h.basic = async () => { calls.push("기본"); return { verificationStatus: options.status ?? "VERIFIED" }; };
     h.capabilities = async () => {
       calls.push("실적");
+      if (options.crossYear) t.mock.timers.tick(1);
       if (options.assessmentFailed) throw new Error("실적 조회 실패");
       return { industries: years.map(assessmentYear => ({ assessments: [{ assessmentYear }] })) };
     };
@@ -249,6 +253,7 @@ for (const [name, years, review, text, options = {}] of [
     assert.equal(banner?.textContent, text ? text + "최신 정보 불러오기" : undefined);
     if (options.noCompany) assert.deepEqual(calls, []);
     if (options.readOnly) assert.deepEqual(calls, ["권한"]);
+    if (options.now === julyEnd || options.now === newYear) assert.deepEqual(calls, ["권한", "제안"]);
     assert.equal(cards(), 1);
   });
 }
