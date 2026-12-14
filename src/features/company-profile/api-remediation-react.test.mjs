@@ -946,9 +946,20 @@ test("미리보기 직접 편집에서 서버를 호출하지 않고 주소 원�
 
 test("삭제가 끝나도 이전 목록이 오면 저장 화면에 재조회 안내가 남는다", async t => {
   const { reload } = await deleteAssessment(t, { last: true });
+  const phone = () => document.querySelector('input[type="tel"]');
+  await inputValue(phone(), "051-888-0000");
   await finishRequest(reload, ok(capabilities()));
-  assert.match(document.body.textContent, /평가 항목은 삭제했지만 최신 목록을 불러오지 못했어요/);
-  assert.equal(button("다시 불러오기").disabled, false);
+  assert.match(document.body.textContent, /평가 항목은 삭제했지만 최신 목록을 확인하지 못했어요/);
+  assert.doesNotMatch(document.body.textContent, /다시 불러오기/);
+  const reads = [];
+  overrideProfileRequests(t, path => {
+    reads.push(path);
+    return ok({ ...capabilities(), industries: [], representativeAssessmentId: null });
+  });
+  await click(button("삭제 결과 다시 확인"));
+  assert.deepEqual(reads, ["/api/v1/companies/77/construction-capability-assessments"]);
+  assert.equal(phone().value, "051-888-0000");
+  assert.doesNotMatch(document.body.textContent, /삭제 결과 다시 확인/);
   assert.equal(document.querySelector('input[aria-label$="시공능력평가액"]').value, "");
 });
 

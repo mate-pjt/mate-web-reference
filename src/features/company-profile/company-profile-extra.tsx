@@ -21,7 +21,8 @@ export function assessmentEntry(data: ProfileScreenData) {
 
 export type AssessmentChange = { kind: "added" | "deleted"; assessmentId: string };
 
-export function CompanyCapabilityManager({ data, onChanged, open = true, onClose, onPendingAddition }: {
+export function CompanyCapabilityManager({ data, onChanged, open = true, onClose, onPendingAddition, editLocked = false }: {
+  editLocked?: boolean;
   onPendingAddition?: (pending: boolean) => void;
   data: ProfileScreenData; onChanged: (change?: AssessmentChange) => Promise<boolean>; open?: boolean; onClose?: () => void;
 }) {
@@ -103,7 +104,9 @@ export function CompanyCapabilityManager({ data, onChanged, open = true, onClose
     ? (primary ? "주력 업종에 첫 실적을 등록할 수 있어요." : "이미 실적이 등록된 업종에 평가 항목을 추가할 수 있어요.")
     : (data.capabilities ? "주력 업종을 먼저 등록해 주세요." : "실적 정보를 다시 불러와 주세요.");
   // 창을 닫았다 다시 열어도 결과가 불분명한 등록은 다시 시도할 수 없다.
-  if (!open) return null;
+  if (!open) return checkingDeletion && !busy
+    ? <ActionButton className="mt-4" tone="secondary" disabled={editLocked} onClick={retryRead}>삭제 결과 다시 확인</ActionButton>
+    : null;
   if (deleting) return <ReferenceDialog key="delete" title="이 평가 항목을 삭제할까요?" onClose={() => { if (!busy) setDeleting(null); }} footer={<><ActionButton tone="secondary" disabled={busy} onClick={() => setDeleting(null)}>취소</ActionButton><ActionButton tone="danger" disabled={busy} onClick={() => void remove()}>평가 항목 삭제</ActionButton></>}><p>현재 저장된 항목을 즉시 삭제해요. 삭제할 평가 항목을 다시 확인해 주세요.</p></ReferenceDialog>;
   const content = <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
     <h2 className="text-lg font-bold">실적 항목 추가·삭제</h2>

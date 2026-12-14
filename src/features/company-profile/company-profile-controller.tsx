@@ -156,7 +156,7 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     if (reads !== assessmentReads.current || generation !== reads.generation) return true;
     const present = change && capabilities?.industries.some(i => i.assessments.some(a => a.assessmentId === change.assessmentId));
     if (!capabilities || (change && present !== (change.kind === "added"))) {
-      if (deletedId) setMessage("평가 항목은 삭제했지만 최신 목록을 불러오지 못했어요. 다시 불러오기를 눌러 주세요.");
+      if (deletedId) setMessage("평가 항목은 삭제했지만 최신 목록을 확인하지 못했어요. 삭제 결과를 다시 확인해 주세요.");
       return true;
     }
     setData(current => current && { ...current, capabilities });

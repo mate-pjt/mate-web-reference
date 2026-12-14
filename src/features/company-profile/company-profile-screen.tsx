@@ -383,7 +383,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
       footer={<><button type="button" className="bg-grayscale-50 text-grayscale-600" onClick={() => setDialog(null)}>계속 수정</button><Link href={preview ? "/preview/my/company" : "/my/company"} className="flex items-center justify-center bg-primary-400 text-white">취소하기</Link></>}>
       저장하지 않은 변경사항은 사라져요.
     </ReferenceDialog>}
-    {onAssessmentsChanged && <CompanyCapabilityManager data={data} onChanged={onAssessmentsChanged} onPendingAddition={setPendingAddition} open={dialog === "manage"} onClose={() => setDialog(null)} />}
+    {onAssessmentsChanged && <CompanyCapabilityManager data={data} onChanged={onAssessmentsChanged} onPendingAddition={setPendingAddition} editLocked={locked} open={dialog === "manage"} onClose={() => setDialog(null)} />}
   </>;
 }
 
