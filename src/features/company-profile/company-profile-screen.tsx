@@ -85,12 +85,12 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     : basic.openingDate;
   return <div>
     {view === "dashboard" ? <div className="mb-8 [&_h1]:leading-[45px] [&_header>p]:leading-[25px]"><FigmaPageHeading title={<>{basic.companyName} 사장님!<br />메이트에 오신 것을 환영해요!</>} description="우리 회사에 딱! 맞는 공고와 실시간 알림을 받아보세요." /></div> : <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>}
-    {banner && <Link href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white">
+    {banner && <Link href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white max-sm:grid max-sm:grid-cols-[32px_minmax(0,1fr)] max-sm:gap-y-1 max-sm:px-4">
       <Image loading="eager" src={`/icon/24dp/${banner === "verify" ? "documents" : "important"}.svg`} width={32} height={32} alt="" />
       <span>{banner === "verify"
         ? "사업자등록증을 첨부하여 인증받으면, 우리 회사 맞춤 입찰공고를 실시간으로 받을 수 있어요!"
         : presentationLabels.refreshBanner ?? "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!"}</span>
-      <span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc]">{banner === "verify" ? "첨부하러가기" : "최신 정보 불러오기"}<RightArrowIcon className="size-4" /></span>
+      <span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc] max-sm:col-span-2">{banner === "verify" ? "첨부하러가기" : "최신 정보 불러오기"}<RightArrowIcon className="size-4" /></span>
     </Link>}
     <div className={`flex flex-wrap items-center justify-between gap-5 ${view === "dashboard" ? "px-2" : ""}`}>
 
