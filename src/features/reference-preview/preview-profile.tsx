@@ -5,6 +5,7 @@ import { CompanyProfileEditDialog, CompanyProfilePartialDialog, CompanyProfileRe
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { FigmaToast } from "@/components/ui/figma-page";
+import { readReferenceAlerts } from "@/data/reference-preview/reader";
 import { findFigmaFrame } from "@/data/reference-preview/figma-coverage";
 import { useState } from "react";
 import { MyPageShell } from "@/components/my-page-shell";
@@ -45,8 +46,15 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
   </div>;
 }
 export function PreviewAlerts({ frameId }: { frameId?: string }) {
-  const { alerts, setAlerts } = useReferencePreview();
+  const shared = useReferencePreview();
+  // 시안별 예시와 일반 미리보기의 관심 공고는 서로 바꾸지 않는다.
+  const [frameAlerts, setFrameAlerts] = useState(() => {
+    if (frameId === "2293:26421") return [];
+    return readReferenceAlerts(frameId === "2293:24928" || frameId === "2293:25410" ? 9 : 6);
+  });
+  const alerts = frameId ? frameAlerts : shared.alerts;
+  const setAlerts = frameId ? setFrameAlerts : shared.setAlerts;
   const [category, setCategory] = useState<AlertCategory | "ALL">("ALL");
   const count = (key: AlertCategory) => alerts.filter(i => i.category === key).length;
-  return <MyPageShell current="alerts" preview><BidAlertBoardView key={frameId} frameId={frameId} preview items={frameId === "2293:26421" ? [] : alerts} category={category} onCategory={setCategory} onRelease={async target => setAlerts(items => target.scope === "ALL" ? [] : items.filter(i => !target.bidNoticeIds.includes(i.bidNoticeId)))} counts={{ total: ["2293:24928", "2293:25410"].includes(frameId ?? "") ? 9 : alerts.length, general: ["2293:24928", "2293:25410"].includes(frameId ?? "") ? 9 : count("GENERAL"), corrected: count("CORRECTED"), closed: count("CLOSED"), resultCompleted: count("RESULT_COMPLETED") }} details={Object.fromEntries(alerts.map(i => [i.bidNoticeId, { agency: "경상남도 함양군", contract: "제한경쟁", amount: "28,250,000원" }]))} /></MyPageShell>;
+  return <MyPageShell current="alerts" preview><BidAlertBoardView key={frameId} frameId={frameId} preview items={alerts} category={category} onCategory={setCategory} onRelease={async target => setAlerts(items => target.scope === "ALL" ? [] : items.filter(i => !target.bidNoticeIds.includes(i.bidNoticeId)))} counts={{ total: alerts.length, general: count("GENERAL"), corrected: count("CORRECTED"), closed: count("CLOSED"), resultCompleted: count("RESULT_COMPLETED"), cancelled: count("CANCELLED") }} details={Object.fromEntries(alerts.map(i => [i.bidNoticeId, { agency: "경상남도 함양군", contract: "제한경쟁", amount: "28,250,000원" }]))} /></MyPageShell>;
 }

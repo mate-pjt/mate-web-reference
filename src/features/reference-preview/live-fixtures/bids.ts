@@ -1,6 +1,6 @@
 import type { BidNoticeListApiResponse, BidNoticeSummaryApiResponse, PersonalBidNoticeFilterApiResponse, SavePersonalBidNoticeFilterApiRequest } from "@/data/bids/api-types";
 import type { BidBaseAmountSectionApiResponse, BidNoticeCorrectionRoundListApiResponse, BidPurchaseItemSectionApiResponse, BidResultSectionApiResponse } from "@/data/bids/detail-api-types";
-import type { AlertCategory, BidAlert } from "@/data/bid-alerts/client";
+import type { AlertCategory, AlertCounts, BidAlert } from "@/data/bid-alerts/client";
 import { mapPublicBidListResponse } from "@/data/bids/api-mapper";
 import { mapPersonalBidNoticeFilterResponse } from "@/data/bids/api-mapper";
 import { validateBidFilter } from "@/data/bids/filter-validation";
@@ -53,15 +53,23 @@ const correctedNotices = readReferenceBids().map(({ id }, index, rows) => {
   };
 });
 
+function cancelledNoticeState(scenario: string, id: number) {
+  if (scenario === "bid-alerts-cancelled" && id === 1) {
+    return { status: "CANCELLED", progressState: "CANCELLED" } as const;
+  }
+}
+
 function mockSummaryRows(scenario: string, resultView = has(scenario, "result")): BidNoticeSummaryApiResponse[] {
   if (has(scenario, "empty")) return [];
   if (has(scenario, "figma")) return createFigmaBidSummaryRows(resultView);
   const corrected = has(scenario, "corrected");
   const rows = corrected ? correctedNotices : readReferenceBids();
-  return rows.map(row => ({
+  const listed = resultView ? rows.filter(row => !cancelledNoticeState(scenario, row.id)) : rows;
+  return listed.map(row => ({
     id: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder, noticeName: row.noticeName,
     bidType: row.bidType, status: row.status,
     progressState: resultView ? "RESULT_AVAILABLE" : "OPEN",
+    ...cancelledNoticeState(scenario, row.id),
     ...mockSchedule, noticePublishedAt: corrected ? row.noticePublishedAt : mockSchedule.noticePublishedAt, contractMethod: row.contractMethod, noticeAgencyName: row.noticeAgencyName,
     demandAgencyName: row.demandAgencyName, budgetAmount: row.budgetAmount, estimatedPrice: row.estimatedPrice,
     basePrice: row.row.baseAmount, baseAmountPublicationStatus: row.baseAmountPublicationStatus,
@@ -101,14 +109,28 @@ function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiRe
   return { items: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), hasNext: (page + 1) * size < rows.length };
 }
 
+function mockAlert(scenario: string, id: number): BidAlert {
+  const row = { ...readReferenceAlerts()[(id - 1) % 6], bidNoticeId: id };
+  const cancelled = cancelledNoticeState(scenario, id);
+  return cancelled ? { ...row, ...cancelled, category: "CANCELLED" } : row;
+}
+
+function alertCounts(rows: BidAlert[]): AlertCounts {
+  const count = (category: AlertCategory) => rows.filter(row => row.category === category).length;
+  return {
+    total: rows.length, general: count("GENERAL"), corrected: count("CORRECTED"),
+    closed: count("CLOSED"), resultCompleted: count("RESULT_COMPLETED"), cancelled: count("CANCELLED"),
+  };
+}
+
 function mockBidDetail(scenario: string, id: number) {
   const source = readReferenceBidDetail(id);
   if (has(scenario, "detail-source")) return withFigmaDetailValues(source);
   if (scenario.startsWith("bid-alerts-")) {
-    const alert = readReferenceAlerts()[0];
+    const alert = mockAlert(scenario, id);
     return {
       ...source, id, sourceKey: { bidNtceNo: alert.bidNtceNo, bidNtceOrd: alert.bidNtceOrd },
-      header: { ...source.header, noticeName: alert.noticeName, bidType: "CONSTRUCTION" as const, status: "NORMAL" as const },
+      header: { ...source.header, noticeName: alert.noticeName, bidType: "CONSTRUCTION" as const, status: alert.category === "CANCELLED" ? "CANCELLED" as const : "NORMAL" as const },
       schedule: { ...source.schedule, bidBeginAt: alert.bidBeginAt, bidCloseAt: alert.bidCloseAt, openAt: alert.openAt },
       amount: { ...source.amount, estimatedPrice: 28250000 },
       procedure: { ...source.procedure, contractMethod: "LIMITED" as const },
@@ -193,7 +215,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
   if (figmaAlerts && !has(scenario, "empty")) {
     const count = has(scenario, "many") || has(scenario, "page-error") ? 24 : 6;
     Array.from({ length: count }, (_, index) => ({
-      ...readReferenceAlerts()[index % 6], bidNoticeId: index + 1,
+      ...mockAlert(scenario, index + 1),
       registeredAt: `2026-05-26T09:00:${String(59 - index).padStart(2, "0")}+09:00`,
     })).forEach(row => alerts.set(row.bidNoticeId, row));
   } else if (!has(scenario, "empty") && !has(scenario, "inactive")) {
@@ -233,7 +255,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
       const all = [...alerts.values()].sort((a, b) => b.registeredAt.localeCompare(a.registeredAt) || b.bidNoticeId - a.bidNoticeId);
       const rows = all.filter(row => row.category === category);
       const size = Math.max(1, Number(url.searchParams.get("size")) || 20);
-      return ok({ content: rows.slice(page * size, (page + 1) * size), category, page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), counts: { total: all.length, general: all.filter(r => r.category === "GENERAL").length, corrected: all.filter(r => r.category === "CORRECTED").length, closed: all.filter(r => r.category === "CLOSED").length, resultCompleted: all.filter(r => r.category === "RESULT_COMPLETED").length } });
+      return ok({ content: rows.slice(page * size, (page + 1) * size), category, page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), counts: alertCounts(all) });
     }
     if (path === "/api/v1/me/bid-notice-alert-releases" && method === "POST") {
       // Backend 일괄 해제 계약과 같은 검사: SELECTED는 양의 정수 1~1,000개, ALL은 scope만. 응답은 실제로 꺼진 수와 해제 뒤 counts.
@@ -250,7 +272,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
       const before = alerts.size;
       if (body.scope === "ALL") alerts.clear(); else ids.forEach((id: number) => alerts.delete(id));
       const all = [...alerts.values()];
-      return ok({ releasedCount: before - alerts.size, counts: { total: all.length, general: all.filter(r => r.category === "GENERAL").length, corrected: all.filter(r => r.category === "CORRECTED").length, closed: all.filter(r => r.category === "CLOSED").length, resultCompleted: all.filter(r => r.category === "RESULT_COMPLETED").length } });
+      return ok({ releasedCount: before - alerts.size, counts: alertCounts(all) });
     }
     const alert = /^\/api\/v1\/me\/bid-notice-alerts\/(\d+)$/.exec(path);
     if (alert && ["GET", "PUT", "DELETE"].includes(method)) {
@@ -262,7 +284,10 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
         return fail(503, "SERVICE_UNAVAILABLE", "목 단건 알림 해제 실패");
       }
       if (method === "DELETE") alerts.delete(id);
-      if (method === "PUT" && !alerts.has(id)) registerAlert(row, mockNow);
+      if (method === "PUT" && !alerts.has(id)) {
+        if (scenario === "bid-alerts-cancelled") alerts.set(id, { ...mockAlert(scenario, id), registeredAt: mockNow });
+        else registerAlert(row, mockNow);
+      }
       return ok({ bidNoticeId: id, active: alerts.has(id), registeredAt: alerts.get(id)?.registeredAt ?? null });
     }
     const match = /^\/api\/v1\/bid-notices\/(\d+)(?:\/(.*))?$/.exec(path);

@@ -1,8 +1,8 @@
 import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
-export type AlertCategory = "GENERAL" | "CORRECTED" | "CLOSED" | "RESULT_COMPLETED";
+export type AlertCategory = "GENERAL" | "CORRECTED" | "CLOSED" | "RESULT_COMPLETED" | "CANCELLED";
 export type BidAlert = { bidNoticeId: number; bidNtceNo: string; bidNtceOrd: string; noticeName: string; category: AlertCategory; status: string; progressState: string; bidBeginAt: string | null; bidCloseAt: string | null; openAt: string | null; registeredAt: string };
-export type AlertCounts = { total: number; general: number; corrected: number; closed: number; resultCompleted: number };
+export type AlertCounts = { total: number; general: number; corrected: number; closed: number; resultCompleted: number; cancelled: number };
 export type BidAlertPage = { content: BidAlert[]; category: AlertCategory; page: number; size: number; totalElements: number; totalPages: number; counts: AlertCounts };
 export type BidAlertStatus = { bidNoticeId: number; active: boolean; registeredAt: string | null };
 /** 일괄 해제 범위. SELECTED는 고른 공고 ID(1~1,000개), ALL은 화면에 불러오지 않은 공고까지 계정의 켜진 알림 전체다. */

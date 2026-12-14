@@ -8,6 +8,9 @@ test("alert queries preserve backend categories and zero-based pages; updates us
   await setBidAlert("test", 8, true);
   await setBidAlert("test", 8, false);
   await setMatchedEmailSetting("test", true);
+  await getBidAlerts("test", "CANCELLED", 1);
+  assert.equal(calls[4].url.searchParams.get("category"), "CANCELLED");
+  assert.equal(calls[4].url.searchParams.get("page"), "1");
   assert.equal(calls[0].url.searchParams.get("category"), "RESULT_COMPLETED");
   assert.equal(calls[0].url.searchParams.get("page"), "2");
   assert.equal(calls[1].options.method, "PUT");
@@ -22,7 +25,7 @@ test("failed writes are not reported as saved", async t => {
 });
 test("bulk release posts the selected ids or ALL scope and returns released count with counts", async t => {
   const calls = [];
-  const counts = { total: 1, general: 1, corrected: 0, closed: 0, resultCompleted: 0 };
+  const counts = { total: 1, general: 1, corrected: 0, closed: 0, resultCompleted: 0, cancelled: 0 };
   t.mock.method(globalThis, "fetch", async (url, options) => { calls.push({ url: new URL(url), options }); return Response.json({ isSuccess: true, data: { releasedCount: 2, counts } }); });
   assert.deepEqual(await releaseBidAlerts("test", { scope: "SELECTED", bidNoticeIds: [7, 8] }), { releasedCount: 2, counts });
   await releaseBidAlerts("test", { scope: "ALL" });

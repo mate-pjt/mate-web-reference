@@ -185,6 +185,7 @@ test("bid-alert Figma scenario supplies six real-contract cards and detail data"
   const page = await request(handler, "GET", "/api/v1/me/bid-notice-alerts?category=GENERAL&page=0&size=20");
   assert.equal(page.data.counts.total, 6);
   assert.equal(page.data.counts.general, 6);
+  assert.equal(page.data.counts.cancelled, 0);
   assert.equal(page.data.content.length, 6);
   const row = page.data.content[0];
   const detail = (await request(handler, "GET", `/api/v1/bid-notices/${row.bidNoticeId}`)).data;
@@ -300,4 +301,40 @@ test("정정 미리보기의 기존 알림과 새로 등록한 알림은 같은 
     assert.equal(alert.category, detail.header.status === "MODIFIED" ? "CORRECTED" : "GENERAL");
     for (const field of ["bidBeginAt", "bidCloseAt", "openAt"]) assert.equal(alert[field], detail.schedule[field]);
   }
+});
+
+test("개찰 결과가 없는 취소 공고는 전체 목록에만 남고 개찰 목록과 건수에서는 빠진다", async () => {
+  const handler = createBidsFixtureHandler("bid-alerts-cancelled");
+  const endpoint = "/api/v1/bid-notices?view=RESULT&page=0&size=100";
+  const detail = (await request(handler, "GET", "/api/v1/bid-notices/1/bid-results")).data;
+  assert.equal(detail.completeness, "NOT_PUBLISHED");
+  const all = (await request(handler, "GET", "/api/v1/bid-notices?view=ALL&size=100")).data;
+  assert.equal(all.items.find(row => row.id === 1).resultSummary, null);
+  const base = (await request(createBidsFixtureHandler("default"), "GET", endpoint)).data;
+  const result = (await request(handler, "GET", endpoint)).data;
+  assert.deepEqual(result.items.map(row => row.id), base.items.filter(row => row.id !== 1).map(row => row.id));
+  assert.equal(result.totalElements, base.totalElements - 1);
+});
+
+test("취소 공고 미리보기에서 조회·해제·재등록 결과의 분류별 건수가 일치한다", async () => {
+  const handler = createBidsFixtureHandler("bid-alerts-cancelled");
+  const endpoint = "/api/v1/me/bid-notice-alerts";
+  const cancelled = () => request(handler, "GET", `${endpoint}?category=CANCELLED`);
+  const page = await cancelled();
+  assert.deepEqual(page.data.counts, { total: 6, general: 5, corrected: 0, closed: 0, resultCompleted: 0, cancelled: 1 });
+  assert.deepEqual(page.data.content.map(row => row.bidNoticeId), [1]);
+  const alert = page.data.content[0];
+  const list = (await request(handler, "GET", "/api/v1/bid-notices?view=ALL&size=100")).data.items;
+  const summary = list.find(row => row.id === alert.bidNoticeId);
+  const detail = (await request(handler, "GET", `/api/v1/bid-notices/${alert.bidNoticeId}`)).data;
+  assert.deepEqual([alert.status, alert.progressState], ["CANCELLED", "CANCELLED"]);
+  assert.deepEqual([summary.status, summary.progressState], [alert.status, alert.progressState]);
+  assert.equal(detail.header.status, alert.status);
+  assert.deepEqual(list.filter(row => row.progressState === "CANCELLED").map(row => row.id), [1]);
+  assert.equal((await request(handler, "GET", `${endpoint}?category=CLOSED`)).data.totalElements, 0);
+  const released = await request(handler, "POST", "/api/v1/me/bid-notice-alert-releases", { scope: "SELECTED", bidNoticeIds: [1] });
+  assert.deepEqual(released.data.counts, { ...page.data.counts, total: 5, cancelled: 0 });
+  assert.equal((await cancelled()).data.totalElements, 0);
+  await request(handler, "PUT", `${endpoint}/1`);
+  assert.deepEqual((await cancelled()).data.counts, page.data.counts);
 });

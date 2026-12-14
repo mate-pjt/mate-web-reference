@@ -114,15 +114,21 @@ export function createCompanyFixtureHandler(
   const viewer = scenario === "team-viewer";
   const unverified = scenario.split("-").includes("unverified");
   let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
+  // 공고 알림의 기본·변경 제안 예시는 연도 갱신 안내로 바뀌지 않도록 서울 기준 올해를 사용한다.
+  const alertYear = scenario.startsWith("bid-alerts-")
+    ? Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()))
+      - (scenario === "bid-alerts-previous-year" ? 1 : 0)
+    : undefined;
+  const assessmentYear = alertYear ?? 2025;
   let capabilities: CompanyConstructionCapabilityAssessmentsResponse = {
-    asOf: "2025-07-31", representativeStatus: "SELECTED", representativeAssessmentId: "assessment-1", unmappedObservationCount: 0,
-    industries: scenario === "company-empty-capabilities" ? [] : [{ industryId: 8, industryCode: "4991", industryName: basicProfile.primaryIndustry!.name, assessments: [{ assessmentId: "assessment-1", version: 1, assessmentSubjectName: "시공능력평가액", amountKrw: scenario === "company-large-amount" ? "99999999999999999999" : 3470000000, assessmentYear: 2025, representativeLicense: false }] }],
+    asOf: alertYear ? `${alertYear}-01-01` : "2025-07-31", representativeStatus: "SELECTED", representativeAssessmentId: "assessment-1", unmappedObservationCount: 0,
+    industries: scenario === "company-empty-capabilities" ? [] : [{ industryId: 8, industryCode: "4991", industryName: basicProfile.primaryIndustry!.name, assessments: [{ assessmentId: "assessment-1", version: 1, assessmentSubjectName: "시공능력평가액", amountKrw: scenario === "company-large-amount" ? "99999999999999999999" : 3470000000, assessmentYear, representativeLicense: false }] }],
   };
   let certifications: CompanyPublicCertificationsResponse = { items: (["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"] as const).map(type => ({ type, status: "NO", snapshotDate: "2026-03-24", version: 1 })) };
   let preference: PreferredBidNoticeAmountRange = "FROM_100_MILLION_TO_500_MILLION";
   let proposals: ProfileProposal[] = ["company-updates", "bid-alerts-updates"].includes(scenario) ? [{
     proposalId: "profile-proposal", version: 1, status: "PENDING", detectedAt: now, items: [
-      { itemId: "amount-change", version: 1, fieldType: "CAPABILITY_AMOUNT", target: { assessmentSubjectName: "시공능력평가액" }, beforeValue: { amountKrw: 3470000000, assessmentYear: 2025, representativeLicense: false }, afterValue: { amountKrw: 3890000000, assessmentYear: 2026, representativeLicense: true }, status: "PENDING" },
+      { itemId: "amount-change", version: 1, fieldType: "CAPABILITY_AMOUNT", target: { assessmentSubjectName: "시공능력평가액" }, beforeValue: { amountKrw: 3470000000, assessmentYear, representativeLicense: false }, afterValue: { amountKrw: 3890000000, assessmentYear: alertYear ?? 2026, representativeLicense: true }, status: "PENDING" },
       { itemId: "women-change", version: 1, fieldType: "PUBLIC_CERTIFICATION", target: { type: "WOMEN_OWNED" }, beforeValue: { status: "NO" }, afterValue: { status: "YES" }, status: "PENDING" },
     ],
   }] : [];

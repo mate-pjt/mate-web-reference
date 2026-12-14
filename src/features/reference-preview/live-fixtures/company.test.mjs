@@ -334,3 +334,26 @@ test("회사 정보 편집에서 새로 고른 주력 업종의 이름을 저장
   const company = await payload(await request(handler, base));
   assert.deepEqual(company.primaryIndustries, [{ code, name }]);
 });
+
+test("공고 알림 미리보기는 서울 기준 새해에도 기본·변경 제안·지난 연도를 구분한다", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2028-12-31T15:00:00Z") });
+  for (const [scenario, year, pending] of [
+    ["bid-alerts-default", 2029, false],
+    ["bid-alerts-updates", 2029, true],
+    ["bid-alerts-previous-year", 2028, false],
+    ["bid-alerts-cancelled", 2029, false],
+  ]) {
+    const handler = createCompanyFixtureHandler(scenario);
+    const base = "/api/v1/companies/77";
+    const data = await payload(await request(handler, base + "/construction-capability-assessments"));
+    assert.deepEqual(data.industries.flatMap(i => i.assessments.map(a => a.assessmentYear)), [year], scenario);
+    const proposals = await payload(await request(handler, base + "/profile-change-proposals"));
+    const items = proposals.items.flatMap(p => p.items.filter(i => i.status === "PENDING"));
+    assert.equal(items.length > 0, pending, scenario);
+    if (pending) {
+      const amount = items.find(i => i.fieldType === "CAPABILITY_AMOUNT");
+      assert.equal(amount.beforeValue.assessmentYear, year);
+      assert.equal(amount.afterValue.assessmentYear, year);
+    }
+  }
+});
