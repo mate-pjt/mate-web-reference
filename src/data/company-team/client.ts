@@ -1,4 +1,7 @@
 import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
+import { sha256Hex, uploadCompanyDocumentObject } from "../company-onboarding/client.ts";
+import { ProfilePhotoError, profilePhotoFileError } from "../company-profile/profile-photo.ts";
+import type { CompanyProfilePhotoUploadSessionResponse } from "../company-profile/api-types";
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
   MembershipChangeCommand,
@@ -93,6 +96,30 @@ export function getCompanyMember(
   membershipId: number,
 ): Promise<CompanyTeamMemberResponse> {
   return request(accessToken, `/api/v1/companies/${companyId}/members/${membershipId}`);
+}
+
+/** 계정 ID는 서버가 세션에서 결정한다. 저장소에는 서명된 헤더와 파일만 보낸다. */
+export async function uploadAccountProfilePhoto(accessToken: string, file: File, signal: AbortSignal): Promise<string> {
+  const error = profilePhotoFileError(file);
+  if (error) throw new ProfilePhotoError(error);
+
+  const path = "/api/v1/me/profile-photo";
+  const sha256 = await sha256Hex(file);
+  signal.throwIfAborted();
+  const session = await request<CompanyProfilePhotoUploadSessionResponse>(accessToken, path + "/upload-sessions", {
+    ...jsonRequest("POST", { contentType: file.type, sizeBytes: file.size, sha256 }), signal,
+  });
+  signal.throwIfAborted();
+  try {
+    await uploadCompanyDocumentObject(session.upload, file);
+  } catch {
+    throw new ProfilePhotoError("사진 파일을 저장소에 올리지 못했어요. 다시 시도해 주세요.");
+  }
+  signal.throwIfAborted();
+  const result = await request<{ profileImageUrl: string }>(accessToken, path, {
+    ...jsonRequest("PUT", { uploadId: session.uploadId }), signal,
+  });
+  return result.profileImageUrl;
 }
 
 export function changeCompanyMembershipPermissions(
