@@ -103,6 +103,7 @@ export function BidFilterToolbar({
   const [openFilter, setOpenFilter] = useState<FilterKey>();
   const [draft, setDraft] = useState(filter);
   const [industryLabels, setIndustryLabels] = useState<Record<string, string>>({});
+  const [industryResetKey, setIndustryResetKey] = useState(0);
   const [validationError, setValidationError] = useState("");
   const committedIndustryCodes = filter.industryCodes.join(",");
   useEffect(() => {
@@ -264,7 +265,7 @@ export function BidFilterToolbar({
         >
           <Panel title="업종">
             <BidIndustryPicker
-              key={draft.industryCodes.join(",")}
+              key={industryResetKey}
               codes={draft.industryCodes}
               labels={industryLabels}
               search={industrySearch}
@@ -281,7 +282,10 @@ export function BidFilterToolbar({
             />
             <PanelActions
               {...actionState}
-              onReset={() => setDraft({ ...draft, industryCodes: [] })}
+              onReset={() => {
+                setDraft({ ...draft, industryCodes: [] });
+                setIndustryResetKey(key => key + 1);
+              }}
               onSave={save}
               saveLabel={persistsPersonalFilter ? "저장" : "적용"}
             />

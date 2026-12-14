@@ -204,12 +204,12 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
           </div>
         )}
       </div>
-      {codes.length > 0 && <SelectedIndustries codes={codes} labels={labels} onRemove={onRemove} />}
+      {codes.length > 0 && <SelectedIndustries codes={codes} labels={labels} onRemove={onRemove} searchOpen={open} />}
     </>
   );
 }
 
-function SelectedIndustries({ codes, labels, onRemove }: Pick<Props, "codes" | "labels" | "onRemove">) {
+function SelectedIndustries({ codes, labels, onRemove, searchOpen }: Pick<Props, "codes" | "labels" | "onRemove"> & { readonly searchOpen: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const hovered = useRef<HTMLSpanElement | null>(null);
   const [tip, setTip] = useState<{ name: string; left: number; anchor: { top: number } | { bottom: number } }>();
@@ -245,7 +245,11 @@ function SelectedIndustries({ codes, labels, onRemove }: Pick<Props, "codes" | "
               key={code}
               className="max-w-full [&>span]:translate-y-px [&>span]:truncate"
               removeLabel={name + " 삭제"}
-              onRemove={() => onRemove(code)}
+              onRemove={() => {
+                hovered.current = null;
+                setTip(undefined);
+                onRemove(code);
+              }}
               onFocus={updateTip}
               onBlur={updateTip}
               onMouseEnter={event => { hovered.current = event.currentTarget; updateTip(); }}
@@ -256,7 +260,7 @@ function SelectedIndustries({ codes, labels, onRemove }: Pick<Props, "codes" | "
           );
         })}
       </div>
-      {tip && (
+      {!searchOpen && tip && (
         <span role="tooltip" style={{ ...tip.anchor, left: tip.left }}
           className="pointer-events-none absolute z-10 w-max max-w-[min(432px,calc(100vw-48px))] break-words rounded-lg border border-grayscale-200 bg-white px-[5px] pt-1.5 pb-1 text-xs font-medium leading-[17px] text-grayscale-700">
           {tip.name}
