@@ -160,10 +160,10 @@ async function saveAmount(value, ...choices) {
   await clickButtons(...choices, "저장하기");
 }
 const addressInput = () => document.querySelector('input[aria-label="기본 주소"]');
-async function editorWithSessionRefresh(t, respond) {
+async function editorWithSessionRefresh(t, respond, telephoneNumber = basic().telephoneNumber) {
   const initialSession = globalThis.__companySession;
   t.after(() => { globalThis.__companySession = initialSession; });
-  const writes = [], latest = capabilities(), profile = { ...basic(), openingDate: "2019-03-01" };
+  const writes = [], latest = capabilities(), profile = { ...basic(), telephoneNumber, openingDate: "2019-03-01" };
   profile.primaryIndustries = [{ code: "1440", name: "토공" }, profile.primaryIndustry];
   profileServer(t);
   overrideProfileRequests(t, (path, init) => {
@@ -252,22 +252,68 @@ test("기업 유형 조회 실패 중에도 평가액 충돌 후 다시 불러�
   await saveAmount("210");
   assert.deepEqual(writes.map(([, , c]) => [c.amountKrw, c.expectedVersion]), [["130", 1], ["210", 2]]);
 });
-test("주소와 연락처 저장 후 실적만 실패하면 다른 창이 바꾼 최신 주소와 연락처를 다시 보내지 않는다", async t => {
-  let attempts = 0;
-  const { writes, profile } = await editorWithSessionRefresh(t, (endpoint, body) => {
-    if (endpoint === "contact-information") return ok(body);
-    if (endpoint === "a" && ++attempts > 1) return ok({ ...body, assessmentId: "a", version: 2 });
-    if (["profile-change-proposals", "a"].includes(endpoint)) return Response.json({ isSuccess: false }, { status: 503 });
+const failedResponse = (status = 503) => Response.json({ isSuccess: false }, { status });
+for (const [contact, number, patch, original] of [
+  ["저장한", "051-999-0000", true],
+  ["공백을 남기고 지운", " ", true],
+  ["되돌린", basic().telephoneNumber, false],
+  ["끝에 공백을 남기고 되돌린", basic().telephoneNumber + " ", false],
+  ["빈 번호에 공백만 입력한", " ", false, null],
+  ["주소 저장 응답과 일치한", "051-777-8888", false],
+  ["공백을 빼면 주소 저장 응답과 일치한", "051-777-8888 ", false],
+]) {
+  test(`실적 저장 재시도 시 ${contact} 연락처와 저장한 주소가 다른 창의 변경을 덮지 않는다`, async t => {
+    let attempts = 0;
+    const { writes, profile } = await editorWithSessionRefresh(t, (endpoint, body) => {
+      if (endpoint === "contact-information") return ok(body);
+      if (endpoint === "a" && ++attempts > 1) return ok({ ...body, assessmentId: "a", version: 2 });
+      if (["profile-change-proposals", "a"].includes(endpoint)) return failedResponse();
+    }, original);
+    const phone = document.querySelector('input[type="tel"]');
+    await inputValue(phone, "051-123-4567");
+    await inputValue(phone, number);
+    assert.equal(phone.value, number);
+    const unchanged = button("저장하기").disabled;
+    await inputValue(addressInput(), "부산광역시 서구");
+    await saveAmount("170");
+    assert.deepEqual(writes.filter(([, key]) => key === "contact-information"), patch ? [["PATCH", "contact-information", { telephoneNumber: number.trim() || null }]] : []);
+    assert.equal(unchanged, number.trim() === (profile.telephoneNumber ?? ""));
+    assert.match(document.body.textContent, patch ? /2개 항목은 저장/ : /1개 항목은 저장/);
+    assert.equal(phone.value, patch ? number.trim() : "051-777-8888");
+    Object.assign(profile, { address: { ...profile.address, baseAddress: "부산광역시 수영구" }, telephoneNumber: "051-222-3333" });
+    await click(button("다시 불러오기"));
+    assert.deepEqual([addressInput().value, phone.value, amount().value], ["부산광역시 수영구", "051-222-3333", "170"]);
+    await click(button("저장하기"));
+    assert.deepEqual(writes.map(([, key]) => key), ["basic-information", ...(patch ? ["contact-information"] : []), "a", "a"]);
   });
-  await inputValue(addressInput(), "부산광역시 서구");
-  await inputValue(document.querySelector('input[type="tel"]'), "051-999-0000");
-  await saveAmount("170");
-  assert.match(document.body.textContent, /2개 항목은 저장/);
-  Object.assign(profile, { address: { ...profile.address, baseAddress: "부산광역시 수영구" }, telephoneNumber: "051-222-3333" });
-  await click(button("다시 불러오기"));
-  assert.deepEqual([addressInput().value, document.querySelector('input[type="tel"]').value, amount().value], ["부산광역시 수영구", "051-222-3333", "170"]);
-  await click(button("저장하기"));
-  assert.deepEqual(writes.map(([, key]) => key), ["basic-information", "contact-information", "a", "a"]);
+}
+test("기업 유형 일부만 저장하면 재조회 뒤 다른 창이 바꾼 여성기업을 유지하고 실패한 사회적기업만 다시 저장한다", async t => {
+  let version = 1;
+  const { writes } = await editorWithSessionRefresh(t, endpoint => {
+    if (endpoint === "public-certifications") return ok({ items: ["WOMEN_OWNED", "SOCIAL_ENTERPRISE"].map(type => ({ type, version, status: "NO" })) });
+    if (endpoint === "profile-change-proposals" || (endpoint === "SOCIAL_ENTERPRISE" && version === 1)) return failedResponse();
+    if (["WOMEN_OWNED", "SOCIAL_ENTERPRISE"].includes(endpoint)) return ok({ type: endpoint, version: version + 1, status: "YES" });
+  });
+  await clickButtons("여성기업", "사회적기업", "저장하기");
+  assert.match(document.body.textContent, /1개 항목은 저장/);
+  version = 3;
+  await clickButtons("다시 불러오기", "저장하기");
+  assert.deepEqual(writes.map(([, type, body]) => [type, body.expectedVersion, body.value]), [
+    ["WOMEN_OWNED", 1, true], ["SOCIAL_ENTERPRISE", 1, true], ["SOCIAL_ENTERPRISE", 3, true],
+  ]);
+});
+test("기업 유형과 희망 금액 선택을 되돌리면 기업 유형 조회 실패 중에도 다른 항목을 저장한다", async t => {
+  let reloaded = false;
+  const { refresh, writes } = await editorWithSessionRefresh(t, endpoint => {
+    if (endpoint === "public-certifications") return reloaded ? failedResponse() : ok({ items: [{ type: "WOMEN_OWNED", status: "NO", version: 1 }] });
+    if (endpoint === "bid-notice-preferences") return ok({ preferredBidNoticeAmountRange: reloaded ? "BELOW_100_MILLION" : "ANY" });
+  });
+  await clickButtons("여성기업", "해당 없어요", "50억 원 이상", "상관없어요");
+  reloaded = true;
+  await refresh();
+  await saveAmount("220");
+  assert.deepEqual(writes.map(([, key]) => key), ["a"]);
+  assert.equal(button("~ 1억 원 미만").getAttribute("aria-pressed"), "true");
 });
 test("실적 저장 뒤 기업 유형 저장만 실패하면 실적을 다시 수정할 때 응답 금액과 버전을 기준으로 한다", async t => {
   const routes = recordReplacements(t), pending = Promise.withResolvers();
@@ -353,6 +399,22 @@ for (const [code, matches] of [["4991", true], ["4992", false]]) {
     if (!matches) assert.match(document.body.textContent, /주력업종을 확인/);
   });
 }
+test("첫 실적 등록만 실패하면 재조회 뒤 다른 창이 바꾼 희망 금액을 유지하고 실적만 다시 등록한다", async t => {
+  const preferences = [];
+  const posts = firstAssessmentServer(t, () => posts.length === 1 ? failedResponse(400) : ok({ assessmentId: "첫실적", version: 1 }));
+  overrideProfileRequests(t, (path, init) => {
+    if (path.endsWith("/profile-change-proposals")) return failedResponse();
+    if (!path.endsWith("/bid-notice-preferences")) return;
+    if (init.body) preferences.push(JSON.parse(init.body));
+    return ok({ preferredBidNoticeAmountRange: init.body ? "ANY" : "BELOW_100_MILLION" });
+  });
+  await mounted(t, React.createElement(Controller, { view: "edit" }));
+  await clickButtons("+1억", "상관없어요", "저장하기");
+  assert.match(document.body.textContent, /1개 항목은 저장/);
+  await clickButtons("다시 불러오기", "저장하기");
+  assert.deepEqual(posts.map(body => body.amountKrw), ["100000000", "100000000"]);
+  assert.deepEqual(preferences, [{ preferredBidNoticeAmountRange: "ANY" }]);
+});
 test("첫 실적 응답이 끊기면 중복 등록을 막고 재조회 후 변경 제안만 실패해도 연락처를 저장한다", async t => {
   const routes = recordReplacements(t);
   const posts = firstAssessmentServer(t, () => { throw new Error("응답 끊김"); });
