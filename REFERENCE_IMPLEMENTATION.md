@@ -361,7 +361,8 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 ### 알림 설정
 
 - `/my/settings/notifications`는 `GET /api/v1/me/notification-settings`로 상세·야간 설정을 함께 읽는다. 같은 경로에 바꾼 항목만 `PATCH`하고 응답의 `detailAlertsEnabled`와 `nightAlertsEnabled`를 적용한다. 저장 결과가 불분명하면 다시 조회한다.
-- 맞춤 공고는 `/api/v1/me/matched-bid-notice-email-settings`의 `enabled`로 이메일 수신 여부를 정한다. 발송 예정 시각은 매일 한국 시간 오전 8시 30분이다. 두 API 모두 항목별 변경 시각을 제공하지 않는다.
+- 맞춤 공고는 `/api/v1/me/matched-bid-notice-email-settings`의 `enabled`로 이메일 수신 여부를 정한다. 발송 예정 시각은 매일 한국 시간 오전 8시 30분이다. 맞춤 공고는 `changedAt`, 상세는 `detailAlertsChangedAt`, 야간은 `nightAlertsChangedAt`으로 각 항목의 마지막 변경 시각을 표시한다.
+- 두 API 모두 응답에 담긴 시각만 한국 시간 `yyyy.MM.dd HH:mm:ss`로 표시한다. 이력을 알 수 없는 항목은 비워 둔다. 저장과 재조회가 모두 실패한 경우 해당 설정과 시각을 마지막으로 받은 값으로 유지하고 다시 읽을 때까지 해당 스위치를 잠근다.
 
 ### Backend가 없는 동작의 처리
 

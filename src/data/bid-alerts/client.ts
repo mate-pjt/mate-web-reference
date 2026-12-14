@@ -21,9 +21,15 @@ export function getBidAlertStatus(token: string, id: number, signal?: AbortSigna
 export function setBidAlert(token: string, id: number, active: boolean, signal?: AbortSignal): Promise<BidAlertStatus> { return request(token, `bid-notice-alerts/${id}`, active ? "PUT" : "DELETE", undefined, signal); }
 /** POST /api/v1/me/bid-notice-alert-releases. 범위 밖 입력(1,000개 초과 등)은 ALERT_HTTP_400으로 실패한다. */
 export function releaseBidAlerts(token: string, target: BidAlertReleaseTarget, signal?: AbortSignal): Promise<BidAlertReleaseResult> { return request(token, "bid-notice-alert-releases", "POST", target, signal); }
-export function getMatchedEmailSetting(token: string): Promise<{ enabled: boolean }> { return request(token, "matched-bid-notice-email-settings"); }
-export function setMatchedEmailSetting(token: string, enabled: boolean): Promise<{ enabled: boolean }> { return request(token, "matched-bid-notice-email-settings", "PATCH", { enabled }); }
-export type NotificationSetting = { detailAlertsEnabled: boolean; nightAlertsEnabled: boolean };
+export type MatchedEmailSetting = { enabled: boolean; changedAt: string | null };
+export function getMatchedEmailSetting(token: string): Promise<MatchedEmailSetting> { return request(token, "matched-bid-notice-email-settings"); }
+export function setMatchedEmailSetting(token: string, enabled: boolean): Promise<MatchedEmailSetting> { return request(token, "matched-bid-notice-email-settings", "PATCH", { enabled }); }
+export type NotificationSetting = {
+  detailAlertsEnabled: boolean;
+  detailAlertsChangedAt: string | null;
+  nightAlertsEnabled: boolean;
+  nightAlertsChangedAt: string | null;
+};
 /** 상세·야간 알림 설정을 읽는다. 설정이 없으면 서버 기본값(상세 ON, 야간 OFF)이 온다. */
 export function getNotificationSetting(token: string): Promise<NotificationSetting> { return request(token, "notification-settings"); }
 /** 사용자가 선택한 공고의 상세 알림만 바꾸고, 저장 후의 상세·야간 설정을 함께 받는다. */
