@@ -2718,6 +2718,20 @@ async function registrationPreview(t, documents = false) {
     React.createElement(Preview, { frameId }))));
 }
 
+test("번호 가입에서 실적을 수정한 대표자의 직급과 금액 시안은 실적 화면에서 이어온 경우와 같은 문구를 쓴다", async t => {
+  const render = await registrationPreview(t);
+  await render("4051:75412");
+  await click("다음", "대표자예요", "다음");
+  assert.ok(businessButton("회사 등록하기"));
+  await render("4051:75493");
+  await click("다음");
+  assert.ok(businessButton("회사 등록하기"));
+  await render("4051:75582");
+  assert.ok(businessButton("회사 등록하기"));
+  await render("3988:77128");
+  assert.ok([...document.querySelectorAll("button")].some(button => button.textContent.includes("메이트 시작하기")));
+});
+
 test("번호 가입 실적 시안에서 바로 시작해도 대표자가 수정 없이 넘어가면 메이트 시작하기를 표시한다", async t => {
   const render = await registrationPreview(t);
   await render("3988:75756");

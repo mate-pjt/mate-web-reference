@@ -37,8 +37,8 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [employee, setEmployee] = useState(initial.employee);
   const [positionMode, setPositionMode] = useState("직접 추가하기");
   const [position, setPosition] = useState(initial.positionEmpty ? "" : "사원");
-  const [performance, setPerformance] = useState(() => previewSummary(frameId));
   const preset = previewOptions(frameId);
+  const [performance, setPerformance] = useState(() => previewSummary(preset.performanceFrame));
   const [options, setOptions] = useState(preset.draft);
   const [optionsStep, setOptionsStep] = useState(preset.step);
   const [number, setNumber] = useState(initial.numberFilled || initial.numberResult ? initial.numberError ? "305-81-786" : "305-81-78663" : "");

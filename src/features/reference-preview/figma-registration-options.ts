@@ -19,7 +19,8 @@ export function previewOptions(frameId: string) {
   return {
     draft,
     step: amount ? "amount" : custom ? "custom" : positions ? "positions" : pickedTeam ? "role" : undefined,
-    fromBusinessNumber: ["3141:55492", "3141:55594", "3141:55269", "3988:77128", "3988:76223", "4061:66908"].includes(frameId),
+    // 실적 수정 직후의 직급·금액 시안에도 앞 단계에서 확인한 실적을 채운다.
+    performanceFrame: ["4051:75493", "4051:75582"].includes(frameId) ? "4051:75412" : frameId,
   } as const;
 }
 
