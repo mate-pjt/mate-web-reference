@@ -556,6 +556,18 @@ test("긴 업종을 가리키는 동안 다른 업종에서 초점이 벗어나�
   assert.equal(tooltip(), undefined);
 });
 
+test("마우스로 긴 업종을 가리킨 채 초점이 있는 다른 업종을 삭제해도 전체 이름이 보인다", async t => {
+  const { name, chip, other, tooltip } = await focusLongIndustry(t);
+  await act(async () => other.focus());
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), name);
+  await click(document.activeElement);
+  assert.equal(document.querySelector('[aria-label="전기 삭제"]'), null);
+  assert.equal(tooltip(), name);
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+  assert.equal(tooltip(), undefined);
+});
+
 test("스크롤할 때 초점이 있는 긴 업종이 보이는 동안에만 전체 이름을 표시한다", async t => {
   const { name, chip, list, tooltip } = await focusLongIndustry(t);
   const scroll = () => act(async () => list.dispatchEvent(new dom.window.Event("scroll")));
