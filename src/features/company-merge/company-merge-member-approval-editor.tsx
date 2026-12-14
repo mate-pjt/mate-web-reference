@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DownArrowIcon } from "@/components/icons";
 import Image from "@/components/ui/figma-image";
 import { TextInput } from "@/components/ui/input";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
@@ -78,12 +79,15 @@ export function CompanyMergeMemberApprovalEditor({
         </p> : null}
         {representative === false ? <fieldset className="mt-4">
           <legend className="text-base font-medium leading-[22px]">부여할 직급</legend>
-          <select aria-label="통합 팀원 직급" className={`mt-2 h-12 w-full rounded-lg border border-grayscale-200 bg-white px-3 text-base font-medium leading-[22px] disabled:bg-grayscale-50 ${position.kind === "UNSELECTED" ? "text-grayscale-500" : "text-grayscale-800"}`} disabled={disabled || !positionEditable} onChange={(event) => { setPosition(!event.target.value ? { kind: "UNSELECTED" } : event.target.value === "new" ? { kind: "NEW", name: sourceRepresentative ? "" : source.sourcePositionName } : { kind: "EXISTING", positionId: Number(event.target.value) }); setValidationError(null); }} value={position.kind === "EXISTING" ? String(position.positionId) : position.kind === "NEW" ? "new" : ""}>
-            <option value="" disabled>함께할 팀원의 직급을 선택해 주세요.</option>
-            {customPositions.map((target) => <option key={target.id} value={String(target.id)}>{target.name}</option>)}
-            <option value="new">새 직급 이름으로 적용</option>
-          </select>
-          {position.kind === "NEW" ? <TextInput className="mt-2 w-full" aria-label="새 직급 이름" disabled={disabled || !positionEditable} maxLength={30} onValueChange={(name) => setPosition({ kind: "NEW", name })} value={position.name} /> : null}
+          <div className="relative mt-2">
+            <select aria-label="통합 팀원 직급" className={`h-12 w-full appearance-none rounded-lg border border-grayscale-200 bg-white pl-[9px] pr-9 text-base font-medium leading-[22px] disabled:bg-grayscale-50 ${position.kind === "UNSELECTED" ? "text-grayscale-500" : "text-grayscale-800"}`} disabled={disabled || !positionEditable} onChange={(event) => { setPosition(!event.target.value ? { kind: "UNSELECTED" } : event.target.value === "new" ? { kind: "NEW", name: sourceRepresentative ? "" : source.sourcePositionName } : { kind: "EXISTING", positionId: Number(event.target.value) }); setValidationError(null); }} value={position.kind === "EXISTING" ? String(position.positionId) : position.kind === "NEW" ? "new" : ""}>
+              <option value="" disabled>함께할 팀원의 직급을 선택해 주세요.</option>
+              {customPositions.map((target) => <option key={target.id} value={String(target.id)}>{target.name}</option>)}
+              <option value="new">{positionEditable ? "+ 직접 추가하기" : "새 직급 이름으로 적용"}</option>
+            </select>
+            <DownArrowIcon aria-hidden className="pointer-events-none absolute right-[10px] top-1/2 size-4 -translate-y-1/2 text-grayscale-600" />
+          </div>
+          {position.kind === "NEW" ? <TextInput className="mt-2 w-full" aria-label="새 직급 이름" clearable={false} disabled={disabled || !positionEditable} maxLength={30} onValueChange={(name) => setPosition({ kind: "NEW", name })} value={position.name} /> : null}
           {!positionEditable ? <p className="mt-2 text-sm text-grayscale-600">직급 편집 권한이 없어 기존 직급 이름을 그대로 적용해요.</p> : null}
         </fieldset> : null}
         <div className="mt-6 border-t border-grayscale-200 pt-6">

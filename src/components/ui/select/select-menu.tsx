@@ -44,6 +44,7 @@ const variantClasses = {
 export type SelectMenuOption = {
     value: string;
     label: string;
+    menuLabel?: string;
     icon?: SelectMenuIconValue;
     disabled?: boolean;
 };
@@ -102,6 +103,7 @@ export function SelectMenu({
 
                 return (
                     <button
+                        aria-label={option.menuLabel === undefined ? undefined : option.label}
                         aria-selected={selected}
                         className={getItemClassName(selected, highlighted)}
                         disabled={option.disabled}
@@ -112,7 +114,7 @@ export function SelectMenu({
                     >
                         <span className="flex items-center gap-[7px]">
                             {classes.showLeadingIcon && option.icon && <SelectMenuIcon icon={option.icon} />}
-                            <span className="truncate">{option.label}</span>
+                            <span className="truncate">{option.menuLabel ?? option.label}</span>
                         </span>
                         {classes.showSelectedIcon && (
                             <CheckIcon

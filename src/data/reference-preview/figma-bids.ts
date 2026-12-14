@@ -30,6 +30,6 @@ export function readFigmaBidRows(count: number, searchResult = false, matched = 
     contractMethod: (matched || generalOnly ? "GENERAL" : index === 0 ? "PRIVATE" : index === 2 ? "LIMITED" : "GENERAL") as "GENERAL" | "PRIVATE" | "LIMITED",
     noticePublishedAt: "2026-05-20T09:00:00+09:00", bidCloseAt: "2026-05-31T11:00:00+09:00", estimatedPrice: 1010072092000,
     row: { ...base.row, baseAmount: 1010072092000 },
-    resultSummary: { ...base.resultSummary!, actualOpenAt: "2026-05-31T11:00:00+09:00", winnerName: "(주)파인엠이에스", successfulBidRate: 87.745, successfulBidAmount: 1010072092000 },
+    resultSummary: { ...base.resultSummary!, actualOpenAt: "2026-05-31T11:00:00+09:00", openingFirstPlace: { companyName: "(주)파인엠이에스", bidRate: 87.745 }, winnerName: "(주)파인엠이에스", successfulBidRate: 87.745, successfulBidAmount: 1010072092000 },
   }));
 }

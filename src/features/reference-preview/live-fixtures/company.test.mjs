@@ -307,3 +307,30 @@ test("기등록 회사는 인증 회사의 신청 정보를 반환하며 폐업 
   const next = await payload(await request(closed, base, "POST", { businessNumber: "1234567891" }));
   assert.equal(next.businessStatus, "ACTIVE");
 });
+
+test("서류·번호 신규 등록 미리보기는 전송한 주력과 보유 업종을 회사 정보에 반영한다", async () => {
+  for (const endpoint of ["company-registrations", "unverified-company-registrations"]) {
+    const handler = createCompanyFixtureHandler("onboarding-number-result");
+    const { items } = await payload(await request(handler, "/api/v1/industries?keyword="));
+    const industryCodes = [items[1].code, items[3].code];
+    const { companyId } = await payload(await request(handler, "/api/v1/" + endpoint, "POST", {
+      industryCodes, primaryIndustryCode: items[3].code, preferredBidNoticeAmountRange: "ANY", representative: true,
+    }));
+    const company = await payload(await request(handler, "/api/v1/companies/" + companyId));
+    assert.equal(company.primaryIndustry.code, items[3].code);
+    assert.deepEqual(company.primaryIndustries.map(item => item.code), industryCodes);
+  }
+});
+
+test("회사 정보 편집에서 새로 고른 주력 업종의 이름을 저장하고 다시 불러온다", async () => {
+  const handler = createCompanyFixtureHandler("onboarding-number-result");
+  const { items } = await payload(await request(handler, "/api/v1/industries?keyword=실내건축"));
+  const { code, name } = items[0];
+  const base = "/api/v1/companies/77";
+  const saved = await payload(await request(handler, base + "/basic-information", "PUT", {
+    industryCodes: [code], primaryIndustryCode: code, address: null, openingDate: null,
+  }));
+  assert.deepEqual(saved.primaryIndustry, { code, name });
+  const company = await payload(await request(handler, base));
+  assert.deepEqual(company.primaryIndustries, [{ code, name }]);
+});

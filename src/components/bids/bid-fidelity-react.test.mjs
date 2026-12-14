@@ -10,6 +10,12 @@ import { createServer } from "vite";
 let dom, vite, Search, Dialog, Prompt, Empty, MoneyMode, MoneyAmount, Countdown;
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const mocks = {
+  "next/navigation": "export const usePathname=()=>window.location.pathname, useSearchParams=()=>new URLSearchParams(window.location.search);",
+  "@/components/ui/fixture-link": 'export default "a";',
+  "@/features/auth/session/auth-session-provider": 'export const useAuthSession=()=>({status:"authenticated"});',
+  "@/features/notifications/notification-realtime-provider": "export const useNotificationRealtime=()=>({unreadCount:0});",
+  "./alarms/notification-bell": "export function NotificationBell(){return null;}",
+  "./alarms/preview-notification-bell": "export function PreviewNotificationBell(){return null;}",
   "@/components/icons": "export function LimitIcon(){return null;}",
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({unoptimized,...props}){return React.createElement("img",props);}',
   "@/components/ui/input": 'import React from "react"; export function SearchInput({onValueChange,onClear,...props}){return React.createElement("div",null,React.createElement("input",{...props,onInput:e=>onValueChange(e.target.value)}),React.createElement("button",{type:"button",onClick:onClear},"지우기"));}',
@@ -41,6 +47,29 @@ async function mount(component, props) { const host=document.createElement("div"
 async function event(element, name) { await act(async()=>element.dispatchEvent(new dom.window.Event(name,{bubbles:true,cancelable:true}))); }
 const button = name => [...document.querySelectorAll("button")].find(node => node.textContent===name);
 
+test("미인증 공고 상세에서 공사는 일반 인사말을, 용역과 물품은 회사명을 표시한다", async () => {
+  const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
+  const { framePath } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  const original = window.location.href;
+  try {
+    for (const [frameId, greeting] of [
+      ["2181:10878", "반가운 사장님"],
+      ["2196:16865", "(주)파인엠이에스님"],
+      ["2196:21375", "(주)파인엠이에스님"],
+    ]) {
+      window.history.replaceState(null, "", framePath(frameId));
+      const root = await mount(SiteHeader, {});
+      try {
+        assert.equal(document.querySelector('header a[href="/preview/my"]')?.textContent, greeting, frameId);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  } finally {
+    window.history.replaceState(null, "", original);
+  }
+});
+
 test("live search recalls only actually submitted terms and clear restores the unsearched list", async () => {
   sessionStorage.clear(); const queries=[], active=[];
   const root=await mount(Search,{initialValue:"",onSearch:value=>queries.push(value),onActiveChange:value=>active.push(value)});
@@ -57,8 +86,16 @@ test("shared alert dialog requires an explicit changed toggle before saving", as
   let current=false, saved=0;
   function Harness(){const [value,setValue]=React.useState(false);current=value;return React.createElement(Dialog,{value,unchanged:!value,onChange:setValue,onClose:()=>{},onSave:()=>saved++});}
   const root=await mount(Harness);
+  const checkAlertGuide = () => {
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.deepEqual([...dialog.querySelectorAll('[aria-label="알림 대상"] li')].map(item => item.textContent), ["정정", "마감", "개찰 완료", "취소"]);
+    assert.match(dialog.textContent, /알림이 오지 않는다면 마이페이지 > 알림 설정을 확인해 주세요\./);
+    assert.match(dialog.textContent, /나의 알림에서 모든 알림 관리가 가능해요\./);
+  };
+  checkAlertGuide();
   assert.equal(button("알림 설정하기").disabled,true);
   await event(document.querySelector('[role="switch"]'),"click");
+  checkAlertGuide();
   assert.equal(current,true);assert.equal(button("알림 설정하기").disabled,false);assert.equal(saved,0);
   await event(button("알림 설정하기"),"click");assert.equal(saved,1);
   await act(async()=>root.unmount());

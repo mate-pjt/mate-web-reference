@@ -1,4 +1,5 @@
 import { FigmaBidDetail } from "@/features/reference-preview/figma-bid-detail";
+import { FigmaMail } from "@/features/reference-preview/figma-mail";
 import { FigmaMerge } from "@/features/reference-preview/figma-merge";
 import { FigmaTeam } from "@/features/reference-preview/figma-team";
 import { FigmaDocuments } from "@/features/reference-preview/figma-documents";
@@ -22,6 +23,7 @@ export default async function FigmaFramePage({ params }: { params: Promise<{ fra
   const { frameId: slug } = await params;
   const frameId = slug.replace("-", ":");
   if (!findFigmaFrame(frameId) || !implementedFrames.has(frameId)) notFound();
+  if (findFigmaFrame(frameId)?.category === "15") return <FigmaMail frameId={frameId} />;
   if (["03", "13"].includes(findFigmaFrame(frameId)?.category ?? "")) return <FigmaOnboarding key={frameId} frameId={frameId} />;
   if (findFigmaFrame(frameId)?.category === "05") return <FigmaDocuments key={frameId} frameId={frameId} />;
   if (findFigmaFrame(frameId)?.category === "06") return <FigmaTeam key={frameId} frameId={frameId} />;
