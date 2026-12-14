@@ -18,6 +18,9 @@ let BidFilterToolbar;
 const virtualModules = {
   "@/components/icons": `
     import React from "react";
+    export function CalendarIcon() { return null; }
+    export function LeftArrowIcon() { return null; }
+    export function RightArrowIcon() { return null; }
     export function DownArrowIcon() { return React.createElement("span", null, "⌄"); }
     export function CheckIcon() { return null; }
     export function CloseIcon() { return null; }
@@ -33,7 +36,6 @@ const virtualModules = {
     }
   `,
   "@/components/ui/figma-image": 'import React from "react";export default function Image(props){return React.createElement("img",props);}',
-  "@/components/ui/date-field": 'import React from "react";export function DateField({label,value,onChange}){return React.createElement("input",{type:"date","aria-label":label,value,onInput:e=>onChange(e.target.value)});}',
   "@/data/bids/browser-reader": `
     export async function searchBidIndustries() { return []; }
     export let categoryRequests = 0;
@@ -265,6 +267,124 @@ test("unchanged filters cannot save and reverting a selection disables save agai
   } finally { await act(async () => root.unmount()); }
 });
 
+function dateControl(label) {
+  const control = document.querySelector(`[aria-label="${label}"]`);
+  assert.ok(control, `${label} 표시`);
+  return control;
+}
+
+async function typeDate(label, value) {
+  await act(async () => {
+    const field = dateControl(label);
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(field, value);
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
+async function dateKey(target, key, altKey = false) {
+  await act(async () => {
+    target.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, altKey, bubbles: true }));
+  });
+}
+
+test("기간 달력에서 연도를 넘겨 선택해도 저장하기 전까지 기존 기간이 유지된다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  const filter = { ...props().filter, dateType: "BID_BEGIN", dateFrom: "2026-01-01", dateTo: "2026-05-01" };
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter, onSave: async value => { saved.push(value); return true; },
+    })));
+    await click(button("입찰개시일 · 26.01.01 ~ 26.05.01"));
+    const start = dateControl("기간 시작일");
+    await click(start);
+    assert.equal(dateControl("2026년 1월 1일").getAttribute("aria-pressed"), "true");
+    await click(dateControl("이전 달"));
+    await click(dateControl("2025년 12월 31일"));
+    assert.equal(start.value, "2025-12-31");
+    assert.equal(document.activeElement, start);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.deepEqual(saved, []);
+    await click(button("저장"));
+    assert.deepEqual(saved, [{ ...filter, dateFrom: "2025-12-31" }]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("개찰일 달력에서 윤일과 여섯째 줄 날짜를 고르고 시작일과 종료일을 바꿔 연다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const saved = [];
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), view: "RESULT", onSave: async value => { saved.push(value); return true; },
+    })));
+    await click(button("개찰일"));
+    const start = dateControl("기간 시작일");
+    const end = dateControl("기간 종료일");
+    await typeDate("기간 시작일", "2024-01-30");
+    await typeDate("기간 종료일", "2024-03-01");
+    await click(start);
+    await click(dateControl("다음 달"));
+    assert.equal(document.querySelector('[aria-label="2024년 2월 30일"]'), null);
+    await click(dateControl("2024년 2월 29일"));
+    await click(start);
+    await click(end);
+    assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
+    await click(dateControl("2024년 3월 31일"));
+    await click(button("저장"));
+    assert.deepEqual(saved.map(v => [v.dateFrom, v.dateTo]), [["2024-02-29", "2024-03-31"]]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("기간 달력의 방향키로 날짜를 옮기고 Escape를 누르면 달력만 닫는다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, props())));
+    await click(button("기간"));
+    const start = dateControl("기간 시작일");
+    await typeDate("기간 시작일", "2025-02-28");
+    await dateKey(start, "ArrowDown", true);
+    assert.equal(document.activeElement, dateControl("2025년 2월 28일"));
+    await dateKey(document.activeElement, "ArrowRight");
+    assert.equal(document.activeElement, dateControl("2025년 3월 1일"));
+    await dateKey(document.activeElement, "Escape");
+    assert.equal(document.activeElement, start);
+    assert.equal(start.value, "2025-02-28");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    await dateKey(start, "Escape");
+    assert.equal(document.querySelector('[aria-label="기간 시작일"]'), null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("달력 제목을 눌러 초점이 빠진 뒤 Escape로 달력만 닫고 입력 중인 기간을 저장한다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  let saved;
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), onSave: async filter => { saved = filter; return true; },
+    })));
+    await click(button("기간"));
+    await typeDate("기간 시작일", "2026-01-01");
+    await typeDate("기간 종료일", "2026-01-31");
+    const end = dateControl("기간 종료일");
+    await click(end);
+    const title = document.querySelector('[role="dialog"] [aria-live]');
+    assert.equal(title.textContent, "2026년 1월");
+    // JSDOM에서는 제목처럼 초점을 받지 않는 곳을 눌러도 blur가 자동 발생하지 않는다.
+    await act(async () => document.activeElement.blur());
+    await click(title);
+    await dateKey(document.activeElement, "Escape");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(document.activeElement, end);
+    await click(button("저장"));
+    assert.equal(saved.dateFrom, "2026-01-01");
+    assert.equal(saved.dateTo, "2026-01-31");
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("date and amount presets save the displayed default or explicitly selected basis", async () => {
   resetDom();
   const saved = [];
@@ -275,11 +395,7 @@ test("date and amount presets save the displayed default or explicitly selected 
     })));
     await click(button("기간")); await click(button("1개월"));
     assert.match(button("1개월").className, /border-primary-300/);
-    const endDate = document.querySelector('[aria-label="기간 종료일"]');
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(endDate, "2099-01-01");
-      endDate.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    });
+    await typeDate("기간 종료일", "2099-01-01");
     assert.doesNotMatch(button("1개월").className, /border-primary-300/);
     await click(button("1개월")); await click(button("저장"));
     assert.equal(saved[0].dateType, "BID_BEGIN");
@@ -684,5 +800,86 @@ test("unavailable industry metadata keeps the selected code and exact inclusive 
     assert.ok(button("업종 4991"));
     assert.ok(button("기초금액 99,999,999원 이하"));
     assert.equal(optionalButton("기초금액 1억 원 이하"), undefined);
+  } finally { await act(async () => root.unmount()); }
+});
+
+for (const [label, month] of [["이전 달", 3], ["다음 달", 7]]) {
+  test(`달력에서 ${label} 버튼을 연속 실행해도 날짜를 선택하거나 닫지 않는다`, async t => {
+    resetDom();
+    const root = createRoot(document.getElementById("root"));
+    t.after(() => act(async () => root.unmount()));
+    await act(async () => root.render(React.createElement(BidFilterToolbar, props())));
+    await click(button("기간"));
+    await typeDate("기간 시작일", "2026-05-14");
+    const start = dateControl("기간 시작일");
+    await dateKey(start, "ArrowDown", true);
+    const control = dateControl(label);
+    control.focus();
+    // JSDOM은 Enter의 기본 클릭을 실행하지 않으므로 초점을 받은 요소를 매번 누른다.
+    await click(document.activeElement);
+    await click(document.activeElement);
+    assert.equal(start.value, "2026-05-14");
+    assert.equal(document.activeElement, control);
+    assert.equal(dateControl("기간 시작일 달력").querySelector("[aria-live]").textContent, `2026년 ${month}월`);
+    await dateKey(control, "Escape");
+    assert.equal(document.activeElement, start);
+  });
+}
+
+test("열린 달력은 화면 양 끝을 보정하고 높이가 부족하면 초점이 있는 항목을 보여 준다", async t => {
+  resetDom();
+  function replace(target, key, value) {
+    const original = Object.getOwnPropertyDescriptor(target, key);
+    Object.defineProperty(target, key, { configurable: true, writable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(target, key, original);
+      else delete target[key];
+    });
+  }
+  const viewport = document.documentElement;
+  let frame, scrolled;
+  replace(viewport, "clientWidth", 320);
+  replace(viewport, "clientHeight", 568);
+  replace(window, "requestAnimationFrame", callback => { frame = callback; return 1; });
+  replace(window, "cancelAnimationFrame", () => { frame = undefined; });
+  replace(HTMLElement.prototype, "scrollIntoView", function () { scrolled = this.getAttribute("aria-label"); });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, props())));
+    await click(button("기간"));
+    await typeDate("기간 시작일", "2026-05-31");
+    await click(dateControl("기간 시작일"));
+    const calendar = dateControl("기간 시작일 달력");
+    assert.equal(calendar.style.maxWidth, "304px");
+    assert.equal(scrolled, "기간 시작일 달력");
+    replace(calendar, "offsetLeft", 10);
+    function resize(left, width, height) {
+      viewport.clientWidth = width;
+      viewport.clientHeight = height;
+      calendar.getBoundingClientRect = () => ({ left, right: left + Math.min(320, width - 16), height: 388 });
+      scrolled = undefined;
+      window.dispatchEvent(new window.Event("resize"));
+      frame();
+    }
+    resize(20, 320, 388);
+    assert.equal(calendar.style.left, "-2px");
+    assert.equal(calendar.style.right, "auto");
+    assert.equal(scrolled, "기간 시작일 달력");
+    resize(-10, 320, 320);
+    assert.equal(calendar.style.left, "28px");
+    assert.equal(scrolled, "2026년 5월 31일");
+    const next = dateControl("다음 달");
+    next.focus();
+    resize(200, 768, 320);
+    assert.equal(calendar.style.left, "");
+    assert.equal(calendar.style.right, "");
+    assert.equal(calendar.style.maxWidth, "752px");
+    assert.equal(scrolled, "다음 달");
+    window.dispatchEvent(new window.Event("resize"));
+    assert.equal(typeof frame, "function");
+    await dateKey(next, "Escape");
+    assert.equal(frame, undefined);
+    window.dispatchEvent(new window.Event("resize"));
+    assert.equal(frame, undefined);
   } finally { await act(async () => root.unmount()); }
 });
