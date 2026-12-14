@@ -106,8 +106,8 @@ export function BidDetailView({
               </div>
             </section>
 
-            {!preview ? <BidDetailCorrectionRounds bidNoticeId={detail.id} returnTo={returnTo} /> : null}
             {!preview ? <BidDetailResults bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
+            {!preview ? <BidDetailCorrectionRounds bidNoticeId={detail.id} returnTo={returnTo} /> : null}
             <BidDetailCard title="기본정보">
               <BidDetailInfoGrid
                 items={[

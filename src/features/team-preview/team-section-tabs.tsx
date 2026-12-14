@@ -12,9 +12,9 @@ const items = [
   { value: "positions", label: "직급 관리", href: "/my/team/positions", icon: "/icon/24dp/career.svg", permission: "COMPANY_POSITION_MANAGE" },
 ];
 export function TeamSectionTabs({ current }: { readonly current: TeamSection }) {
-  const { hasPermission, accountId, companyId, accessToken } = useCompanyTeamSession();
+  const { hasPermission, accountId, companyId, accessToken, memberCountRevision } = useCompanyTeamSession();
   const canViewMembers = hasPermission("COMPANY_MEMBER_LIST_VIEW");
-  const scope = `${accountId}:${companyId}:${accessToken}`;
+  const scope = `${accountId}:${companyId}:${accessToken}:${memberCountRevision}`;
   const [memberCount, setMemberCount] = useState<{ scope: string; total: number } | null>(null);
   useEffect(() => {
     if (!canViewMembers) return;

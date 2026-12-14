@@ -21,7 +21,7 @@ before(async () => {
   dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/my/team/requests" });
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, Event: dom.window.Event, MouseEvent: dom.window.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true })) Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
   ({ createRoot } = await import("react-dom/client"));
-  globalThis.__teamFidelity = { accountId: 42, companyId: 77, accessToken: "test", hasPermission: () => true };
+  globalThis.__teamFidelity = { accountId: 42, companyId: 77, accessToken: "test", hasPermission: () => true, refreshMemberCount: () => {} };
   vite = await createServer({ root: rootDir, cacheDir, appType: "custom", logLevel: "silent", server: { middlewareMode: true }, resolve: { alias: [...Object.keys(stubs).map(find => ({ find, replacement: `virtual:team:${find}` })), { find: "@", replacement: path.join(rootDir, "src") }] }, plugins: [{ name: "team-fixture-test", enforce: "pre", resolveId(id) { return id.startsWith("virtual:team:") ? `\0${id}` : null; }, load(id) { return id.startsWith("\0virtual:team:") ? stubs[id.slice("\0virtual:team:".length)] : null; } }] });
   ({ TeamSectionTabs: Tabs } = await vite.ssrLoadModule("/src/features/team-preview/team-section-tabs.tsx"));
   ({ TeamJoinRequests: Join } = await vite.ssrLoadModule("/src/features/team-preview/team-join-requests.tsx"));
@@ -40,7 +40,7 @@ async function mount(t, scenario = "team-mixed", element = React.createElement(J
 }
 const button = label => { const node = [...document.querySelectorAll("button")].find(node => node.textContent.trim() === label); assert.ok(node, `missing ${label}: ${document.body.textContent}`); return node; };
 async function click(node) { await act(async () => node.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))); await settle(); }
-async function input(node, value) { await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(node, value); node.dispatchEvent(new window.Event("input", { bubbles: true })); node.dispatchEvent(new window.Event("change", { bubbles: true })); }); await settle(); }
+async function input(node, value) { await act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value").set.call(node, value); node.dispatchEvent(new window.Event("input", { bubbles: true })); node.dispatchEvent(new window.Event("change", { bubbles: true })); }); await settle(); }
 
 test("actual requests screen merges invitation and application rows and approves through the versioned review dialog", async t => {
   const { calls } = await mount(t);
@@ -50,9 +50,12 @@ test("actual requests screen merges invitation and application rows and approves
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog.className.includes("max-w-[640px]")); assert.match(dialog.textContent, /팀원으로 함께할지/);
   assert.equal(calls.some(call => call.init.method === "POST"), false);
+  await input(dialog.querySelector("textarea"), "승인에는 포함하지 않는 내용");
   await click(button("승인하기"));
   const approval = calls.find(call => call.path.endsWith("/approval"));
   assert.ok(approval); assert.equal(JSON.parse(approval.init.body).expectedVersion, 1);
+  assert.equal("reason" in JSON.parse(approval.init.body), false);
+  assert.equal(calls.some(call => call.path.endsWith("/rejection")), false);
   assert.equal(document.querySelector('[role="dialog"]'), null);
   assert.doesNotMatch(document.body.textContent, /합류신청/);
 });
@@ -153,3 +156,84 @@ test("team count is not requested without member-list permission", async t => {
   assert.equal(calls.length, 0); assert.equal(host.querySelector('a[href="/my/team"]'), null);
   globalThis.__teamFidelity = { ...globalThis.__teamFidelity, hasPermission: () => true };
 });
+
+test("시안에서 승인한 신청자의 직급과 역할을 팀원 탭과 목록에 반영한다", async t => {
+  const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+  await mount(t, "team", React.createElement(FigmaTeam, { frameId: "4054:77166" }));
+  assert.ok(button("팀원 1"));
+  await click(button("승인하기"));
+  assert.ok(button("팀원 2"));
+  const rows = document.querySelectorAll("tbody tr");
+  assert.equal(rows.length, 2);
+  assert.match(rows[1].textContent, /박상훈상.*sjhty@gmail\.com.*사원.*뷰어/);
+  await click(button("팀원 신청"));
+  assert.doesNotMatch(document.body.textContent, /검토/);
+});
+
+test("팀원 검토창에서 사유를 입력하면 별도 창 없이 한 번만 거절한다", async t => {
+  const { calls } = await mount(t);
+  await click(button("검토"));
+  const reason = document.querySelector("textarea");
+  const reject = button("거절하기");
+  assert.ok(reason);
+  assert.equal(reason.maxLength, 150);
+  assert.match(document.body.textContent, /0\/150/);
+  assert.equal(reject.disabled, true);
+  assert.equal(button("승인하기").disabled, false);
+  await input(reason, "  ");
+  assert.equal(reject.disabled, true);
+  await input(reason, "가".repeat(150));
+  assert.equal(reject.disabled, false);
+  assert.match(document.body.textContent, /150\/150/);
+  await input(reason, " 다른 회사의 신청이에요 ");
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 1);
+  assert.equal(calls.some(call => call.init.method === "POST"), false);
+  await click(reject);
+  const submissions = calls.filter(call => call.init.method === "POST");
+  assert.equal(submissions.length, 1);
+  assert.match(submissions[0].path, /\/rejection$/);
+  assert.deepEqual(JSON.parse(submissions[0].init.body), { expectedVersion: 1, reason: "다른 회사의 신청이에요" });
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+});
+
+test("시안의 팀원 검토창을 거절로 닫으면 처음의 스크롤 설정으로 복구한다", async t => {
+  const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+  document.body.style.overflow = "auto";
+  t.after(() => { document.body.style.overflow = ""; });
+  await mount(t, "team", React.createElement(FigmaTeam, { frameId: "4054:77166" }));
+  assert.equal(document.querySelector("textarea"), null);
+  await click(button("대표자"));
+  assert.equal(document.body.style.overflow, "hidden");
+  await input(document.querySelector("textarea"), "다른 회사의 신청이에요");
+  await click(button("거절하기"));
+  assert.equal(document.querySelectorAll('[role="dialog"]').length, 0);
+  assert.equal(document.body.style.overflow, "auto");
+  assert.ok(button("팀원 1"));
+});
+
+for (const extra of [false, true]) {
+  test(`시안에서 ${extra ? "팀원 초대를 추가한" : "기본"} 뷰어 승인 뒤 상세에 실제 선택한 권한과 개수만 표시한다`, async t => {
+    const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+    await mount(t, "team", React.createElement(FigmaTeam, { frameId: "4054:77166" }));
+    const group = title => [...document.querySelectorAll("button[aria-expanded]")].find(el => el.textContent.includes(title));
+    if (extra) {
+      await click(group("팀원 관리 권한"));
+      await click(document.querySelector('button[aria-label="팀원 초대"]'));
+    }
+    await click(button("승인하기"));
+    const member = [...document.querySelectorAll("tbody tr")].find(row => row.textContent.includes("박상훈상"));
+    await click(member.querySelector("button"));
+    assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+    for (const [title, expected] of [
+      ["팀원 관리 권한", extra ? ["팀원 목록 조회", "팀원 초대"] : ["팀원 목록 조회"]],
+      ["회사 정보 권한", ["회사 정보 조회"]],
+    ]) {
+      const toggle = group(title);
+      assert.ok(toggle.textContent.includes(`${expected.length}개의 권한`), toggle.textContent);
+      await click(toggle);
+      const choices = [...document.getElementById(toggle.getAttribute("aria-controls")).querySelectorAll('input[type="checkbox"], [role="checkbox"]')];
+      assert.deepEqual(choices.filter(choice => choice.checked || choice.getAttribute("aria-checked") === "true").map(choice => choice.getAttribute("aria-label")), expected);
+      assert.ok(choices.every(choice => choice.disabled));
+    }
+  });
+}

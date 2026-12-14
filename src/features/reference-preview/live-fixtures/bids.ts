@@ -22,20 +22,47 @@ const mockSchedule = {
   bidCloseAt: "2026-10-23T10:00:00+09:00",
   openAt: "2026-10-23T11:00:00+09:00",
 };
-const mockRegions = [...previewRegions, { code: "30110", name: "동구", fullName: "대전광역시 동구", parentCode: "30", depth: 2 }];
+const mockRegions = [
+  ...previewRegions,
+  { code: "30110", name: "동구", fullName: "대전광역시 동구", parentCode: "30", depth: 2 },
+  { code: "30230", name: "대덕구", fullName: "대전광역시 대덕구", parentCode: "30", depth: 2 },
+  { code: "48870", name: "함양군", fullName: "경상남도 함양군", parentCode: "48", depth: 2 },
+  { code: "11110", name: "종로구", fullName: "서울특별시 종로구", parentCode: "11", depth: 2 },
+];
 const mockCompanyFilter = { ...emptyPersonalBidNoticeFilter(), bidTypes: ["CONSTRUCTION"] as const, regionCodes: ["48"], industryCodes: ["4991"] };
 const ok = (data: unknown) => Response.json({ isSuccess: true, data });
 const fail = (status: number, code: string, message: string) => Response.json({ isSuccess: false, code, message }, { status });
 const has = (scenario: string, name: string) => scenario.toLowerCase().includes(name);
 
+// 정정 예시에서 연속된 세 ID는 한 공고의 2차 정정, 1차 정정, 최초 공고다.
+const correctionDates = [
+  { noticeOrder: "002", noticePublishedAt: mockNow },
+  { noticeOrder: "001", noticePublishedAt: "2026-10-18T09:00:00+09:00" },
+  { noticeOrder: "000", noticePublishedAt: "2026-10-15T09:00:00+09:00" },
+];
+const correctedNotices = readReferenceBids().map(({ id }, index, rows) => {
+  const offset = index % correctionDates.length;
+  const latest = rows[index - offset];
+  const round = correctionDates[offset];
+  const original = round.noticeOrder === "000";
+  return {
+    ...latest, ...round, id, latestId: latest.id,
+    status: original ? "NORMAL" as const : "MODIFIED" as const,
+    noticeChangedAt: original ? null : round.noticePublishedAt,
+    changeReason: original ? null : "개찰일시 변경",
+  };
+});
+
 function mockSummaryRows(scenario: string, resultView = has(scenario, "result")): BidNoticeSummaryApiResponse[] {
   if (has(scenario, "empty")) return [];
   if (has(scenario, "figma")) return createFigmaBidSummaryRows(resultView);
-  return readReferenceBids().map(row => ({
+  const corrected = has(scenario, "corrected");
+  const rows = corrected ? correctedNotices : readReferenceBids();
+  return rows.map(row => ({
     id: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder, noticeName: row.noticeName,
-    bidType: row.bidType, status: has(scenario, "corrected") ? "MODIFIED" : row.status,
+    bidType: row.bidType, status: row.status,
     progressState: resultView ? "RESULT_AVAILABLE" : "OPEN",
-    ...mockSchedule, contractMethod: row.contractMethod, noticeAgencyName: row.noticeAgencyName,
+    ...mockSchedule, noticePublishedAt: corrected ? row.noticePublishedAt : mockSchedule.noticePublishedAt, contractMethod: row.contractMethod, noticeAgencyName: row.noticeAgencyName,
     demandAgencyName: row.demandAgencyName, budgetAmount: row.budgetAmount, estimatedPrice: row.estimatedPrice,
     basePrice: row.row.baseAmount, baseAmountPublicationStatus: row.baseAmountPublicationStatus,
     baseAmountCollectionState: row.baseAmountCollectionState, aValueAcquisitionStatus: row.aValueAcquisitionStatus,
@@ -99,20 +126,32 @@ function mockBidDetail(scenario: string, id: number) {
     agencies: { ...source.agencies, noticeAgency: { name: row.noticeAgencyName, officerName: null, officerPhone: null, officerEmail: null }, demandAgency: { name: null, officerEmail: null } },
     eligibility: { ...source.eligibility, industries: row.representativeIndustry ? [row.representativeIndustry] : [], participationRegionDisplayName: row.participationRegionDisplayName, participationRegions: row.participationRegions },
   };
-  return { ...source, schedule: mockSchedule, header: { ...source.header, status: has(scenario, "corrected") ? "MODIFIED" as const : "NORMAL" as const, noticeChangedAt: mockSchedule.noticePublishedAt, changeReason: has(scenario, "corrected") ? source.header.changeReason : null } };
+  const round = has(scenario, "corrected") && correctedNotices.find(item => item.id === id);
+  if (round) {
+    const latest = readReferenceBidDetail(round.latestId);
+    return {
+      ...latest, id, sourceKey: { bidNtceNo: round.noticeNumber, bidNtceOrd: round.noticeOrder },
+      schedule: { ...mockSchedule, noticePublishedAt: round.noticePublishedAt },
+      header: { ...latest.header, status: round.status, noticeChangedAt: round.noticeChangedAt, changeReason: round.changeReason },
+    };
+  }
+  return { ...source, schedule: mockSchedule, header: { ...source.header, status: "NORMAL" as const, noticeChangedAt: mockSchedule.noticePublishedAt, changeReason: null } };
 }
 
-/** corrected 시나리오는 현재 공고를 2차 정정으로 두고 이웃 목 공고를 1차 정정·최초 차수로 보여 준다. 그 밖에는 현재 차수 하나뿐이다. */
 function correctionRounds(scenario: string, detail: ReturnType<typeof mockBidDetail>): BidNoticeCorrectionRoundListApiResponse {
-  const round = (bidNoticeId: number, bidNtceOrd: string, day: number, current: boolean) => ({
-    bidNoticeId, bidNtceNo: detail.sourceKey.bidNtceNo, bidNtceOrd,
-    noticeChangedAt: bidNtceOrd === "000" ? null : `2026-10-${day}T09:00:00+09:00`,
-    changeReason: bidNtceOrd === "000" ? null : "개찰일시 변경",
-    noticePublishedAt: `2026-10-${day}T09:00:00+09:00`, current,
-  });
-  if (!has(scenario, "corrected")) return { items: [round(detail.id, detail.sourceKey.bidNtceOrd, 20, true)] };
-  const neighbor = (offset: number) => ((detail.id - 1 + offset) % 36) + 1;
-  return { items: [round(detail.id, "002", 20, true), round(neighbor(1), "001", 18, false), round(neighbor(2), "000", 15, false)] };
+  if (has(scenario, "corrected")) {
+    const items = correctedNotices.filter(row => row.noticeNumber === detail.sourceKey.bidNtceNo).map(row => ({
+      bidNoticeId: row.id, bidNtceNo: row.noticeNumber, bidNtceOrd: row.noticeOrder,
+      noticeChangedAt: row.noticeChangedAt, changeReason: row.changeReason,
+      noticePublishedAt: row.noticePublishedAt, current: row.id === detail.id,
+    }));
+    if (items.length) return { items };
+  }
+  const original = detail.sourceKey.bidNtceOrd === "000";
+  return { items: [{
+    bidNoticeId: detail.id, ...detail.sourceKey, current: true,
+    noticeChangedAt: original ? null : mockNow, changeReason: original ? null : "개찰일시 변경", noticePublishedAt: mockNow,
+  }] };
 }
 
 export function createBidsFixtureData(scenario = "default", noticeId?: number) {
@@ -140,6 +179,16 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
   };
   const alerts = new Map<number, BidAlert>();
   const figmaAlerts = scenario.startsWith("bid-alerts-");
+  const corrected = has(scenario, "corrected");
+  const summaries = mockSummaryRows(corrected ? "corrected" : "default");
+  function registerAlert(row: BidNoticeSummaryApiResponse, registeredAt: string, category: AlertCategory = corrected && row.status === "MODIFIED" ? "CORRECTED" : "GENERAL") {
+    alerts.set(row.id, {
+      bidNoticeId: row.id, bidNtceNo: row.bidNtceNo, bidNtceOrd: row.bidNtceOrd, noticeName: row.noticeName,
+      category, status: category === "CORRECTED" ? "MODIFIED" : row.status,
+      progressState: category === "CLOSED" ? "CLOSED" : category === "RESULT_COMPLETED" ? "RESULT_AVAILABLE" : row.progressState,
+      bidBeginAt: row.bidBeginAt, bidCloseAt: row.bidCloseAt, openAt: row.openAt, registeredAt,
+    });
+  }
   let alertFailure = false;
   if (figmaAlerts && !has(scenario, "empty")) {
     const count = has(scenario, "many") || has(scenario, "page-error") ? 24 : 6;
@@ -149,13 +198,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
     })).forEach(row => alerts.set(row.bidNoticeId, row));
   } else if (!has(scenario, "empty") && !has(scenario, "inactive")) {
     const categories: AlertCategory[] = ["GENERAL", "GENERAL", "GENERAL", "CORRECTED", "CLOSED", "RESULT_COMPLETED"];
-    mockSummaryRows("default").slice(0, 6).forEach((row, index) => alerts.set(row.id, {
-      bidNoticeId: row.id, bidNtceNo: row.bidNtceNo, bidNtceOrd: row.bidNtceOrd, noticeName: row.noticeName,
-      category: categories[index], status: categories[index] === "CORRECTED" ? "MODIFIED" : "NORMAL",
-      progressState: categories[index] === "CLOSED" ? "CLOSED" : categories[index] === "RESULT_COMPLETED" ? "RESULT_AVAILABLE" : "OPEN",
-      bidBeginAt: row.bidBeginAt, bidCloseAt: row.bidCloseAt, openAt: row.openAt,
-      registeredAt: `2026-10-20T09:00:0${5 - index}+09:00`,
-    }));
+    summaries.slice(0, 6).forEach((row, index) => registerAlert(row, `2026-10-20T09:00:0${5 - index}+09:00`, corrected ? undefined : categories[index]));
   }
   return async (url, init) => {
     const path = url.pathname, method = (init.method ?? "GET").toUpperCase();
@@ -211,7 +254,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
     }
     const alert = /^\/api\/v1\/me\/bid-notice-alerts\/(\d+)$/.exec(path);
     if (alert && ["GET", "PUT", "DELETE"].includes(method)) {
-      const id = Number(alert[1]), row = mockSummaryRows(has(scenario, "figma") ? "figma" : "default").find(item => item.id === id);
+      const id = Number(alert[1]), row = (has(scenario, "figma") ? mockSummaryRows("figma") : summaries).find(item => item.id === id);
       if (!row) return fail(404, "BID_NOTICE_NOT_FOUND", "공고가 없어요.");
       if (method !== "GET" && has(scenario, "mutation-error")) return fail(503, "SERVICE_UNAVAILABLE", "목 알림 변경 실패");
       if (method === "DELETE" && has(scenario, "bid-alerts-partial-error") && id === 1 && !alertFailure) {
@@ -219,7 +262,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
         return fail(503, "SERVICE_UNAVAILABLE", "목 단건 알림 해제 실패");
       }
       if (method === "DELETE") alerts.delete(id);
-      if (method === "PUT" && !alerts.has(id)) alerts.set(id, { bidNoticeId: id, bidNtceNo: row.bidNtceNo, bidNtceOrd: row.bidNtceOrd, noticeName: row.noticeName, category: "GENERAL", status: row.status, progressState: row.progressState, bidBeginAt: row.bidBeginAt, bidCloseAt: row.bidCloseAt, openAt: row.openAt, registeredAt: mockNow });
+      if (method === "PUT" && !alerts.has(id)) registerAlert(row, mockNow);
       return ok({ bidNoticeId: id, active: alerts.has(id), registeredAt: alerts.get(id)?.registeredAt ?? null });
     }
     const match = /^\/api\/v1\/bid-notices\/(\d+)(?:\/(.*))?$/.exec(path);
@@ -254,7 +297,21 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
       const page = Math.max(0, Number(url.searchParams.get("page")) || 0), size = Math.max(1, Number(url.searchParams.get("size")) || 50);
       return ok({ bidNoticeId: id, bidResultId: result.result.bidResultId, participants: result.participants.slice(page * size, (page + 1) * size), page, size, totalElements: result.participants.length, totalPages: Math.ceil(result.participants.length / size), hasNext: (page + 1) * size < result.participants.length });
     }
-    if (suffix === "related-notices") return ok({ relationType: "INDUSTRY", items: mockSummaryRows("default").filter(row => row.id !== id && row.bidType === source.header.bidType).slice(0, 3).map(row => ({ bidNoticeId: row.id, bidClsfcNo: null, knownClassificationCount: 1, noticeName: row.noticeName, bidType: row.bidType, participationRegionDisplayName: row.participationRegionDisplayName, noticePublishedAt: row.noticePublishedAt, projectAmount: row.budgetAmount, projectAmountAvailability: "PROVIDED" })), page: 0, size: 3, hasNext: false });
+    if (suffix === "related-notices") {
+      const related = summaries.filter(row => {
+        if (row.id === id || row.bidType !== detail.header.bidType) return false;
+        if (!corrected) return true;
+        return row.bidNtceNo !== detail.sourceKey.bidNtceNo
+          && row.bidNtceOrd === correctionDates[0].noticeOrder
+          && detail.eligibility.industries.some(({ code }) => code && code === row.representativeIndustry?.code);
+      });
+      const items = related.slice(0, 3).map(row => ({
+        bidNoticeId: row.id, bidClsfcNo: null, knownClassificationCount: 1, noticeName: row.noticeName, bidType: row.bidType,
+        participationRegionDisplayName: row.participationRegionDisplayName, noticePublishedAt: row.noticePublishedAt,
+        projectAmount: row.budgetAmount, projectAmountAvailability: "PROVIDED",
+      }));
+      return ok({ relationType: "INDUSTRY", items, page: 0, size: 3, hasNext: false });
+    }
     return null;
   };
 }

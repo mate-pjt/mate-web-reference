@@ -2,7 +2,7 @@
 import Image from "@/components/ui/figma-image";
 import Link from "@/components/ui/fixture-link";
 import { RightArrowIcon } from "@/components/icons";
-import { NotificationPopoverEmpty } from "./notification-popover-empty";
+import { NotificationPopoverEmpty, notificationPopoverClass } from "./notification-popover-empty";
 import { useRouter } from "@/lib/fixture-aware-router";
 import { useEffect, useRef, useState } from "react";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
@@ -66,12 +66,12 @@ function AccountNotificationBell({ preview = false, unreadCount }: Props) {
   }
   const count = preview ? 4 : unreadCount;
   const href = preview ? "/preview/alarms" : "/alarms";
-  return <div ref={root} className="relative">
+  return <div ref={root} className="lg:relative">
     <button ref={trigger} type="button" aria-label={count ? `읽지 않은 알림 ${count}개` : "알림 확인"} aria-expanded={open} aria-controls="notification-popover" className="relative grid size-8 place-items-center" onClick={() => { setError(""); setReadFailure(null); setLoading(true); setOpen(!open); }}><Image src="/icon/24dp/alarm.svg" alt="" width={32} height={32} />{count ? <span aria-hidden className="absolute right-[3px] top-[2px] size-1 rounded-full bg-primary-400" /> : null}</button>
-    {open ? <section id="notification-popover" aria-label="최근 알림" className="absolute right-0 top-[54px] z-40 flex h-[711px] max-h-[calc(100dvh-100px)] w-[480px] max-w-[calc(100vw-32px)] flex-col rounded-2xl bg-white p-6 shadow-[0_0_12px_#f1f3f5] ring-1 ring-inset ring-grayscale-200">
+    {open ? <section id="notification-popover" aria-label="최근 알림" className={notificationPopoverClass}>
       <div className="flex h-[25px] shrink-0 items-center justify-between"><h2 className="text-lg font-bold leading-[25px] text-grayscale-800">알림</h2>{token || preview ? <Link href={preview ? "/preview/my/settings/notifications" : "/my/settings/notifications"} aria-label="알림 설정" onClick={() => setOpen(false)}><Image src="/icon/24dp/setting.svg" width={24} height={24} alt="" /></Link> : null}</div>
       {readFailure ? <div role="alert" className="mt-4 rounded-lg bg-danger-surface p-3 text-sm leading-5 text-danger">읽음 처리에 실패했어요. 알림을 다시 눌러 재시도해 주세요.<Link href={readFailure.path} onClick={() => setOpen(false)} className="mt-2 block underline">읽음 처리 없이 열기</Link></div> : null}
-      <div className={`mt-4 min-h-0 flex-1 overflow-y-auto ${!items.length ? "mb-[62px]" : ""}`}>{loading ? <p role="status" className="p-8 text-center text-sm text-grayscale-500">알림을 불러오고 있어요.</p> : error ? <p role="alert" className="p-8 text-center text-sm">{error}<button type="button" className="ml-2 text-primary-400" onClick={() => { setLoading(true); setError(""); setAttempt(a => a + 1); }}>다시 시도</button></p> : !items.length ? <NotificationPopoverEmpty signedOut={!token && !preview} loginHref="/auth?returnTo=/alarms" /> : <ul>{items.map((item, index) => {
+      <div className={`mt-4 min-h-24 flex-1 overflow-y-auto ${!items.length ? "lg:mb-[62px]" : ""}`}>{loading ? <p role="status" className="p-8 text-center text-sm text-grayscale-500">알림을 불러오고 있어요.</p> : error ? <p role="alert" className="p-8 text-center text-sm">{error}<button type="button" className="ml-2 text-primary-400" onClick={() => { setLoading(true); setError(""); setAttempt(a => a + 1); }}>다시 시도</button></p> : !items.length ? <NotificationPopoverEmpty signedOut={!token && !preview} loginHref="/auth?returnTo=/alarms" /> : <ul>{items.map((item, index) => {
         const content = resolveAlarmContent(item);
         const destination = notificationActionPath(item) ?? "/alarms";
         const path = preview ? `/preview${destination}` : destination;
