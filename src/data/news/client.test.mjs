@@ -21,11 +21,12 @@ test("목록은 분류와 커서를 쿼리로 보내고 카드에 쓸 필드만 
   assert.equal(urls[1].searchParams.get("afterId"), "7");
 });
 
-test("상세 본문은 빈 줄 기준 문단으로만 나누고 HTML을 해석하지 않는다", async t => {
-  t.mock.method(globalThis, "fetch", async () => ok({ id: 3, category: "UPDATE", title: "제목", summary: "요약", body: "첫 문단\n같은 문단\n\n  \n<b>둘째</b>\r\n\r\n", publishedAt: "2026-05-24T00:00:00+09:00" }));
+test("상세 본문은 강제 줄바꿈과 들여쓰기, 빈 줄을 포함한 CommonMark 원문을 보존한다", async t => {
+  const body = "## 첫 번째 소식\n\n첫 줄  \n다음 줄\n\n    들여쓴 코드\r\n\r\n";
+  t.mock.method(globalThis, "fetch", async () => ok({ id: 3, category: "UPDATE", title: "제목", summary: "요약", body, publishedAt: "2026-05-24T00:00:00+09:00" }));
   const article = await getNewsArticle("3");
   assert.equal(article.date, "2026.05.24");
-  assert.deepEqual(article.paragraphs, ["첫 문단\n같은 문단", "<b>둘째</b>"]);
+  assert.equal(article.body, body);
 });
 
 test("미발행·없는 글은 404 오류로 구분된다", async t => {

@@ -59,6 +59,8 @@ export type CompanyTeamMemberResponse = {
   readonly displayName: string | null;
   readonly contactEmail: string;
   readonly profileImageUrl: string | null;
+  readonly birthDate: string | null;
+  readonly mobilePhone: string | null;
   readonly positionId: number;
   readonly positionName: string;
   readonly positionType: CompanyPositionType;

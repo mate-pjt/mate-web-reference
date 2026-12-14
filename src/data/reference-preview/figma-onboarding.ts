@@ -1,6 +1,6 @@
 import { findFigmaFrame } from "./figma-coverage";
 
-export type OnboardingStep = "login" | "signup" | "empty" | "start" | "method" | "upload" | "loading" | "number" | "company" | "performance" | "manual" | "final" | "complete" | "find" | "join" | "pending" | "rejected" | "wrong-account" | "invitation" | "accepted" | "bids";
+export type OnboardingStep = "login" | "signup" | "empty" | "start" | "method" | "upload" | "loading" | "scanning" | "checking" | "number" | "company" | "performance" | "manual" | "final" | "complete" | "find" | "join" | "pending" | "rejected" | "wrong-account" | "invitation" | "accepted" | "bids";
 const groups: [OnboardingStep, string[]][] = [
   ["login", ["2306:88681"]],
   ["signup", ["3140:119739", "3140:119875", "3140:120573", "3141:56088"]],

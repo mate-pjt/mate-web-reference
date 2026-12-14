@@ -1,3 +1,4 @@
+import { contractMethods } from "./contract-methods.ts";
 import type { PublicBidListQuery } from "./contracts";
 
 const supportedPageSizes = new Set([10, 20, 30]);
@@ -11,12 +12,7 @@ const supportedDateTypes = new Set([
 const supportedAmountTypes = new Set(["BASE_PRICE", "ESTIMATED_PRICE"]);
 const supportedJointContracts = new Set(["ALL", "REQUIRED", "AVAILABLE"]);
 const supportedBidTypes = new Set(["CONSTRUCTION", "SERVICE", "GOODS"]);
-const supportedContractMethods = new Set([
-  "GENERAL",
-  "LIMITED",
-  "NOMINATION",
-  "PRIVATE",
-]);
+const supportedContractMethods = new Set<string>(contractMethods);
 
 export function serializePublicBidListQuery(
   query: PublicBidListQuery,

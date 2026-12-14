@@ -68,6 +68,18 @@ test("each Backend correction and permission code gives a distinct next action",
   assert.equal(new Set(messages).size, expectedMessages.size);
 });
 
+test("기존 회사와 합친 업종 수가 초과된 경우에만 추가 업종을 줄이도록 안내한다", () => {
+  const code = "COMPANY_REGISTRATION_INDUSTRY_LIMIT_EXCEEDED";
+  assert.equal(
+    getCompanyRegistrationErrorMessage(new CompanyOnboardingApiError(400, code)),
+    "기존 업종을 포함해 100개까지 등록할 수 있어요. 이전 단계에서 새로 추가한 업종을 줄여 주세요.",
+  );
+  assert.equal(
+    getCompanyRegistrationErrorMessage(new CompanyOnboardingApiError(400, "C001")),
+    "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.",
+  );
+});
+
 test("existing generic HTTP fallbacks remain available", () => {
   assert.match(
     getCompanyRegistrationErrorMessage(new CompanyOnboardingApiError(403, "OTHER_FORBIDDEN")),
