@@ -36,7 +36,11 @@ const virtualModules = {
   "@/components/ui/date-field": 'import React from "react";export function DateField({label,value,onChange}){return React.createElement("input",{type:"date","aria-label":label,value,onInput:e=>onChange(e.target.value)});}',
   "@/data/bids/browser-reader": `
     export async function searchBidIndustries() { return []; }
-    export async function loadBidIndustryCategories() { return [{code:"BUILD",name:"건설",displayMode:"VISIBLE",sortOrder:1,industryCount:2}]; }
+    export let categoryRequests = 0;
+    export async function loadBidIndustryCategories() {
+      categoryRequests++;
+      return [{code:"BUILD",name:"건설",displayMode:"VISIBLE",sortOrder:1,industryCount:2}];
+    }
   `,
   "@/data/bids/api-client": `
     export class BidApiError extends Error {}
@@ -498,8 +502,47 @@ test("긴 업종에 초점이 있으면 마우스가 떠나도 전체 이름이 
 
 test("긴 업종에 초점을 둔 채 짧은 업종으로 마우스를 옮겨도 전체 이름이 보인다", async t => {
   const { name, chip, other, tooltip } = await focusLongIndustry(t);
-  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: other })));
+  const shortChip = other.parentElement;
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: shortChip })));
+  await act(async () => shortChip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
   assert.equal(tooltip(), name);
+});
+
+test("검색 결과가 열려 있을 때는 긴 업종을 가리켜도 말풍선이 목록을 가리지 않는다", async t => {
+  const { name, chip, tooltip } = await focusLongIndustry(t);
+  await act(async () => industryInput().focus());
+  await enterIndustry("전기");
+  await waitForSearch();
+  assert.ok(industryOption("전기"));
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), undefined);
+  await pressIndustryKey("Escape");
+  assert.equal(tooltip(), name);
+});
+
+test("긴 업종을 삭제하면 스크롤과 검색 조건은 유지하고 삭제한 이름의 말풍선은 지운다", async t => {
+  const { name, chip, list, remove, tooltip } = await focusLongIndustry(t);
+  await act(async () => industryInput().focus());
+  await click(industryOption("건설"));
+  await enterIndustry("전기");
+  await pressIndustryKey("Escape");
+  list.scrollTop = 108;
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), name);
+  await click(remove);
+  assert.equal(tooltip(), undefined);
+  assert.equal(industryInput().value, "전기");
+  const remaining = document.querySelector('[aria-label="전기 삭제"]');
+  assert.equal(remaining.parentElement.parentElement.scrollTop, 108);
+  await act(async () => remaining.focus());
+  assert.equal(tooltip(), undefined);
+  await click(industryInput());
+  assert.ok(button("건설 · 대분류 다시 선택"));
+  await click(button("초기화"));
+  assert.equal(industryInput().value, "");
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  await click(industryInput());
+  assert.ok(industryOption("건설"));
 });
 
 test("긴 업종을 가리키는 동안 다른 업종에서 초점이 벗어나도 전체 이름이 보인다", async t => {
@@ -516,8 +559,11 @@ test("긴 업종을 가리키는 동안 다른 업종에서 초점이 벗어나�
 test("스크롤할 때 초점이 있는 긴 업종이 보이는 동안에만 전체 이름을 표시한다", async t => {
   const { name, chip, list, tooltip } = await focusLongIndustry(t);
   const scroll = () => act(async () => list.dispatchEvent(new dom.window.Event("scroll")));
+  const tipStyle = () => document.querySelector('[role="tooltip"]').style;
   await scroll();
   assert.equal(tooltip(), name);
+  assert.equal(tipStyle().bottom, "32px");
+  assert.equal(tipStyle().top, "");
   for (const y of [-28, 136]) {
     chip.getBoundingClientRect = () => new dom.window.DOMRect(0, y, 332, 28);
     await scroll();
@@ -525,10 +571,14 @@ test("스크롤할 때 초점이 있는 긴 업종이 보이는 동안에만 전
     chip.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 332, 28);
     await scroll();
     assert.equal(tooltip(), name);
+    assert.equal(tipStyle().top, "32px");
+    assert.equal(tipStyle().bottom, "");
   }
 });
 
 test("업종 선택은 검색어와 목록만 닫고 중복 없이 남은 업종의 코드만 저장한다", async t => {
+  const reader = await vite.ssrLoadModule("@/data/bids/browser-reader");
+  const beforeOpen = reader.categoryRequests;
   const saved = [];
   const options = [{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }];
   await industryPopup(t, async query => options.filter(item => item.name.includes(query)),
@@ -543,6 +593,7 @@ test("업종 선택은 검색어와 목록만 닫고 중복 없이 남은 업종
   }
   assert.equal(document.querySelectorAll('[aria-label="금속창호 삭제"]').length, 1);
   await click(document.querySelector('[aria-label="조경 삭제"]'));
+  assert.equal(reader.categoryRequests - beforeOpen, 1, "업종을 추가하거나 삭제해도 대분류는 처음 열 때만 조회한다");
   await click(button("저장"));
   assert.deepEqual(saved, [{ ...props().filter, industryCodes: ["4991"] }]);
   assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
