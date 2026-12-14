@@ -37,6 +37,7 @@ before(async () => {
     logLevel: "silent",
     resolve: {
       alias: [
+        { find: "@/components/ui/fixture-link", replacement: "virtual:mate-test:link" },
         { find: "next/image", replacement: "virtual:mate-test:image" },
         { find: "@/components/ui/figma-image", replacement: "virtual:mate-test:image" },
         { find: "./company-merge-access", replacement: "virtual:mate-test:access" },
@@ -51,12 +52,14 @@ before(async () => {
       name: "mate-correction-step-mocks",
       enforce: "pre",
       resolveId(source) {
+        if (source === "virtual:mate-test:link") return "\0mate-test:link";
         if (source === "virtual:mate-test:router") return "\0mate-test:router";
         if (source === "virtual:mate-test:toast") return "\0mate-test:toast";
         if (source === "virtual:mate-test:image") return "\0mate-test:image";
         return source === "virtual:mate-test:button" ? "\0mate-test:button" : source === "virtual:mate-test:access" ? "\0mate-test:access" : null;
       },
       load(id) {
+        if (id === "\0mate-test:link") return 'export default "a";';
         if (id === "\0mate-test:image") return `import React from "react"; export default function Image({ unoptimized, priority, ...props }) { return React.createElement("img", props); }`;
         if (id === "\0mate-test:router") return "export const routes = []; const router = { replace(path) { routes.push(path); } }; export function useRouter() { return router; }";
         if (id === "\0mate-test:toast") return "export const toasts = []; export function showToast(message) { toasts.push(message); }";
@@ -509,12 +512,224 @@ test("company information decisions retain the selected tab and finalization sti
     await click(button("가져오지 않기"));
     assert.equal(tab("회사 정보").getAttribute("aria-current"), "step");
     assert.ok(button("결정 변경하기"));
+    assert.match(document.body.textContent, /마지막 단계로 이동하여 통합을 최종 마무리해 주세요\./);
     assert.deepEqual(posts[0], { expectedRevision: 5, decision: "SKIP" });
+    assert.equal(tab("회사 통합").textContent, "회사 통합");
     await click(tab("회사 통합"));
+    assert.equal(tab("회사 통합").textContent, "회사 통합");
     assert.match(document.body.textContent, /함께할 팀원 없음/);
     assert.match(document.body.textContent, /가져올 회사정보 없음/);
     assert.equal(button("검토 결과대로 통합하기").disabled, true);
     assert.equal(posts.length, 1);
+  });
+});
+
+const transferred = "업종2개, 시공능력 2건, 공공인증 1건, 공고선호 있음";
+for (const [lead, worker, settings, names, summary] of [
+  ["APPROVED", "APPROVED", "TRANSFER", "김대표(대표), 이팀원(사원)", transferred],
+  ["APPROVED", "REJECTED", "SKIP", "김대표(대표)", "가져올 회사정보 없음"],
+  ["APPROVED", "REJECTED", "TRANSFER", "김대표(대표)", transferred],
+  ["REJECTED", "REJECTED", "TRANSFER", "함께할 팀원 없음", transferred],
+]) {
+  test(`최종 요약에 승인된 팀원과 회사 정보 결정을 함께 표시한다 (${lead}, ${worker}, ${settings})`, async () => {
+    const state = {
+      ...reviewCase, manualSettingsDecision: settings, actions: { ...reviewCase.actions, canFinalize: true },
+      members: [
+        { ...reviewMember, decision: lead, targetRepresentative: true },
+        { ...reviewMember, sourceMembershipId: 8, sourceAccountId: 43, displayName: "이팀원",
+          sourcePositionType: "CUSTOM", sourcePositionName: "대리", sourcePositionId: 3,
+          decision: worker, targetRepresentative: false, targetPositionId: 2 },
+      ],
+    };
+    await mount(async url => reviewResponse(url, state), 20, async () => {
+      const completed = () => document.querySelector('nav[aria-label="회사 통합 검토 단계"]').textContent.match(/검토완료/g)?.length;
+      assert.equal(completed(), 2);
+      assert.equal(tab("회사 통합").textContent, "회사 통합");
+      await click(tab("회사 통합"));
+      assert.equal(completed(), 3);
+      assert.equal(tab("회사 통합").textContent, "회사 통합검토완료");
+      const section = button("검토 결과대로 통합하기").closest("section");
+      assert.deepEqual([...section.querySelectorAll("dd")].map(item => item.textContent), ["인증 회사", names, summary]);
+    });
+  });
+}
+
+async function preview(frameId, run) {
+  const { FigmaMerge } = await vite.ssrLoadModule("/src/features/reference-preview/figma-merge.tsx");
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(FigmaMerge, { frameId })));
+    await run();
+  } finally { await act(async () => root.unmount()); }
+}
+
+for (const [frameId, target, showHelp] of [
+  ["3046:53262", "미인증 회사", false],
+  ["3043:58978", "새 인증 회사", true],
+]) {
+  test(`검토 중인 시안을 바로 열어 취소하면 ${target} 대상의 신청 화면으로 돌아간다`, async () => {
+    await preview(frameId, async () => {
+      const checkCompanies = expected => {
+        const badges = [...document.querySelectorAll("span")].filter(el => /^(미인증 회사|새 인증 회사)$/.test(el.textContent));
+        assert.deepEqual(badges.map(el => el.textContent), ["미인증 회사", expected]);
+        assert.ok(badges[1].classList.contains(expected === "새 인증 회사" ? "text-primary-400" : "text-grayscale-700"));
+        assert.equal(document.querySelector('a[href="/preview/qna"]').closest(".invisible") === null, showHelp);
+      };
+      checkCompanies("미인증 회사");
+      await click(button("요청 취소하기"));
+      checkCompanies(target);
+      await click(button("통합 요청하기"));
+      checkCompanies("미인증 회사");
+    });
+  });
+}
+
+test("시안 미리보기에서 요청 취소 후에 발송 알림이 남지 않고 거절 시 회사 찾기로 연결한다", async () => {
+  await preview("3043:58792", async () => {
+    assert.match(document.body.textContent, /궁금한점이 있나요\?/);
+    await click(button("통합 요청하기"));
+    assert.match(document.body.textContent, /관리자에게 통합 요청을 보냈어요!/);
+    await click(button("요청 취소하기"));
+    assert.doesNotMatch(document.body.textContent, /관리자에게 통합 요청을 보냈어요!/);
+    assert.ok(button("통합 요청하기"));
+  });
+  await preview("3298:52565", async () => {
+    assert.equal(document.querySelector('a[href="/preview/frames/3162-52186"]').textContent, "다른 회사 찾기");
+  });
+});
+
+test("네 명을 승인한 미리보기에서 개인별 직급과 역할을 보존하고 실제 선택을 최종 요약에 표시한다", async () => {
+  await preview("3068:61189", async () => {
+    const rows = () => [...document.querySelectorAll("tbody tr")];
+    const edit = index => click(rows()[index].querySelector("button"));
+    const position = () => document.querySelector('select[aria-label="통합 팀원 직급"]');
+    const close = () => click(document.querySelector('[role="dialog"] button[aria-label="닫기"]'));
+    const names = ["김용찬", "김인중", "이혜원", "홍지훈"];
+    assert.deepEqual(rows().map(row => row.cells[1].textContent), names);
+
+    await edit(1);
+    await act(async () => {
+      position().value = "부장";
+      position().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("대리인"));
+    await click(button("승인하기"));
+    assert.equal(rows()[1].cells[4].textContent, "부장 · 대리인");
+    await edit(2);
+    assert.equal(position().value, "사원");
+    assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+    assert.match(document.querySelector('[role="dialog"]').textContent, /이혜원/);
+    await click(button("대표자"));
+    await click(button("승인하기"));
+    await edit(2);
+    assert.equal(position(), null);
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+    await close();
+    await edit(1);
+    assert.equal(position().value, "부장");
+    assert.equal(button("대리인").getAttribute("aria-pressed"), "true");
+    await click(button("대표자"));
+    await close();
+    await click(button("다음으로 이동하기"));
+    await click(button("인증 회사로 가져오기"));
+    await click(button("마지막 단계로 이동하기"));
+    assert.equal(document.querySelectorAll("dl dd")[1].textContent,
+      "김용찬(대표), 김인중(부장), 이혜원(대표), 홍지훈(사원)");
+  });
+});
+
+test("미리보기에서 거절 뒤 다시 검토하면 기존 사원의 직급과 뷰어 기본값으로 돌아간다", async () => {
+  await preview("3068:61189", async () => {
+    const edit = () => click(document.querySelectorAll("tbody tr")[1].querySelector("button"));
+    const position = () => document.querySelector('select[aria-label="통합 팀원 직급"]');
+    await edit();
+    await act(async () => {
+      position().value = "부장";
+      position().dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("대리인"));
+    await click(button("승인하기"));
+    await edit();
+    await click(button("대표자"));
+    await click(button("거절하기"));
+    assert.equal(document.querySelectorAll("tbody tr")[1].cells[4].textContent, "권한 미부여");
+    await edit();
+    assert.equal(position()?.value, "사원");
+    assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+    await click(button("승인하기"));
+    await click(button("다음으로 이동하기"));
+    await click(button("인증 회사로 가져오기"));
+    await click(button("마지막 단계로 이동하기"));
+    assert.equal(document.querySelectorAll("dl dd")[1].textContent,
+      "김용찬(대표), 김인중(사원), 이혜원(사원), 홍지훈(사원)");
+  });
+});
+
+test("기존 대표자는 검토 전과 거절 후 모두 명시적으로 소속 형태를 선택해야 승인할 수 있다", async () => {
+  await preview("3052:55919", async () => {
+    const edit = () => click(document.querySelector("tbody tr button"));
+    const unselected = () => {
+      assert.equal(button("팀원").getAttribute("aria-pressed"), "false");
+      assert.equal(button("대표자").getAttribute("aria-pressed"), "false");
+      assert.equal(button("승인하기").disabled, true);
+      assert.equal(button("거절하기").disabled, false);
+      assert.equal(button("관리자").getAttribute("aria-pressed"), "false");
+      assert.equal(button("대리인").disabled, true);
+      assert.match(document.querySelector('[role="dialog"]').textContent, /기존 대표자의 최종 소속 형태를 선택해 주세요/);
+    };
+    await edit();
+    unselected();
+    await click(button("팀원"));
+    assert.equal(button("승인하기").disabled, true);
+    const position = document.querySelector('select[aria-label="통합 팀원 직급"]');
+    await act(async () => {
+      position.value = "부장";
+      position.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    });
+    await click(button("거절하기"));
+    await edit();
+    unselected();
+    await click(button("대표자"));
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+    assert.equal(button("승인하기").disabled, false);
+    await click(button("승인하기"));
+    await edit();
+    assert.equal(button("대표자").getAttribute("aria-pressed"), "true");
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+  });
+});
+
+test("공개 거절 완료 시안은 빈 목록과 완료 안내를 한 번만 보여 준다", async () => {
+  const { findFigmaFrame, implementedFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  const frameId = "4085:68709";
+  assert.equal(findFigmaFrame(frameId)?.category, "07");
+  assert.ok(implementedFrames.has(frameId));
+  assert.equal(implementedFrames.has("3077:129182"), false);
+  await preview(frameId, async () => {
+    assert.equal(document.querySelector("h1").textContent, "아직 들어온 통합 요청이 없어요!");
+    assert.deepEqual([...document.querySelectorAll('[role="status"]')].map(el => el.textContent), ["통합 요청을 거절했어요!"]);
+  });
+});
+
+test("미리보기에서 현재 단계까지 검토 완료를 표시하고, 거절 사유를 지우면 제출할 수 없다", async () => {
+  await preview("3070:62541", async () => {
+    const count = () => document.body.textContent.match(/검토완료/g)?.length;
+    assert.equal(count(), 1);
+    await click(button("인증 회사로 가져오기"));
+    assert.equal(count(), 2);
+    await click(button("마지막 단계로 이동하기"));
+    assert.equal(count(), 3);
+    await click(button("통합 요청 거절하기"));
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.match(dialog.textContent, /잠시만요! 거절 사유를 알려주세요\./);
+    await fillRejectionReason("확인");
+    assert.match(dialog.textContent, /2\/150/);
+    await click(dialog.querySelector('[aria-label="거절 사유 지우기"]'));
+    assert.equal(button("거절하기").disabled, true);
+    await fillRejectionReason("다른 업체의 신청입니다.");
+    await click(button("거절하기"));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.deepEqual([...document.querySelectorAll('[role="status"]')].map(el => el.textContent), ["통합 요청을 거절했어요!"]);
   });
 });
 
@@ -596,6 +811,14 @@ test("reject dialog requires a reason and keeps conflict error visible without i
     assert.equal(button("거절하기").disabled, true);
     const reason = document.querySelector('textarea[aria-label="통합 거절 사유"]');
     assert.equal(reason.maxLength, 150);
+    const dialog = reason.closest('[role="dialog"]');
+    assert.match(dialog.textContent, /잠시만요! 거절 사유를 알려주세요\./);
+    assert.doesNotMatch(dialog.textContent, /검토한 내용이 지워지고/);
+    await fillRejectionReason("입력");
+    assert.match(dialog.textContent, /2\/150/);
+    await click(dialog.querySelector('[aria-label="거절 사유 지우기"]'));
+    assert.match(dialog.textContent, /0\/150/);
+    assert.equal(button("거절하기").disabled, true);
     await fillRejectionReason("다른 회사의 통합 요청입니다.");
     await click(button("거절하기"));
     assert.deepEqual(posts, [{ expectedRevision: 5, reason: "다른 회사의 통합 요청입니다." }]);
