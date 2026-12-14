@@ -6,12 +6,13 @@ import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
-import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+let createRoot, FigmaNotificationSettings, NotificationEmailApiError;
 let vite, dom, cacheDir, NotificationBell, NotificationEmailSettings, NotificationPreferences;
 const mocks = {
+  "next/image": 'import React from "react"; export default function Image({unoptimized,...props}) {return React.createElement("img",props);}',
   "next/navigation": 'export function useRouter() { return globalThis.accountTest.router; }',
   "next/link": 'import React from "react"; export default function Link({href,children,...props}) {return React.createElement("a",{href,...props},children);}',
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({unoptimized,...props}) {return React.createElement("img",props);}',
@@ -19,7 +20,6 @@ const mocks = {
   "@/features/notifications/notification-realtime-provider": 'export function useNotificationRealtime() {return globalThis.accountTest.realtime;}',
   "@/components/ui/toast": 'export function showToast(message) {globalThis.accountTest.toasts.push(message);}',
   "@/components/ui/checkbox": 'import React from "react"; export function CheckboxSquare({ariaLabel,checked,disabled,onCheckedChange,role}) {return React.createElement("button",{"aria-label":ariaLabel,"aria-checked":checked,role,disabled,type:"button",onClick:()=>onCheckedChange(!checked)},ariaLabel);}',
-  "@/components/ui/popup": 'import React from "react"; export function BasicPopup({title}) {return React.createElement("p",null,title);} export function EmailVerificationPopup({step,email,code,busy,onEmailChange,onCodeChange,onAction,primaryDisabled,error}) {return React.createElement("section",{"aria-label":step==="email"?"이메일 입력":"인증번호 입력"},React.createElement("input",{"aria-label":step==="email"?"이메일":"인증번호",value:step==="email"?email:code,onInput:e=>(step==="email"?onEmailChange:onCodeChange)(e.currentTarget.value)}),React.createElement("button",{type:"button",disabled:busy||primaryDisabled,onClick:onAction},"인증 진행"),error);}',
   "@/data/notifications/client": 'export function getMyNotifications(...args) {return globalThis.accountTest.list(...args);} export function markMyNotificationRead(...args) {return globalThis.accountTest.read(...args);}',
   "@/data/bid-alerts/client": 'export function getMatchedEmailSetting(...args) {return globalThis.accountTest.getMatched(...args);} export function setMatchedEmailSetting(...args) {return globalThis.accountTest.setMatched(...args);} export function getNotificationSetting(...args) {return globalThis.accountTest.getSetting(...args);} export function setDetailAlertsEnabled(...args) {return globalThis.accountTest.setDetail(...args);} export function setNightAlertsEnabled(...args) {return globalThis.accountTest.setNight(...args);}',
   "@/data/notification-email-settings/client": 'export class NotificationEmailApiError extends Error {} export function getNotificationEmailSetting(...args) {return globalThis.accountTest.getEmails(...args);} export function changeNotificationEmailRecipient(...args) {return globalThis.accountTest.setEmail(...args);} export function startNotificationEmailVerification(...args) {return globalThis.accountTest.startVerification(...args);} export function resendNotificationEmailVerification(...args) {return globalThis.accountTest.resendVerification(...args);} export function confirmNotificationEmailVerification(...args) {return globalThis.accountTest.confirmVerification(...args);}',
@@ -34,6 +34,7 @@ before(async () => {
     HTMLElement: { configurable: true, value: dom.window.HTMLElement },
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true, writable: true },
   });
+  ({ createRoot } = await import("react-dom/client"));
   cacheDir = await mkdtemp(path.join(tmpdir(), "mate-account-test-"));
   vite = await createServer({
     root: PROJECT_ROOT, cacheDir, appType: "custom", logLevel: "silent", server: { middlewareMode: true },
@@ -46,6 +47,8 @@ before(async () => {
   });
   ({ NotificationBell } = await vite.ssrLoadModule("/src/components/alarms/notification-bell.tsx"));
   ({ NotificationEmailSettings } = await vite.ssrLoadModule("/src/features/notification-settings/notification-email-settings.tsx"));
+  ({ NotificationEmailApiError } = await vite.ssrLoadModule("@/data/notification-email-settings/client"));
+  ({ FigmaNotificationSettings } = await vite.ssrLoadModule("/src/features/reference-preview/figma-notification-settings.tsx"));
   ({ NotificationPreferences } = await vite.ssrLoadModule("/src/features/notification-settings/notification-preferences.tsx"));
 });
 after(async () => { await vite?.close(); dom?.window.close(); if (cacheDir) await rm(cacheDir, { recursive: true, force: true }); });
@@ -146,37 +149,262 @@ test("email recipient PATCH cannot replace the new account state or show its toa
   } finally { await act(async () => root.unmount()); }
 });
 
-test("email verification response does not reopen a modal after switching accounts", async () => {
+const codeInput = 'input[aria-label="이메일 인증번호 4자리"]';
+async function fill(selector, value) {
+  const node = document.querySelector(selector);
+  assert.ok(node, selector);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(node, value);
+    node.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+for (const screen of ["알림 설정", "미리보기"]) {
+  test(`${screen}에서 잘못된 수신 주소는 발송을 막고 수정하거나 지우면 안내를 없앤다`, async () => {
+    setup();
+    const root = createRoot(document.getElementById("root"));
+    const warning = /이메일 주소를 다시 확인해 주세요\./;
+    try {
+      if (screen === "미리보기") {
+        await render(root, FigmaNotificationSettings, { frameId: "3139:52665" });
+      } else {
+        await render(root, NotificationEmailSettings);
+        await click(button("변경"));
+      }
+      const send = button("인증번호 보내기");
+      await fill('input[type="email"]', "   ");
+      assert.equal(send.disabled, true);
+      assert.doesNotMatch(document.body.textContent, warning);
+      for (const value of ["bad", "a@b.c", "name!@example.com", "a@b.123", "a".repeat(250) + "@b.co"]) {
+        await fill('input[type="email"]', value);
+        assert.equal(send.disabled, true, value);
+        assert.match(document.body.textContent, warning, value);
+      }
+      await click(button("이메일 지우기"));
+      assert.equal(send.disabled, true);
+      assert.doesNotMatch(document.body.textContent, warning);
+      await fill('input[type="email"]', "a@b.c");
+      await fill('input[type="email"]', "A+Tag@B.CO");
+      assert.equal(send.disabled, false);
+      assert.doesNotMatch(document.body.textContent, warning);
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
+test("수신 이메일 미리보기에서 주소를 입력한 후 잘못된 번호를 수정하거나 재전송할 수 있다", async () => {
+  setup();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, FigmaNotificationSettings, { frameId: "3139:52665" });
+    assert.equal(document.querySelector('input[type="email"]').placeholder, "알림 받을 이메일 주소를 입력해 주세요.");
+    assert.equal(button("인증번호 보내기").disabled, true);
+    await fill('input[type="email"]', "new@example.com");
+    assert.equal(button("인증번호 보내기").disabled, false);
+    await click(button("이메일 지우기"));
+    assert.equal(button("인증번호 보내기").disabled, true);
+    await fill('input[type="email"]', "new@example.com");
+    await click(button("인증번호 보내기"));
+    assert.equal(document.querySelector('[role="dialog"] h2').textContent, "알림 받을 사장님의\n이메일을 적어주세요!");
+    assert.equal(button("인증하기").disabled, true);
+    await fill(codeInput, "1111");
+    await click(button("인증하기"));
+    assert.match(document.body.textContent, /인증번호를 다시 확인해 주세요\./);
+    assert.equal(button("인증하기").disabled, true);
+    await click(button("재전송"));
+    assert.equal(document.querySelector(codeInput).value, "");
+    assert.doesNotMatch(document.body.textContent, /다시 확인/);
+    assert.match(document.body.textContent, /인증번호 재전송 완료!/);
+    await fill(codeInput, "0000");
+    await click(button("인증하기"));
+    assert.match(document.body.textContent, /인증이 완료되었어요!/);
+    assert.match(document.body.textContent, /new@example.com/);
+    await click(button("가입한 이메일로 받기"));
+    await click(button("변경"));
+    await click(button("닫기"));
+    assert.equal(button("가입한 이메일로 받기").getAttribute("aria-checked"), "true");
+    assert.doesNotMatch(document.body.textContent, /인증이 완료되었어요!/);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("미리보기에서 인증번호를 보내면 새 창 안에서 탭으로 이동하고 Esc로 닫을 수 있다", async () => {
+  setup();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, FigmaNotificationSettings, { frameId: "3139:56482" });
+    const send = button("인증번호 보내기");
+    send.focus();
+    await click(send);
+    assert.ok(document.querySelector(codeInput));
+    assert.ok(document.activeElement === document.querySelector('[role="dialog"]'), "단계 전환 시 인증 창에 초점을 옮긴다");
+    // 화면 배치가 없는 JSDOM에서 첫 버튼을 탭으로 이동할 수 있게 한다.
+    const close = button("닫기");
+    close.getClientRects = () => [close.getBoundingClientRect()];
+    await act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", bubbles: true })));
+    assert.ok(document.activeElement === close);
+    await act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("수신 이메일 시안별 입력값과 인증 버튼 상태를 표시한다", async () => {
+  setup();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    for (const frameId of ["3139:56482", "3139:56715", "3139:56956", "3139:52741", "3139:52894"]) {
+      await render(root, FigmaNotificationSettings, { key: frameId, frameId });
+      if (frameId === "3139:56482") {
+        assert.equal(document.querySelector('input[type="email"]').value, "kig982@naver.com");
+        assert.equal(button("인증번호 보내기").disabled, false);
+      } else if (frameId === "3139:52894") {
+        assert.match(document.body.textContent, /인증이 완료되었어요!/);
+        assert.equal(document.querySelector('[role="dialog"]'), null);
+      } else {
+        assert.equal(document.querySelector(codeInput).value, frameId === "3139:56715" ? "" : "0000");
+        assert.equal(button("인증하기").disabled, frameId !== "3139:56956");
+        if (frameId === "3139:52741") {
+          assert.match(document.body.textContent, /인증번호를 다시 확인해 주세요\./);
+          assert.match(document.body.textContent, /인증번호 재전송 완료!/);
+        }
+      }
+    }
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("수신 이메일 인증 실패 후 재전송은 서버가 준 번호와 재시도 시간을 따른다", async () => {
+  const state = setup(), requests = [];
+  state.startVerification = async (...args) => {
+    requests.push(args);
+    return { verificationId: "first", expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAvailableAt: new Date().toISOString() };
+  };
+  state.confirmVerification = async (...args) => {
+    requests.push(args);
+    throw Object.assign(new NotificationEmailApiError(), { code: args[1] === "first" ? "NE004" : "NE006" });
+  };
+  state.resendVerification = async (...args) => {
+    requests.push(args);
+    return { verificationId: "next", expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAvailableAt: new Date(Date.now() + 60_000).toISOString() };
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    await click(button("변경"));
+    await fill('input[type="email"]', "new@example.com");
+    await click(button("인증번호 보내기"));
+    assert.equal(button("재전송").disabled, false);
+    await fill(codeInput, "0000");
+    await click(button("인증하기"));
+    assert.equal(document.querySelector('[role="alert"]').textContent, "인증번호를 다시 확인해 주세요.");
+    assert.equal(button("인증하기").disabled, true);
+    await fill(codeInput, "1234");
+    assert.equal(button("인증하기").disabled, false);
+    await click(button("재전송"));
+    assert.match(document.body.textContent, /인증번호 재전송 완료!/);
+    assert.equal(document.querySelector(codeInput).value, "");
+    assert.equal(button("재전송").disabled, true);
+    await fill(codeInput, "0000");
+    await click(button("인증하기"));
+    assert.equal(document.querySelector('input[type="email"]').value, "new@example.com");
+    assert.match(document.body.textContent, /입력 횟수를 초과했어요/);
+    assert.doesNotMatch(document.body.textContent, /인증번호 재전송 완료!/);
+    assert.deepEqual(requests, [["A", "new@example.com"], ["A", "first", "0000"], ["A", "first"], ["A", "next", "0000"]]);
+    await click(button("닫기"));
+    assert.equal(button("가입한 이메일로 받기").getAttribute("aria-checked"), "true");
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("재전송 응답 유실 후 이전 요청이 거절되면 주소를 유지한 채 새 인증을 시작한다", async () => {
+  const state = setup(), requests = [];
+  let starts = 0, resends = 0;
+  state.startVerification = async (_token, email) => {
+    requests.push(email);
+    return { verificationId: ++starts === 1 ? "first" : "new", expiresAt: new Date(Date.now() + 180_000).toISOString(), resendAvailableAt: new Date().toISOString() };
+  };
+  state.resendVerification = async (_token, id) => {
+    requests.push(id);
+    if (++resends === 1) throw new Error("응답 유실");
+    throw Object.assign(new NotificationEmailApiError(), { code: "NE004" });
+  };
+  state.confirmVerification = async (_token, id) => {
+    requests.push(id);
+    return { ...settings(), alternateEmail: "new@example.com", recipientType: "ALTERNATE_EMAIL", recipientEmail: "new@example.com" };
+  };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    await click(button("변경"));
+    await fill('input[type="email"]', "new@example.com");
+    await click(button("인증번호 보내기"));
+    await fill(codeInput, "1111");
+    await click(button("재전송"));
+    assert.match(document.body.textContent, /요청을 처리하지 못했어요/);
+    await click(button("재전송"));
+    assert.equal(document.querySelector('input[type="email"]')?.value, "new@example.com");
+    assert.match(document.body.textContent, /인증 요청이 유효하지 않아요/);
+    assert.doesNotMatch(document.body.textContent, /인증번호를 다시 확인해 주세요/);
+    await click(button("인증번호 보내기"));
+    assert.equal(document.querySelector(codeInput).value, "");
+    await fill(codeInput, "1234");
+    await click(button("인증하기"));
+    assert.match(document.body.textContent, /인증이 완료되었어요!/);
+    assert.deepEqual(requests, ["new@example.com", "first", "first", "new@example.com", "new"]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("서버에서 받은 만료 시각이 지나면 입력을 마쳐도 인증할 수 없다", async () => {
+  const state = setup();
+  const past = new Date(Date.now() - 1000).toISOString();
+  state.resendVerification = async () => { throw Object.assign(new NotificationEmailApiError(), { code: "NE005" }); };
+  state.startVerification = async () => ({ verificationId: "expired", expiresAt: past, resendAvailableAt: past });
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await render(root, NotificationEmailSettings);
+    await click(button("변경"));
+    await fill('input[type="email"]', "new@example.com");
+    await click(button("인증번호 보내기"));
+    await fill(codeInput, "1234");
+    assert.match(document.body.textContent, /인증번호가 만료되었습니다\. 재전송해 주세요\./);
+    assert.equal(button("인증하기").disabled, true);
+    assert.equal(button("재전송").disabled, false);
+    await click(button("재전송"));
+    assert.equal(document.querySelector('input[type="email"]').value, "new@example.com");
+    assert.equal(button("인증번호 보내기").disabled, false);
+  } finally { await act(async () => root.unmount()); }
+});
+
+test("계정이 바뀌면 이전 이메일 인증 응답으로 팝업을 다시 열지 않는다", async () => {
   const state = setup(), pending = deferred(); state.startVerification = () => pending.promise;
   const root = createRoot(document.getElementById("root"));
   try {
     await render(root, NotificationEmailSettings);
     await click(button("변경"));
-    await act(async () => { const input = document.querySelector('input[aria-label="이메일"]'); input.value = "new@example.com"; input.dispatchEvent(new window.Event("input", { bubbles: true })); });
-    await click(button("인증 진행"));
+    await fill('input[type="email"]', "new@example.com");
+    await click(button("인증번호 보내기"));
     otherAccount(state); await render(root, NotificationEmailSettings);
     await act(async () => pending.resolve({ verificationId: "old", expiresAt: new Date(Date.now()+180_000).toISOString(), resendAvailableAt: new Date(Date.now()+60_000).toISOString() })); await flush();
-    assert.equal(document.querySelector('section[aria-label="인증번호 입력"]'), null);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
     assert.match(document.body.textContent, /B@example.com/);
   } finally { await act(async () => root.unmount()); }
 });
 
-test("verified alternate email closes its dialog and shows success only after the API response", async () => {
+test("서버에서 수신 이메일 인증 성공을 확인한 뒤 창을 닫고 완료를 알린다", async () => {
   const state = setup(), pending = deferred();
   state.confirmVerification = () => pending.promise;
   const root = createRoot(document.getElementById("root"));
   try {
     await render(root, NotificationEmailSettings);
     await click(button("변경"));
-    await act(async () => { const input = document.querySelector('input[aria-label="이메일"]'); input.value = "new@example.com"; input.dispatchEvent(new window.Event("input", { bubbles: true })); });
-    await click(button("인증 진행")); await flush();
-    await act(async () => { const input = document.querySelector('input[aria-label="인증번호"]'); input.value = "1234"; input.dispatchEvent(new window.Event("input", { bubbles: true })); });
-    await click(button("인증 진행"));
-    assert.doesNotMatch(document.body.textContent, /인증완료되었어요/);
-    assert.ok(document.querySelector('section[aria-label="인증번호 입력"]'));
+    await fill('input[type="email"]', "new@example.com");
+    await click(button("인증번호 보내기")); await flush();
+    assert.equal(button("재전송").disabled, true);
+    await fill(codeInput, "1234");
+    await click(button("인증하기"));
+    assert.doesNotMatch(document.body.textContent, /인증이 완료되었어요!/);
+    await click(button("닫기"));
+    assert.ok(document.querySelector('[role="dialog"]'));
+    assert.equal(document.querySelector(codeInput).disabled, true);
     await act(async () => pending.resolve({ ...settings(), alternateEmail: "new@example.com", recipientType: "ALTERNATE_EMAIL", recipientEmail: "new@example.com" })); await flush();
-    assert.equal(document.querySelector('section[aria-label="인증번호 입력"]'), null);
-    assert.match(document.body.textContent, /인증완료되었어요/);
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.match(document.body.textContent, /인증이 완료되었어요!/);
     assert.match(document.body.textContent, /new@example.com/);
     assert.equal(button("다른 이메일로 받기").getAttribute("aria-checked"), "true");
   } finally { await act(async () => root.unmount()); }
