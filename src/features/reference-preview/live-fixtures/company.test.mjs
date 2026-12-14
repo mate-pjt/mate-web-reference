@@ -357,3 +357,45 @@ test("공고 알림 미리보기는 서울 기준 새해에도 기본·변경 �
     }
   }
 });
+
+test("통합 신청 미리보기에서 철회하고 재신청하면 새 회차를 열고 같은 명령에는 현재 상태를 돌려준다", async () => {
+  const handler = createCompanyFixtureHandler("merge-request");
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const first = await payload(await request(handler, path + "/request", "POST", { expectedRevision: 1, message: " 확인 " }));
+  assert.equal(first.requestRound.status, "ACTIVE");
+  assert.equal(first.requestMessage, "확인");
+  assert.equal(first.actions.canWithdrawRequest, true);
+  const round = path + "/request-rounds/" + first.requestRound.roundId;
+  const withdraw = { expectedRevision: first.revision };
+  assert.equal((await request(handler, round.replace("companies/77", "companies/88") + "/withdrawals", "POST", withdraw)).status, 404);
+  assert.equal((await request(handler, path + "/request-rounds/999/withdrawals", "POST", withdraw)).ok, false);
+  const withdrawn = await payload(await request(handler, round + "/withdrawals", "POST", withdraw));
+  assert.equal(withdrawn.requestRound.status, "WITHDRAWN");
+  assert.equal(withdrawn.reviewOpening, null);
+  assert.equal(withdrawn.reviewRequested, false);
+  assert.equal(withdrawn.actions.canRequest, false);
+  assert.equal(withdrawn.actions.canResendRequest, true);
+  assert.equal((await request(handler, path + "/request", "POST", { expectedRevision: withdrawn.revision })).ok, false);
+  const resend = { expectedRevision: withdrawn.revision, commandId: crypto.randomUUID(), message: "다시" };
+  assert.equal((await request(handler, round + "/resends", "POST", { ...resend, commandId: "bad" })).status, 400);
+  const sent = await payload(await request(handler, round + "/resends", "POST", resend));
+  assert.notEqual(sent.requestRound.roundId, first.requestRound.roundId);
+  assert.equal(sent.requestMessage, "다시");
+  assert.equal(sent.actions.canResendRequest, false);
+  assert.equal(sent.actions.canWithdrawRequest, true);
+  assert.deepEqual(await payload(await request(handler, round + "/resends", "POST", resend)), sent);
+  assert.equal((await request(handler, round + "/resends", "POST", { ...resend, message: "변경" })).status, 409);
+  assert.deepEqual(await payload(await request(handler, path)), sent);
+});
+
+test("통합 문의 미리보기에서 같은 문의를 재시도해도 신청 회차와 기한은 그대로이고 다른 내용에 같은 키를 쓸 수 없다", async () => {
+  const handler = createCompanyFixtureHandler("merge-source");
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const previous = await payload(await request(handler, path));
+  const inquiry = { expectedRevision: previous.revision, idempotencyKey: crypto.randomUUID(), message: "신청 확인" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await payload(await request(handler, path + "/inquiries", "POST", inquiry)), previous);
+  }
+  assert.equal((await request(handler, path + "/inquiries", "POST", { ...inquiry, message: "다른 문의" })).status, 409);
+  assert.deepEqual(await payload(await request(handler, path)), previous);
+});

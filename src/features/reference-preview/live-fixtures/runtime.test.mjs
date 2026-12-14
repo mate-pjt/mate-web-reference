@@ -213,3 +213,17 @@ test("각 번호를 발급하고 10분이 지나면 사진 전송과 확정을 �
   assert.equal(member.profileImageUrl, saved);
   assert.equal(await resolveObjectURL(saved).text(), "abc");
 });
+
+test("통합 요청을 보낸 미리보기 계정이 바뀌거나 로그아웃하면 기존 요청을 철회하지 못한다", async () => {
+  const session = runtime.createLiveFixtureRuntime("merge-request");
+  const owner = session.readAuthentication();
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const { data } = await (await request(session, "POST", path + "/request", { expectedRevision: 1 })).json();
+  const withdraw = path + "/request-rounds/" + data.requestRound.roundId + "/withdrawals";
+  session.acceptAuthentication({ ...owner, account: { ...owner.account, id: 60 } });
+  assert.equal((await request(session, "POST", withdraw, { expectedRevision: data.revision })).status, 403);
+  session.logout();
+  assert.equal((await request(session, "POST", withdraw, { expectedRevision: data.revision })).status, 401);
+  session.acceptAuthentication(owner);
+  assert.deepEqual((await (await request(session, "GET", path)).json()).data, data);
+});
