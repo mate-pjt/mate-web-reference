@@ -111,7 +111,7 @@ export function createCompanyFixtureHandler(
   scenario: string,
   currentAccountId: () => number | undefined = () => companyFixtureIds.accountId,
 ) {
-  const viewer = scenario === "team-viewer";
+  let viewer = scenario === "team-viewer";
   const unverified = scenario.split("-").includes("unverified");
   let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
   // 공고 알림의 기본·변경 제안 예시는 연도 갱신 안내로 바뀌지 않도록 서울 기준 올해를 사용한다.
@@ -143,12 +143,14 @@ export function createCompanyFixtureHandler(
     const session = photoUploads.get(uploadId);
     if (session && session.accountId === currentAccountId() && Date.now() < session.expiresAt) return session;
   }
-  // This scenario is deliberately read-only, including consent requests and self actions.
-  if (viewer) members = members.map(member => ({ ...member, capabilities: {
-    canChangePermissions: false, canChangePosition: false, canRemove: false,
-    canSelfDemote: false, canLeave: false, canRequestPermissionChange: false,
-    canRequestPositionChange: false, canRequestRemoval: false, canAppointSelfRepresentative: false,
-  } }));
+  function readOnlyMembers() {
+    return members.map(member => ({ ...member, capabilities: {
+      canChangePermissions: false, canChangePosition: false, canRemove: false,
+      canSelfDemote: false, canLeave: false, canRequestPermissionChange: false,
+      canRequestPositionChange: false, canRequestRemoval: false, canAppointSelfRepresentative: false,
+    } }));
+  }
+  if (viewer) members = readOnlyMembers();
   let document: CompanyDocumentProcessingResponse = {
     documentId: companyFixtureIds.documentId, versionId: companyFixtureIds.versionId, versionNumber: 1, documentType: "BUSINESS_REGISTRATION",
     status: scenario === "document-ocr-error" ? "OCR_FAILED" : "VERIFIED", failureCode: scenario === "document-ocr-error" ? "OCR_TEMPORARY_FAILURE" : null,
@@ -283,6 +285,11 @@ export function createCompanyFixtureHandler(
   function createConnection(businessNumber = basic.businessNumber): AccountBusinessConnectionResponse {
     const businessStatus = scenario === "onboarding-number-closed" && businessNumber === basic.businessNumber ? "CLOSED" : "ACTIVE";
     return { connectionId: `connection-preview-${++connectionSequence}`, businessNumber, businessStatus, connectionStatus: "CONNECTED", verificationStatus: "VERIFIED", enrichmentStatus: "COMPLETED", primaryIndustry: { industryId: 8, ...basicProfile.primaryIndustry!, enrichedAt: now }, companyProfile: { ...registrationProfile, businessNumber, openingDate: null, openingDateSource: null }, enrichmentRun: { runId: "run-preview", status: "COMPLETED", totalSteps: 1, completedSteps: 1, steps: [{ type: "NARA_COMPANY", status: "SUCCESS", attemptCount: 1, nextAttemptAt: null, completedAt: now }] }, connectedAt: now };
+  }
+  function requiresManagerTransfer(accountId: number) {
+    const isAdmin = (member: CompanyTeamMemberResponse) => codes.every(code => member.permissions.includes(code));
+    return members.length > 1 && members.some(member => member.accountId === accountId && isAdmin(member))
+      && !members.some(member => member.accountId !== accountId && isAdmin(member));
   }
   const handler = async (url: URL, init: RequestInit) => {
     const path = url.pathname, method = init.method?.toUpperCase() ?? "GET", input = body(init);
@@ -552,7 +559,15 @@ export function createCompanyFixtureHandler(
     }
     if (/\/company-membership-invitations\/(?:preview|resume|acceptance|decline)$/.test(path) && method === "POST") {
       if (scenario === "onboarding-invitation-wrong-account") return failure("COMPANY_MEMBERSHIP_INVITATION_EMAIL_MISMATCH", 403);
-      if (path.endsWith("/acceptance")) { invitationAccepted = true; return ok({ invitationId: 5, membershipId: 12, companyId: 77, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions: [codes[0], codes[4]] }); }
+      if (path.endsWith("/acceptance")) {
+        invitationAccepted = true;
+        viewer = true;
+        const permissions = [codes[0], codes[4]];
+        members = readOnlyMembers().map(member => member.membershipId !== companyFixtureIds.membershipId ? member : {
+          ...member, positionId: 2, positionName: "사원", positionType: "CUSTOM", role: "VIEWER", permissions,
+        });
+        return ok({ invitationId: 5, membershipId: 12, companyId: 77, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions });
+      }
       return ok({ invitationId: 5, companyId: 77, companyName: basic.companyName, companyBusinessNumber: basic.businessNumber, inviteeDisplayName: "김용찬", representative: false, position: { positionId: 2, name: "사원" }, role: "VIEWER", permissions: [codes[0], codes[4]], message: null, version: 1, expiresAt: future, emailMatched: true, canAccept: !invitationAccepted });
     }
     if (path === "/api/v1/companies/search" && method === "GET") return ok(page(scenario === "onboarding-find-empty" ? [] : [searchCompany], url));
@@ -573,6 +588,7 @@ export function createCompanyFixtureHandler(
     return null;
   };
   return Object.assign(handler, {
+    requiresManagerTransfer,
     dispose() {
       photoUploads.clear();
       for (const member of members) {
