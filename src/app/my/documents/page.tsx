@@ -11,11 +11,10 @@ export const metadata: Metadata = {
   robots: noIndexRobots,
 };
 
-export default async function CompanyDocumentsPage({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
-  const { deleted } = await searchParams;
+export default function CompanyDocumentsPage() {
   return (
     <CompanyTeamAccess returnTo="/my/documents"><CompanySubpage breadcrumbs={[{ label: "마이페이지", href: "/my" }, { label: "서류함" }]}>
-      <CompanyDocumentBox deleted={deleted === "1"} />
+      <CompanyDocumentBox />
     </CompanySubpage></CompanyTeamAccess>
   );
 }

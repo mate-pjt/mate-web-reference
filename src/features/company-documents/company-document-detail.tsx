@@ -137,7 +137,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
     }
   }
 
-  if (status === "loading") return <StatePanel label="문서 상세와 버전 이력을 불러오고 있어요." loading />;
+  if (status === "loading" || (document && document.documentId !== documentId)) return <StatePanel label="문서 상세와 버전 이력을 불러오고 있어요." loading />;
   if (status === "forbidden") return <StatePanel label="이 회사 문서를 볼 권한이 없어요." />;
   if (status === "not-found") return <StatePanel label="문서를 찾을 수 없어요." />;
   if (status === "error") {
@@ -148,7 +148,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   return <div className="w-full text-grayscale-900 [--grayscale-900:#343a40] [--grayscale-800:#495057]">
     {uploaded && <DocumentReplacementToast />}
     <section className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-4 break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={verified => { setUploaded(verified); return load(); }} /></div>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-4 break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} verificationEvidence={document.verificationEvidence} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={verified => { setUploaded(verified); return load(); }} /></div>
       <dl className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["업로드일", formatCompanyDocumentDate(document.uploadedAt)], ["최종수정", formatCompanyDocumentDate(document.modifiedAt ?? document.updatedAt)], ["파일크기", formatCompanyDocumentSize(document.sizeBytes)], ["업로드한 사람", document.uploaderDisplayName ?? "알 수 없음"]].map(([label, value]) => <div key={label} className="rounded-xl bg-grayscale-50 p-4"><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-5 text-base font-semibold leading-[22px]">{value}</dd></div>)}</dl>
     </section>
     {previewError && <p aria-live="polite" className="mt-4 rounded-lg bg-danger-surface px-4 py-3 text-sm text-danger">{previewError}</p>}

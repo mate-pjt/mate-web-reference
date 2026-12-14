@@ -86,7 +86,7 @@ export function issueCompanyDocumentPreviewTicket(
   );
 }
 
-export function deleteCompanyDocument(accessToken: string, documentId: string): Promise<{ deletedAt: string; purgeAt: string }> {
+export function deleteCompanyDocument(accessToken: string, documentId: string): Promise<{ deletedAt: string; purgeAt: string; verificationRevoked: boolean }> {
   return request(accessToken, `/api/v1/company-documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
 }
 export function issueCompanyDocumentDownloadTicket(accessToken: string, documentId: string, versionId: string): Promise<CompanyDocumentAccessTicketResponse> {

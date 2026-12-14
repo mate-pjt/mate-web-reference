@@ -343,6 +343,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - 공고 알림: `GET /api/v1/me/bid-notice-alerts?category=GENERAL|CORRECTED|CLOSED|RESULT_COMPLETED|CANCELLED&page=0&size=20`, `GET/PUT/DELETE /api/v1/me/bid-notice-alerts/{bidNoticeId}`, `POST /api/v1/me/bid-notice-alert-releases`(`{"scope":"SELECTED","bidNoticeIds":[...]}` 1~1,000개 또는 `{"scope":"ALL"}`, 응답 `releasedCount`·`counts`). 날짜·분류·상태는 응답을 사용한다. 취소 건수는 `counts.cancelled`로 표시한다. 개찰 결과가 있는 취소 공고는 개찰 완료에만 포함된다. 목록 해제가 실패하면(400은 1,000개 초과 안내) 카드를 그대로 두고 확인 창에서 다시 시도한다.
 - 수신 설정: `GET/PATCH /api/v1/me/matched-bid-notice-email-settings`의 `enabled`. 아직 조회하지 못한 상태에서는 저장할 수 없다. 기존 대체 이메일 OTP 계약은 유지한다.
 - 서류: 목록/상세/버전 API와 `POST /api/v1/company-documents/{documentId}/versions/{versionId}/access-tickets`의 `PREVIEW`/`DOWNLOAD`, 기존 교체용 업로드 세션·전송·완료 API, `DELETE /api/v1/company-documents/{documentId}`를 사용한다. 교체 시 동일 업로드 시도 키와 완료된 단계를 보존한다.
+- 서류 삭제 확인은 상세 응답의 `verificationEvidence`를 따른다. 최신 판본의 상태와 별개로 과거 판본이 인증 근거일 수 있다. 삭제 성공 응답의 `verificationRevoked`가 true일 때만 서류함에서 미인증 전환을 안내한다. 회사 정보는 다시 조회하며 미인증 상태에서도 기존 개업일을 표시한다. 기본 정보 수정은 기존대로 개업일을 null로 보내고 서버가 기존 날짜를 유지한다. 통합 검토 중(`COMPANY_MERGE_COMPANY_CHANGE_LOCKED`)과 사업자 인증 충돌(`C007`)이면 서류를 유지한다.
 - PDF/이미지는 허용된 CORS 파일 응답을 읽는다. PDF는 지연 로딩되는 `pdfjs-dist`로 페이지 이동·확대/축소와 함께 canvas에 표시한다. API 서버의 iframe 제한을 바꾸지 않는다. blob URL과 PDF worker는 화면 종료 시 정리한다. HTML/SVG 등 허용하지 않은 형식은 실행하지 않는다.
 - 최근 알림 팝오버는 `GET /api/v1/me/notifications`와 `PATCH /notifications/{id}/read`를 사용한다. 서버 actionPath는 내부 경로와 resource identity를 검증한 뒤 이동한다.
 

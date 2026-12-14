@@ -4,7 +4,7 @@ import type { CompanyRegistrationProfileResponse } from "@/data/company-onboardi
 import type { CompanyDocumentBoxItemResponse } from "@/data/company-documents/api-types";
 import type { CompanyPermissionPreset } from "@/data/company-team/api-types";
 export function readReferenceDocuments(): CompanyDocumentBoxItemResponse[] {
-  return [{ documentId: "preview-document", documentType: "BUSINESS_REGISTRATION_CERTIFICATE", versionId: "preview-version", versionNumber: 1, status: "VERIFIED", filename: "사업자등록증명_파인엠이에스.pdf", contentType: "application/pdf", sizeBytes: 182400, pageCount: 1, uploaderDisplayName: "김용찬", uploadedAt: "2026-05-26T09:00:00+09:00", modifiedAt: "2026-05-26T09:00:00+09:00", current: true }];
+  return [{ documentId: "preview-document", verificationEvidence: true, documentType: "BUSINESS_REGISTRATION_CERTIFICATE", versionId: "preview-version", versionNumber: 1, status: "VERIFIED", filename: "사업자등록증명_파인엠이에스.pdf", contentType: "application/pdf", sizeBytes: 182400, pageCount: 1, uploaderDisplayName: "김용찬", uploadedAt: "2026-05-26T09:00:00+09:00", modifiedAt: "2026-05-26T09:00:00+09:00", current: true }];
 }
 export function readReferenceMembers() {
   return (["김용찬", "박메이트", "이메이트", "최메이트"] as const).map((name, i) => ({ id: i + 1, name, email: `mate${i + 1}@example.com`, position: i === 0 ? "대표" : "직원", role: (i === 0 ? "ADMIN" : i === 1 ? "AGENT" : "VIEWER") as CompanyPermissionPreset }));

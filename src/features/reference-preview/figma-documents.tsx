@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { DocumentHistory } from "@/features/company-documents/document-history";
 import { DocumentReplacementToast, documentReplacedMessage, ReplaceConfirmation } from "@/features/company-documents/document-upload-dialog";
 import { FilePreview } from "@/components/ui/file-preview";
+import { revokedMessage } from "@/features/company-documents/document-deletion";
+import { DocumentDeletionDialog, DocumentDeletionToast } from "@/features/company-documents/document-deletion-feedback";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { OnboardingButton, CompanySummary, BackButton } from "./figma-onboarding-ui";
@@ -44,7 +46,7 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
   const [filename, setFilename] = useState(frameId === "3135:75691" ? "사업자등록증_파인엠이에스_2024.pdf" : frameId === "3135:75711" ? "사업자등록증명서_파인엠이에스_2024.pdf" : "");
   const [savedName, setSavedName] = useState("사업자등록증명서_파인엠이에스_2024.pdf");
   const [url, setUrl] = useState("");
-  const [toast, setToast] = useState(frameId === "3135:80545" ? "서류가 삭제되어 미인증 상태로 바뀌었어요!" : ["3135:83161", "3135:83447"].includes(frameId) ? documentReplacedMessage : "");
+  const [toast, setToast] = useState(frameId === "3135:80545" ? revokedMessage : ["3135:83161", "3135:83447"].includes(frameId) ? documentReplacedMessage : "");
   const [options, setOptions] = useState(preset.draft);
   const [optionsStep, setOptionsStep] = useState(preset.step);
   const [zoom, setZoom] = useState(100);
@@ -97,7 +99,13 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
     {modal === "loading" && <div role="status" className="fixed inset-0 z-[70] grid place-items-center bg-black/30 text-white"><div className={`text-center ${replacing && !detail ? "translate-y-2" : ""}`}><Image unoptimized loading="eager" src="/icon/figma/search-company.png" width={replacing && !detail ? 80 : 120} height={replacing && !detail ? 80 : 120} alt="" className="mx-auto" /><p className={`mt-4 text-xl font-bold leading-7 ${replacing && !detail ? "w-[286px] text-center" : ""}`}>{(!replacing || detail) ? "사업자등록증명서 텍스트 스캔 중..." : "파인엠이에스 회사 정보 확인 중..."}</p></div></div>}
     {modal === "replace" && <ReplaceConfirmation verified onClose={close} onConfirm={() => { setToast(""); setFilename(""); setModal("upload"); }} />}
     {(modal === "error" || modal === "load-error") && <ReferenceDialog variant="notice" icon="warning" title={modal === "error" ? "올릴 수 없는 파일 형식이에요!" : "파일의 정보를 불러오지 못했어요!"} onClose={close} footer={<><OnboardingButton secondary onClick={close}>닫기</OnboardingButton><OnboardingButton onClick={() => { setFilename(""); setModal("upload"); }}>다시 업로드하기</OnboardingButton></>}>{modal === "load-error" ? <>서류 확인이 어려워 정보를 불러오지 못했어요.<br />정확한 사업자등록증명서 파일을 다시 첨부해주세요.</> : <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요!</>}</ReferenceDialog>}
-    {modal === "delete" && <ReferenceDialog variant="notice" icon="warning" title="올리신 서류를 지울까요?" onClose={close} footer={<><OnboardingButton secondary onClick={() => { setExists(false); setDetail(false); setProfile(current => ({ ...current, basic: { ...current.basic, verificationStatus: "UNVERIFIED" } })); close(); setToast("서류가 삭제되어 미인증 상태로 바뀌었어요!"); }}>지우기</OnboardingButton><OnboardingButton onClick={close}>유지하기</OnboardingButton></>}>서류를 지워도 입력한 정보는 유지되지만,<br />미인증 상태로 바뀌어요!</ReferenceDialog>}
+    {modal === "delete" && <DocumentDeletionDialog verificationEvidence onClose={close} onRemove={() => {
+      setExists(false);
+      setDetail(false);
+      setProfile(current => ({ ...current, basic: { ...current.basic, verificationStatus: "UNVERIFIED" } }));
+      close();
+      setToast(revokedMessage);
+    }} />}
     {modal === "complete" && <ReferenceDialog variant="notice" icon="check_circle" title="회사 등록이 완료되었어요!" titleClassName="text-2xl! leading-[34px]!" onClose={close} footer={<OnboardingButton onClick={close}>확인</OnboardingButton>}>서류 첨부와 함께 회사 등록이<br />한 번에 완료되었어요.</ReferenceDialog>}
     {modal === "company" && <ReferenceDialog variant="flow" title={"(주)파인엠이에스\n회사가 맞나요?"} leading={<BackButton onClick={() => setModal("upload")} />} panelClassName="pr-6! [--grayscale-900:#343a40] [&>button]:sr-only [&>button:focus-visible]:not-sr-only" titleClassName="-mt-0.5" footerGap={128} onClose={close} footer={<><OnboardingButton secondary onClick={() => setModal("upload")}>다시 업로드하기</OnboardingButton><OnboardingButton onClick={confirmCompany}>다음</OnboardingButton></>}><CompanySummary /></ReferenceDialog>}
     {(modal === "performance" || modal === "manual") && <ReferenceDialog variant="flow" title="실적 정보" titleClassName="sr-only" onClose={close}
@@ -117,7 +125,7 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
           onBack={step => { setOptionsStep(step); setModal("performance"); }} onSubmit={finishRegistration} submitting={false} />
       </div>
     </ReferenceDialog>}
-    {toast === documentReplacedMessage ? <DocumentReplacementToast /> : toast && <FigmaToast>{toast}</FigmaToast>}
+    {toast === documentReplacedMessage ? <DocumentReplacementToast /> : toast === revokedMessage ? <DocumentDeletionToast message={toast} /> : toast && <FigmaToast>{toast}</FigmaToast>}
   </div></div>;
 }
 function SmallButton({ primary, blue, gray = false, children, onClick }: { primary?: boolean; blue?: boolean; gray?: boolean; children: React.ReactNode; onClick: () => void }) { return <button className={`h-[38px] rounded-lg px-4 text-base font-semibold leading-[22px] ${primary ? "bg-primary-400 text-white" : blue ? "bg-primary-50 text-primary-400" : `text-grayscale-800 ${gray ? "bg-grayscale-50" : "bg-white ring-1 ring-inset ring-grayscale-200"}`}`} onClick={onClick}>{children}</button>; }

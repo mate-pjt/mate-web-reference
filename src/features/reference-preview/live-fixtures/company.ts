@@ -19,6 +19,7 @@ export const companyFixtureScenarios = [
   "company-profile", "company-unverified", "company-updates", "company-large-amount", "company-empty-capabilities",
   "documents", "documents-empty", "document-detail", "document-ocr-error",
   "document-entry-unreadable", "document-entry-retry", "document-entry-expired", "document-entry-upload-error", "document-entry-read-error", "document-entry-verified",
+  "document-delete-error", "document-delete-locked", "document-delete-conflict", "document-unrelated", "document-unverified",
   "team", "team-position-conflict", "team-empty", "team-viewer", "team-member", "team-invitations", "team-requests", "team-mixed",
   "merge", "merge-four-members", "merge-request", "merge-source", "merge-rejected", "merge-completed", "merge-empty",
   "onboarding-number", "onboarding-number-result", "onboarding-number-verified", "onboarding-number-closed", "onboarding-document", "onboarding-document-ocr", "onboarding-document-verification", "onboarding-find", "onboarding-find-empty",
@@ -153,6 +154,7 @@ export function createCompanyFixtureHandler(
   }
   if (viewer) members = readOnlyMembers();
   let document: CompanyDocumentProcessingResponse = {
+    verificationEvidence: !unverified && scenario !== "document-unrelated" && !scenario.startsWith("onboarding"),
     documentId: companyFixtureIds.documentId, versionId: companyFixtureIds.versionId, versionNumber: 1, documentType: "BUSINESS_REGISTRATION",
     status: scenario === "document-ocr-error" ? "OCR_FAILED" : "VERIFIED", failureCode: scenario === "document-ocr-error" ? "OCR_TEMPORARY_FAILURE" : null,
     canRetry: scenario === "document-ocr-error", retryExpiresAt: future, proposalId: companyFixtureIds.proposalId, updatedAt: now,
@@ -345,7 +347,7 @@ export function createCompanyFixtureHandler(
     if (path.endsWith("/basic-information") && method === "PUT") {
       const known = [...industryCatalog.map(({ code, name }) => ({ code, name })), ...(basic.primaryIndustries ?? [])];
       const industries = (input.industryCodes as string[]).map(code => known.find(i => i.code === code) ?? { code, name: code });
-      basic = { ...basic, address: input.address as CompanyBasicProfileResponse["address"], openingDate: input.openingDate as string | null, primaryIndustries: industries, primaryIndustry: industries.find(i => i.code === input.primaryIndustryCode) ?? null, updatedAt: now };
+      basic = { ...basic, address: input.address as CompanyBasicProfileResponse["address"], openingDate: basic.verificationStatus === "UNVERIFIED" ? basic.openingDate : input.openingDate as string | null, primaryIndustries: industries, primaryIndustry: industries.find(i => i.code === input.primaryIndustryCode) ?? null, updatedAt: now };
       return ok(basic);
     }
     if (path.endsWith("/contact-information") && method === "PATCH") { basic = { ...basic, telephoneNumber: String(input.telephoneNumber), updatedAt: now }; return ok({ telephoneNumber: basic.telephoneNumber, updatedAt: now }); }
@@ -394,7 +396,15 @@ export function createCompanyFixtureHandler(
       return ok(page(documentDeleted || !documentRegistered ? [] : [item], url));
     }
     if (path === `/api/v1/company-documents/${companyFixtureIds.documentId}`) {
-      if (method === "DELETE") { if (documentDeleteFailure) { documentDeleteFailure = false; return failure("INTERNAL_SERVER_ERROR", 500); } documentDeleted = true; return ok({ deletedAt: now, purgeAt: future }); }
+      if (method === "DELETE") {
+        if (documentDeleteFailure) { documentDeleteFailure = false; return failure("INTERNAL_SERVER_ERROR", 500); }
+        if (scenario === "document-delete-locked") return failure("COMPANY_MERGE_COMPANY_CHANGE_LOCKED");
+        if (scenario === "document-delete-conflict") return failure("C007");
+        const verificationRevoked = !documentDeleted && document.verificationEvidence && basic.verificationStatus === "VERIFIED";
+        if (verificationRevoked) basic = { ...basic, verificationStatus: "UNVERIFIED" };
+        documentDeleted = true;
+        return ok({ deletedAt: now, purgeAt: future, verificationRevoked });
+      }
       if (method === "GET" && !documentRegistered && document.status === "OCR_PROCESSING") {
         if (documentReadFailure) {
           documentReadFailure = false;
@@ -572,6 +582,10 @@ export function createCompanyFixtureHandler(
     }
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
       if (path.includes("unverified") && connection?.businessStatus === "CLOSED") return failure("COMPANY_REGISTRATION_BUSINESS_CLOSED");
+      if (path === "/api/v1/company-registrations" && !documentDeleted
+        && input.documentId === document.documentId && input.versionId === document.versionId) {
+        document = { ...document, verificationEvidence: true, status: "VERIFIED" };
+      }
       if (Array.isArray(input.industryCodes)) {
         const selected = input.industryCodes;
         const primaryIndustries = industryCatalog.filter(item => selected.includes(item.code)).map(({ code, name }) => ({ code, name }));
