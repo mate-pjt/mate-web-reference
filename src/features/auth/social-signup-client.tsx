@@ -8,7 +8,6 @@ import { StrokeLeftArrowIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import { CheckboxSquare } from "@/components/ui/checkbox";
-import { DateField } from "@/components/ui/date-field";
 import { TextInput } from "@/components/ui/input";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import type {
@@ -27,6 +26,7 @@ import {
   resolvePostAuthPath,
 } from "@/lib/auth-redirect";
 import { getAuthErrorMessage, socialProviderLabel } from "./auth-error-message";
+import { BirthDateField } from "./birth-date-field";
 import { localDate, normalizeSignupPhone, signupExpired, signupInputError } from "./signup-validation";
 import { useAuthSession } from "./session/auth-session-provider";
 
@@ -301,8 +301,8 @@ function SocialSignupAttempt({
             value={name}
           />
         </Field>
-        <Field label="생년월일(선택)">
-          <DateField
+        <div>
+          <BirthDateField
             label="생년월일"
             autoComplete="bday"
             className="h-12 w-full rounded-lg border border-grayscale-200 px-[11px] text-base font-medium leading-[22px] text-grayscale-700"
@@ -312,7 +312,7 @@ function SocialSignupAttempt({
             placeholder="생년월일을 선택해 주세요."
             value={birthDate}
           />
-        </Field>
+        </div>
         <Field label="휴대폰번호(선택)">
           <TextInput
             autoComplete="tel"
