@@ -789,7 +789,7 @@ for (const [failed, action] of [[true, "다시 올리기"], [true, "직접 입�
       assert.doesNotMatch(document.body.textContent, /다시 올리기/);
       await click("다음");
     }
-    assert.match(document.body.textContent, /네, 대표자예요/);
+    assert.match(document.body.textContent, /대표자예요/);
   });
 }
 
@@ -798,7 +798,7 @@ test("실적 조회는 성공했지만 자료가 없으면 재조회 없이 다�
   await click("다음", "다음", "다음");
   assert.doesNotMatch(document.body.textContent, /실적 정보를 불러오지 못했어요/);
   await click("다음");
-  assert.match(document.body.textContent, /네, 대표자예요/);
+  assert.match(document.body.textContent, /대표자예요/);
   assert.equal(calls.length, 1);
 });
 
@@ -1841,9 +1841,16 @@ for (const mode of ["NEW", "VERIFY_CURRENT_COMPANY", "PROPOSE_MERGE", "CORRECT"]
   });
 }
 
-async function submitRegistration() {
+async function openRegistrationOptions() {
   await click("다음");
-  await submitConfirmedRegistration();
+  await click("다음");
+  await click("다음");
+  await click("다음");
+}
+
+async function submitRegistration() {
+  await openRegistrationOptions();
+  await finishRegistration();
 }
 
 async function submitConfirmedRegistration() {
@@ -1854,11 +1861,107 @@ async function submitConfirmedRegistration() {
 }
 
 async function finishRegistration() {
-  await click("네, 대표자예요");
-  await click("상관없어요!");
-  const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("메이트 시작하기"));
+  await click("대표자예요");
+  await click("다음", "상관없어요");
+  const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("회사 등록하기"));
   await act(async () => submit.click());
 }
+
+test("팀원은 추천 직급과 직접 입력을 전환하고 금액까지 선택해야 한 번 등록한다", async t => {
+  const { calls } = await renderBusiness(t, connection, 503);
+  await openRegistrationOptions();
+  assert.ok(businessButton("다음").disabled);
+  await click("팀원이에요");
+  assert.ok(businessButton("다음").disabled);
+  for (const name of ["사원", "대리", "과장", "차장", "부장", "이사", "실장"]) {
+    await click(name);
+    assert.equal(businessButton(name).getAttribute("aria-pressed"), "true");
+    assert.equal(businessButton("다음").disabled, false);
+  }
+  await click("직접 입력");
+  assert.ok(businessButton("다음").disabled);
+  for (const invalid of ["  ", "대표자", "가".repeat(31)]) {
+    await enterNumber(invalid);
+    assert.ok(businessButton("다음").disabled);
+  }
+  await enterNumber(" 매니저 ");
+  await click("대리");
+  assert.equal(document.querySelector("input"), null);
+  await click("직접 입력");
+  assert.equal(document.querySelector("input").value, " 매니저 ");
+  await click("다음");
+  const submit = businessButton("회사 등록하기");
+  assert.ok(submit.disabled);
+  await click("1억 원 ~ 5억 원");
+  await click("뒤로가기");
+  assert.equal(document.querySelector("input").value, " 매니저 ");
+  await click("다음");
+  assert.equal(businessButton("1억 원 ~ 5억 원").getAttribute("aria-pressed"), "true");
+  assert.equal(calls.length, 1);
+  const save = businessButton("회사 등록하기");
+  await act(async () => { save.click(); save.click(); });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(JSON.parse(calls[1].body), {
+    connectionId: connection.connectionId, representative: false, positionName: "매니저", preferredBidNoticeAmountRange: "FROM_100_MILLION_TO_500_MILLION",
+    primaryIndustryCode: "4991", industryCodes: ["4991", "TEST-IND-02", "TEST-IND-03"],
+  });
+  assert.ok(document.querySelector('[role="alert"]'));
+});
+
+test("등록에서 이전 단계에 다녀와도 추천 직급과 같은 직접 입력값과 빈 입력칸을 보존한다", async t => {
+  const { calls } = await renderBusiness(t, connection);
+  await openRegistrationOptions();
+  await click("팀원이에요");
+  await click("직접 입력");
+  for (const name of ["사원", ""]) {
+    await enterNumber(name);
+    await click("뒤로가기");
+    await click("다음");
+    assert.equal(businessButton("직접 입력").getAttribute("aria-pressed"), "true");
+    assert.equal(businessButton("사원").getAttribute("aria-pressed"), "false");
+    assert.equal(document.querySelector('input[aria-label="직급"]').value, name);
+    assert.equal(businessButton("다음").disabled, !name);
+  }
+  assert.equal(calls.length, 1);
+});
+
+test("번호 가입에서 실적을 직접 수정한 대표자는 회사 등록하기로 제출한다", async t => {
+  const { calls } = await renderBusiness(t, connection, 503);
+  await click("다음");
+  await click("다음");
+  await click("다음", "직접 입력하기");
+  await enterNumber("120000000");
+  await finishManualPerformance();
+  await click("대표자예요");
+  await click("다음");
+  await click("상관없어요");
+  await click("회사 등록하기");
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.parse(calls[1].body).representative, true);
+});
+
+test("번호 가입에서 실적 수정 없이 대표로 바꾸면 메이트 시작하기로 직급 없이 제출한다", async t => {
+  const { calls } = await renderBusiness(t, connection, 503);
+  await openRegistrationOptions();
+  await click("팀원이에요");
+  await click("대리");
+  await click("뒤로가기");
+  await click("다음");
+  assert.equal(businessButton("대리").getAttribute("aria-pressed"), "true");
+  await click("다음");
+  await click("상관없어요");
+  await click("뒤로가기");
+  await click("대표자예요");
+  await click("다음");
+  assert.equal(businessButton("상관없어요").getAttribute("aria-pressed"), "true");
+  assert.equal(calls.length, 1);
+  const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("메이트 시작하기"));
+  await act(async () => submit.click());
+  assert.deepEqual(JSON.parse(calls[1].body), {
+    connectionId: connection.connectionId, representative: true, preferredBidNoticeAmountRange: "ANY",
+    primaryIndustryCode: "4991", industryCodes: ["4991", "TEST-IND-02", "TEST-IND-03"],
+  });
+});
 
 test("등록 시점에 폐업이 확인되면 완료 화면 없이 폐업 안내로 이동한다", async (t) => {
   const { calls } = await renderBusiness(t, connection, "COMPANY_REGISTRATION_BUSINESS_CLOSED");
@@ -2037,9 +2140,9 @@ for (const [scenario, options, choice, conflictChoice] of [
   test(scenario + "은 현재 회사 인증으로 간주하지 않고 직급을 받아 전송한다", async t => {
     const calls = await openDocumentPosition(t, options, 503);
     if (choice) await selectCompanyRegistrationChoice(choice);
-    await click("아니요");
+    await click("팀원이에요", "직접 입력");
     await enterNumber("매니저");
-    await click("상관없어요!");
+    await click("다음", "상관없어요");
     const submit = [...document.querySelectorAll("button")].find(button => button.textContent.includes("회사 등록하기"));
     await act(async () => submit.click());
     const body = JSON.parse(calls.at(-1).body);
@@ -2597,4 +2700,151 @@ test("가입 서류 첨부 미리보기는 최초 오류 시안과 사용자가 
   await choose(new window.File(["첨부"], "문서.pdf", { type: "application/pdf" }));
   assert.equal(dialog(), null);
   assert.equal(businessButton("정보 불러오기").disabled, false);
+});
+
+async function registrationPreview(t, documents = false) {
+  resetBrowser();
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const { readReferenceProfile, readReferenceAlerts } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
+  const Preview = documents
+    ? (await vite.ssrLoadModule("/src/features/reference-preview/figma-documents.tsx")).FigmaDocuments
+    : (await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx")).FigmaOnboarding;
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  t.mock.method(window, "scrollTo", () => {});
+  window.HTMLElement.prototype.scrollTo = () => {};
+  t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
+  return frameId => act(async () => root.render(React.createElement(PreviewProvider, { key: frameId, initialProfile: readReferenceProfile(), initialAlerts: readReferenceAlerts() },
+    React.createElement(Preview, { frameId }))));
+}
+
+test("번호 가입에서 실적을 수정한 대표자의 직급과 금액 시안은 실적 화면에서 이어온 경우와 같은 문구를 쓴다", async t => {
+  const render = await registrationPreview(t);
+  await render("4051:75412");
+  await click("다음", "대표자예요", "다음");
+  assert.ok(businessButton("회사 등록하기"));
+  await render("4051:75493");
+  await click("다음");
+  assert.ok(businessButton("회사 등록하기"));
+  await render("4051:75582");
+  assert.ok(businessButton("회사 등록하기"));
+  await render("3988:77128");
+  assert.ok([...document.querySelectorAll("button")].some(button => button.textContent.includes("메이트 시작하기")));
+});
+
+test("번호 가입 실적 시안에서 바로 시작해도 대표자가 수정 없이 넘어가면 메이트 시작하기를 표시한다", async t => {
+  const render = await registrationPreview(t);
+  await render("3988:75756");
+  await click("다음", "대표자예요", "다음");
+  assert.ok([...document.querySelectorAll("button")].some(button => button.textContent.includes("메이트 시작하기")));
+});
+
+test("번호 가입 미리보기는 실적 직접 수정 여부에 따라 대표자의 마지막 문구를 구분한다", async t => {
+  const render = await registrationPreview(t);
+  await render("3141:52692");
+  await enterNumber("3058178663");
+  await click("조회하기");
+  await click("다음");
+  await click("직접 입력하기");
+  await enterNumber("120000000");
+  await finishManualPerformance();
+  await click("대표자예요");
+  await click("다음");
+  assert.ok(businessButton("회사 등록하기").disabled);
+
+  // 등록 경로를 처음부터 다시 진행하고 직접 수정을 취소한다.
+  await click("뒤로가기");
+  await click("뒤로가기");
+  await click("뒤로가기");
+  await click("뒤로가기");
+  await click("조회하기");
+  await click("다음");
+  await click("직접 입력하기");
+  await click("뒤로가기");
+  await click("다음");
+  await click("대표자예요");
+  await click("다음");
+  assert.ok([...document.querySelectorAll("button")].some(button => button.textContent.includes("메이트 시작하기")));
+});
+
+test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 직급을 구분하고 복귀할 때 현재 입력 방식을 유지한다", async t => {
+  const render = await registrationPreview(t);
+  const name = () => document.querySelector('input[aria-label="직급"]')?.value;
+  for (const [id, step] of [["3140:123469", "license"], ["3140:123674", "certifications"]]) {
+    await render(id);
+    assert.ok(document.querySelector(`[data-registration-performance="${step}"]`));
+    assert.equal(document.querySelector('input[aria-label="직급"]'), null);
+  }
+  for (const id of ["3162:51950", "3141:55492", "3141:55594"]) {
+    const cleared = id === "3141:55594";
+    await render(id);
+    assert.equal(businessButton("팀원이에요").getAttribute("aria-pressed"), "true");
+    assert.equal(name(), cleared ? "" : "사원");
+    assert.equal(businessButton("다음").disabled, cleared);
+  }
+  await render("4051:79096");
+  await click("직접 입력");
+  for (const title of ["매니저", "사원", ""]) {
+    await enterNumber(title);
+    await click("뒤로가기");
+    await click("다음");
+    assert.equal(name(), title);
+    assert.equal(businessButton("직접 입력").getAttribute("aria-pressed"), "true");
+    assert.equal(businessButton("다음").disabled, !title);
+  }
+  await click("과장");
+  await click("뒤로가기");
+  await click("다음");
+  assert.equal(name(), undefined);
+  assert.equal(businessButton("과장").getAttribute("aria-pressed"), "true");
+});
+
+test("서류함의 기존 사원 미리보기는 팀원 직급과 희망 금액을 선택한 상태다", async () => {
+  const { previewDocumentOptions } = await vite.ssrLoadModule("/src/features/reference-preview/figma-registration-options.ts");
+  const { draft, step } = previewDocumentOptions("3135:82035");
+  assert.equal(step, "amount");
+  assert.deepEqual(draft, { representative: false, positionName: "사원", preferredRange: "FROM_100_MILLION_TO_500_MILLION" });
+});
+
+test("서류함의 직급과 희망 금액 시안은 실제 등록 단계에서 열리고 선택을 보존한다", async t => {
+  const render = await registrationPreview(t, true);
+  const { documentFrames } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  const open = async (id, step) => {
+    assert.ok(documentFrames.includes(id), id);
+    await render(id);
+    assert.ok(document.querySelector(`[data-company-entry="documents"] [data-registration-options="${step}"]`), id);
+  };
+  for (const id of ["4052:70467", "3135:79000"]) {
+    await open(id, "role");
+    assert.equal(businessButton("대표자예요").getAttribute("aria-pressed"), "true");
+    await click("다음");
+    assert.equal(businessButton("회사 등록하기").disabled, true);
+  }
+  for (const id of ["4052:70778", "4052:64965", "4052:71619"]) {
+    await open(id, "amount");
+    assert.equal(businessButton("1억 원 ~ 5억 원").getAttribute("aria-pressed"), "true");
+    assert.equal(businessButton("회사 등록하기").disabled, false);
+    await click("뒤로가기");
+    assert.equal(businessButton(id === "4052:71619" ? "팀원이에요" : "대표자예요").getAttribute("aria-pressed"), "true");
+  }
+  await open("4052:67727", "team");
+  assert.equal(businessButton("다음").disabled, true);
+  assert.equal(document.querySelector("fieldset"), null);
+  await click("팀원이에요");
+  assert.ok(businessButton("직접 입력"));
+  await open("4052:68036", "team");
+  assert.equal(businessButton("다음").disabled, true);
+  assert.ok(businessButton("직접 입력"));
+  await open("4052:71288", "team");
+  assert.equal(document.querySelector('input[aria-label="직급"]').value, "매니저");
+  await open("4060:78607", "team");
+  assert.equal(businessButton("다음").disabled, true);
+  await enterNumber("매니저");
+  await click("다음");
+  await click("1억 원 ~ 5억 원");
+  await click("뒤로가기");
+  assert.equal(document.querySelector('input[aria-label="직급"]').value, "매니저");
+  await click("다음");
+  await click("회사 등록하기");
+  assert.match(document.body.textContent, /회사 등록이 완료되었어요!/);
 });
