@@ -14,17 +14,18 @@ const mocks = {
   "next/image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
   "next/link": 'import React from "react"; export default function Link({children,...p}) { return React.createElement("a",p,children); }',
-  "@/components/icons": 'import React from "react"; export function CheckIcon(){return null;} export function RightArrowIcon() { return null; } export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;}',
+  "@/components/icons": 'import React from "react"; export function CheckIcon(){return null;} export function RightArrowIcon() { return null; } export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;} export function InfoIcon(){return null;}',
   "@/components/ui/figma-page": 'import React from "react"; export function FigmaPageHeading(){return null;} export function FigmaToast({children}){return React.createElement("p",null,children);}',
   "@/components/ui/file-preview": 'export function FilePreview(){return null;}',
   "@/components/ui/pagination": 'export function Pagination(){return null;}',
   "@/components/my-page-shell": 'import React from "react"; export function MyPageShell({children}){return React.createElement("main",null,children);}',
   "@/components/ui/reference-controls": 'import React from "react"; export function ActionButton({children,tone,...p}){return React.createElement("button",p,children);}',
-  "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog"},title,children,footer);}',
+  "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog",tabIndex:-1},title,children,footer);}',
   "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__bidTest.session;}',
   "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__bidTest.list(...args);} export function getBidAlertStatus(...args){return globalThis.__bidTest.status(...args);} export function setBidAlert(...args){return globalThis.__bidTest.write(...args);}',
   "@/data/bids/detail-reader": 'export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(){return Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
   "@/data/bids/api-client": 'export function fetchBidApiData(...args){return globalThis.__bidTest.participants(...args);}',
+  "@/data/company-team/client": 'export async function getCurrentCompanyPermissions(token,companyId){return {companyId,membershipId:1,permissionCodes:["COMPANY_INFORMATION_VIEW","COMPANY_INFORMATION_CHANGE_REVIEW"]};}',
   "@/data/company-profile/client": 'export function getCompanyProfileChangeProposals(...args){return globalThis.__bidTest.proposals(...args);}',
 };
 before(async () => {
@@ -100,6 +101,75 @@ test("sidebar resets account state and ignores a late mutation from the old acco
   await settle(()=>newStatus.resolve({active:false}));assert.equal(button("입찰공고 알림 받기").disabled,false);
   await settle(()=>root.unmount());
 });
+test("같은 계정에서 로그인이 갱신돼도 알림 설정 초안과 저장이 유지된다", async t=>{
+  const h=globalThis.__bidTest=fixture(), calls=[];
+  h.write=async(token,id,active)=>{calls.push({token,id,active});return {active};};
+  const props={bidNoticeId:7,closeAt:null};
+  const root=await mount(Sidebar,props);
+  t.after(()=>settle(()=>root.unmount()));
+  await click(button("입찰공고 알림 받기"));
+  await click(document.querySelector('[role="switch"]'));
+  h.session.authentication.accessToken="refreshed";
+  await settle(()=>root.render(React.createElement(Sidebar,props)));
+  assert.equal(document.querySelector('[role="switch"]')?.getAttribute("aria-checked"),"true");
+  await click(button("알림 설정하기"));
+  assert.deepEqual(calls,[{token:"refreshed",id:7,active:true}]);
+  assert.ok(button("알림 받는 중"));
+});
+
+for(const active of [false,true]){
+  test(`공고 알림 ${active?"해제":"설정"} 도중 같은 계정의 로그인 갱신이 저장을 중단하지 않는다`, async t=>{
+    const h=globalThis.__bidTest=fixture(),pending=deferred();
+    h.status=async()=>({active});
+    let signal;
+    h.write=(_token,_id,_active,abortSignal)=>{signal=abortSignal;return pending.promise;};
+    const props={bidNoticeId:7,closeAt:null};
+    const root=await mount(Sidebar,props);
+    t.after(()=>settle(()=>root.unmount()));
+    await click(button(active?"알림 받는 중":"입찰공고 알림 받기"));
+    await click(document.querySelector('[role="switch"]'));
+    await click(button("알림 설정하기"));
+    h.status=async()=>{throw Error("offline");};
+    h.session.authentication.accessToken="refreshed";
+    await settle(()=>root.render(React.createElement(Sidebar,props)));
+    assert.equal(signal.aborted,false);
+    await settle(()=>pending.resolve({active:!active}));
+    assert.equal(document.querySelector('[role="dialog"]'),null);
+    assert.equal(button(active?"입찰공고 알림 받기":"알림 받는 중").disabled,false);
+    assert.ok(document.body.textContent.includes(active?"공고 알림을 해제했어요!":"공고 알림을 설정했어요!"));
+  });
+}
+
+test("알림 저장에 실패해도 키보드 초점이 설정 창 안에 남는다", async t=>{
+  const h=globalThis.__bidTest=fixture();
+  h.write=async()=>{throw Error("offline");};
+  const root=await mount(Sidebar,{bidNoticeId:7,closeAt:null});
+  t.after(()=>settle(()=>root.unmount()));
+  await click(button("입찰공고 알림 받기"));
+  await click(document.querySelector('[role="switch"]'));
+  button("알림 설정하기").focus();
+  await click(button("알림 설정하기"));
+  assert.equal(document.activeElement.getAttribute("role"),"dialog");
+});
+
+test("알림 저장 실패 후 다음에 하기를 누르면 오류와 초안을 함께 지운다", async t=>{
+  const h=globalThis.__bidTest=fixture();
+  let writes=0;
+  h.write=async()=>{writes++;throw Error("offline");};
+  const root=await mount(Sidebar,{bidNoticeId:7,closeAt:null});
+  t.after(()=>settle(()=>root.unmount()));
+  await click(button("입찰공고 알림 받기"));
+  await click(document.querySelector('[role="switch"]'));
+  await click(button("알림 설정하기"));
+  assert.match(document.querySelector('[role="dialog"]').textContent,/알림 설정을 변경하지 못했어요/);
+  await click(button("다음에 하기"));
+  assert.equal(document.querySelectorAll('[role="alert"]').length,0);
+  await click(button("입찰공고 알림 받기"));
+  assert.equal(document.querySelector('[role="switch"]').getAttribute("aria-checked"),"false");
+  assert.equal(button("알림 설정하기").disabled,true);
+  assert.equal(writes,1);
+});
+
 test("alert draft cancellation never writes and failed save stays retryable without changing the active state", async()=>{
   const h=globalThis.__bidTest=fixture(), calls=[], pending=deferred();
   h.write=(token,id,active)=>{calls.push({id,active});return pending.promise;};
@@ -136,6 +206,33 @@ test("a known deadline renders on the initial clock tick and never counts below 
   await settle(()=>root.render(React.createElement(Sidebar,{bidNoticeId:8,closeAt:null})));
   assert.match(document.body.textContent,/마감일 미제공/);
   await settle(()=>root.unmount());
+});
+
+test("마감 직전 남은 1초를 표시하고 변경된 마감 시각에 맞춰 종료한다", async t => {
+  globalThis.__bidTest = fixture();
+  const start = Date.parse("2026-12-13T10:00:00+09:00");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: start });
+  const props = ms => ({ bidNoticeId: 8, closeAt: new Date(start + ms).toISOString() });
+  const tick = ms => settle(() => t.mock.timers.tick(ms));
+  const root = await mount(Sidebar, props(501));
+  try {
+    await tick(0);
+    assert.match(document.body.textContent, /D-000:00:01/);
+    await tick(500);
+    assert.match(document.body.textContent, /D-000:00:01/);
+    await tick(1);
+    assert.match(document.body.textContent, /입찰 마감/);
+
+    await settle(() => root.render(React.createElement(Sidebar, props(2501))));
+    await tick(0);
+    assert.match(document.body.textContent, /D-000:00:02/);
+    await tick(1000);
+    assert.match(document.body.textContent, /D-000:00:01/);
+    await tick(1000);
+    assert.match(document.body.textContent, /입찰 마감/);
+  } finally {
+    await settle(() => root.unmount());
+  }
 });
 
 test("failed initial alert status keeps saving unavailable until its retry succeeds", async()=>{
@@ -175,6 +272,96 @@ test("opening first-place panel does not borrow final winner identity fields", a
   await click(button("모든 참여업체 순위 보기"));assert.ok(document.querySelector("table"));
   await click(button("낙찰업체 상세 ›"));assert.match(document.querySelector('[role="dialog"]').textContent,/최종 낙찰업체/);
   await settle(()=>root.unmount());
+});
+
+function awardedResult() {
+  const participants = Array.from({ length: 5 }, (_, index) => ({
+    rank: String(index + 1), companyName: "참여사" + (index + 1), ceoName: "예시 대표",
+    bidAt: "2026-05-28T15:10:00Z", bidRate: 87, bidAmount: 120000000, resultRemark: "정상",
+  }));
+  const winner = { companyName: "참여사1", businessNo: "1234567890", ceoName: "예시 대표", phone: "000-000-0000", address: "예시 주소", successfulBidAmount: 110000000, successfulBidRate: 89.25 };
+  const result = {
+    bidResultId: 7, bidClsfcNo: "1", rbidNo: "000", resultStatus: "AWARDED", actualOpenAt: "2026-05-29T10:00:00+09:00",
+    participantCount: 5, openingFirstPlace: participants[0], openingFirstPlaceIsWinner: true, winner,
+  };
+  return { participants, result };
+}
+
+test("같은 1순위 낙찰자는 실제 낙찰금액과 개찰금액을 구분하고 2~5위 순위를 펼치고 접는다", async () => {
+  const h = globalThis.__bidTest = fixture();
+  const { participants, result } = awardedResult();
+  h.results = { bidNoticeId: 1, sectionCollectionState: {status:"SUCCEEDED",freshness:"CURRENT"}, results: [result], classificationStates: [], completeness: "RESULTS_AVAILABLE" };
+  h.participants = async () => ({ participants, totalElements: 5, hasNext: false });
+  const root = await mount(DetailResults, { bidNoticeId: 1 });
+  try {
+    assert.equal(document.querySelector("h2").textContent, "낙찰결과");
+    assert.match(document.body.textContent, /이번 입찰의 1순위 낙찰금액은110,000,000원/);
+    assert.match(document.body.textContent, /개찰금액\(1위\)120,000,000원/);
+    assert.match(document.body.textContent, /낙찰률89.25%개찰일2026.05.29/);
+    assert.match(document.body.textContent, /123-45-67890주소예시 주소연락처000-000-0000/);
+    assert.match(document.body.textContent, /참여사1낙찰1순위/);
+    assert.equal(document.querySelector("table"), null);
+    await click(button("모든 참여업체 순위 보기"));
+    assert.match(document.body.textContent, /참여업체 중 상위 5곳만 모아봤어요!/);
+    assert.equal(document.querySelector("thead th:last-child").textContent, "실격사유");
+    assert.match(document.querySelector("thead th:last-child").title, /정상/);
+    assert.deepEqual([...document.querySelectorAll("tbody tr")].map(row => row.cells[0].textContent), ["2위", "3위", "4위", "5위"]);
+    assert.equal(document.querySelector("tbody tr").cells[3].textContent, "2026.05.29");
+    await click(button("모든 참여업체 순위 접기"));
+    assert.equal(document.querySelector("table"), null);
+  } finally { await settle(() => root.unmount()); }
+});
+
+test("상위 업체 표에 일반 비고 또는 미제공 값이 있으면 비고로 안내하고 원문을 유지한다", async () => {
+  for (const remark of ["적격심사 대상", null]) {
+    const { participants, result } = awardedResult();
+    participants[2].resultRemark = remark;
+    const root = await mount(ResultPanel, { bidNoticeId: 1, result, previewParticipants: participants });
+    try {
+      await click(button("모든 참여업체 순위 보기"));
+      const heading = document.querySelector("thead th:last-child");
+      assert.equal(heading.textContent, "비고");
+      assert.equal(heading.title, "");
+      assert.deepEqual([...document.querySelectorAll("tbody td:last-child")].map(cell => cell.textContent), ["정상", remark ?? "-", "정상", "정상"]);
+    } finally { await settle(() => root.unmount()); }
+  }
+});
+
+test("같은 이름이어도 서버의 낙찰 일치 확인과 1순위가 모두 있어야 낙찰자 정보를 함께 표시한다", async () => {
+  const { participants, result } = awardedResult();
+  result.winner.successfulBidAmount = result.openingFirstPlace.bidAmount;
+  for (const variation of [
+    { openingFirstPlaceIsWinner: false }, { openingFirstPlaceIsWinner: null }, { openingFirstPlaceIsWinner: undefined },
+    { openingFirstPlace: null }, { resultStatus: "AWARD_PENDING" }, { resultStatus: "REBID" }, { winner: null },
+  ]) {
+    const root = await mount(ResultPanel, { bidNoticeId: 1, result: { ...result, ...variation }, previewParticipants: participants });
+    try {
+      assert.match(document.body.textContent, /개찰 1순위 투찰금액/);
+      assert.doesNotMatch(document.body.textContent, /참여사1낙찰1순위|예시 주소|123-45-67890/);
+      if (variation.winner !== null) {
+        await click(button("낙찰업체 상세 ›"));
+        assert.match(document.querySelector('[role="dialog"]').textContent, /예시 주소/);
+      }
+    } finally { await settle(() => root.unmount()); }
+  }
+});
+
+test("참여업체가 적으면 이미 표시한 1위만 제외하고 공동 순위나 6위 이상은 모든 행을 유지한다", async () => {
+  const { participants, result } = awardedResult();
+  for (const [ranks, expected] of [
+    [["1","2","3"], ["참여사2","참여사3"]],
+    [["1","1","3","4","5"], ["참여사1","참여사2","참여사3","참여사4","참여사5"]],
+    [["1","2","3","4","5","6"], ["참여사1","참여사2","참여사3","참여사4","참여사5","참여사6"]],
+  ]) {
+    const rows = ranks.map((rank, i) => ({ ...participants[i % 5], rank, companyName: "참여사" + (i + 1) }));
+    const root = await mount(ResultPanel, { bidNoticeId: 1, result: { ...result, participantCount: rows.length }, previewParticipants: rows });
+    try {
+      await click(button("모든 참여업체 순위 보기"));
+      assert.deepEqual([...document.querySelectorAll("tbody tr")].map(row => row.cells[1].textContent), expected);
+      assert.equal(document.querySelector("thead th:last-child").textContent, "비고");
+      assert.doesNotMatch(document.body.textContent, /상위 5곳만/);
+    } finally { await settle(() => root.unmount()); }
+  }
 });
 
 test("latest company banner follows real pending proposals and ignores the previous company response", async()=>{

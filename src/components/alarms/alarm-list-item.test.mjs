@@ -89,8 +89,18 @@ test("member consent notification links only the matching authenticated history 
   for (const actionPath of ["https://other.test/my/team/change-requests/31", "//other.test", "/my/team/change-requests/32", "/my/team/change-requests/31?redirect=bad", null]) assert.equal(membershipChangeNotificationPath({ ...notification, actionPath }), null);
 });
 
+test("취소 소식은 서버에서 받은 제목과 공고명을 그대로 표시한다", () => {
+  const notification = {
+    ...baseNotification,
+    type: "BID_NOTICE_CANCELLED",
+    title: "입찰공고가 취소되었습니다",
+    body: "체육관 환경개선 공사",
+  };
+  assert.deepEqual(resolveAlarmContent(notification), { label: notification.title, lines: [notification.body] });
+});
+
 test("backend bid action paths open the matching current bid route", () => {
-  for (const type of ["BID_NOTICE_CORRECTED", "BID_NOTICE_REANNOUNCED", "BID_NOTICE_DEADLINE_REMINDER", "BID_NOTICE_RESULT_COMPLETED"]) {
+  for (const type of ["BID_NOTICE_CORRECTED", "BID_NOTICE_CANCELLED", "BID_NOTICE_REANNOUNCED", "BID_NOTICE_DEADLINE_REMINDER", "BID_NOTICE_RESULT_COMPLETED"]) {
     assert.equal(bidNotificationPath({ ...baseNotification, type, actionPath: "/bid-notices/10" }), "/bids/10");
     assert.equal(bidNotificationPath({ ...baseNotification, type, actionPath: "/bids/10" }), "/bids/10");
     for (const actionPath of ["/bid-notices/11", "/bid-notices/10?next=x", "//evil.test/bid-notices/10", "/bid-notices/9007199254740992"]) assert.equal(bidNotificationPath({ ...baseNotification, type, actionPath }), null);

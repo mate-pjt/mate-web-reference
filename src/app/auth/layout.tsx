@@ -34,7 +34,7 @@ function AuthLayoutContent({ children }: { children: React.ReactNode }) {
 
       <Link
         aria-label="인증 화면 닫기"
-        className={`grid place-items-center text-grayscale-900 ${login ? "size-6" : "size-8"}`}
+        className={`grid place-items-center ${login ? "size-6 text-grayscale-700" : "size-8 text-grayscale-900"}`}
         href="/"
       >
         <CloseIcon className={login ? "size-6" : "size-8"} />

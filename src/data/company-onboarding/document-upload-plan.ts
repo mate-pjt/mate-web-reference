@@ -25,6 +25,7 @@ export type CompanyDocumentUploadPlan =
 export function resolveCompanyDocumentUploadPlan({
   browserState,
   processing,
+  reviewedReplacement,
   uploadInterrupted,
   ownerAccountId,
   newIdempotencyKey,
@@ -32,6 +33,7 @@ export function resolveCompanyDocumentUploadPlan({
 }: {
   readonly browserState: CompanyDocumentBrowserState | null;
   readonly processing: Pick<CompanyDocumentProcessingResponse, "current" | "versionId"> | null;
+  readonly reviewedReplacement?: Pick<CompanyDocumentProcessingResponse, "documentId" | "versionId"> | null;
   readonly uploadInterrupted: boolean;
   readonly ownerAccountId: number;
   readonly newIdempotencyKey: string;
@@ -61,6 +63,17 @@ export function resolveCompanyDocumentUploadPlan({
           metadataDigest,
         )
       : initialPlan(ownerAccountId, ownedState.idempotencyKey, ownedState.metadataDigest, metadataDigest);
+  }
+  // 이전 요청 복구와 달리 다른 탭에서 바뀐 판본은 사용자가 다시 확인한 대상만 교체한다.
+  if (reviewedReplacement) {
+    return replacementPlan(
+      ownerAccountId,
+      reviewedReplacement.documentId,
+      reviewedReplacement.versionId,
+      newIdempotencyKey,
+      metadataDigest,
+      metadataDigest,
+    );
   }
   if (ownedState?.state !== "RESOLVED") {
     return initialPlan(ownerAccountId, newIdempotencyKey, metadataDigest, metadataDigest);

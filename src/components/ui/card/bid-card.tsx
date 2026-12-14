@@ -75,7 +75,7 @@ export function BidCard({
                             {publishedAt}
                         </span>
                     </div>
-                    <h3 className="type-body-1 break-words leading-[22px] text-grayscale-900">{title}</h3>
+                    <h3 className="type-body-1 break-words leading-[22px] text-[#343a40]">{title}</h3>
                 </div>
 
                 <dl className="flex flex-col gap-3 rounded-2xl bg-grayscale-50 p-5">
@@ -117,7 +117,7 @@ function BidCardDetailRow({ accent = false, label, underlined = false, value }: 
             <dd
                 className={[
                     "type-body-6 min-w-0 break-words text-right leading-5",
-                    accent ? "text-primary-400" : "text-grayscale-800",
+                    accent ? "text-primary-400" : "text-grayscale-700",
                     underlined ? "underline decoration-solid [text-underline-position:from-font]" : "",
                 ]
                     .filter(Boolean)

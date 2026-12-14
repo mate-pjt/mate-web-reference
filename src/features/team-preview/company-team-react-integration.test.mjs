@@ -133,11 +133,21 @@ test("position screen loads and mutates real versioned endpoints while locking a
     await flushEffects();
     assert.match(document.body.textContent, /대표자/);
     assert.equal(enabledButton("이름변경").disabled, false);
-    assert.equal(buttons("이름변경").find((button) => button.closest("div")?.parentElement?.textContent.includes("대표자")).disabled, true);
+    assert.equal(buttonInRow("이름변경", "대표자").disabled, true);
+    assert.equal(buttonInRow("삭제", "대표자").disabled, true);
+    assert.match(document.body.textContent, /기본 설정/);
+    assert.match(document.body.textContent, /사용자 지정/);
+    assert.equal(button("직급 추가").disabled, true);
 
-    await setInput(document.querySelector("input[placeholder='추가할 직급 이름을 입력해주세요.']"), "이사");
+    const input = document.querySelector("input[placeholder='추가할 직급 이름을 입력해 주세요.']");
+    assert.ok(input);
+    await setInput(input, "이사");
+    assert.equal(button("직급 추가").disabled, false);
     await click(button("직급 추가"));
     assert.match(document.body.textContent, /이사/);
+    assert.match(document.body.textContent, /새로운 직급이 추가됐어요!/);
+    assert.equal(input.value, "");
+    assert.equal(button("직급 추가").disabled, true);
     const post = calls.find(({ init }) => init.method === "POST");
     assert.deepEqual(JSON.parse(post.init.body), { name: "이사" });
 
