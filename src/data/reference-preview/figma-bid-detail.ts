@@ -11,18 +11,21 @@ export function detailFrameState(id: string) {
   const goods = name.includes("물품");
   const result = ["2205:19427", "2220:18627", "2220:21529", "2220:20052", "2220:20393", "2220:22083"].includes(id);
   const corrected = ["2201:18876", "2208:20632", "2210:18751", "2210:20332", "2210:20928", "2210:20628", "2220:21529", "2220:22083"].includes(id);
-  const expanded = ["2181:69810", "2196:17440", "2196:21950"].includes(id);
-  return { goods, result, corrected, expanded, service: name.includes("(용역)"),
+  const amountChanged = ["2181:69810", "2196:17440", "2196:21950"].includes(id);
+  const correctionNotice = corrected && !result;
+  const alert = [alertBefore, alertOn, receiving, receivingDialog, releaseDialog, released].some(ids => ids.includes(id));
+  return { goods, result, corrected, correctionNotice, service: name.includes("(용역)"),
+    offsetMain: ["2113:19107", "2181:10878", "2181:69353", "2191:11467"].includes(id),
+    compactConditions: !correctionNotice && !(alert && name.includes("(공사)")),
     signedOut: name.includes("로그인전") || result || corrected,
-    unverified: name.includes("미인증"),
-    compactMoney: !result && (goods || expanded || id === "2196:17153" || [...alertBefore, ...alertOn, ...receiving, ...receivingDialog, ...releaseDialog, ...released].includes(id)),
+    genericGreeting: id === "2181:10878",
+    compactMoney: !result && (goods || amountChanged || id === "2196:17153" || alert),
     active: [...receiving, ...receivingDialog, ...releaseDialog].includes(id),
     toggle: [...alertOn, ...receivingDialog].includes(id),
     alertModal: [...alertBefore, ...alertOn, ...receivingDialog, ...releaseDialog].includes(id),
     historyModal: ["2208:20632", "2210:20928"].includes(id),
     historical: ["2210:18751", "2210:20628"].includes(id),
     expandedResult: ["2220:18627", "2220:20393"].includes(id),
-    releasing: releaseDialog.includes(id),
     toast: receiving.includes(id) ? "공고 알림을 설정했어요!" : released.includes(id) ? "공고 알림을 해제했어요!" : "",
   };
 }

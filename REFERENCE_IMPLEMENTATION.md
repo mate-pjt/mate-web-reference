@@ -88,7 +88,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 - `GET /api/v1/auth/oauth/google/authorizations?returnTo=...&returnOrigin=...`: 현재 window.location.origin을 returnOrigin에 넣고 브라우저 전체 이동으로 OAuth를 시작한다.
 - `POST /api/v1/auth/oauth/google/session-completions?flowId=...`: callback URL의 flowId와 credentials를 포함해 호출한다. Backend는 같은 시도의 쿠키를 검증하고 표준 refresh cookie와 JSON `AuthenticationResponse`를 발급한 뒤 시도 쿠키를 삭제한다.
-- 네이버(MATEP-296): 로그인 화면의 "네이버로 시작하기"는 `GET /api/v1/auth/oauth/naver/authorizations`로 같은 방식으로 이동한다. Backend는 callback·signup 주소에 `provider=naver`를 붙이고, callback 화면은 이 값일 때 `POST /api/v1/auth/oauth/naver/session-completions`를 호출한다. 가입(`/api/v1/auth/social-signups`)은 Google과 같다. 네이버가 꺼진 서버는 `/auth/callback?error=OAUTH_PROVIDER_NOT_CONFIGURED&provider=naver`로 돌려보낸다.
+- 네이버(MATEP-296): 로그인 화면에서 "네이버 로그인"을 누르면 `GET /api/v1/auth/oauth/naver/authorizations`로 같은 방식으로 이동한다. Backend는 callback·signup 주소에 `provider=naver`를 붙이고, callback 화면은 이 값일 때 `POST /api/v1/auth/oauth/naver/session-completions`를 호출한다. 가입(`/api/v1/auth/social-signups`)은 Google과 같다. 네이버가 꺼진 서버는 `/auth/callback?error=OAUTH_PROVIDER_NOT_CONFIGURED&provider=naver`로 돌려보낸다.
 - `POST /api/v1/auth/token/refresh`: 일반 페이지의 session bootstrap에서만 사용한다. callback은 이 endpoint를 호출하지 않는다.
 - `GET /api/v1/auth/social-signups/current?flowId=...`: `verifiedEmail`, `suggestedName`, `profileImageUrl`, `expiresAt`, 현재 필수 약관의 `code`·`version`·`title`을 조회한다. `expiresAt`은 현재 화면에 표시하지 않지만 DTO 계약으로 보존한다.
 - `POST /api/v1/auth/social-signups?flowId=...`: 필수 `name`, 선택 `birthDate`·`mobilePhone`, `agreementAcceptances[{code,version}]`를 보내 Account·identity·agreement·BrowserSession을 생성한다.
@@ -291,6 +291,8 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 ## MAT-214: 기존 구성원 변경과 본인 동의
 
+- `/my/team/members/{membershipId}`의 팀원 상세는 조회 응답의 `profileImageUrl`을 그대로 표시한다. 나와 조회한 팀원의 `accountId`가 같을 때만 ‘사진 바꾸기’를 제공한다. 계정 사진 변경은 회사 프로필이나 직급·권한 편집에 영향을 주지 않는다.
+- 본인 사진은 5MB 이하 JPG·PNG를 고르면 즉시 저장한다. `POST /api/v1/me/profile-photo/upload-sessions`에 `{contentType,sizeBytes,sha256}`을 보내고 `upload.url`에 인증 쿠키 없이 지정된 헤더와 파일을 PUT한 뒤, `PUT /api/v1/me/profile-photo`에 `{uploadId}`를 보낸다. 확정한 `profileImageUrl`로만 사진을 교체하고 서명 주소는 별도로 저장하지 않는다. 실패하면 기존 사진을 유지하고 같은 파일을 다시 선택할 수 있다.
 - `/my/team/members/{membershipId}`는 팀원 조회의 `canChange*`, `canRequest*`, `canSelfDemote`, `canAppointSelfRepresentative`를 사용한다. Backend가 반환한 직급과 권한 정의를 편집하며, 기존 `CompanyPermissionSelector`의 선택적 exact-set 모드로 최소 VIEWER 권한을 강제하지 않는다. 초대·소속 승인 화면의 기존 프리셋 최소 권한 동작은 유지한다.
 - 직급·권한·내보내기의 직접 경로는 기존 PATCH `/api/v1/company-memberships/{id}/position`, `/permissions`, DELETE `/api/v1/company-memberships/{id}?expectedVersion=...`를 사용한다. `CM008`은 아래 동의 요청으로 전환한다. 요청 경로의 `CMC007`은 단일 변경만 직접 경로로 전환한다. 직급과 권한을 함께 직접 변경하는 원자적 endpoint는 없으므로 combined `CMC007`은 각각 저장 안내를 표시하며 두 PATCH를 자동 실행하지 않는다.
 - POST `/api/v1/company-memberships/{id}/change-requests`: `{requestKey,expectedMembershipVersion,kind}`에 POSITION은 `positionId`, PERMISSIONS는 최종 전체 `permissionCodes`, POSITION_AND_PERMISSIONS는 둘 다, REMOVE는 둘 다 생략한다. `CREATED`/`REUSED`의 request는 반환된 실제 상태와 고정 전후 snapshot을 표시한다. 재시도 중 이미 처리된 요청은 적용·거절·취소·무효 결과로 표시하며 대기라고 안내하지 않는다. `NO_CHANGE`는 membership만 있는 실제 무변경으로 표시하고 요청을 만들었다고 안내하지 않는다. 동의 대기 중 팀원 정보는 바꾸지 않는다.
@@ -313,7 +315,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 - `pnpm dev:https` 실행 후 `https://local.mate-bid.com:3000/preview`에서 00~13 카테고리로 진입한다. 인증서와 origin 구성은 `docs/local-https.md`를 따른다. HTTP localhost의 다른 포트는 API의 CORS/쿠키 계약과 다르므로 실제 API 검증 주소로 사용하지 않는다.
 - `/preview/**`는 로그인 없이 기획 화면의 정상·편집·모달·빈 상태를 조작하는 경로다. 하단에 `가상 데이터 · 실제 저장 없음`을 표시하며 회사 등록, 초대 메일, 회사 통합, 계정 탈퇴 등 실제 mutation을 호출하지 않는다. 새로고침하면 예시 상태가 초기화된다.
-- 각 카드의 `API 연결 화면`은 실제 인증 및 권한 guard와 기존 Backend client를 사용한다. 조회 실패 시 예시 데이터로 대체하지 않는다. FAQ와 소식은 별도 API가 없는 정적 참고 화면이다.
+- 각 카드의 `API 연결 화면`은 실제 인증 및 권한 guard와 기존 Backend client를 사용한다. 조회 실패 시 예시 데이터로 대체하지 않는다. FAQ는 정적 문구를 표시하고 소식은 공개 API에서 목록과 상세를 읽는다.
 - 공통 마이페이지 틀, 회사 정보·실적 편집, 등록 단계, 공고 상세, 공고 알림, 설정, 서류 카드와 모달을 재사용한다. Backend가 제공하지 않는 값과 화면 동작은 아래 범위를 따른다.
 
 | 카테고리 | 기획 확인 경로 | 실제 API 연결 및 상태 |
@@ -326,11 +328,11 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 | 05 서류함 | `/preview/my/documents` | `/my/documents`: 카드 목록, 상세/버전, 원본 보기·다운로드·교체·삭제 연결. 10월21일 실제 컴포넌트+목 응답의 PDF 저장·원본 해시 일치와 교체/삭제 실패 재시도 확인. 독립 신규 서류 추가와 문서명 변경은 미리보기만 저장. 실제 서버 저장소 E2E는 별도 미검증 |
 | 06 함께하는 팀원 | `/preview/my/team` | `/my/team`: 실제 팀원·초대·합류 신청·직급·권한 및 동의 요청 계약 유지. 미리보기에서 초대 대기/재전송/취소·팀원 편집·신청 승인/거절 제공 |
 | 07 나의 회사 통합 | `/preview/my/company-merge` | 기존 merge case API와 3단계 검토 유지. 실제 요청/대기·문의·검토창 보정. 승인/거절 실패 시 창과 입력을 유지하고 성공 후 닫음. 대표자→팀원 변경은 직급 선택 후 승인. 33개 관련 테스트 통과, 수정 후 브라우저 재촬영 대기. 요청 취소 API는 없음 |
-| 08 공고 알림 | `/preview/my/alerts` | `/my/alerts`: 분류별 목록, 개별 등록/해제, 편집 모드의 선택 해제·전체 해제(일괄 해제 API 한 번). 전체 탭은 서버의 네 분류를 합쳐 중복 제거하고, 해제 뒤 배지는 응답 counts로 바로 바꾼다. 미리보기 상세 알림과 목록은 같은 로컬 상태 사용 |
+| 08 공고 알림 | `/preview/my/alerts` | `/my/alerts`: 분류별 목록, 개별 등록/해제, 편집 모드의 선택 해제·전체 해제(일괄 해제 API 한 번). 전체 탭은 일반·정정·마감·개찰 완료·취소 다섯 분류를 합쳐 중복 제거하고, 해제 뒤 배지는 응답 counts로 바로 바꾼다. 전체 탭에서 모두 불러온 1,000건 이내 목록은 해제 버튼으로 선택한 번호만 보낸다. 분류 탭이나 나머지 목록은 계정 전체 해제를 따로 제공한다. 갱신 안내와 변경 제안 안내에는 모두 회사 정보 조회 권한이 필요하다. 공고 알림 배너는 갱신 요청 권한이 있을 때 서울 기준 8월부터 12월까지만 회사 기본 정보와 실적을 추가로 조회한다. 응답 시점에도 8~12월이고 실적이 한 건 이상이며 모든 평가연도가 올해보다 이전이면 인증·미인증 회사 모두 갱신 안내를 우선 표시한다. 변경 제안 검토 권한이 있으면 연중 제안을 조회한다. 1~7월이나 실적 조회 실패 등으로 갱신 안내가 없을 때는 검토 대기 중인 제안이 있으면 변경 제안을 안내한다. 일반 미리보기의 상세와 목록은 같은 상태를 쓰고 시안별 미리보기는 각 화면의 예시로 시작한다. |
 | 09 설정과 관리 | `/preview/my/settings` | `/my/settings/**`: 기존 수신 이메일 인증, 맞춤 공고 이메일과 상세·야간 알림 GET/PATCH, 의견 접수, 실제 로그아웃 연결. 계정 탈퇴·정책 예시는 미리보기 또는 명시적 미연결 안내 |
 | 10 알림 | `/preview/alarms` | `/alarms`: 실제 목록/읽음/미읽음 수/실시간 갱신 유지. 헤더 최근 알림 팝오버와 공고 알림 내부 이동 추가. 선택/계정 전체 삭제는 MAT-254 계약에 연결하고 격리 Backend 검증 완료. 공유 Backend 반영은 별도 |
 | 11 자주 묻는 질문 | `/qna` | 질문 펼치기, 알림 설정 이동, 설정 화면과 같은 의견 접수 폼 |
-| 12 메이트 소식 | `/news` | 전체/업데이트/공지 필터와 `/news/{articleId}` 상세. 게시물 API 없이 Figma 예시 소식 2건을 표시하는 참고 구현. 원본에 없는 안내 배너는 제거했으며 실제 게시 콘텐츠는 별도 확정 필요 |
+| 12 메이트 소식 | `/news` | 공개 API로 전체·업데이트·공지사항 목록과 `/news/{articleId}` 상세를 조회한다. 실제 글과 미리보기 예시 모두 CommonMark로 제목·안내 상자·목록·링크를 표시한다. HTML 태그는 렌더링하지 않고 본문의 이미지에는 대체 텍스트를 표시한다. |
 | 13 가입 | `/preview/auth/signup` | `/auth`의 기존 Google OAuth·callback·signup 계약 유지. 미리보기는 로그인→프로필/약관→회사 등록/둘러보기 및 초대 계정 불일치 상태 제공 |
 
 ### 이번에 연결한 API와 사용 필드
@@ -338,7 +340,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - 회사 정보: `GET /api/v1/companies/{companyId}`, `/construction-capability-assessments`, `/public-certifications`, `/bid-notice-preferences`, `/profile-change-proposals?page=0&size=2`(마지막 페이지까지 조회). 대표 실적은 응답의 `representativeAssessmentId`를 사용하며 여러 업종 실적을 합산하지 않는다.
 - 회사 편집: `PATCH /contact-information`, `PATCH /construction-capability-assessments/{assessmentId}`, `POST /construction-capability-assessments`, `PATCH /public-certifications/{type}`, `PATCH /bid-notice-preferences`. 실적과 인증은 최신 `expectedVersion`을 전송한다. 각 성공 응답의 version을 갱신하고 후속 실패는 부분 저장 사실을 표시한다. 409는 최신값 재조회 후 다시 확인하도록 안내한다.
 - 최신 정보: `POST /profile-enrichment-runs` 및 `GET /profile-enrichment-runs/{runId}` polling. 변경 제안 `POST /profile-change-proposals/{proposalId}/decisions`는 항목의 `itemId`, `expectedVersion`, `ACCEPT/REJECT`를 전송하고 `conflictReason`이 있으면 성공으로 표시하지 않는다.
-- 공고 알림: `GET /api/v1/me/bid-notice-alerts?category=GENERAL|CORRECTED|CLOSED|RESULT_COMPLETED&page=0&size=20`, `GET/PUT/DELETE /api/v1/me/bid-notice-alerts/{bidNoticeId}`, `POST /api/v1/me/bid-notice-alert-releases`(`{"scope":"SELECTED","bidNoticeIds":[...]}` 1~1,000개 또는 `{"scope":"ALL"}`, 응답 `releasedCount`·`counts`). 날짜·분류·상태는 응답을 사용한다. 목록 해제가 실패하면(400은 1,000개 초과 안내) 카드를 그대로 두고 확인 창에서 다시 시도한다.
+- 공고 알림: `GET /api/v1/me/bid-notice-alerts?category=GENERAL|CORRECTED|CLOSED|RESULT_COMPLETED|CANCELLED&page=0&size=20`, `GET/PUT/DELETE /api/v1/me/bid-notice-alerts/{bidNoticeId}`, `POST /api/v1/me/bid-notice-alert-releases`(`{"scope":"SELECTED","bidNoticeIds":[...]}` 1~1,000개 또는 `{"scope":"ALL"}`, 응답 `releasedCount`·`counts`). 날짜·분류·상태는 응답을 사용한다. 취소 건수는 `counts.cancelled`로 표시한다. 개찰 결과가 있는 취소 공고는 개찰 완료에만 포함된다. 목록 해제가 실패하면(400은 1,000개 초과 안내) 카드를 그대로 두고 확인 창에서 다시 시도한다.
 - 수신 설정: `GET/PATCH /api/v1/me/matched-bid-notice-email-settings`의 `enabled`. 아직 조회하지 못한 상태에서는 저장할 수 없다. 기존 대체 이메일 OTP 계약은 유지한다.
 - 서류: 목록/상세/버전 API와 `POST /api/v1/company-documents/{documentId}/versions/{versionId}/access-tickets`의 `PREVIEW`/`DOWNLOAD`, 기존 교체용 업로드 세션·전송·완료 API, `DELETE /api/v1/company-documents/{documentId}`를 사용한다. 교체 시 동일 업로드 시도 키와 완료된 단계를 보존한다.
 - PDF/이미지는 허용된 CORS 파일 응답을 읽는다. PDF는 지연 로딩되는 `pdfjs-dist`로 페이지 이동·확대/축소와 함께 canvas에 표시한다. API 서버의 iframe 제한을 바꾸지 않는다. blob URL과 PDF worker는 화면 종료 시 정리한다. HTML/SVG 등 허용하지 않은 형식은 실행하지 않는다.
@@ -361,7 +363,8 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 ### 알림 설정
 
 - `/my/settings/notifications`는 `GET /api/v1/me/notification-settings`로 상세·야간 설정을 함께 읽는다. 같은 경로에 바꾼 항목만 `PATCH`하고 응답의 `detailAlertsEnabled`와 `nightAlertsEnabled`를 적용한다. 저장 결과가 불분명하면 다시 조회한다.
-- 맞춤 공고는 `/api/v1/me/matched-bid-notice-email-settings`의 `enabled`로 이메일 수신 여부를 정한다. 발송 예정 시각은 매일 한국 시간 오전 8시 30분이다. 두 API 모두 항목별 변경 시각을 제공하지 않는다.
+- 맞춤 공고는 `/api/v1/me/matched-bid-notice-email-settings`의 `enabled`로 이메일 수신 여부를 정한다. 발송 예정 시각은 매일 한국 시간 오전 8시 30분이다. 맞춤 공고는 `changedAt`, 상세는 `detailAlertsChangedAt`, 야간은 `nightAlertsChangedAt`으로 각 항목의 마지막 변경 시각을 표시한다.
+- 두 API 모두 응답에 담긴 시각만 한국 시간 `yyyy.MM.dd HH:mm:ss`로 표시한다. 이력을 알 수 없는 항목은 비워 둔다. 저장과 재조회가 모두 실패한 경우 해당 설정과 시각을 마지막으로 받은 값으로 유지하고 다시 읽을 때까지 해당 스위치를 잠근다.
 
 ### Backend가 없는 동작의 처리
 

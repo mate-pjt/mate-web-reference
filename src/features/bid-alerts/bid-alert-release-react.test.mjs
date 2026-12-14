@@ -21,7 +21,12 @@ const mocks = {
   "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__alertTest.session;}',
   "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__alertTest.list(...args);} export function releaseBidAlerts(...args){return globalThis.__alertTest.release(...args);}',
   "@/data/bids/detail-reader": 'export function loadPublicBidDetail(){return Promise.reject(Error("no detail"));}',
-  "@/data/company-profile/client": 'export function getCompanyProfileChangeProposals(){return Promise.resolve({items:[]});}',
+  "@/data/company-team/client": 'export function getCurrentCompanyPermissions(...args){return globalThis.__alertTest.permissions(...args);}',
+  "@/data/company-profile/client": `
+    export function getCompanyBasicProfile(...args){return globalThis.__alertTest.basic(...args);}
+    export function getCompanyConstructionCapabilities(...args){return globalThis.__alertTest.capabilities(...args);}
+    export function getCompanyProfileChangeProposals(...args){return globalThis.__alertTest.proposals(...args);}
+  `,
 };
 before(async () => {
   dom = new JSDOM("<html><body></body></html>", { url: "http://localhost/my/alerts" });
@@ -31,7 +36,7 @@ before(async () => {
 });
 after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__alertTest; });
 
-const counts = total => ({ total, general: total, corrected: 0, closed: 0, resultCompleted: 0 });
+const counts = total => ({ total, general: total, corrected: 0, closed: 0, resultCompleted: 0, cancelled: 0 });
 const alert = id => ({ bidNoticeId: id, bidNtceNo: "R" + id, bidNtceOrd: "000", noticeName: "공고" + id, category: "GENERAL", status: "NORMAL", progressState: "OPEN", bidBeginAt: null, bidCloseAt: null, openAt: null, registeredAt: `2026-10-19T01:00:${String(id).padStart(2, "0")}Z` });
 function fixture(ids) {
   const state = { ids: [...ids], releases: [], listCalls: 0 };
@@ -59,10 +64,12 @@ test("선택 해제는 고른 공고만 한 요청으로 해제하고 응답 cou
   const root = await mount();
   assert.equal(cards(), 4);
   await click(button("편집"));
-  assert.equal(button("선택 해제").disabled, true);
+  assert.equal(button("해제").disabled, true);
+  assert.equal(button("해제").getAttribute("aria-label"), "선택 해제");
+  assert.doesNotMatch(document.body.textContent, /전체 해제/);
   await click(document.querySelector('[aria-label="공고1 1 선택"]'));
   await click(document.querySelector('[aria-label="공고3 3 선택"]'));
-  await click(button("선택 해제"));
+  await click(button("해제"));
   assert.match(document.body.textContent, /공고 알림을 해제할까요\?/);
   const callsBeforeRelease = h.listCalls;
   await click(button("해제하기"));
@@ -74,11 +81,34 @@ test("선택 해제는 고른 공고만 한 요청으로 해제하고 응답 cou
   await settle(() => root.unmount());
 });
 
-test("전체 해제는 ALL 범위로 요청하고 목록과 배지를 비운다", async () => {
+test("전체 탭에서 전체선택 후 해제하면 확인한 공고 번호만 보낸다", async () => {
   const h = globalThis.__alertTest = fixture([1, 2, 3]);
   h.release = async (token, target) => { h.releases.push(target); return { releasedCount: 3, counts: counts(0) }; };
   const root = await mount();
   await click(button("편집"));
+  await click(button("전체선택"));
+  assert.equal(document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length, 3);
+  await click(button("해제"));
+  assert.doesNotMatch(document.body.textContent, /다른 분류를 포함해/);
+  await click(button("유지하기"));
+  assert.deepEqual(h.releases, []);
+  await click(button("전체선택"));
+  assert.equal(button("해제").disabled, true);
+  await click(button("전체선택"));
+  await click(button("해제"));
+  await click(button("해제하기"));
+  assert.deepEqual(h.releases, [{ scope: "SELECTED", bidNoticeIds: [3, 2, 1] }]);
+  assert.match(document.body.textContent, /아직 설정된 알림이 없어요/);
+  await settle(() => root.unmount());
+});
+
+test("분류 탭의 전체 해제는 ALL 범위로 요청하고 목록과 배지를 비운다", async () => {
+  const h = globalThis.__alertTest = fixture([1, 2, 3]);
+  h.release = async (token, target) => { h.releases.push(target); return { releasedCount: 3, counts: counts(0) }; };
+  const root = await mount();
+  await click(button("일반3"));
+  await click(button("편집"));
+  assert.ok(button("선택 해제"));
   await click(button("전체 해제"));
   assert.match(document.body.textContent, /모든 공고 알림을 해제할까요\?/);
   // 전체 해제는 지금 보는 분류와 상관없이 계정의 모든 알림을 해제한다(scope ALL). 확인 창이 그 범위를 알려야 한다.
@@ -96,7 +126,7 @@ test("서버가 400으로 거절하면 1,000개 상한 안내를 보여 주고 �
   const root = await mount();
   await click(button("편집"));
   await click(button("전체선택"));
-  await click(button("선택 해제"));
+  await click(button("해제"));
   await click(button("해제하기"));
   assert.match(document.querySelector('[role="alert"]').textContent, /한 번에 최대 1,000개까지 해제할 수 있어요/);
   assert.equal(cards(), 2);
@@ -114,6 +144,7 @@ test("다음 페이지가 남아 있으면 선택 해제 뒤 목록을 다시 �
   assert.equal(cards(), 20);
   assert.equal(document.querySelector('a[href="/bids/5"]'), null, "첫 페이지에는 공고5가 없다");
   await click(button("편집"));
+  assert.ok(button("전체 해제"));
   await click(document.querySelector('[aria-label="공고25 25 선택"]'));
   await click(button("선택 해제"));
   const callsBeforeRelease = h.listCalls;
@@ -143,3 +174,86 @@ test("더 보기 실패 뒤 전체 해제에 성공하면 이전 조회 오류�
   assert.match(document.body.textContent, /아직 설정된 알림이 없어요/);
   await settle(() => root.unmount());
 });
+
+test("취소 탭은 마감과 구분하고 편집 중에는 이동을 막으며 마지막 선택 해제 뒤에는 숫자를 숨긴다", async () => {
+  const h = globalThis.__alertTest = fixture([1, 2]);
+  const totals = () => ({ ...counts(0), total: h.ids.length, closed: 1, cancelled: h.ids.length - 1 });
+  h.list = async (token, category) => {
+    const content = h.ids.map(id => ({ ...alert(id), category: id === 1 ? "CLOSED" : "CANCELLED" })).filter(row => row.category === category);
+    return { category, content, page: 0, totalPages: 1, counts: totals() };
+  };
+  h.release = async (token, target) => {
+    h.releases.push(target);
+    h.ids = h.ids.filter(id => !target.bidNoticeIds.includes(id));
+    return { releasedCount: 1, counts: totals() };
+  };
+  const root = await mount();
+  assert.equal(cards(), 2);
+  assert.deepEqual([...document.querySelectorAll("button[aria-pressed]")].map(b => b.textContent), ["전체2", "일반", "정정", "마감1", "개찰 완료", "취소1"]);
+  await click(button("취소1"));
+  assert.equal(button("취소1").getAttribute("aria-pressed"), "true");
+  assert.equal(cards(), 1);
+  assert.equal(document.querySelector("article a").textContent, "공고2");
+  await click(button("편집"));
+  assert.equal(button("마감1").disabled, true);
+  await click(document.querySelector('[aria-label="공고2 2 선택"]'));
+  await click(button("선택 해제"));
+  await click(button("해제하기"));
+  assert.deepEqual(h.releases, [{ scope: "SELECTED", bidNoticeIds: [2] }]);
+  assert.equal(button("취소").getAttribute("aria-pressed"), "true");
+  assert.equal(button("편집").disabled, true);
+  assert.match(document.body.textContent, /아직 설정된 알림이 없어요/);
+  await click(button("전체1"));
+  assert.equal(cards(), 1);
+  assert.equal(document.querySelector("article a").textContent, "공고1");
+  await settle(() => root.unmount());
+});
+
+const permissions = ["COMPANY_INFORMATION_VIEW", "COMPANY_INFORMATION_REFRESH_REQUEST", "COMPANY_INFORMATION_CHANGE_REVIEW"];
+const refresh = "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!";
+const pending = "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!";
+const yearEnd = "2026-12-31T23:59:59.999+09:00";
+const newYear = "2027-01-01T00:00:00+09:00";
+const julyEnd = "2026-07-31T23:59:59.999+09:00";
+for (const [name, years, review, text, options = {}] of [
+  ["7월 말에는 갱신을 안내하지 않는다", [2025], false, undefined, { now: julyEnd }],
+  ["7월 말에는 검토할 제안을 안내한다", [2025], true, pending, { now: julyEnd }],
+  ["서울 기준 8월 1일 0시부터 지난 연도 실적의 갱신을 안내한다", [2024, 2025], false, refresh],
+  ["8월에는 갱신 안내가 제안보다 우선한다", [2025], true, refresh],
+  ["미인증 회사도 지난 연도 실적 갱신을 안내한다", [2025], false, refresh, { status: "UNVERIFIED" }],
+  ["인증 상태를 알 수 없으면 갱신을 안내하지 않는다", [2025], false, undefined, { status: "UNKNOWN" }],
+  ["연말까지 갱신을 안내한다", [2025], false, refresh, { now: yearEnd }],
+  ["연말에 실적을 요청하고 새해에 응답이 오면 검토할 제안을 안내한다", [2025], true, pending, { now: yearEnd, crossYear: true }],
+  ["새해가 되면 갱신 안내를 거둔다", [2025], false, undefined, { now: newYear }],
+  ["올해 실적이 있으면 검토할 제안을 안내한다", [2026], true, pending],
+  ["올해 실적이 섞여 있으면 갱신을 안내하지 않는다", [2025, 2026], false, undefined],
+  ["평가 연도가 누락되면 갱신을 안내하지 않는다", [2025, null], false, undefined],
+  ["실적이 없으면 갱신을 안내하지 않는다", [], false, undefined],
+  ["실적 조회가 실패해도 검토할 제안은 안내한다", [2025], true, pending, { assessmentFailed: true }],
+  ["읽기만 가능하면 갱신을 안내하지 않는다", [2025], false, undefined, { readOnly: true }],
+  ["소속 전에는 회사 안내가 없다", [2025], true, undefined, { noCompany: true }],
+]) {
+  test(`알림 설정 공고에서 ${name}`, async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(options.now ?? "2026-08-01T00:00:00+09:00") });
+    const h = globalThis.__alertTest = fixture([1]);
+    if (!options.noCompany) h.session.authentication.companyContext = { companyId: 3, role: "ADMIN" };
+    const calls = [];
+    h.permissions = async () => { calls.push("권한"); return { permissionCodes: options.readOnly ? permissions.slice(0, 1) : permissions }; };
+    h.basic = async () => { calls.push("기본"); return { verificationStatus: options.status ?? "VERIFIED" }; };
+    h.capabilities = async () => {
+      calls.push("실적");
+      if (options.crossYear) t.mock.timers.tick(1);
+      if (options.assessmentFailed) throw new Error("실적 조회 실패");
+      return { industries: years.map(assessmentYear => ({ assessments: [{ assessmentYear }] })) };
+    };
+    h.proposals = async () => { calls.push("제안"); return { items: [{ items: [{ status: review ? "PENDING" : "ACCEPTED" }] }] }; };
+    const root = await mount();
+    t.after(() => settle(() => root.unmount()));
+    const banner = document.querySelector('a[href="/my/company"]');
+    assert.equal(banner?.textContent, text ? text + "최신 정보 불러오기" : undefined);
+    if (options.noCompany) assert.deepEqual(calls, []);
+    if (options.readOnly) assert.deepEqual(calls, ["권한"]);
+    if (options.now === julyEnd || options.now === newYear) assert.deepEqual(calls, ["권한", "제안"]);
+    assert.equal(cards(), 1);
+  });
+}

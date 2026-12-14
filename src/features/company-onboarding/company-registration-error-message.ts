@@ -11,11 +11,28 @@ const correctionErrorMessages: Readonly<Record<string, string>> = {
     "회사 번호나 합치기 상태가 변경되어 사업자등록번호를 바로잡을 수 없어요. 최신 상태를 다시 확인해 주세요.",
 };
 
-export function getCompanyRegistrationErrorMessage(caught: unknown): string {
+export function isRegistrationIndustryLimitError(caught: unknown): boolean {
+  return caught instanceof CompanyOnboardingApiError
+    && caught.status === 400 && caught.code === "COMPANY_REGISTRATION_INDUSTRY_LIMIT_EXCEEDED";
+}
+
+export function getCompanyRegistrationErrorMessage(
+  caught: unknown,
+  industrySelection: "multiple" | "primary" | "fixed" = "multiple",
+): string {
   if (!(caught instanceof CompanyOnboardingApiError)) {
     return "회사를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.";
   }
 
+  if (isRegistrationIndustryLimitError(caught)) {
+    if (industrySelection === "primary") {
+      return "업종은 100개까지 등록할 수 있어요. 기존에 보유한 업종 중에서 주력 업종을 선택해 주세요.";
+    }
+    if (industrySelection === "fixed") {
+      return "업종은 100개까지 등록할 수 있어요. 회사 관리자에게 등록된 업종을 확인해 달라고 요청해 주세요.";
+    }
+    return "기존 업종을 포함해 100개까지 등록할 수 있어요. 이전 단계에서 새로 추가한 업종을 줄여 주세요.";
+  }
   if (caught.code === "CM005") {
     return "사업자등록증명을 관리할 권한이 없어요. 회사 관리자에게 권한을 요청한 뒤 다시 확인해 주세요.";
   }

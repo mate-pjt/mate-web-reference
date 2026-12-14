@@ -8,8 +8,8 @@ import { StrokeLeftArrowIcon } from "@/components/icons";
 
 import { Button } from "@/components/ui/button";
 import { CheckboxSquare } from "@/components/ui/checkbox";
-import { DateField } from "@/components/ui/date-field";
 import { TextInput } from "@/components/ui/input";
+import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import type {
   RequiredAgreement,
   SocialSignupContextResponse,
@@ -26,6 +26,7 @@ import {
   resolvePostAuthPath,
 } from "@/lib/auth-redirect";
 import { getAuthErrorMessage, socialProviderLabel } from "./auth-error-message";
+import { BirthDateField } from "./birth-date-field";
 import { localDate, normalizeSignupPhone, signupExpired, signupInputError } from "./signup-validation";
 import { useAuthSession } from "./session/auth-session-provider";
 
@@ -270,17 +271,29 @@ function SocialSignupAttempt({
   }
 
   return (
-    <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-grayscale-200)] pr-[22px]">
-      <Link href={`/auth?returnTo=${encodeURIComponent(returnTo)}`} className="mb-6 flex h-[22px] w-fit items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600"><StrokeLeftArrowIcon className="size-4" />뒤로가기</Link>
-      <h1 className="text-xl font-bold leading-7 text-grayscale-900">소셜 계정으로<br />메이트를 시작해볼까요?</h1>
-      <form className="mt-6 space-y-4" onSubmit={submit}>
+    <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6 pr-[22px] shadow-[0_0_40px_#3182f60a] inset-ring inset-ring-grayscale-200">
+      <Link
+        className="mb-6 flex w-fit items-start gap-2 text-base font-medium leading-[22px] text-grayscale-600"
+        href={`/auth?returnTo=${encodeURIComponent(returnTo)}`}
+      >
+        <StrokeLeftArrowIcon className="size-4" />뒤로가기
+      </Link>
+      <h1 className="text-xl font-bold leading-7 text-[#343a40]">소셜 계정으로<br />메이트를 시작해 볼까요?</h1>
+      <form className="mt-6 flex flex-col gap-4" onSubmit={submit}>
         <Field label="가입 이메일">
-          <TextInput className="w-full" fieldClassName="!bg-grayscale-50 [&_input]:!text-grayscale-500" clearable={false} readOnly value={context.verifiedEmail} />
+          <TextInput
+            className="w-full"
+            fieldClassName="bg-grayscale-50! px-[11px]! [&_input]:text-grayscale-500!"
+            clearable={false}
+            readOnly
+            value={context.verifiedEmail}
+          />
         </Field>
         <Field label="이름" required>
           <TextInput
             autoComplete="name"
             className="w-full"
+            fieldClassName="px-[11px]!"
             maxLength={50}
             onValueChange={setName}
             placeholder="이름을 입력해 주세요"
@@ -288,61 +301,72 @@ function SocialSignupAttempt({
             value={name}
           />
         </Field>
-        <Field label="생년월일(선택)">
-          <DateField
+        <div>
+          <BirthDateField
             label="생년월일"
             autoComplete="bday"
-            className="h-12 w-full rounded-lg border border-grayscale-200 px-3 text-base font-medium leading-[22px] text-grayscale-800"
+            className="h-12 w-full rounded-lg border border-grayscale-200 px-[11px] text-base font-medium leading-[22px] text-grayscale-700"
             min="1900-01-01"
             max={localDate()}
             onChange={setBirthDate}
-            placeholder="생년월일을 선택해주세요."
+            placeholder="생년월일을 선택해 주세요."
             value={birthDate}
           />
-        </Field>
+        </div>
         <Field label="휴대폰번호(선택)">
           <TextInput
             autoComplete="tel"
             className="w-full"
+            clearable={false}
+            fieldClassName="px-[11px]!"
             inputMode="tel"
             maxLength={20}
             onValueChange={setMobilePhone}
-            placeholder="휴대폰번호를 입력해주세요."
+            placeholder="휴대폰번호를 입력해 주세요."
             value={mobilePhone}
           />
-          <p className="mt-2 text-sm font-medium leading-5 text-grayscale-600">
-            본인 확인용이 아니니 편하게 적어주세요!
+          <p className="mt-2 text-sm font-medium leading-5 text-grayscale-500">
+            본인 확인용이 아니니 편하게 적어주세요.
           </p>
         </Field>
 
-        <div className="!mt-[30px] bg-grayscale-50 p-6">
-          <AgreementCheckbox
-            checked={allAccepted}
-            label="필수 약관에 모두 동의"
-            onCheckedChange={toggleAll}
-            strong
-          />
+        <div className="mt-3.5 bg-grayscale-50 p-6">
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-base font-bold leading-[22px] text-grayscale-700">
+            <CheckboxSquare
+              ariaLabel="필수 약관에 모두 동의"
+              checked={allAccepted}
+              className="[&>span]:border-2"
+              onCheckedChange={toggleAll}
+            />
+            필수 약관에 모두 동의
+          </label>
           <div className="mb-4 mt-5 h-px bg-grayscale-200" />
           <div className="space-y-4">
             {[...context.requiredAgreements].sort((a, b) => Number(a.code === "TERMS_OF_SERVICE") - Number(b.code === "TERMS_OF_SERVICE")).map((agreement) => (
-              <AgreementCheckbox
+              <AgreementRow
+                agreement={agreement}
                 checked={acceptedCodes.has(agreement.code)}
                 key={`${agreement.code}:${agreement.version}`}
-                label={`[필수] ${agreement.title.trim() || AGREEMENT_LABELS[agreement.code] || agreement.code} (${agreement.version})`}
                 onCheckedChange={(accepted) => toggleAgreement(agreement, accepted)}
               />
             ))}
           </div>
-          <p className="mt-4 type-caption-3 text-grayscale-600">현재 테스트 화면에는 약관 제목과 버전만 제공돼요. 약관 전문은 아직 제공되지 않습니다.</p>
         </div>
 
         {submitError ? (
           <p className="type-body-8 text-danger" role="alert">{submitError}</p>
         ) : null}
 
-        <Button className="!mt-[30px] h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" disabled={submitting || !name.trim() || !allAccepted} size="lg" type="submit">
-          {submitting ? "가입 중..." : "메이트 시작하기"}
-        </Button>
+        <div className="mt-8 pr-0.5">
+          <Button
+            className="h-16 w-full! leading-[25px]!"
+            disabled={submitting || !name.trim() || !allAccepted}
+            size="xxl"
+            type="submit"
+          >
+            {submitting ? "가입 중..." : "메이트 시작하기"}
+          </Button>
+        </div>
       </form>
     </section>
   );
@@ -359,7 +383,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-2 block text-base font-medium leading-[22px] text-grayscale-800">
+      <span className="mb-2 block text-base font-medium leading-[22px] text-grayscale-700">
         {label}{required ? <span className="text-primary-400">*</span> : null}
       </span>
       {children}
@@ -367,24 +391,59 @@ function Field({
   );
 }
 
-function AgreementCheckbox({
+function AgreementRow({
+  agreement,
   checked,
-  label,
   onCheckedChange,
-  strong = false,
 }: {
+  readonly agreement: RequiredAgreement;
   readonly checked: boolean;
-  readonly label: string;
   readonly onCheckedChange: (checked: boolean) => void;
-  readonly strong?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const title = agreement.title.trim() || AGREEMENT_LABELS[agreement.code];
+  const label = title === "개인정보 처리방침" ? "개인정보처리방침" : title;
+  const close = () => setOpen(false);
+
   return (
-    <label className="flex cursor-pointer items-center gap-2">
-      <CheckboxSquare ariaLabel={label} checked={checked} onCheckedChange={onCheckedChange} />
-      <span className={strong ? "text-base font-bold leading-[22px] text-grayscale-800" : "text-sm font-medium leading-5 text-grayscale-600"}>
-        {label}
-      </span>
-    </label>
+    <div className="flex items-center gap-2">
+      <CheckboxSquare
+        ariaLabel={`[필수] ${label} 동의`}
+        checked={checked}
+        className="[&>span]:border-2"
+        onCheckedChange={onCheckedChange}
+      />
+      <button
+        aria-haspopup="dialog"
+        className="cursor-pointer text-left text-sm font-medium leading-5 text-grayscale-600 underline hover:text-grayscale-700"
+        onClick={() => setOpen(true)}
+        type="button"
+      >
+        [필수] {label}
+      </button>
+      {open ? (
+        <ReferenceDialog
+          variant="form"
+          title={title}
+          onClose={close}
+          footer={<Button onClick={close}>가입 화면으로 돌아가기</Button>}
+        >
+          <p className="text-sm font-medium leading-5 text-grayscale-600">버전 {agreement.version}</p>
+          {agreement.content?.trim() ? (
+            <div
+              role="region"
+              aria-label={`${title} 전문`}
+              tabIndex={0}
+              className="mt-2 max-h-[45dvh] overflow-y-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere]"
+            >
+              {agreement.content}
+            </div>
+          ) : (
+            <p className="mt-2">이 버전의 전문은 아직 제공되지 않아요.</p>
+          )}
+        </ReferenceDialog>
+      ) : null}
+    </div>
   );
 }
 
