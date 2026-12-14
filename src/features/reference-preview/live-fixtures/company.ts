@@ -4,7 +4,7 @@ import type { CompanyPermissionDefinitionResponse, CompanyPositionResponse, Comp
 import type { CompanyMergeCaseResponse, CompanyMergeMemberDraftRequest } from "@/data/company-merge/api-types";
 import type { AccountBusinessConnectionResponse, CompanyRegistrationProfileResponse } from "@/data/company-onboarding/api-types";
 import type { CompanyInvitationResponse } from "@/data/company-invitations/api-types";
-import type { CompanyMembershipRequestReviewResponse } from "@/data/company-membership/review-api-types";
+import type { ApproveCompanyMembershipRequest, CompanyMembershipRequestReviewResponse } from "@/data/company-membership/review-api-types";
 import type { CompanyMembershipRequestResponse } from "@/data/company-membership/api-types";
 
 /** Only consumed by the opt-in /preview/live transport. Never an API fallback. */
@@ -42,6 +42,8 @@ const definitions: CompanyPermissionDefinitionResponse = {
   presets: [{ role: "VIEWER", permissionCodes: [codes[0], codes[4]] }, { role: "AGENT", permissionCodes: [...codes.slice(0, 4), codes[4]] }, { role: "ADMIN", permissionCodes: codes }],
 };
 
+export { definitions as previewPermissionDefinitions };
+
 const basicProfile: CompanyBasicProfileResponse = {
   companyId: 77, companyName: "(주)파인엠이에스", businessNumber: "3058178663", representativeName: "김용찬", verificationStatus: "VERIFIED",
   address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null },
@@ -71,6 +73,22 @@ const registrationProfile: CompanyRegistrationProfileResponse = {
     SOCIAL_ENTERPRISE: { status: "NO", source: "NARA_COMPANY", sourceSnapshotDate: "2026-03-24" },
   },
 };
+
+export function previewApproval(command: ApproveCompanyMembershipRequest, positions: readonly CompanyPositionResponse[]) {
+  const name = command.positionName?.trim();
+  const existing = positions.find(position => command.representative
+    ? position.type === "REPRESENTATIVE"
+    : position.type === "CUSTOM" && (position.id === command.positionId || position.name === name));
+  const position: CompanyPositionResponse | undefined = existing ?? (name ? {
+    id: Math.max(0, ...positions.map(p => p.id)) + 1, name, type: "CUSTOM", system: false,
+    version: 1, createdAt: now, updatedAt: now,
+  } : undefined);
+  const role = command.representative ? "ADMIN" : command.preset ?? "VIEWER";
+  const preset = definitions.presets.find(item => item.role === role);
+  if (!position || !preset) return null;
+  const permissions = [...new Set([...preset.permissionCodes, ...(command.extraPermissionCodes ?? [])])];
+  return { position, role, permissions };
+}
 
 function ok(data: unknown) { return Response.json({ isSuccess: true, data }); }
 function failure(code: string, status = 409) { return Response.json({ isSuccess: false, code, message: code }, { status }); }
@@ -320,8 +338,24 @@ export function createCompanyFixtureHandler(scenario: string): (url: URL, init: 
     if (/\/companies\/\d+\/membership-requests\/\d+$/.test(path) && method === "GET") return ok(requests.find(r => r.requestId === Number(path.split("/").at(-1))));
     if (/\/companies\/\d+\/membership-requests\/\d+\/(?:approval|rejection)$/.test(path) && method === "POST") {
       const id = Number(path.split("/").at(-2)), current = requests.find(r => r.requestId === id); if (!current) return failure("NOT_FOUND", 404);
-      if (current.version !== input.expectedVersion) return failure("VERSION_CONFLICT");
-      const approved = path.endsWith("/approval"), next: CompanyMembershipRequestReviewResponse = { ...current, status: approved ? "APPROVED" : "REJECTED", version: current.version + 1, rejectionReason: approved ? null : String(input.reason), appliedMembershipId: approved ? 14 : null, completedAt: now };
+      if (current.version !== input.expectedVersion || current.status !== "PENDING") return failure("VERSION_CONFLICT");
+      const approved = path.endsWith("/approval");
+      let next: CompanyMembershipRequestReviewResponse = { ...current, status: approved ? "APPROVED" : "REJECTED", version: current.version + 1, rejectionReason: approved ? null : String(input.reason), completedAt: now };
+      if (approved) {
+        const approval = previewApproval(input as ApproveCompanyMembershipRequest, positions);
+        if (!approval) return failure("INVALID_APPROVAL", 400);
+        const { position, role, permissions } = approval;
+        if (!positions.includes(position)) positions = [...positions, position];
+        const membershipId = Math.max(0, ...members.map(member => member.membershipId)) + 1;
+        members = [...members, {
+          membershipId, accountId: current.accountId, displayName: current.accountName,
+          contactEmail: current.googleVerifiedEmail ?? "", profileImageUrl: null,
+          positionId: position.id, positionName: position.name, positionType: position.type,
+          role, permissions, joinedAt: now, lastLoginAt: null, version: 1, capabilities: memberCapabilities,
+        }];
+        next = { ...next, appliedMembershipId: membershipId, appliedPositionId: position.id, appliedPositionName: position.name,
+          appliedRepresentative: position.type === "REPRESENTATIVE", appliedRole: role, appliedPermissions: permissions };
+      }
       requests = requests.map(r => r.requestId === id ? next : r); return ok(next);
     }
     if (/\/companies\/\d+\/membership-invitations\/\d+(?:\/resend)?$/.test(path)) {
