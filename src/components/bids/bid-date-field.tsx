@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { CalendarIcon, LeftArrowIcon, RightArrowIcon } from "@/components/icons";
 
@@ -24,22 +24,51 @@ function twoDigits(value: number) {
   return String(value).padStart(2, "0");
 }
 
-function focusInView(element: HTMLElement | null) {
-  element?.focus({ preventScroll: true });
+function scrollNearest(element: HTMLElement | null) {
   element?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
 export function BidDateField({ label, value, onChange, className, iconSize }: BidDateFieldProps) {
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const activeDay = useRef<HTMLButtonElement>(null);
   const dialogId = useId();
   const [cursor, setCursor] = useState<Date | null>(null);
   const open = cursor !== null;
 
-  useEffect(() => {
-    if (open) focusInView(activeDay.current);
-  }, [open, cursor]);
+  useLayoutEffect(() => {
+    const calendar = dialog.current;
+    const day = activeDay.current;
+    if (!calendar || !day) return;
+
+    const position = () => {
+      const viewport = document.documentElement;
+      calendar.style.left = "";
+      calendar.style.right = "";
+      calendar.style.maxWidth = `${viewport.clientWidth - 16}px`;
+      const { left, right, height } = calendar.getBoundingClientRect();
+      const shift = Math.max(8 - left, Math.min(0, viewport.clientWidth - 8 - right));
+      if (shift) {
+        calendar.style.left = `${calendar.offsetLeft + shift}px`;
+        calendar.style.right = "auto";
+      }
+      scrollNearest(height <= viewport.clientHeight ? calendar : day);
+    };
+
+    day.focus({ preventScroll: true });
+    position();
+    let frame = 0;
+    const resize = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(position);
+    };
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("resize", resize);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [cursor]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +100,8 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
 
   function close() {
     setCursor(null);
-    focusInView(input.current);
+    input.current?.focus({ preventScroll: true });
+    scrollNearest(input.current);
   }
 
   function moveMonth(offset: number) {
@@ -136,10 +166,11 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
       />
       {cursor && first && (
         <div
+          ref={dialog}
           role="dialog"
           aria-label={label + " 달력"}
           id={dialogId}
-          className="absolute top-[calc(100%+10px)] z-10 min-h-[344px] w-[320px] rounded-lg border border-grayscale-200 bg-white p-[23px] text-center text-sm font-medium leading-5 group-first/date:-left-px group-last/date:-right-px"
+          className="absolute top-[calc(100%+10px)] z-10 min-h-[344px] w-[320px] scroll-mb-px rounded-lg border border-grayscale-200 bg-white p-[23px] max-[336px]:px-[15px] text-center text-sm font-medium leading-5 group-first/date:-left-px group-last/date:-right-px"
         >
           <div className="flex h-[22px] items-center justify-center gap-2">
             <button type="button" aria-label="이전 달" disabled={year === 1 && month === 1} onClick={() => moveMonth(-1)}>
