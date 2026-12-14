@@ -547,7 +547,7 @@ export function BidFilterToolbar({
                   <button
                     key={option.value}
                     type="button"
-                    className={`flex-1 rounded-lg text-sm font-medium ${(draft.dateType ?? "BID_BEGIN") === option.value ? "bg-white text-grayscale-800 shadow-[0_1px_12px_#00000015]" : "text-grayscale-600"}`}
+                    className={`flex-1 rounded-lg text-sm font-medium ${(draft.dateType ?? "BID_BEGIN") === option.value ? "bg-white text-grayscale-700 shadow-[0_0_20px_#00000014]" : "text-grayscale-600"}`}
                     onClick={() => setDraft({ ...draft, dateType: option.value })}
                   >
                     {option.label}
@@ -582,7 +582,6 @@ export function BidFilterToolbar({
                 return (
                 <ChoiceButton
                   key={months}
-                  outlined
                   selected={draft.dateFrom === range.dateFrom && draft.dateTo === range.dateTo}
                   onClick={() => setDraft({
                     ...draft,
@@ -597,6 +596,7 @@ export function BidFilterToolbar({
             </div>
             <PanelActions
               {...actionState}
+              saveWeight={view === "RESULT" && !actionState.saveDisabled ? "font-medium" : "font-semibold"}
               onReset={() => setDraft({
                 ...draft,
                 dateType: null,
@@ -698,6 +698,20 @@ export function BidFilterToolbar({
   );
 }
 
+function positionDatePanel(panel: HTMLDivElement | null) {
+  const slot = panel?.parentElement;
+  if (!panel || !slot) return;
+  const position = () => {
+    const viewport = document.documentElement.clientWidth;
+    const left = slot.getBoundingClientRect().left;
+    panel.style.maxWidth = `${viewport - 16}px`;
+    panel.style.left = `${Math.min(0, viewport - 8 - left - panel.offsetWidth)}px`;
+  };
+  position();
+  window.addEventListener("resize", position);
+  return () => window.removeEventListener("resize", position);
+}
+
 function FilterSlot({
   active,
   children,
@@ -732,7 +746,10 @@ function FilterSlot({
         <DownArrowIcon aria-hidden className="size-4 shrink-0" focusable="false" />
       </button>
       {expanded && (
-        <div className={`absolute left-0 top-[calc(100%+10px)] z-30 ${panelOffset}`}>
+        <div
+          ref={name === "date" ? positionDatePanel : undefined}
+          className={`absolute left-0 top-[calc(100%+10px)] z-30 ${name === "date" ? "w-max" : panelOffset}`}
+        >
           {children}
         </div>
       )}
@@ -741,9 +758,14 @@ function FilterSlot({
 }
 
 function Panel({ children, title, titleAction, minHeight = 320 }: { readonly children: React.ReactNode; readonly title: string; readonly titleAction?: React.ReactNode; readonly minHeight?: number }) {
+  const datePanel = title === "기간" || title === "개찰일";
+  const amountPanel = title === "금액" || title === "낙찰금액";
   return (
-    <div style={{ minHeight }} className="flex w-[380px] flex-col rounded-2xl border border-grayscale-200 bg-white p-[23px] shadow-[0_4px_30px_0_#00000005]">
-      <div className={`mb-4 flex shrink-0 items-center justify-between ${titleAction ? "h-6" : "h-[22px]"}`}><h2 className={`text-base leading-[22px] ${title === "개찰일" ? "font-semibold" : "font-bold"} ${title === "금액" || title === "낙찰금액" ? "translate-y-px text-grayscale-700" : "text-grayscale-800"}`}>{title}</h2>{titleAction}</div>
+    <div style={{ minHeight }} className={`flex w-[380px] flex-col rounded-2xl border border-grayscale-200 bg-white p-[23px] ${datePanel ? "max-w-full shadow-[0_0_24px_#f1f3f5] max-[370px]:px-2" : "shadow-[0_4px_30px_0_#00000005]"}`}>
+      <div className={`mb-4 flex shrink-0 items-center justify-between ${titleAction ? "h-6" : "h-[22px]"}`}>
+        <h2 className={`text-base font-bold leading-[22px] ${datePanel || amountPanel ? "translate-y-px text-grayscale-700" : "text-grayscale-800"}`}>{title}</h2>
+        {titleAction}
+      </div>
       {children}
     </div>
   );
@@ -795,19 +817,17 @@ function ChoicePanel({
 
 function ChoiceButton({
   children,
-  outlined = false,
   onClick,
   selected,
 }: {
   readonly children: React.ReactNode;
   readonly onClick: () => void;
-  readonly outlined?: boolean;
   readonly selected: boolean;
 }) {
   return (
     <button
       aria-pressed={selected}
-      className={`h-8 whitespace-pre rounded-[8px] border px-3 text-sm font-medium ${selected ? (outlined ? "border-primary-300" : "border-transparent") + " bg-primary-100 text-primary-400" : "border-grayscale-200 bg-white text-grayscale-700 hover:bg-grayscale-50"}`}
+      className={`h-8 whitespace-pre rounded-[8px] border px-3 text-sm font-medium ${selected ? "border-transparent bg-primary-100 text-primary-400" : "border-grayscale-200 bg-white text-grayscale-700 hover:bg-grayscale-50"}`}
       onClick={onClick}
       type="button"
     >
@@ -821,24 +841,26 @@ function PanelActions({
   onSave,
   saveDescription,
   saveDisabled,
+  saveWeight = "font-semibold",
   resetDisabled,
 }: {
   readonly onReset: () => void;
   readonly onSave: () => Promise<void>;
   readonly saveDescription: string;
   readonly saveDisabled: boolean;
+  readonly saveWeight?: "font-medium" | "font-semibold";
   readonly resetDisabled: boolean;
 }) {
   return (
     <div className="mt-auto flex justify-end gap-2 pt-3">
       <button className="h-8 min-w-[76px] rounded-lg bg-grayscale-50 px-3 text-sm font-medium text-grayscale-700 disabled:opacity-40" disabled={resetDisabled} onClick={onReset} type="button">초기화</button>
-      <button className="h-8 min-w-[76px] rounded-lg bg-primary-400 px-5 text-sm font-semibold text-white disabled:opacity-40" disabled={saveDisabled} onClick={() => void onSave()} title={saveDescription} type="button">저장</button>
+      <button className={`h-8 min-w-[76px] rounded-lg bg-primary-400 px-5 text-sm ${saveWeight} text-white disabled:opacity-40`} disabled={saveDisabled} onClick={() => void onSave()} title={saveDescription} type="button">저장</button>
     </div>
   );
 }
 
 function DateInput({ ariaLabel, onChange, value }: { readonly ariaLabel: string; readonly onChange: (value: string) => void; readonly value: string }) {
-  return <DateField label={ariaLabel} value={value} onChange={onChange} iconSize={16} className="h-8 min-w-0 flex-1 rounded-lg border border-grayscale-200 px-[11px] text-sm font-medium leading-5 text-grayscale-800" />;
+  return <DateField label={ariaLabel} value={value} onChange={onChange} iconSize={16} className="h-8 min-w-0 flex-1 rounded-lg border border-grayscale-200 px-[11px] text-sm font-medium leading-5 text-grayscale-700 max-[370px]:gap-1 max-[370px]:px-1" />;
 }
 
 // 시안처럼 10억 원까지는 눈금을 더 촘촘하게 두고 그 이후에는 500만 원씩 움직인다.
