@@ -132,6 +132,49 @@ test("실적이 여러 건이면 서버에서 지정한 대표 평가만 요약�
  assert.match(document.body.textContent, /대표면허미확인/);
 });
 
+for (const [name, verificationStatus, years, deniedPermission, expected, now = "2026-08-01T00:00:00+09:00"] of [
+  ["1월 1일에 이전 연도 실적 갱신을 안내하지 않는다", "VERIFIED", [2025], null, null, "2026-01-01T00:00:00+09:00"],
+  ["한국 시간 7월 말까지 갱신을 안내하지 않는다", "VERIFIED", [2025], null, null, "2026-07-31T23:59:59.999+09:00"],
+  ["7월 말까지 미인증 회사에 서류 첨부를 안내한다", "UNVERIFIED", [2025], null, "verify", "2026-07-31T23:59:59.999+09:00"],
+  ["한국 시간 8월 1일부터 이전 연도 실적만 있으면 회사 정보 갱신을 안내한다", "VERIFIED", [2024, 2025], null, "refresh"],
+  ["미인증 회사도 갱신 안내가 서류 첨부보다 우선한다", "UNVERIFIED", [2025], null, "refresh"],
+  ["서류 관리 권한이 없어도 갱신할 수 있으면 갱신을 안내한다", "UNVERIFIED", [2025], "COMPANY_VERIFICATION_DOCUMENT_MANAGE", "refresh"],
+  ["갱신 권한이 없는 미인증 회사에는 서류 첨부를 안내한다", "UNVERIFIED", [2025], "COMPANY_INFORMATION_REFRESH_REQUEST", "verify"],
+  ["실적이 없는 미인증 회사에는 서류 첨부를 안내한다", "UNVERIFIED", [], null, "verify"],
+  ["회사 정보 조회 권한이 없으면 둘 다 안내하지 않는다", "UNVERIFIED", [2025], "COMPANY_INFORMATION_VIEW"],
+  ["다른 업종에 올해 실적이 있으면 갱신을 안내하지 않는다", "VERIFIED", [2025, 2026]],
+  ["평가연도를 모르면 갱신을 안내하지 않는다", "VERIFIED", [2025, null]],
+  ["실적이 없으면 갱신을 안내하지 않는다", "VERIFIED", []],
+  ["서류 관리 권한이 없으면 첨부를 안내하지 않는다", "UNVERIFIED", [2026], "COMPANY_VERIFICATION_DOCUMENT_MANAGE"],
+  ["갱신 권한이 없으면 갱신을 안내하지 않는다", "VERIFIED", [2025], "COMPANY_INFORMATION_REFRESH_REQUEST"],
+]) {
+  test(`마이페이지에서 ${name}`, async t => {
+    t.mock.timers.enable({apis: ["Date"], now: Date.parse(now)});
+    t.mock.method(globalThis.__companySession, "hasPermission", permission => permission !== deniedPermission);
+    const profile = capabilities();
+    const [industry] = profile.industries;
+    profile.industries = years.map((year, index) => ({
+      ...industry, industryId: 8 + index,
+      assessments: [{...industry.assessments[0], assessmentId: index ? "b" : "a", assessmentYear: year}],
+    }));
+    profileServer(t);
+    const read = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/companies/77")) return ok({...basic(), verificationStatus});
+      if (path.endsWith("construction-capability-assessments")) return ok(profile);
+      return read(url, init);
+    });
+    await mounted(t, React.createElement(Controller, {view: "dashboard"}));
+    assert.match(document.body.textContent, /테스트 회사 사장님/);
+    const banners = [...document.querySelectorAll("a")].filter(link => /첨부하러가기|최신 정보 불러오기/.test(link.textContent));
+    if (!expected) return assert.equal(banners.length, 0);
+    assert.equal(banners.length, 1);
+    assert.equal(banners[0].pathname, expected === "verify" ? "/my/documents" : "/my/company");
+    assert.match(banners[0].textContent, expected === "verify" ? /사업자등록증을 첨부하여 인증받으면/ : /해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!/);
+  });
+}
+
 test("capability proposals disclose year and representative-license changes even when the amount is unchanged",async t=>{
  const profile=data(),p=proposal(1);
  p.items=[
