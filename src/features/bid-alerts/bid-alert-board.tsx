@@ -41,7 +41,11 @@ const seoulYearMonth = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", y
 async function companyNotice(token: string, companyId: number): Promise<CompanyNotice | undefined> {
   const { permissionCodes } = await getCurrentCompanyPermissions(token, companyId);
   if (!permissionCodes.includes("COMPANY_INFORMATION_VIEW")) return;
-  const refresh = permissionCodes.includes("COMPANY_INFORMATION_REFRESH_REQUEST");
+  const getRefreshYear = () => {
+    const { year, month } = Object.fromEntries(seoulYearMonth.formatToParts(new Date()).map(part => [part.type, Number(part.value)]));
+    return month >= 8 ? year : undefined;
+  };
+  const refresh = permissionCodes.includes("COMPANY_INFORMATION_REFRESH_REQUEST") && getRefreshYear() !== undefined;
   const review = permissionCodes.includes("COMPANY_INFORMATION_CHANGE_REVIEW");
   // 실적 조회가 실패해도 검토할 제안이 있으면 기존 안내를 유지한다.
   const [basic, capabilities, proposals] = await Promise.allSettled([
@@ -52,8 +56,8 @@ async function companyNotice(token: string, companyId: number): Promise<CompanyN
   const status = basic.status === "fulfilled" ? basic.value?.verificationStatus : undefined;
   if ((status === "VERIFIED" || status === "UNVERIFIED") && capabilities.status === "fulfilled") {
     const items = capabilities.value?.industries.flatMap(industry => industry.assessments);
-    const { year, month } = Object.fromEntries(seoulYearMonth.formatToParts(new Date()).map(part => [part.type, Number(part.value)]));
-    if (month >= 8 && items?.length && items.every(item => item.assessmentYear !== null && item.assessmentYear < year)) return "refresh";
+    const year = getRefreshYear();
+    if (year !== undefined && items?.length && items.every(item => item.assessmentYear !== null && item.assessmentYear < year)) return "refresh";
   }
   if (proposals.status === "fulfilled" && proposals.value?.items.some(p => p.items.some(item => item.status === "PENDING"))) return "proposal";
 }
