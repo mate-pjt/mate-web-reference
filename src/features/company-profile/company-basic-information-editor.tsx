@@ -3,15 +3,15 @@
 import { useEffect, useState } from "react";
 
 import { CloseIcon } from "@/components/icons";
-import { SearchInput } from "@/components/ui/input";
 import { ActionButton, fieldClass } from "@/components/ui/reference-controls";
 import { Select } from "@/components/ui/select";
 import { loadBidRegions } from "@/data/bids/browser-reader";
 import type { BidRegionOption } from "@/data/bids/contracts";
-import type { CompanyPrimaryIndustry } from "@/data/company-profile/api-types";
 import { addIndustry, daysInMonth, removeIndustry, type BasicInformationDraft } from "@/data/company-profile/basic-information";
 
-export type IndustrySearch = (keyword: string) => Promise<readonly CompanyPrimaryIndustry[]>;
+import { CompanyIndustrySearch, type IndustrySearch } from "./company-industry-search";
+
+export type { IndustrySearch };
 
 const selectClass = "w-full [&>button]:h-12 [&>button]:justify-between [&>button]:px-[9px] [&>button_svg]:text-grayscale-500 [&>button]:text-base [&>button]:font-medium [&>button]:text-grayscale-800";
 
@@ -101,29 +101,8 @@ function AddressEditor({ draft, onChange }: {
 }
 
 function IndustryPicker({ draft, onChange, onSearch }: { readonly draft: BasicInformationDraft; readonly onChange: (draft: BasicInformationDraft) => void; readonly onSearch?: IndustrySearch }) {
-  const [keyword, setKeyword] = useState("");
-  const [results, setResults] = useState<readonly CompanyPrimaryIndustry[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [error, setError] = useState("");
-
-  async function search() {
-    const normalized = keyword.trim();
-    if (!normalized || !onSearch || searching) return;
-    setSearching(true); setError("");
-    try { setResults(await onSearch(normalized)); }
-    catch { setError("업종을 검색하지 못했어요. 잠시 후 다시 시도해 주세요."); }
-    finally { setSearching(false); }
-  }
-
   return <>
-    <div className="flex gap-2">
-      <SearchInput aria-label="주력업종 검색" className="h-12 flex-1 bg-white" placeholder="업종명 또는 업종코드로 검색해 주세요." value={keyword} onValueChange={setKeyword} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void search(); } }} />
-      <ActionButton className="h-12" disabled={!keyword.trim() || !onSearch || searching} onClick={() => void search()}>{searching ? "검색 중" : "검색"}</ActionButton>
-    </div>
-    {error ? <p role="alert" className="mt-2 text-sm text-danger">{error}</p> : null}
-    {results ? <ul aria-label="업종 검색 결과" className="mt-2 max-h-48 overflow-y-auto rounded-lg border border-grayscale-200">
-      {results.length ? results.map(item => { const added = draft.industries.some(i => i.code === item.code); return <li key={item.code} className="flex items-center justify-between gap-3 border-b border-grayscale-100 px-3 py-2 text-sm last:border-b-0"><span>{item.name} ({item.code})</span><button type="button" disabled={added} className="rounded-md border border-grayscale-200 px-3 py-1 text-sm disabled:text-grayscale-400" onClick={() => onChange(addIndustry(draft, item))}>{added ? "추가됨" : `${item.name} 추가`}</button></li>; }) : <li className="px-3 py-2 text-sm text-grayscale-500">검색 결과가 없어요.</li>}
-    </ul> : null}
+    <CompanyIndustrySearch industries={draft.industries} onSearch={onSearch} onAdd={item => onChange(addIndustry(draft, item))} />
     <div className="mt-3 flex flex-wrap gap-2">
       {draft.industries.map(item => { const primary = item.code === draft.primaryIndustryCode; return <span key={item.code} className={`inline-flex h-8 items-center gap-1 rounded-md px-2 text-sm font-medium ${primary ? "bg-primary-400 text-white" : "bg-primary-100 text-primary-400"}`}>
         <button type="button" aria-pressed={primary} aria-label={`${item.name} 대표 업종으로 지정`} onClick={() => onChange({ ...draft, primaryIndustryCode: item.code })}>{primary ? "대표 · " : ""}{item.name}</button>
