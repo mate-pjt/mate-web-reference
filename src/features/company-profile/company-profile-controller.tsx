@@ -51,10 +51,10 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
   // 실적 삭제 결과와 별개로 전체 조회에서 빠진 정보가 있으면 다시 읽을 수 있어야 한다.
   const message = incomplete && (view === "edit" || !feedback)
     ? [feedback, "일부 정보를 불러오지 못했어요. 다시 불러오기를 눌러 주세요."].filter(Boolean).join(" ") : feedback;
-  const canReload = incomplete || saveConflict || feedback.includes("불러오") || feedback.includes("다시 불러온");
+  const [firstAssessmentLocked, setFirstAssessmentLocked] = useState(false);
+  const canReload = firstAssessmentLocked || incomplete || saveConflict || feedback.includes("불러오") || feedback.includes("다시 불러온");
   const [toast, setToast] = useState("");
   const [refreshDialog, setRefreshDialog] = useState<RefreshDialog>(null);
-  const [firstAssessmentLocked, setFirstAssessmentLocked] = useState(false);
   const [dataStatuses, setDataStatuses] = useState<CompanyProfileDataStatusesResponse | null>(null);
   const canEdit = hasPermission("COMPANY_INFORMATION_EDIT");
   const canReview = hasPermission("COMPANY_INFORMATION_CHANGE_REVIEW");

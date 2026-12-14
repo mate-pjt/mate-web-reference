@@ -302,7 +302,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     });
   }
   const manageButton = <button type="button" className="shrink-0 text-sm underline opacity-0 group-hover:opacity-100 focus:opacity-100 disabled:text-grayscale-500 [@media(hover:none)]:opacity-100"
-            disabled={locked || Boolean(draft.firstAssessment)} onClick={() => setDialog("manage")}>실적 항목 추가·삭제</button>;
+            disabled={locked || !onSave || Boolean(draft.firstAssessment)} onClick={() => setDialog("manage")}>실적 항목 추가·삭제</button>;
   return <>
     <form className="text-grayscale-700" onSubmit={save}>
       <fieldset className="mx-auto flex w-full max-w-[800px] min-w-0 flex-col gap-4 px-5" disabled={busy}>
@@ -383,7 +383,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
       footer={<><button type="button" className="bg-grayscale-50 text-grayscale-600" onClick={() => setDialog(null)}>계속 수정</button><Link href={preview ? "/preview/my/company" : "/my/company"} className="flex items-center justify-center bg-primary-400 text-white">취소하기</Link></>}>
       저장하지 않은 변경사항은 사라져요.
     </ReferenceDialog>}
-    {onAssessmentsChanged && <CompanyCapabilityManager data={data} onChanged={onAssessmentsChanged} onPendingAddition={setPendingAddition} editLocked={locked} open={dialog === "manage"} onClose={() => setDialog(null)} />}
+    {onAssessmentsChanged && <CompanyCapabilityManager data={data} onChanged={onAssessmentsChanged} onPendingAddition={setPendingAddition} editLocked={locked || !onSave} open={dialog === "manage"} onClose={() => setDialog(null)} />}
   </>;
 }
 

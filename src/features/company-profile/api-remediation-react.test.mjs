@@ -1071,6 +1071,32 @@ test("삭제가 확정된 실적은 재조회 전부터 편집과 관리 목록�
   if (!document.querySelector('[role="dialog"]')) await click(button("실적 항목 추가·삭제"));
   assert.deepEqual(document.querySelector('[role="dialog"]').textContent.match(/기본 실적|남은 항목/g), ["남은 항목"]);
 });
+test("삭제 재조회 실패 후 첫 실적 응답이 끊겨도 전체 재조회로 등록 결과를 확인할 수 있다", async t => {
+  const { reload } = await deleteAssessment(t, { last: true });
+  await finishRequest(reload, failedResponse());
+  let posts = 0, reads = 0;
+  overrideProfileRequests(t, (path, init) => {
+    if (!path.endsWith("/construction-capability-assessments")) return;
+    if (init.method === "POST") {
+      posts++;
+      throw new Error("offline");
+    }
+    reads++;
+    return ok(capabilities());
+  });
+  await clickButtons("+1억", "저장하기");
+  assert.equal(button("저장하기").disabled, true);
+  assert.equal(button("삭제 결과 다시 확인").disabled, true);
+  await click(button("삭제 결과 다시 확인"));
+  assert.match(document.body.textContent, /추가 결과를 확인하지 못/);
+  assert.deepEqual({ posts, reads }, { posts: 1, reads: 0 });
+  await click(button("다시 불러오기"));
+  assert.deepEqual({ posts, reads }, { posts: 1, reads: 1 });
+  assert.doesNotMatch(document.body.textContent, /삭제 결과 다시 확인/);
+  await inputValue(document.querySelector('input[type="tel"]'), "042-123-1234");
+  assert.equal(button("저장하기").disabled, false);
+});
+
 test("마지막 실적 삭제 후 관리창이 닫히고 재조회 오류가 나도 새 평가액을 한 번 등록할 수 있다", async t => {
   const { writes, reload } = await deleteAssessment(t, { last: true });
   assert.ok(!document.querySelector('[role="dialog"]'));
