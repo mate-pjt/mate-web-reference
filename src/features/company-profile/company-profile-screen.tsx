@@ -65,7 +65,7 @@ export function profileDraft(data: ProfileScreenData, preview = false): ProfileD
 }
 export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
-  presentationLabels?: { refresh?: string; preferredAmount?: string; spacedCertifications?: boolean; certificationTitles?: Record<string, string> };
+  presentationLabels?: { refresh?: string; preferredAmount?: string; certificationTitles?: Record<string, string> };
   canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
   banner?: "refresh" | "verify"; onEditRequest?: () => void; onPhoto?: (photo: string) => void;
   /** 편집 화면에서 고른 프로필 사진을 서버에 올리고, 사진 옆에 보여 줄 결과 문장을 돌려준다. */
@@ -88,8 +88,10 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     editConfirmationOpen && basic.verificationStatus === "UNVERIFIED" ? "최신정보 불러오기" : "최신 정보 불러오기"
   );
   const assessments = data.capabilities?.industries.flatMap(i => i.assessments) ?? [];
-  // The representative is selected by the server. Never add unrelated industry amounts together.
-  const representative = assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
+  // 한 건은 면허 보유와 관계없이 표시하고, 여러 건이면 서버가 정한 대표 평가만 보여 준다.
+  const summary = assessments.length === 1
+    ? assessments[0]
+    : assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
   const pending = data.proposals.filter(p => p.items.some(i => i.status === "PENDING"));
   if (view === "edit") return <ProfileEditor data={data} busy={busy} preview={preview} message={message} onSave={onSave} onSearchIndustries={onSearchIndustries} onUploadPhoto={onUploadPhoto} />;
   const openingDate = data.presentation
@@ -117,13 +119,19 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
       <Info label="개업일" value={openingDateLabel(openingDate)} />
     </dl>
     <div className={`relative mt-8 pt-[33px] before:absolute before:top-0 before:border-t before:border-grayscale-200 ${view === "detail" ? "before:-left-10 before:-right-10" : "before:left-6 before:right-6"}`}><div className={`grid gap-4 ${view === "detail" ? "sm:grid-cols-[494fr_542fr]" : "sm:grid-cols-[558fr_606fr]"}`}>
-      <Metric amount tall={tallMetrics} icon="crane" title={`${representative?.assessmentYear ? `${String(representative.assessmentYear).slice(2)}년 ` : ""}시공능력평가액`} status={dataStatuses?.constructionCapability} value={representative ? moneyLabel(representative.amountKrw) : assessments.length ? "대표 평가 미선택" : "확인된 정보가 없어요"} />
-      <Metric tall={tallMetrics} icon="bid_ing" title={presentationLabels.preferredAmount ?? "희망 입찰공고 금액"} value={data.preference ? amountRanges[data.preference] : "선택하지 않았어요"} />
+      <Metric amount tall={tallMetrics} icon="crane" title={`${summary?.assessmentYear ? `${String(summary.assessmentYear).slice(2)}년 ` : ""}시공능력평가액`} status={dataStatuses?.constructionCapability} value={summary ? moneyLabel(summary.amountKrw) : assessments.length ? "대표 평가 미선택" : "확인된 정보가 없어요"} />
+      <Metric amount tall={tallMetrics} icon="bid_ing" title={presentationLabels.preferredAmount ?? "희망 입찰공고 금액"} value={data.preference ? amountRanges[data.preference] : "선택하지 않았어요"} />
     </div>
     <CertificationStatus status={dataStatuses?.publicCertification} />
     <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-      <Metric icon="figma/license" title="대표면허 여부" value={representative?.representativeLicense === true ? "해당" : representative?.representativeLicense === false ? "미해당" : "미확인"} />
-      {Object.entries(certificationLabels).map(([type, label]) => { const item = data.certifications?.items.find(c => c.type === type); return <Metric key={type} icon={type === "SOCIAL_ENTERPRISE" ? "figma/society" : type === "WOMEN_OWNED" ? "figma/women" : "figma/obstacle"} title={presentationLabels.certificationTitles?.[type] ?? `${label} ${presentationLabels.spacedCertifications ? "인증 여부" : "인증여부"}`} value={item?.status === "YES" ? "해당" : item?.status === "NO" ? "미해당" : "미확인"} />; })}
+      <Metric icon="figma/license" title="대표면허" value={summary?.representativeLicense === true ? "보유" : summary?.representativeLicense === false ? "미보유" : "미확인"} />
+      {Object.entries(certificationLabels).map(([type, label]) => {
+        const status = data.certifications?.items.find(item => item.type === type)?.status;
+        return <Metric key={type}
+          icon={type === "SOCIAL_ENTERPRISE" ? "figma/society" : type === "WOMEN_OWNED" ? "figma/women" : "figma/obstacle"}
+          title={presentationLabels.certificationTitles?.[type] ?? label}
+          value={status === "YES" ? "해당" : status === "NO" ? "해당 없음" : "미확인"} />;
+      })}
     </div>
     </div>
     {view === "detail" && assessments.length > 1 ? <section className="mt-8"><h2 className="mb-4 font-semibold">업종별 시공능력평가액</h2><div className="divide-y divide-grayscale-100 rounded-xl bg-grayscale-50 px-6">{data.capabilities?.industries.map(i => i.assessments.map(a => <div key={a.assessmentId} className="flex justify-between gap-4 py-4 text-sm"><span>{i.industryName} · {a.assessmentSubjectName}</span><strong>{moneyLabel(a.amountKrw)}</strong></div>))}</div></section> : null}
@@ -146,8 +154,13 @@ function CertificationStatus({ status }: { status: CompanyProfileDataStatus | nu
   return <div className="mt-4 flex items-center gap-2 text-sm font-medium leading-5 text-grayscale-600">공공 인증<CompanyDataStatusBadge status={status} /></div>;
 }
 function Metric({ icon, title, value, tall = false, amount = false, status }: { icon: string; title: string; value: string; tall?: boolean; amount?: boolean; status?: CompanyProfileDataStatus | null }) {
-  const eokValue = amount ? /^(.*)(억 원)$/.exec(value) : null;
-  return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}<CompanyDataStatusBadge status={status} className="ml-1" /></div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">{eokValue ? <span className="inline-flex gap-0.5"><span>{eokValue[1]}</span><span>{eokValue[2]}</span></span> : value}</p></div>;
+  const range = amount ? /^([\d,.]+)억 원(?: ~ ([\d,.]+)억 원)?$/.exec(value) : null;
+  return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}<CompanyDataStatusBadge status={status} className="ml-1" /></div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">
+    {range ? <span className="inline-flex items-center gap-1">
+      <span className="inline-flex gap-0.5"><span>{range[1]}</span><span>억 원</span></span>
+      {range[2] && <><span> ~ </span><span className="inline-flex gap-0.5"><span>{range[2]}</span><span>억 원</span></span></>}
+    </span> : value}
+  </p></div>;
 }
 
 function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto }: { data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onSave?: (draft: ProfileDraft) => Promise<void>; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string> }) {
