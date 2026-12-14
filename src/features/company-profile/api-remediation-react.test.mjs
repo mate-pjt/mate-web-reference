@@ -933,6 +933,57 @@ test("leave conflict plus failed reload stays recoverable without an unhandled r
  let reads=0;t.mock.method(globalThis,"fetch",async()=>Response.json({isSuccess:false,error:{code:"COMPANY_MEMBERSHIP_VERSION_CONFLICT"}},{status:409}));
  await mounted(t,React.createElement(Leave,{member:{accountId:42,membershipId:12,version:7,capabilities:{canLeave:true}},accountId:42,accessToken:"test-token",refreshContext:async()=>{},reload:async()=>{if(reads++===0)throw new Error("offline")}}));await click(document.querySelector('input[type="checkbox"]'));await click(button("회사에서 나가기"));assert.match(document.body.textContent,/최신 회사 상태도 확인하지 못했어요/);assert.equal(button("회사에서 나가기").disabled,true);await click(button("회사 정보 다시 불러오기"));assert.match(document.body.textContent,/최신 회사 상태를 확인했어요/);assert.equal(document.querySelector('input[type="checkbox"]').disabled,false);assert.equal(reads,2);
 });
+test("미리보기 직접 편집에서 서버를 호출하지 않고 주소 원문을 편집한다", async t => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
+  await mounted(t, React.createElement(Screen, { view: "edit", preview: true, data: data() }));
+  await click(document.querySelector('summary[aria-label="주소 편집"]'));
+  const address = document.querySelector('input[aria-label="기본 주소"]');
+  assert.equal(address.value, basic().address.baseAddress);
+  await inputValue(address, "대전광역시 대덕구 테스트로 1");
+  assert.equal(address.value, "대전광역시 대덕구 테스트로 1");
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("삭제가 끝나도 이전 목록이 오면 저장 화면에 재조회 안내가 남는다", async t => {
+  const { reload } = await deleteAssessment(t, { last: true });
+  await finishRequest(reload, ok(capabilities()));
+  assert.match(document.body.textContent, /평가 항목은 삭제했지만 최신 목록을 불러오지 못했어요/);
+  assert.equal(button("다시 불러오기").disabled, false);
+  assert.equal(document.querySelector('input[aria-label$="시공능력평가액"]').value, "");
+});
+
+for (const lost of [false, true]) {
+  test("관리창에서 첫 실적을 추가한 뒤 직접 입력으로 중복 등록할 수 없다 · " + (lost ? "응답 유실" : "재조회 실패"), async t => {
+    profileServer(t);
+    let reads = 0, posts = 0;
+    overrideProfileRequests(t, (path, init) => {
+      if (path === "/api/v1/industries") return ok({ items: [{ industryId: 8, code: "4991", name: "지붕판금" }], totalCount: 1 });
+      if (!path.endsWith("/construction-capability-assessments")) return;
+      if (init.method === "POST") {
+        posts++;
+        if (lost) throw new Error("offline");
+        return ok({ assessmentId: "a", version: 1 });
+      }
+      if (++reads === 1) return ok({ ...capabilities(), industries: [], representativeAssessmentId: null });
+      if (reads === 2 && !lost) throw new Error("offline");
+      return ok(capabilities());
+    });
+    await mounted(t, React.createElement(Controller, { view: "edit" }));
+    await click(button("실적 항목 추가·삭제"));
+    const fields = document.querySelectorAll('[role="dialog"] form input');
+    await inputValue(fields[0], "첫 실적");
+    await inputValue(fields[1], "100");
+    await clickButtons("평가 항목 추가", "닫기");
+    assert.match(document.body.textContent, /추가 결과를 다시 확인/);
+    assert.equal(document.querySelector('input[aria-label$="시공능력평가액"]'), null);
+    await click(button("저장하기"));
+    assert.equal(posts, 1);
+    await clickButtons("실적 항목 추가·삭제", "추가 결과 다시 확인");
+    assert.equal(document.querySelector('input[aria-label$="시공능력평가액"]').value, "100");
+    assert.equal(posts, 1);
+  });
+}
+
 async function addManagedAssessment(t, respond) {
   profileServer(t);
   overrideProfileRequests(t, respond);

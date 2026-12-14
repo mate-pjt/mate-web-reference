@@ -201,6 +201,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const [photo, setPhoto] = useState(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
   const [dialog, setDialog] = useState<"cancel" | "manage" | null>(null);
+  const [pendingAddition, setPendingAddition] = useState(false);
   const verified = data.basic.verificationStatus === "VERIFIED";
   const [lastCertifications, setLastCertifications] = useState(data.certifications);
   if (data.certifications && data.certifications !== lastCertifications) setLastCertifications(data.certifications);
@@ -341,7 +342,10 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
           value={draft.assessments[item.assessmentId]} originalAmount={String(item.amountKrw)}
           onChange={value => changeAssessment(item.assessmentId, item.version, value)}
           action={onAssessmentsChanged && index === 0 && manageButton} />)}
-        {data.capabilities && !assessments.length && <AssessmentEditor
+        {data.capabilities && !assessments.length && pendingAddition && <div className="group flex items-center justify-between">
+          <p role="status">실적 항목 추가·삭제에서 추가 결과를 다시 확인해 주세요.</p>{manageButton}
+        </div>}
+        {data.capabilities && !assessments.length && !pendingAddition && <AssessmentEditor
           value={draft.firstAssessment ?? { amountKrw: "", assessmentYear: null, representativeLicense: null }}
           action={<><span className="text-sm text-grayscale-600">{primary ? `${primary.name}에 등록` : "주력업종을 골라 주세요."}</span>{onAssessmentsChanged && manageButton}</>}
           onChange={value => setEdits({ ...edits, firstAssessment: value.amountKrw ? value : undefined })} />}
@@ -379,7 +383,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
       footer={<><button type="button" className="bg-grayscale-50 text-grayscale-600" onClick={() => setDialog(null)}>계속 수정</button><Link href={preview ? "/preview/my/company" : "/my/company"} className="flex items-center justify-center bg-primary-400 text-white">취소하기</Link></>}>
       저장하지 않은 변경사항은 사라져요.
     </ReferenceDialog>}
-    {onAssessmentsChanged && <CompanyCapabilityManager data={data} onChanged={onAssessmentsChanged} open={dialog === "manage"} onClose={() => setDialog(null)} />}
+    {onAssessmentsChanged && <CompanyCapabilityManager data={data} onChanged={onAssessmentsChanged} onPendingAddition={setPendingAddition} open={dialog === "manage"} onClose={() => setDialog(null)} />}
   </>;
 }
 

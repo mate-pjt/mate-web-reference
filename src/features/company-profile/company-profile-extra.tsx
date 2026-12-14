@@ -21,7 +21,8 @@ export function assessmentEntry(data: ProfileScreenData) {
 
 export type AssessmentChange = { kind: "added" | "deleted"; assessmentId: string };
 
-export function CompanyCapabilityManager({ data, onChanged, open = true, onClose }: {
+export function CompanyCapabilityManager({ data, onChanged, open = true, onClose, onPendingAddition }: {
+  onPendingAddition?: (pending: boolean) => void;
   data: ProfileScreenData; onChanged: (change?: AssessmentChange) => Promise<boolean>; open?: boolean; onClose?: () => void;
 }) {
   const { accessToken, companyId } = useCompanyTeamSession();
@@ -58,14 +59,17 @@ export function CompanyCapabilityManager({ data, onChanged, open = true, onClose
     } catch (cause) {
       const unknown = !(cause instanceof CompanyProfileApiError) || cause.status >= 500;
       setPendingCheck(unknown ? "unknown" : null);
+      onPendingAddition?.(unknown);
       setMessage(unknown ? "추가 결과를 확인하지 못했어요. 중복 추가를 막기 위해 목록을 새로 확인한 뒤 계속해 주세요." : "평가 항목을 추가하지 못했어요. 입력값과 권한을 확인해 주세요.");
     } finally { lock.current = false; setBusy(false); }
   }
   async function checkList(change: AssessmentChange | "unknown") {
     setPendingCheck(change);
+    if (change === "unknown" || change.kind === "added") onPendingAddition?.(true);
     const partial = await onChanged(change === "unknown" ? undefined : change).catch(() => true);
     if (!partial) {
       setPendingCheck(null);
+      onPendingAddition?.(false);
       if (change === "unknown" || change.kind === "added") onClose?.();
     }
     if (change === "unknown") {

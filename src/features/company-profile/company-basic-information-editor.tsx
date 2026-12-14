@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { CloseIcon, InfoIcon } from "@/components/icons";
+import { CloseIcon, DownArrowIcon, InfoIcon } from "@/components/icons";
 import Image from "@/components/ui/figma-image";
 import { ActionButton, fieldClass } from "@/components/ui/reference-controls";
 import { Select } from "@/components/ui/select";
@@ -45,7 +45,9 @@ export function CompanyBasicInformationEditor({ draft, onChange, onSearchIndustr
     </EditorCard>
     <EditorCard title="주소와 연락처" heading>
       <div className="space-y-4">
-        <EditorField label="주소"><AddressEditor draft={draft} onChange={onChange} /></EditorField>
+        <EditorField label="주소">
+          {preview ? <PreviewAddressEditor draft={draft} onChange={onChange} /> : <AddressEditor draft={draft} onChange={onChange} />}
+        </EditorField>
         {telephone}
         <OpeningDatePicker draft={draft} onChange={onChange} preview={preview} />
       </div>
@@ -73,6 +75,22 @@ function IndustryPicker({ draft, onChange, onSearch }: EditorProps & { onSearch?
       {!draft.industries.length && <li className="text-sm text-grayscale-600">선택한 업종이 없어요. 1개 이상 골라 주세요.</li>}
     </ul>
   </>;
+}
+
+function PreviewAddressEditor({ draft, onChange }: EditorProps) {
+  const [city, ...rest] = draft.baseAddress.trim().split(/\s+/);
+  // 시·군·구 외 도로명과 상세 주소를 잘라내지 않고 원문 그대로 편집한다.
+  return <details>
+    <summary className="grid cursor-pointer list-none grid-cols-2 gap-2" aria-label="주소 편집">
+      {[city || "시·도", rest.join(" ") || "시·군·구"].map((label, index) =>
+        <span key={index} className="flex h-12 items-center justify-between rounded-lg border border-grayscale-200 px-[9px] font-medium"><span className="truncate">{label}</span><DownArrowIcon className="size-4 shrink-0 text-grayscale-600" /></span>)}
+    </summary>
+    <div className="mt-2 grid gap-2">
+      <input aria-label="우편번호" maxLength={10} className={editorFieldClass} placeholder="우편번호" value={draft.zipCode} onChange={e => onChange({ ...draft, zipCode: e.target.value })} />
+      <input aria-label="기본 주소" maxLength={500} className={editorFieldClass} placeholder="기본 주소" value={draft.baseAddress} onChange={e => onChange({ ...draft, baseAddress: e.target.value })} />
+      <input aria-label="상세 주소" maxLength={500} className={editorFieldClass} placeholder="상세 주소" value={draft.detailAddress} onChange={e => onChange({ ...draft, detailAddress: e.target.value })} />
+    </div>
+  </details>;
 }
 
 function AddressEditor({ draft, onChange }: {

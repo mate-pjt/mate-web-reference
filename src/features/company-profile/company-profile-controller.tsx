@@ -154,13 +154,10 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
     const capabilities = await api.getCompanyConstructionCapabilities(accessToken, companyId).catch(() => null);
     // 회사 재조회나 새 저장이 시작되면 이전 목록이 최신 금액과 결과 안내를 덮지 않게 한다.
     if (reads !== assessmentReads.current || generation !== reads.generation) return true;
-    if (!capabilities) {
+    const present = change && capabilities?.industries.some(i => i.assessments.some(a => a.assessmentId === change.assessmentId));
+    if (!capabilities || (change && present !== (change.kind === "added"))) {
       if (deletedId) setMessage("평가 항목은 삭제했지만 최신 목록을 불러오지 못했어요. 다시 불러오기를 눌러 주세요.");
       return true;
-    }
-    if (change) {
-      const present = capabilities.industries.some(i => i.assessments.some(a => a.assessmentId === change.assessmentId));
-      if (present !== (change.kind === "added")) return true;
     }
     setData(current => current && { ...current, capabilities });
     return false;
