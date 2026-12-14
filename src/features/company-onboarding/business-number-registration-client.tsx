@@ -5,11 +5,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CompanyMembershipApplicationContextResponse } from "@/data/company-membership/api-types";
 import type { CompanyMembershipApplicationDraft } from "@/data/company-membership/application-form-state";
-import { getCompanyMembershipApplicationContext, searchCompanies } from "@/data/company-membership/client";
+import { verifiedCompanyContext } from "./verified-company-context";
 import type {
   AccountBusinessConnectionResponse,
   UnverifiedCompanyRegistrationResponse,
-  IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
 import { resolveBusinessNumberRegistrationView } from "@/data/company-onboarding/business-number-registration-state";
 import {
@@ -83,18 +82,9 @@ function lookupResult(connection: AccountBusinessConnectionResponse, expected?: 
 async function findVerifiedCompany(accessToken: string, digits: string): Promise<Extract<Lookup, { state: "verified" | "error" }>> {
   const unavailable = "해당 사업자번호로 소속 신청이 가능한 인증 회사를 찾지 못했어요.";
   try {
-    const page = await searchCompanies(accessToken, digits, 0, 5);
-    const matched = page.content.find(company =>
-      company.verificationStatus === "VERIFIED" && normalizeBusinessNumber(company.businessNumber) === digits);
-    if (!matched) return { state: "error", digits, error: unavailable };
-
-    const context = await getCompanyMembershipApplicationContext(accessToken, matched.companyId);
-    const { company, availability } = context;
-    if (company.companyId !== matched.companyId || company.verificationStatus !== "VERIFIED" ||
-        normalizeBusinessNumber(company.businessNumber) !== digits) {
-      return { state: "error", digits, error: unavailable };
-    }
-    if (availability !== "AVAILABLE") return { state: "error", digits, error: availabilityMessage(availability) };
+    const context = await verifiedCompanyContext(accessToken, digits);
+    if (!context) return { state: "error", digits, error: unavailable };
+    if (context.availability !== "AVAILABLE") return { state: "error", digits, error: availabilityMessage(context.availability) };
     return { state: "verified", digits, context };
   } catch {
     return { state: "error", digits, error: "기존 회사의 소속 신청 정보를 확인하지 못했어요. 잠시 후 다시 조회해 주세요." };
@@ -129,7 +119,6 @@ export function BusinessNumberRegistrationClient({
   const [busy, setBusy] = useState(false);
   const mutating = useRef(false);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
-  const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] = useState<UnverifiedCompanyRegistrationResponse | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -248,7 +237,6 @@ export function BusinessNumberRegistrationClient({
       }
     }
     setLookup(emptyLookup);
-    setSelectedPrimaryIndustry(null);
     setRegistrationError(null);
     setManualPerformance(null);
     registrationAttemptRef.current = null;
@@ -259,7 +247,11 @@ export function BusinessNumberRegistrationClient({
     const draft = selection.manualPerformance ? { ...selection.manualPerformance, resolvedIndustry: selection.manualPerformance.resolvedIndustry ?? (connection.primaryIndustry?.code === selection.manualPerformance.primaryIndustryCode ? connection.primaryIndustry : null) } : null;
     // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것만 등록 뒤 따로 저장한다.
     const { manualProfile, afterRegistration } = splitRegistrationManualProfile(draft, connection.companyProfile);
-    const request = { connectionId: connection.connectionId, preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}), ...(manualProfile ? { manualProfile } : {}) };
+    const request = {
+      connectionId: connection.connectionId,
+      ...(selection.industryCodes ? { primaryIndustryCode: selection.primaryIndustryCode, industryCodes: selection.industryCodes } : {}),
+      preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}), ...(manualProfile ? { manualProfile } : {}),
+    };
     setManualPerformance(afterRegistration);
     const payload = JSON.stringify(request);
     const previousAttempt = registrationAttemptRef.current;
@@ -355,7 +347,7 @@ export function BusinessNumberRegistrationClient({
         error={registrationError}
         onRestart={() => setLookup({ state: "found", digits, connection })}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{ accessToken, selected: selectedPrimaryIndustry, onSelect: setSelectedPrimaryIndustry }}
+        primaryIndustrySelection={{ accessToken, multiple: true }}
         profile={connection.companyProfile}
         restartLabel="다른 번호 입력"
         submitting={registering}

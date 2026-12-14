@@ -17,6 +17,9 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
   let alternateEmail = scenario === "email-alternate" ? "alternate@example.com" : null;
   let recipientType: NotificationEmailSettingResponse["recipientType"] = alternateEmail ? "ALTERNATE_EMAIL" : "SIGNUP_EMAIL";
   let matched = scenario !== "matched-off";
+  let changedAt: string | null = null;
+  let detailAlertsChangedAt: string | null = null;
+  let nightAlertsChangedAt: string | null = null;
   let detailAlertsEnabled = true;
   let nightAlertsEnabled = false;
   let verification: (NotificationEmailVerificationResponse & { email: string; failedAttempts: number }) | null = null;
@@ -78,15 +81,16 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
       return null;
     }
     if (url.pathname === MATCHED) {
-      if (method === "GET") return success({ enabled: matched });
+      if (method === "GET") return success({ enabled: matched, changedAt });
       if (method !== "PATCH") return null;
       if (typeof body.enabled !== "boolean") return error(400, "C001", "수신 여부가 필요합니다.");
       if (scenario === "matched-save-error") return error(503, "FIXTURE_ERROR", "설정 저장 실패를 재현합니다.");
+      if (matched !== body.enabled) changedAt = new Date().toISOString();
       matched = body.enabled;
-      return success({ enabled: matched });
+      return success({ enabled: matched, changedAt });
     }
     if (url.pathname === NOTIFICATION_SETTINGS) {
-      if (method === "GET") return success({ detailAlertsEnabled, nightAlertsEnabled });
+      if (method === "GET") return success({ detailAlertsEnabled, nightAlertsEnabled, detailAlertsChangedAt, nightAlertsChangedAt });
       if (method !== "PATCH") return null;
       const { detailAlertsEnabled: detail, nightAlertsEnabled: night } = body;
       if ((detail === undefined && night === undefined) ||
@@ -94,9 +98,12 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
           (night !== undefined && typeof night !== "boolean")) {
         return error(400, "C001", "상세 또는 야간 알림 수신 여부를 선택해 주세요.");
       }
+      const now = new Date().toISOString();
+      if (detail !== undefined && detail !== detailAlertsEnabled) detailAlertsChangedAt = now;
+      if (night !== undefined && night !== nightAlertsEnabled) nightAlertsChangedAt = now;
       detailAlertsEnabled = detail ?? detailAlertsEnabled;
       nightAlertsEnabled = night ?? nightAlertsEnabled;
-      return success({ detailAlertsEnabled, nightAlertsEnabled });
+      return success({ detailAlertsEnabled, nightAlertsEnabled, detailAlertsChangedAt, nightAlertsChangedAt });
     }
     if (url.pathname === VERIFICATIONS && method === "POST") {
       if (typeof body.email !== "string" || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) return error(400, "C001", "이메일 주소가 올바르지 않습니다.");
@@ -131,8 +138,8 @@ export function createAccountFixtureHandler(scenario: string): LiveFixtureHandle
       const context: SocialSignupContextResponse = {
         verifiedEmail: SIGNUP_EMAIL, suggestedName: scenario === "signup-empty" ? null : "김용찬", profileImageUrl: null, expiresAt,
         requiredAgreements: [
-          { code: "TERMS_OF_SERVICE", version: agreementVersion, title: "서비스 이용약관" },
-          { code: "PRIVACY_POLICY", version: agreementVersion, title: "개인정보처리방침" },
+          { code: "TERMS_OF_SERVICE", version: agreementVersion, title: "서비스 이용약관", content: null },
+          { code: "PRIVACY_POLICY", version: agreementVersion, title: "개인정보처리방침", content: null },
         ],
       };
       return success(context);
