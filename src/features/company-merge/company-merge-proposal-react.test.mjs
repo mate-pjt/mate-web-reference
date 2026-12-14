@@ -13,7 +13,12 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 let dom;
 let vite;
-let Proposal, SourceStatus, ChoiceStep, ReviewOpeningNotice, isReviewOpen;
+let Proposal, SourceStatusView, ChoiceStep, ReviewOpeningNotice, isReviewOpen;
+
+function SourceStatus(props) {
+  const [message, onMessage] = React.useState(props.mergeCase.requestMessage ?? "");
+  return React.createElement(SourceStatusView, { ...props, message, onMessage });
+}
 
 before(async () => {
   dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
@@ -60,7 +65,7 @@ before(async () => {
     }],
   });
   ({ CompanyMergeProposal: Proposal, ReviewOpeningNotice, isCompanyMergeReviewOpen: isReviewOpen } = await vite.ssrLoadModule("/src/features/company-merge/company-merge-proposal.tsx"));
-  ({ CompanyMergeSourceStatus: SourceStatus } = await vite.ssrLoadModule("/src/features/company-merge/company-merge-source-status.tsx"));
+  ({ CompanyMergeSourceStatus: SourceStatusView } = await vite.ssrLoadModule("/src/features/company-merge/company-merge-source-status.tsx"));
   ({ CompanyRegistrationConflictChoiceStep: ChoiceStep } = await vite.ssrLoadModule("/src/features/company-onboarding/company-registration-conflict-choice.tsx"));
 });
 
@@ -195,6 +200,9 @@ test("source request accepts an optional message and changes to the server revie
   const props = { mergeCase, operation: null, onRequest: (message) => requests.push(message) };
   await mount(SourceStatus, props, async (root) => {
     assert.match(document.querySelector("h1").textContent, /기존 팀원과 실적 정보 통합을 요청할까요/);
+    const badges = [...document.querySelectorAll("span")];
+    assert.equal(badges.find((badge) => badge.textContent === "미인증 회사")?.nextElementSibling?.textContent, mergeCase.sourceCompanyName);
+    assert.equal(badges.find((badge) => badge.textContent === "새 인증 회사")?.nextElementSibling?.textContent, mergeCase.verifiedCompanyName);
     assert.equal(document.querySelector("textarea").maxLength, 1000);
     await click(button("통합 요청하기"));
     assert.deepEqual(requests, [null]);

@@ -18,12 +18,7 @@ export const bidStatusLabels = {
   REBID: "재입찰",
 } as const;
 
-export const contractMethodLabels = {
-  GENERAL: "일반경쟁",
-  LIMITED: "제한경쟁",
-  NOMINATION: "지명경쟁",
-  PRIVATE: "수의계약",
-} as const;
+export { contractMethodLabels } from "../../data/bids/contract-methods.ts";
 
 export function buildBidDetailTitle(detail: PublicBidDetailApiResponse): string {
   const context = detail.classificationContext;

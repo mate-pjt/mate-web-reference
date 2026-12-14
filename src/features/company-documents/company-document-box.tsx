@@ -4,6 +4,7 @@ import { DocumentEntry } from "./document-entry";
 import { DocumentEntrySuccess } from "./document-entry-dialog";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { DocumentGallery } from "./document-gallery";
+import { DocumentReplacementToast, useDocumentReplacementToast } from "./document-upload-dialog";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -28,9 +29,10 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
   const canUpload = hasPermission("COMPANY_VERIFICATION_DOCUMENT_MANAGE");
   const [page, setPage] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
+  const [refreshingIds, setRefreshingIds] = useState<string[]>([]);
   const [result, setResult] = useState<CompanyDocumentBoxPageResponse | null>(null);
   const [status, setStatus] = useState<LoadStatus>("loading");
-  const [uploaded, setUploaded] = useState(false);
+  const [uploaded, setUploaded] = useDocumentReplacementToast();
 
   useEffect(() => {
     let active = true;
@@ -38,11 +40,15 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
       .then((next) => {
         if (!active) return;
         setResult(next);
+        setRefreshingIds([]);
         setStatus("ready");
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setResult(null);
+        if (cause instanceof CompanyDocumentsApiError && cause.status < 500) {
+          setResult(null);
+          setRefreshingIds([]);
+        }
         setStatus(cause instanceof CompanyDocumentsApiError && cause.status === 403 ? "forbidden" : "error");
       });
     return () => {
@@ -50,10 +56,18 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
     };
   }, [accessToken, companyId, page, reloadKey]);
 
+  const refreshing = refreshingIds.length > 0;
+
+  function reload(documentId?: string) {
+    if (documentId) setRefreshingIds(ids => [...ids, documentId]);
+    setStatus("loading");
+    setReloadKey(current => current + 1);
+  }
+
   return (
-    <div className="w-full rounded-[20px] bg-white p-6">
+    <div className="w-full [--grayscale-900:#343a40] [--grayscale-800:#495057] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
       {deleted && <FigmaToast>서류가 삭제되었어요!</FigmaToast>}
-      {uploaded && <FigmaToast>서류가 업데이트 되었어요!</FigmaToast>}
+      {uploaded && <DocumentReplacementToast />}
       <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">서류함</h1>
       {entry === "registered" && <DocumentEntrySuccess onClose={() => setEntry(null)} />}
       {entry === "open" && canUpload && <DocumentEntry onClose={action => {
@@ -61,19 +75,13 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
         if (action !== "close") setStatus("loading");
         setReloadKey(current => current + 1);
       }} />}
-      {status === "loading" ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}
+      {status === "loading" && !refreshing ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}
       {status === "forbidden" ? (
         <StatePanel label="회사 서류를 관리할 권한이 없어요. 회사 관리자에게 권한을 요청해 주세요." />
       ) : null}
       {status === "error" ? (
         <StatePanel label="회사 서류를 불러오지 못했어요.">
-          <Button
-            onClick={() => {
-              setStatus("loading");
-              setReloadKey((current) => current + 1);
-            }}
-            size="sm"
-          >다시 불러오기</Button>
+          <Button onClick={() => reload()} size="sm">다시 불러오기</Button>
         </StatePanel>
       ) : null}
       {status === "ready" && result?.content.length === 0 ? (
@@ -81,14 +89,15 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
           ? <DocumentGallery documents={[]} onUpload={() => setEntry("open")} />
           : <StatePanel label="서류를 등록하려면 회사 관리자에게 권한을 요청해 주세요." />
       ) : null}
-      {status === "ready" && result && result.content.length > 0 ? (
+      {(status === "ready" || refreshing) && result && result.content.length > 0 ? (
         <section aria-label="회사 서류 목록">
-          <DocumentGallery documents={result.content} onChanged={() => { setUploaded(true); setReloadKey(current => current + 1); }} />
+          <DocumentGallery documents={result.content} refreshingIds={refreshingIds} onChanged={(documentId, verified) => { setUploaded(verified); reload(documentId); }} />
           {result.totalPages > 1 ? (
             <div className="mt-8 flex justify-center">
               <Pagination
                 ariaLabel="회사 서류 페이지"
                 onPageChange={(nextPage) => {
+                  setRefreshingIds([]);
                   setStatus("loading");
                   setPage(nextPage - 1);
                 }}

@@ -3,6 +3,7 @@ import { CompanyEntryBoundary } from "./company-entry-boundary";
 
 export function CompanyOnboardingShell({
   backHref,
+  backButton,
   children,
   description,
   title,
@@ -10,6 +11,7 @@ export function CompanyOnboardingShell({
   wide = false,
 }: {
   readonly backHref?: string;
+  readonly backButton?: React.ReactNode;
   readonly children: React.ReactNode;
   readonly description?: string;
   readonly title: string;
@@ -18,10 +20,11 @@ export function CompanyOnboardingShell({
 }) {
   return (
     <CompanyEntryBoundary><section
-      className={`w-full rounded-[20px] bg-white p-6 pr-[22px] [[data-company-entry=signup]_&]:shadow-[inset_0_0_0_1px_var(--color-grayscale-200)] [&:has([data-membership-screen])]:relative [&:has([data-membership-screen])]:text-[#343a40] [&:has([data-company-start])]:text-[#343a40]
+      className={`w-full rounded-[20px] bg-white p-6 pr-[22px] [[data-company-entry=signup]_&]:shadow-[inset_0_0_0_1px_var(--color-grayscale-200)] [&:has([data-membership-screen])]:relative [&:has([data-membership-screen])]:text-[#343a40] [&:has([data-company-start],[data-registration-methods])]:text-[#343a40]
+        [&:has([data-signup-attachment])]:pr-6 [[data-company-entry=signup]_&:has([data-signup-attachment])]:shadow-none
         [[data-company-entry=signup]_&:has([data-membership-screen])]:mb-14
-        [[data-company-entry=signup]_&:has([data-membership-screen],[data-company-start])]:pr-6
-        [[data-company-entry=signup]_&:has([data-company-start],[data-membership-screen])]:shadow-[inset_0_0_0_1px_#e9ecef,0_0_40px_#3182f60a]
+        [[data-company-entry=signup]_&:has([data-membership-screen],[data-company-start],[data-registration-methods])]:pr-6
+        [[data-company-entry=signup]_&:has([data-company-start],[data-membership-screen],[data-registration-methods])]:shadow-[inset_0_0_0_1px_#e9ecef,0_0_40px_#3182f60a]
         [[data-company-entry=signup]_&:has([data-membership-status=pending])]:max-w-[604px] [[data-company-entry=signup]_&:has([data-membership-status=pending])]:rounded-3xl
         xl:[[data-company-entry=signup]_&:has([data-membership-screen=confirm],[data-results])]:mb-0!
         xl:[[data-company-entry=signup]_&:has([data-membership-screen=confirm],[data-results=unselected])]:-translate-x-7
@@ -29,13 +32,13 @@ export function CompanyOnboardingShell({
         wide ? "max-w-[692px] [[data-company-entry=my]_&]:max-w-[594px]" : "max-w-[640px] [[data-company-entry=my]_&]:max-w-[594px]"
       }`}
     >
-      {backHref ? (
+      {backButton ?? (backHref ? (
         <PendingAwareBackLink
           hiddenWhenDocumentPending={hideBackWhenDocumentPending}
           href={backHref}
         />
-      ) : null}
-      <header className={backHref ? "mt-6" : ""}>
+      ) : null)}
+      <header className={backButton || backHref ? "mt-6" : ""}>
         <h1 className="whitespace-pre-line text-xl font-bold leading-7 [[data-company-entry=my]_&]:text-2xl [[data-company-entry=my]_&]:leading-[34px]">{title}</h1>
         {description ? (
           <p className="mt-3 whitespace-pre-line text-base font-medium leading-[22px] text-grayscale-600">{description}</p>

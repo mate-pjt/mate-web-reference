@@ -9,7 +9,6 @@ import { verifiedCompanyContext } from "./verified-company-context";
 import type {
   AccountBusinessConnectionResponse,
   UnverifiedCompanyRegistrationResponse,
-  IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
 import { resolveBusinessNumberRegistrationView } from "@/data/company-onboarding/business-number-registration-state";
 import {
@@ -120,7 +119,6 @@ export function BusinessNumberRegistrationClient({
   const [busy, setBusy] = useState(false);
   const mutating = useRef(false);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
-  const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registrationError, setRegistrationError] = useState<string | null>(null);
   const [registrationResult, setRegistrationResult] = useState<UnverifiedCompanyRegistrationResponse | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -204,12 +202,13 @@ export function BusinessNumberRegistrationClient({
     }
   }
 
-  async function clearAndReset() {
+  async function clearAndReset(retryLookup = false) {
     if (mutating.current) return;
     if (connection) {
       mutating.current = true;
       setBusy(true);
       try {
+        if (retryLookup) setLookup({ state: "looking", digits, connection });
         await clearAccountBusinessConnection(accessToken, connection.connectionId);
       } catch (caught) {
         const failure: Lookup = { state: "error", digits, connection, error: "기존 사업자번호 조회를 정리하지 못했어요. 잠시 후 다시 삭제해 주세요." };
@@ -238,19 +237,23 @@ export function BusinessNumberRegistrationClient({
         setBusy(false);
       }
     }
-    setLookup(emptyLookup);
-    setSelectedPrimaryIndustry(null);
+    if (retryLookup) void createConnection(digits);
+    else setLookup(emptyLookup);
     setRegistrationError(null);
     setManualPerformance(null);
     registrationAttemptRef.current = null;
   }
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
-    if (!connection || registering) return;
+    if (!connection || registering || selection.verifyCurrentCompanyId !== undefined) return;
     const draft = selection.manualPerformance ? { ...selection.manualPerformance, resolvedIndustry: selection.manualPerformance.resolvedIndustry ?? (connection.primaryIndustry?.code === selection.manualPerformance.primaryIndustryCode ? connection.primaryIndustry : null) } : null;
     // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것만 등록 뒤 따로 저장한다.
     const { manualProfile, afterRegistration } = splitRegistrationManualProfile(draft, connection.companyProfile);
-    const request = { connectionId: connection.connectionId, preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}), ...(manualProfile ? { manualProfile } : {}) };
+    const request = {
+      connectionId: connection.connectionId,
+      ...(selection.industryCodes ? { primaryIndustryCode: selection.primaryIndustryCode, industryCodes: selection.industryCodes } : {}),
+      preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange, representative: selection.representative, ...(selection.positionName ? { positionName: selection.positionName } : {}), ...(manualProfile ? { manualProfile } : {}),
+    };
     setManualPerformance(afterRegistration);
     const payload = JSON.stringify(request);
     const previousAttempt = registrationAttemptRef.current;
@@ -334,6 +337,10 @@ export function BusinessNumberRegistrationClient({
       );
     }
 
+    const performanceFailed = connection.companyProfile.capability.amountKrw === null &&
+      connection.enrichmentRun.steps.some(({ type, status }) =>
+        (type === "G2B_CAPABILITY_REPORT" || type === "PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE") &&
+        status === "PERMANENT_FAILURE");
     return (
       <CompanyRegistrationFlow
         fromBusinessNumber
@@ -345,8 +352,9 @@ export function BusinessNumberRegistrationClient({
           : "사업자번호를 기반으로 불러온 정보입니다. 사업자등록증명 인증 전까지 미인증 회사로 표시됩니다."}
         error={registrationError}
         onRestart={() => setLookup({ state: "found", digits, connection })}
+        onRetryPerformance={performanceFailed ? () => void clearAndReset(true) : undefined}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{ accessToken, selected: selectedPrimaryIndustry, onSelect: setSelectedPrimaryIndustry }}
+        primaryIndustrySelection={{ accessToken, multiple: true }}
         profile={connection.companyProfile}
         restartLabel="다른 번호 입력"
         submitting={registering}

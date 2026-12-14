@@ -14,17 +14,20 @@ const positionOrder = new Map(["사원", "대리", "과장", "차장", "부장",
 const suggestions = ["승인부탁드립니다.", "대표자 권한 확인부탁드려요.", "소속 신청합니다."];
 const choiceColor = "bg-grayscale-50 text-grayscale-700 aria-pressed:bg-primary-50 aria-pressed:text-primary-400";
 
-export function CompanyMembershipApplicationForm({ context, initialDraft, my, error, onBack, onSubmit, submitting }: {
+export function CompanyMembershipApplicationForm({ context, initialDraft, initialStep = "confirm", initialMessageCount, my, error, onBack, onSubmit, submitting }: {
   readonly context: Context;
   readonly initialDraft: Draft;
+  readonly initialStep?: Step;
+  readonly initialMessageCount?: number;
   readonly my: boolean;
   readonly error: string | null;
   readonly onBack: (draft: Draft) => void;
   readonly onSubmit: (command: CreateCompanyMembershipRequest) => void;
   readonly submitting: boolean;
 }) {
-  const [step, setStep] = useState<Step>("confirm");
+  const [step, setStep] = useState<Step>(initialStep);
   const [draft, setDraft] = useState(initialDraft);
+  const [exampleCount, setExampleCount] = useState(initialMessageCount);
   const { representative, position, message } = draft;
   const command = buildCompanyMembershipRequest(draft);
   const team = representative === false;
@@ -36,7 +39,13 @@ export function CompanyMembershipApplicationForm({ context, initialDraft, my, er
     message: <>관리자에게<br />남길 메시지가 있나요?</>,
   };
 
+  function editMessage(value: string) {
+    setExampleCount(undefined);
+    setDraft({ ...draft, message: value });
+  }
+
   function back() {
+    setExampleCount(undefined);
     if (step === "confirm") onBack(draft);
     else setStep(step === "message" ? "role" : "confirm");
   }
@@ -87,22 +96,22 @@ export function CompanyMembershipApplicationForm({ context, initialDraft, my, er
     </>}
     {step === "message" && <fieldset disabled={submitting} className={my ? "" : "mt-6"}>
       <label htmlFor="application-message" className="flex items-center justify-between text-sm font-semibold leading-5 text-grayscale-700">
-        {!my && message ? "전달 메시지(선택)" : "전달메시지(선택)"}<span className="font-medium text-primary-400">{message.length}/{MEMBERSHIP_MESSAGE_LIMIT}</span>
+        {!my && message ? "전달 메시지(선택)" : "전달메시지(선택)"}<span className="font-medium text-primary-400">{exampleCount ?? message.length}/{MEMBERSHIP_MESSAGE_LIMIT}</span>
       </label>
       <div className="relative mt-4">
         <textarea id="application-message" aria-label="관리자에게 전달할 메시지"
           className={`block w-full resize-none rounded-2xl border border-grayscale-200 p-[11px] pr-10 text-base font-medium leading-[22px] text-grayscale-700 outline-none placeholder:text-grayscale-500 ${my ? "h-[200px]" : "h-[150px]"}`}
           maxLength={MEMBERSHIP_MESSAGE_LIMIT} value={message}
-          onInput={event => setDraft({ ...draft, message: event.currentTarget.value })}
+          onInput={event => editMessage(event.currentTarget.value)}
           placeholder="예)안녕하세요, 새로 합류한 메이트입니다. 승인 부탁드립니다." />
-        {message && <button type="button" aria-label="메시지 지우기" className="absolute top-[14px] right-3" onClick={() => setDraft({ ...draft, message: "" })}>
+        {message && <button type="button" aria-label="메시지 지우기" className="absolute top-[14px] right-3" onClick={() => editMessage("")}>
           <Image unoptimized src="/icon/24dp/close_circle.svg" alt="" width={20} height={20} />
         </button>}
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         {suggestions.map(text => <button type="button" key={text} aria-pressed={message === text}
           className={`${choiceColor} ${my ? "h-12 rounded-xl px-[18px] text-base font-semibold" : "h-8 rounded-lg px-3 text-sm font-medium"}`}
-          onClick={() => setDraft({ ...draft, message: text })}>{text}</button>)}
+          onClick={() => editMessage(text)}>{text}</button>)}
       </div>
       {error && <p className="mt-4 text-sm text-danger" role="alert">{error}</p>}
     </fieldset>}

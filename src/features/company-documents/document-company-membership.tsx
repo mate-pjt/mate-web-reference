@@ -39,6 +39,7 @@ export function DocumentCompanyMembership({ accessToken, document, telephone, fa
   </DocumentEntryStage>;
   return <DocumentEntryStage onClose={onClose} offsetY={28}>
     <BusinessNumberResult
+      documentBox
       result={{ state: "verified", company: context.company, document, telephone }}
       busy={false}
       onBack={onClose}
