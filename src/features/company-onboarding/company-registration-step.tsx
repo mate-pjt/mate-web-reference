@@ -1,5 +1,31 @@
 import type { ReactNode } from "react";
+import Image from "@/components/ui/figma-image";
 import { OnboardingStepBack } from "./onboarding-step-back";
+
+export function documentUploadCopy({ myPage, attached, invalid }: {
+  myPage: boolean;
+  attached: boolean;
+  invalid: boolean;
+}) {
+  const ending = !myPage || invalid ? "올려주세요!" : attached ? "올려 주세요." : "올려주세요.";
+  return {
+    hint: `최근 30일 이내에 정부24에서 발급받은 사업자등록증명서를 ${ending}`,
+    select: myPage && !invalid ? "클릭하여 선택해 주세요!" : "클릭하여 선택해주세요!",
+  };
+}
+
+export function CompanyDocumentProgress({ phase, companyName }: {
+  phase: "uploading" | "scanning" | "checking";
+  companyName?: string;
+}) {
+  const title = phase === "uploading" ? "사업자등록증명서 업로드 중..."
+    : phase === "scanning" ? "사업자등록증명서 텍스트 스캔 중..."
+    : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
+  return <div data-document-processing className="-translate-y-5 text-center" role="status">
+    <Image src="/icon/figma/search-company.png" unoptimized loading="eager" width={80} height={80} alt="" className="mx-auto" />
+    <h2 className="mx-auto mt-4 w-[286px] max-w-full text-xl font-bold leading-7 text-[#343a40]">{title}</h2>
+  </div>;
+}
 
 /** My-page registration keeps its actions visible while the form scrolls. */
 export function CompanyRegistrationStep({ title, children, actions, onBack, back, disabled = false, bodyHeight = 621 }: {

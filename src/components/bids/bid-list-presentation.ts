@@ -1,3 +1,4 @@
+import { contractMethodLabels } from "../../data/bids/contract-methods.ts";
 import type { PublicBidListView } from "@/data/bids/contracts";
 import type {
   BidNoticeEnrichmentStatus,
@@ -13,16 +14,6 @@ export const publicBidViewOptions: readonly {
   { value: "CLOSING_SOON", label: "곧 마감되는 입찰공고" },
   { value: "RESULT", label: "개찰 발표 입찰공고" },
 ];
-
-const contractMethodLabels: Record<
-  NonNullable<PublicBidListRow["contractMethod"]>,
-  string
-> = {
-  GENERAL: "일반경쟁",
-  LIMITED: "제한경쟁",
-  NOMINATION: "지명경쟁",
-  PRIVATE: "수의계약",
-};
 
 const bidTypeLabels: Record<PublicBidListRow["bidType"], string> = {
   CONSTRUCTION: "공사",

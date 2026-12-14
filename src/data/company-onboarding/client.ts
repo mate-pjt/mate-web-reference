@@ -169,12 +169,17 @@ export function registerUnverifiedCompany(
   });
 }
 
-export function searchIndustries(
+export async function searchIndustries(
   accessToken: string,
   keyword: string,
 ): Promise<IndustrySearchResponse> {
-  const query = new URLSearchParams({ keyword });
-  return request(accessToken, `/api/v1/industries?${query.toString()}`);
+  // 서버의 keyword는 업종명만 검색하므로 숫자는 전체 목록에서 코드와 이름을 함께 대조한다.
+  const numeric = /^\d+$/.test(keyword);
+  const query = new URLSearchParams({ keyword: numeric ? "" : keyword });
+  const result = await request<IndustrySearchResponse>(accessToken, `/api/v1/industries?${query.toString()}`);
+  if (!numeric) return result;
+  const items = result.items.filter(item => item.code.includes(keyword) || item.name.includes(keyword));
+  return { items, totalCount: items.length };
 }
 
 export function createAccountBusinessConnection(

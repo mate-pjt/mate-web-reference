@@ -1,5 +1,6 @@
 "use client";
 
+import { AccountPhotoEditor } from "./account-photo-editor";
 import { CompanyMembershipLeave } from "./company-membership-leave";
 import Link from "@/components/ui/fixture-link";
 import { showToast } from "@/components/ui/toast";
@@ -63,6 +64,7 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, r
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const lock = useRef(false);
   const generation = useRef(0);
+  const photoRevision = useRef(0);
   const pendingGeneration = useRef(0);
   const intent = useRef<Intent | null>(null);
   const cancelIntent = useRef<{ changeRequestId: number; requestKey: string; expectedRequestVersion: number } | null>(null);
@@ -79,10 +81,17 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, r
   }, [accessToken, companyId, memberId]);
   const load = useCallback(async (keepPosition = false) => {
     const current = ++generation.current;
+    const photoAtStart = photoRevision.current;
     try {
       const [member, definitions, positions] = await Promise.all([getCompanyMember(accessToken, companyId, memberId), getCompanyPermissionDefinitions(accessToken), getCompanyPositions(accessToken, companyId)]);
       if (current !== generation.current) return false;
-      setData({ member, definitions, positions });
+      const photoSavedDuringLoad = photoAtStart !== photoRevision.current;
+      setData(previous => ({
+        member: photoSavedDuringLoad && previous?.member.accountId === member.accountId
+          ? { ...member, profileImageUrl: previous.member.profileImageUrl }
+          : member,
+        definitions, positions,
+      }));
       setPermissions(new Set(member.permissions));
       setPositionDraft(current => keepPosition && positions.some(position => String(position.id) === current) ? current : "");
       return member;
@@ -219,8 +228,15 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, r
   const disabled = busy || uncertain || ended;
   const selectedRepresentative = positions.find((position) => position.id === Number(positionId))?.type === "REPRESENTATIVE";
   const selectable = caps.canAppointSelfRepresentative ? positions.filter((position) => position.id === member.positionId || position.type === "REPRESENTATIVE") : positions.filter((position) => position.type !== "REPRESENTATIVE" || position.id === member.positionId || caps.canRequestPositionChange);
-  return renderPage(<div className="space-y-4">
-    <TeamMemberProfile member={member} lockedRepresentative={member.positionType === "REPRESENTATIVE" && !canPosition && !canPermissions} />
+  return renderPage(<div className="group/member-editor space-y-4">
+    <TeamMemberProfile member={member} lockedRepresentative={member.positionType === "REPRESENTATIVE" && !canPosition && !canPermissions}>
+        {member.accountId === accountId && <AccountPhotoEditor accessToken={accessToken} onSaved={profileImageUrl => {
+          photoRevision.current += 1;
+          setData(current => current?.member.accountId === accountId
+            ? { ...current, member: { ...current.member, profileImageUrl } }
+            : current);
+        }} />}
+    </TeamMemberProfile>
     {notice && <p role="status" className="rounded-lg bg-success-surface p-4">{notice}</p>}
     {error && <p role="alert" className="rounded-lg bg-grayscale-50 p-4">{error}</p>}
     {recoveryControls}

@@ -15,6 +15,8 @@ export type CompanyTeamSession = {
   readonly accessToken: string;
   readonly companyId: number;
   readonly permissionCodes: readonly string[];
+  readonly memberCountRevision: number;
+  readonly refreshMemberCount: () => void;
   readonly refreshContext: () => Promise<void>;
   readonly hasPermission: (permissionCode: string) => boolean;
 };
@@ -37,6 +39,7 @@ function CompanyTeamAccessInner({
   const { authentication, status, refreshAuthentication } = useAuthSession();
   const accessToken = authentication?.accessToken ?? null;
   const companyId = authentication?.companyContext?.companyId ?? null;
+  const [memberCountRevision, setMemberCountRevision] = useState(0);
   const [permissionCodes, setPermissionCodes] = useState<readonly string[]>([]);
   const [permissionStatus, setPermissionStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [permissionCompanyId, setPermissionCompanyId] = useState<number | null>(null);
@@ -122,6 +125,8 @@ function CompanyTeamAccessInner({
         accessToken: authentication.accessToken,
         companyId: authentication.companyContext.companyId,
         permissionCodes,
+        memberCountRevision,
+        refreshMemberCount: () => setMemberCountRevision(value => value + 1),
         refreshContext: async () => {
           if (!mounted.current) return;
           const updated = await refreshAuthentication();
