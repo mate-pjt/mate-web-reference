@@ -1781,6 +1781,36 @@ test(`열린 상세에서 ${photoFirst ? "사진을 확정한 뒤 제안을 승�
 });
 }
 
+test("직접 편집 확인 창을 닫은 뒤 사진 변경 안내가 한 번만 5초간 보인다", async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
+ const confirmed = Promise.withResolvers();
+ const notice = /프로필 사진을 변경했어요!/;
+ photoServer(t, async () => { await confirmed.promise; return ok({...basic(), profilePhotoUrl:"https://objects.example.test/new-photo"}); });
+ const root = await mounted(t, page("edit"));
+ await choosePhoto(photoFile());
+ await act(async () => root.render(page("detail")));
+ await settle();
+ await click(button("직접 편집"));
+ t.mock.timers.enable({apis:["setTimeout"]});
+ t.mock.method(window, "setTimeout", setTimeout);
+ t.mock.method(window, "clearTimeout", clearTimeout);
+ await act(async () => confirmed.resolve());
+ assert.ok(document.querySelector('[role="dialog"]'));
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(6_100));
+ await act(async () => button("그대로 두기").click());
+ assert.equal(document.querySelector('[role="dialog"]'), null);
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(4_999));
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(1));
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => button("직접 편집").click());
+ await act(async () => button("그대로 두기").click());
+ assert.doesNotMatch(document.body.textContent, notice);
+});
+
 for (const [action, result] of [
  ["제안 없음", null],
  ["닫기", null],

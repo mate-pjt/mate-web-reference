@@ -64,7 +64,7 @@ export function profileDraft(data: ProfileScreenData, preview = false): ProfileD
     preference: data.preference,
   };
 }
-export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
+export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onUploadPhoto, tallMetrics = false, presentationLabels = {}, editConfirmationOpen: controlledEditOpen, onEditConfirmationOpenChange, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
   presentationLabels?: { refreshBanner?: string; refresh?: string; preferredAmount?: string; certificationTitles?: Record<string, string> };
   canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
@@ -73,6 +73,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   onUploadPhoto?: (file: File) => Promise<string>;
   onSave?: (draft: ProfileDraft) => Promise<void>; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
   onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
+  editConfirmationOpen?: boolean; onEditConfirmationOpenChange?: (open: boolean) => void;
   updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
   onDecisionsComplete?: (decision: "ACCEPT" | "REJECT") => void;
   /** 회사 정보 관리 화면에서만 넘긴다. 없으면 상태 배지를 그리지 않는다. */
@@ -82,7 +83,9 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   const [localUpdatesOpen, setLocalUpdatesOpen] = useState(false);
   const updatesOpen = controlledUpdatesOpen ?? localUpdatesOpen;
   const setUpdatesOpen = onUpdatesOpenChange ?? setLocalUpdatesOpen;
-  const [editConfirmationOpen, setEditConfirmationOpen] = useState(false);
+  const [localEditOpen, setLocalEditOpen] = useState(false);
+  const editConfirmationOpen = controlledEditOpen ?? localEditOpen;
+  const setEditConfirmationOpen = onEditConfirmationOpenChange ?? setLocalEditOpen;
   const prefix = preview ? "/preview" : "";
   const basic = data.basic;
   const refreshLabel = presentationLabels.refresh ?? (
