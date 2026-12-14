@@ -38,12 +38,24 @@ const ok=data=>Response.json({isSuccess:true,data});
 const basic=()=>({companyId:77,companyName:"테스트 회사",businessNumber:"1234567890",representativeName:"대표",verificationStatus:"VERIFIED",address:{baseAddress:"부산광역시 해운대구",detailAddress:"테스트로 3",zipCode:null},telephoneNumber:"051-111-2222",establishedYear:2019,primaryIndustry:{code:"4991",name:"지붕판금"},updatedAt:"2026-10-19T00:00:00Z"});
 const capabilities=()=>({asOf:null,representativeStatus:"SELECTED",representativeAssessmentId:"a",unmappedObservationCount:0,industries:[{industryId:8,industryCode:"4991",industryName:"지붕판금",assessments:[{assessmentId:"a",version:1,assessmentSubjectName:"기본 실적",amountKrw:"100",assessmentYear:2025,representativeLicense:false}]}]});
 const proposal=version=>({proposalId:"p",version,status:"PENDING",detectedAt:"2026-10-19T00:00:00Z",items:[{itemId:"i",version,status:"PENDING",fieldType:"CAPABILITY_AMOUNT",target:{assessmentSubjectName:"기본 실적"},beforeValue:{amountKrw:"100"},afterValue:{amountKrw:version===1?"200":"300"}}]});
+const regions = [
+ {code:"26", name:"부산광역시", fullName:"부산광역시", parentCode:null, depth:1},
+ {code:"26350", name:"해운대구", fullName:"부산광역시 해운대구", parentCode:"26", depth:2},
+ {code:"41", name:"경기도", fullName:"경기도", parentCode:null, depth:1},
+ {code:"41105", name:"북부출장소", fullName:"북부출장소", parentCode:"41", depth:2},
+ {code:"41110", name:"수원시", fullName:"경기도 수원시", parentCode:"41", depth:2},
+ {code:"41117", name:"수원시 영통구", fullName:"경기도 수원시 영통구", parentCode:"41", depth:2},
+ {code:"51", name:"강원특별자치도", fullName:"강원특별자치도", parentCode:null, depth:1},
+ {code:"51105", name:"동해출장소", fullName:"동해출장소", parentCode:"51", depth:2},
+ {code:"36", name:"세종특별자치시", fullName:"세종특별자치시", parentCode:null, depth:1},
+ {code:"36110", name:"세종특별자치시", fullName:"세종특별자치시", parentCode:"36", depth:2},
+];
 const data=()=>({basic:basic(),capabilities:capabilities(),certifications:{items:[]},preference:null,proposals:[]});
 async function mounted(t,element){const div=document.createElement("div");document.body.append(div);const root=createRoot(div);t.after(async()=>{await act(async()=>root.unmount());div.remove()});await act(async()=>root.render(element));await settle();return root;}
 async function settle(){await act(async()=>{await delay(15)});}
 function button(text){const el=[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")===text||b.textContent.trim()===text||b.textContent.includes(text));assert.ok(el,`button missing ${text}`);return el;}
 async function click(el){await act(async()=>el.dispatchEvent(new window.MouseEvent("click",{bubbles:true})));await settle();}
-function profileServer(t,{decision,contact,partial=false,dataStatuses}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:[]});if(path.endsWith("profile-data-statuses"))return dataStatuses?.()??ok({constructionCapability:"NONE",publicCertification:"NONE",publicProcurementPerformance:"NONE"});throw new Error(path)});return ()=>basicReads;}
+function profileServer(t,{decision,contact,partial=false,dataStatuses}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path==="/api/v1/regions")return ok({items:regions});if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:[]});if(path.endsWith("profile-data-statuses"))return dataStatuses?.()??ok({constructionCapability:"NONE",publicCertification:"NONE",publicProcurementPerformance:"NONE"});throw new Error(path)});return ()=>basicReads;}
 
 test("company detail shows one server-decided data status next to capability, certification and performance",async t=>{
  const responses=[ok({constructionCapability:"COLLECTING",publicCertification:"NEW_DATA_PENDING",publicProcurementPerformance:"FETCH_FAILED"}),ok({constructionCapability:"NO_DATA_THIS_YEAR",publicCertification:"NONE",publicProcurementPerformance:"NONE"})];
@@ -166,6 +178,7 @@ test("saving an unchanged company returns to detail without a write",async t=>{
  await mounted(t,React.createElement(Controller,{view:"edit"}));await click(button("저장하기"));assert.equal(writes,0);assert.deepEqual(routes,["/my/company"]);
 });
 test("live editor uses actual address and disables unsupported changes, preview keeps photo input",async t=>{
+ profileServer(t);
  const root=await mounted(t,React.createElement(Screen,{data:data(),view:"edit"}));
  assert.equal(document.querySelector('input[aria-label="기본 주소"]').value,"부산광역시 해운대구");assert.equal(document.querySelector('input[aria-label="상세 주소"]').value,"테스트로 3");assert.doesNotMatch(document.body.textContent,/대전광역시/);assert.equal(document.querySelector('input[type="file"]'),null);assert.match(document.body.textContent,/프로필 사진은 고르는 즉시 저장돼요/);assert.ok([...document.querySelectorAll("input[disabled]")].some(input=>input.value==="123-45-67890"));
  await act(async()=>root.render(React.createElement(Screen,{data:data(),view:"edit",preview:true})));assert.ok(document.querySelector('input[type="file"]'));
@@ -202,7 +215,7 @@ test("wrong type, too large or rejected photo keeps the previous photo and expla
   });
  }
 });
-async function pick(label,option){await click(document.querySelector(`button[aria-label="${label}"]`));await click([...document.querySelectorAll('[role="option"]')].find(o=>o.textContent.trim()===option));}
+async function pick(label,option){await click(document.querySelector(`button[aria-label="${label}"]`));await click([...document.querySelectorAll('[role="option"]')].find(o=>(o.getAttribute("aria-label")??o.textContent.trim())===option));}
 function basicInformationServer(t,respond){const writes=[];profileServer(t);const read=globalThis.fetch;t.mock.method(globalThis,"fetch",async(url,init={})=>{const u=new URL(url);if(u.pathname==="/api/v1/industries")return ok({items:[{industryId:9,code:"1440",name:"토공사업",classificationCode:null,classificationName:null,categoryCodes:[]}],totalCount:1});if(u.pathname.endsWith("/basic-information")){const body=JSON.parse(init.body);writes.push({method:init.method,body});return respond(body);}if(init.method&&init.method!=="GET")writes.push({method:init.method,path:u.pathname});return read(url,init);});return writes;}
 test("나의 회사 정보와 관리 화면은 개업일의 연월을 표시하고 설립연도로 대체하지 않는다", async t => {
   for (const view of ["dashboard", "detail"]) {
@@ -220,6 +233,131 @@ test("나의 회사 정보와 관리 화면은 개업일의 연월을 표시하�
   }
 });
 
+test("주소는 시도에 맞는 구를 고르고 도로명과 우편번호, 상세 주소까지 함께 저장한다", async t => {
+ const writes=basicInformationServer(t,body=>ok({...basic(),address:body.address,openingDate:body.openingDate}));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ const address=document.querySelector('input[aria-label="기본 주소"]');
+ await inputValue(address,"경기도 수원시 영통구 예시로 10");
+ await inputValue(document.querySelector('input[aria-label="우편번호"]'),"12345");
+ assert.equal(button("주소 시·군·구").textContent,"수원시 영통구");
+ await pick("주소 시·도","부산광역시");
+ assert.equal(address.value,"부산광역시 예시로 10");
+ await click(button("주소 시·군·구"));
+ const options=[...document.querySelectorAll('[role="option"]')];
+ assert.deepEqual(options.map(o=>o.textContent),["해운대구"]);
+ await click(options[0]);
+ await pick("주소 시·도","부산광역시");
+ assert.equal(address.value,"부산광역시 해운대구 예시로 10");
+ await pick("개업 연도","2008년");await pick("개업 월","1월");
+ await click(button("개업 일"));
+ const days=[...document.querySelectorAll('[role="option"]')];
+ assert.deepEqual(days.slice(0,3).map(o=>o.textContent),["31","30","29"]);
+ await click(days[1]);
+ assert.deepEqual(writes,[]);
+ await click(button("저장하기"));
+ assert.equal(writes.length,1);
+ assert.deepEqual(writes[0].body.address,{baseAddress:"부산광역시 해운대구 예시로 10",zipCode:"12345",detailAddress:"테스트로 3"});
+ assert.equal(writes[0].body.openingDate,"2008-01-30");
+});
+
+test("회사 미리보기의 대덕구를 동구로 바꾸고 다른 시도에서도 하위 지역을 선택한다", async t => {
+ const {createLiveFixtureRuntime}=await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/runtime.ts");
+ const {handler}=createLiveFixtureRuntime("default");
+ t.mock.method(globalThis,"fetch",(url,init={})=>handler(new URL(url),init));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ const address=document.querySelector('input[aria-label="기본 주소"]');
+ assert.equal(address.value,"대전광역시 대덕구");
+ await pick("주소 시·군·구","동구");
+ assert.equal(address.value,"대전광역시 동구");
+ for(const [province,district] of [["서울특별시","종로구"],["경상남도","함양군"]]){
+  await pick("주소 시·도",province);
+  assert.equal(address.value,province);
+  await pick("주소 시·군·구",district);
+  assert.equal(address.value,`${province} ${district}`);
+ }
+});
+
+test("직접 입력한 행정구역 사이에 공백이 여러 개여도 기존 구를 빼고 도로명의 공백은 유지해 저장한다", async t => {
+ const writes=basicInformationServer(t,body=>ok({...basic(),address:body.address,openingDate:body.openingDate}));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ await inputValue(document.querySelector('input[aria-label="기본 주소"]'),"부산광역시  해운대구 예시로  10");
+ await pick("주소 시·도","경기도");
+ await pick("주소 시·군·구","수원시");
+ await pick("개업 연도","2008년");await pick("개업 월","1월");await pick("개업 일","30일");
+ await click(button("저장하기"));
+ assert.equal(writes[0].body.address.baseAddress,"경기도 수원시 예시로  10");
+});
+
+test("출장소 전체 이름에 시도가 없어도 선택한 시도와 도로명을 유지한다", async t => {
+ profileServer(t);
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ const address=document.querySelector('input[aria-label="기본 주소"]');
+ await inputValue(address,"부산광역시 해운대구 예시로 10");
+ for(const [province,district] of [["경기도","북부출장소"],["강원특별자치도","동해출장소"]]){
+  await pick("주소 시·도",province);
+  await pick("주소 시·군·구",district);
+  assert.equal(address.value,`${province} ${district} 예시로 10`);
+  assert.equal(button("주소 시·도").textContent,province);
+  assert.equal(button("주소 시·군·구").textContent,district);
+ }
+});
+
+test("지역 조회가 늦어도 직접 입력한 주소를 유지하고 세종은 한 번만 추가한다", async t => {
+ profileServer(t);
+ const read=globalThis.fetch;
+ let finish;
+ t.mock.method(globalThis,"fetch",async(url,init)=>new URL(url).pathname==="/api/v1/regions"
+  ? new Promise(resolve=>{finish=()=>resolve(ok({items:regions}));}) : read(url,init));
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ const address=document.querySelector('input[aria-label="기본 주소"]');
+ await inputValue(address,"직접입력로 7");
+ assert.equal(button("주소 시·도").disabled,true);
+ await act(async()=>finish());
+ assert.equal(address.value,"직접입력로 7");
+ await pick("주소 시·도","세종특별자치시");await pick("주소 시·군·구","세종특별자치시");
+ assert.equal(address.value,"세종특별자치시 직접입력로 7");
+});
+
+test("지역 목록 조회 실패 후 직접 입력한 주소를 재시도에 반영한다", async t => {
+ profileServer(t);
+ const read=globalThis.fetch;
+ let first=true;
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  if(new URL(url).pathname==="/api/v1/regions"&&first){first=false;return Response.json({isSuccess:false},{status:503});}
+  return read(url,init);
+ });
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ const address=document.querySelector('input[aria-label="기본 주소"]');
+ await inputValue(address,"경기도 수원시 예시로 3");
+ await click(button("지역 다시 불러오기"));
+ assert.equal(address.value,"경기도 수원시 예시로 3");
+ assert.equal(button("주소 시·군·구").textContent,"수원시");
+});
+
+test("개업 연도와 일은 목록에 숫자만 표시하고 선택값과 읽어 주는 이름에 단위를 유지한다", async t => {
+ profileServer(t);
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ for(const [label,name,text] of [["개업 연도","2008년","2008"],["개업 월","1월","1월"],["개업 일","30일","30"]]){
+  await click(button(label));
+  const option=[...document.querySelectorAll('[role="option"]')].find(o=>o.textContent===text);
+  assert.ok(option,`${label} 목록에 ${text} 표시`);
+  assert.equal(option.getAttribute("aria-label")??option.textContent,name);
+  await click(option);
+  assert.equal(button(label).textContent,name);
+ }
+});
+
+test("개업 날짜는 해당 월의 마지막 일부터 표시하고 다음 연도에 없는 윤일을 비운다", async t => {
+ profileServer(t);
+ await mounted(t,React.createElement(Controller,{view:"edit"}));
+ await pick("개업 연도","2008년");await pick("개업 월","2월");
+ await click(button("개업 일"));
+ const days=[...document.querySelectorAll('[role="option"]')];
+ assert.equal(days[0].textContent,"29");
+ await click(days[0]);
+ await pick("개업 연도","2009년");
+ assert.equal(button("개업 일").textContent,"일");
+});
 async function editBasicInformation(){
  await inputValue(document.querySelector('input[aria-label="주력업종 검색"]'),"토공");await click(button("검색"));await click(button("토공사업 추가"));await click(button("토공사업 대표 업종으로 지정"));
  await inputValue(document.querySelector('input[aria-label="우편번호"]'),"48000");await inputValue(document.querySelector('input[aria-label="상세 주소"]'),"테스트로 5");
@@ -247,6 +385,7 @@ test("incomplete opening date is reported before any request",async t=>{
  assert.deepEqual(writes,[]);assert.deepEqual(routes,[]);assert.match(document.querySelector('[role="status"]').textContent,/연·월·일을 모두/);
 });
 test("live amount editor preserves twenty digits through display and submit",async t=>{
+ profileServer(t);
  const amount="99999999999999999999";const profile=data();profile.capabilities.industries[0].assessments[0].amountKrw=amount;let saved;
  await mounted(t,React.createElement(Screen,{data:profile,view:"edit",onSave:async draft=>{saved=draft}}));
  const input=document.querySelector('input[aria-label="시공능력평가액"]');
