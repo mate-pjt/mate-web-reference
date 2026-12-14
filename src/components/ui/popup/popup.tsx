@@ -786,6 +786,7 @@ export type EmailVerificationPopupProps = React.HTMLAttributes<HTMLDivElement> &
     onCodeChange: (code: string) => void;
     onEmailChange: (email: string) => void;
     onResend?: () => void;
+    panelClassName?: string;
     primaryDisabled?: boolean;
     remainingTime?: string;
     resendDisabled?: boolean;
@@ -804,6 +805,7 @@ export function EmailVerificationPopup({
     onCodeChange,
     onEmailChange,
     onResend,
+    panelClassName,
     primaryDisabled = false,
     remainingTime = "03:00",
     resendDisabled = false,
@@ -816,8 +818,9 @@ export function EmailVerificationPopup({
         <ReferenceDialog
             variant="form"
             wide={!codeStep}
-            paddingBottom={22}
-            title={codeStep ? "메일로 보낸 인증번호\n4자리를 입력해주세요!" : "알림 받을 사장님의\n이메일을 적어주세요!"}
+            panelClassName={`inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700 ${codeStep ? "rounded-[20px]!" : "rounded-b-[20px]!"} ${panelClassName ?? ""}`}
+            title={"알림 받을 사장님의\n이메일을 적어주세요!"}
+            titleClassName="text-[#343a40]!"
             onClose={() => { if (!busy) onClose(); }}
             footer={<ActionButton disabled={busy || primaryDisabled} onClick={onAction}>{busy ? "처리 중" : codeStep ? "인증하기" : "인증번호 보내기"}</ActionButton>}
         >
@@ -825,6 +828,7 @@ export function EmailVerificationPopup({
                     {codeStep ? (
                         <VerificationCodePanel
                             code={code}
+                            disabled={busy}
                             error={error}
                             onCodeChange={onCodeChange}
                             onResend={onResend}
@@ -832,21 +836,23 @@ export function EmailVerificationPopup({
                             resendDisabled={resendDisabled || busy}
                         />
                     ) : (
-                        <label className="flex w-full flex-col gap-2 text-base font-medium leading-[22px] text-grayscale-800">
+                        <label className="flex min-h-[106px] w-full flex-col gap-2 text-base font-medium leading-[22px] text-grayscale-700">
                             이메일
                             <span className="relative block">
                             <input
+                                aria-label="알림 수신 이메일 주소"
                                 autoComplete="email"
-                                className="h-12 w-full rounded-[8px] border border-grayscale-200 bg-white pl-3 pr-10 text-base font-medium leading-[22px] text-grayscale-700 placeholder:text-grayscale-500 outline-none focus:border-primary-400"
+                                maxLength={254}
+                                className="h-12 w-full rounded-[8px] border border-grayscale-200 bg-white pl-[11px] pr-10 text-base font-medium leading-[22px] text-grayscale-700 placeholder:text-grayscale-500 outline-none focus:border-primary-400"
                                 disabled={busy}
                                 onChange={(event) => onEmailChange(event.target.value)}
-                                placeholder="알림 받을 이메일 주소를 입력해주세요."
+                                placeholder="알림 받을 이메일 주소를 입력해 주세요."
                                 type="email"
                                 value={email}
                             />
                             {email && !busy ? <button aria-label="이메일 지우기" type="button" onClick={() => onEmailChange("")} className="absolute right-3 top-3.5 size-5"><Image src="/icon/24dp/close_circle.svg" width={20} height={20} alt="" /></button> : null}
                             </span>
-                            {error ? <span className="pl-2 text-[#e65555] type-body-8">{error}</span> : null}
+                            {error ? <span className="pl-2 text-sm font-normal leading-5 text-[#e65555]">{error}</span> : null}
                         </label>
                     )}
                 </div>
@@ -931,6 +937,7 @@ export function WithdrawalEmailPopup({
 
 function VerificationCodePanel({
     code,
+    disabled = false,
     error,
     onCodeChange,
     remainingTime,
@@ -938,6 +945,7 @@ function VerificationCodePanel({
     resendDisabled = false,
 }: {
     code: string;
+    disabled?: boolean;
     error?: boolean | string;
     onCodeChange?: (code: string) => void;
     remainingTime: string;
@@ -957,6 +965,8 @@ function VerificationCodePanel({
                     {onCodeChange ? (
                         <input
                             aria-label="이메일 인증번호 4자리"
+                            autoComplete="one-time-code"
+                            disabled={disabled}
                             className="absolute inset-0 z-10 cursor-text opacity-0"
                             inputMode="numeric"
                             maxLength={4}
@@ -970,15 +980,15 @@ function VerificationCodePanel({
                             className="flex h-24 flex-1 items-center justify-center rounded-[16px] border border-grayscale-200 bg-white text-center text-[26px] font-bold leading-9 text-grayscale-900"
                             key={`${digit}-${index}`}
                         >
-                            <span className={digit ? "" : "text-transparent"}>{digit}</span>
+                            <span className={onCodeChange ? "text-grayscale-700" : ""}>{digit}</span>
                         </div>
                     ))}
                 </div>
-                <div className="flex h-5 w-full items-start justify-between pl-2">
-                    <p className={mergeClasses("text-sm font-normal leading-5 text-[#e65555]", error ? "" : "opacity-0")}>
-                        {typeof error === "string" ? error : "인증번호를 다시 확인해 주세요!"}
+                <div className="flex min-h-5 w-full items-start justify-between gap-2 pl-2">
+                    <p role={error ? "alert" : undefined} className="min-w-0 break-keep wrap-anywhere text-sm font-normal leading-5 text-[#e65555]">
+                        {error === true ? "인증번호를 다시 확인해 주세요!" : error}
                     </p>
-                    <span className="text-sm font-semibold leading-5 text-primary-400">{remainingTime}</span>
+                    <span className="shrink-0 whitespace-nowrap text-sm font-semibold leading-5 text-primary-400">{remainingTime}</span>
                 </div>
             </div>
             <div className="relative left-2 flex w-full justify-center pt-2 text-center text-sm font-medium leading-5 text-grayscale-600">

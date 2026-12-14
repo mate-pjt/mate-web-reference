@@ -20,7 +20,8 @@ export const documentFrames = figmaFrames.filter(frame => frame.category === "05
 export const teamFrames = figmaFrames.filter(frame => frame.category === "06").map(frame => frame.id);
 export const mergeFrames = figmaFrames.filter(frame => frame.category === "07").map(frame => frame.id);
 export const bidDetailFrames = figmaFrames.filter(frame => frame.category === "02").map(frame => frame.id);
-export const implementedFrames = new Set([...bidDetailFrames,...mergeFrames,...teamFrames,...documentFrames,...onboardingFrames,"2016:57355", "2045:59107", ...profileFrames, ...bidAlertFrames, ...bidListFrames, ...notificationFrames, ...qnaFrames, ...newsFrames, ...settingsFrames, "3134:64574"]);
+const mailFrames = figmaFrames.filter(frame => frame.category === "15").map(frame => frame.id);
+export const implementedFrames = new Set([...mailFrames,...bidDetailFrames,...mergeFrames,...teamFrames,...documentFrames,...onboardingFrames,"2016:57355", "2045:59107", ...profileFrames, ...bidAlertFrames, ...bidListFrames, ...notificationFrames, ...qnaFrames, ...newsFrames, ...settingsFrames, "3134:64574"]);
 export const comparedFrames = new Set<string>(visualAudit.comparedFrameIds);
 export const visuallyReviewedFrames = new Set<string>(visualAudit.reviewedFrameIds);
 export const figmaVisualAudit = visualAudit;

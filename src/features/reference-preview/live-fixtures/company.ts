@@ -4,7 +4,7 @@ import type { CompanyPermissionDefinitionResponse, CompanyPositionResponse, Comp
 import type { CompanyMergeCaseResponse, CompanyMergeMemberDraftRequest } from "@/data/company-merge/api-types";
 import type { AccountBusinessConnectionResponse, CompanyRegistrationProfileResponse } from "@/data/company-onboarding/api-types";
 import type { CompanyInvitationResponse } from "@/data/company-invitations/api-types";
-import type { CompanyMembershipRequestReviewResponse } from "@/data/company-membership/review-api-types";
+import type { ApproveCompanyMembershipRequest, CompanyMembershipRequestReviewResponse } from "@/data/company-membership/review-api-types";
 import type { CompanyMembershipRequestResponse } from "@/data/company-membership/api-types";
 
 /** Only consumed by the opt-in /preview/live transport. Never an API fallback. */
@@ -42,6 +42,8 @@ const definitions: CompanyPermissionDefinitionResponse = {
   presets: [{ role: "VIEWER", permissionCodes: [codes[0], codes[4]] }, { role: "AGENT", permissionCodes: [...codes.slice(0, 4), codes[4]] }, { role: "ADMIN", permissionCodes: codes }],
 };
 
+export { definitions as previewPermissionDefinitions };
+
 const basicProfile: CompanyBasicProfileResponse = {
   companyId: 77, companyName: "(주)파인엠이에스", businessNumber: "3058178663", representativeName: "김용찬", verificationStatus: "VERIFIED",
   address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null },
@@ -59,7 +61,16 @@ const initialMembers: CompanyTeamMemberResponse[] = [
   { membershipId: 13, accountId: 43, displayName: "김인중", contactEmail: "injoong928@gmail.com", profileImageUrl: null, positionId: 2, positionName: "사원", positionType: "CUSTOM", role: "VIEWER", permissions: [codes[0], codes[4]], joinedAt: "2024-03-15T09:00:00+09:00", lastLoginAt: now, version: 1, capabilities: memberCapabilities },
 ];
 
+const industryCatalog = [
+  { ...basicProfile.primaryIndustry!, industryId: 8 },
+  { code: "TEST-IND-02", name: "실내건축공사업", industryId: 9 },
+  { code: "TEST-IND-03", name: "철근콘크리트공사업", industryId: 10 },
+  { code: "TEST-IND-04", name: "도장·습식·방수·석공사업", industryId: 11 },
+  { code: "TEST-IND-05", name: "조경식재·시설물공사업", industryId: 12 },
+  { code: "TEST-IND-06", name: "상·하수도설비공사업", industryId: 13 },
+];
 const registrationProfile: CompanyRegistrationProfileResponse = {
+  registeredIndustries: industryCatalog.slice(0, 3),
   businessNumber: basicProfile.businessNumber, businessNumberSource: "USER_INPUT", companyName: basicProfile.companyName,
   representativeName: basicProfile.representativeName, representativeNameSource: "NARA_COMPANY", openingDate: "20090203", openingDateSource: "BUSINESS_REGISTRATION_CERTIFICATE",
   baseAddress: basicProfile.address!.baseAddress, detailAddress: basicProfile.address!.detailAddress, telephoneNumber: basicProfile.telephoneNumber,
@@ -72,6 +83,22 @@ const registrationProfile: CompanyRegistrationProfileResponse = {
   },
 };
 
+export function previewApproval(command: ApproveCompanyMembershipRequest, positions: readonly CompanyPositionResponse[]) {
+  const name = command.positionName?.trim();
+  const existing = positions.find(position => command.representative
+    ? position.type === "REPRESENTATIVE"
+    : position.type === "CUSTOM" && (position.id === command.positionId || position.name === name));
+  const position: CompanyPositionResponse | undefined = existing ?? (name ? {
+    id: Math.max(0, ...positions.map(p => p.id)) + 1, name, type: "CUSTOM", system: false,
+    version: 1, createdAt: now, updatedAt: now,
+  } : undefined);
+  const role = command.representative ? "ADMIN" : command.preset ?? "VIEWER";
+  const preset = definitions.presets.find(item => item.role === role);
+  if (!position || !preset) return null;
+  const permissions = [...new Set([...preset.permissionCodes, ...(command.extraPermissionCodes ?? [])])];
+  return { position, role, permissions };
+}
+
 function ok(data: unknown) { return Response.json({ isSuccess: true, data }); }
 function failure(code: string, status = 409) { return Response.json({ isSuccess: false, code, message: code }, { status }); }
 function page<T>(content: readonly T[], url: URL) {
@@ -80,24 +107,42 @@ function page<T>(content: readonly T[], url: URL) {
 }
 function body(init: RequestInit): Record<string, unknown> { return typeof init.body === "string" ? JSON.parse(init.body) : {}; }
 
-export function createCompanyFixtureHandler(scenario: string) {
+export function createCompanyFixtureHandler(
+  scenario: string,
+  currentAccountId: () => number | undefined = () => companyFixtureIds.accountId,
+) {
   let viewer = scenario === "team-viewer";
   const unverified = scenario.split("-").includes("unverified");
   let basic = { ...basicProfile, verificationStatus: unverified ? "UNVERIFIED" : "VERIFIED", openingDate: unverified ? null : "2009-02-03" };
+  // 공고 알림의 기본·변경 제안 예시는 연도 갱신 안내로 바뀌지 않도록 서울 기준 올해를 사용한다.
+  const alertYear = scenario.startsWith("bid-alerts-")
+    ? Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()))
+      - (scenario === "bid-alerts-previous-year" ? 1 : 0)
+    : undefined;
+  const assessmentYear = alertYear ?? 2025;
   let capabilities: CompanyConstructionCapabilityAssessmentsResponse = {
-    asOf: "2025-07-31", representativeStatus: "SELECTED", representativeAssessmentId: "assessment-1", unmappedObservationCount: 0,
-    industries: scenario === "company-empty-capabilities" ? [] : [{ industryId: 8, industryCode: "4991", industryName: basicProfile.primaryIndustry!.name, assessments: [{ assessmentId: "assessment-1", version: 1, assessmentSubjectName: "시공능력평가액", amountKrw: scenario === "company-large-amount" ? "99999999999999999999" : 3470000000, assessmentYear: 2025, representativeLicense: false }] }],
+    asOf: alertYear ? `${alertYear}-01-01` : "2025-07-31", representativeStatus: "SELECTED", representativeAssessmentId: "assessment-1", unmappedObservationCount: 0,
+    industries: scenario === "company-empty-capabilities" ? [] : [{ industryId: 8, industryCode: "4991", industryName: basicProfile.primaryIndustry!.name, assessments: [{ assessmentId: "assessment-1", version: 1, assessmentSubjectName: "시공능력평가액", amountKrw: scenario === "company-large-amount" ? "99999999999999999999" : 3470000000, assessmentYear, representativeLicense: false }] }],
   };
   let certifications: CompanyPublicCertificationsResponse = { items: (["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"] as const).map(type => ({ type, status: "NO", snapshotDate: "2026-03-24", version: 1 })) };
   let preference: PreferredBidNoticeAmountRange = "FROM_100_MILLION_TO_500_MILLION";
   let proposals: ProfileProposal[] = ["company-updates", "bid-alerts-updates"].includes(scenario) ? [{
     proposalId: "profile-proposal", version: 1, status: "PENDING", detectedAt: now, items: [
-      { itemId: "amount-change", version: 1, fieldType: "CAPABILITY_AMOUNT", target: { assessmentSubjectName: "시공능력평가액" }, beforeValue: { amountKrw: 3470000000, assessmentYear: 2025, representativeLicense: false }, afterValue: { amountKrw: 3890000000, assessmentYear: 2026, representativeLicense: true }, status: "PENDING" },
+      { itemId: "amount-change", version: 1, fieldType: "CAPABILITY_AMOUNT", target: { assessmentSubjectName: "시공능력평가액" }, beforeValue: { amountKrw: 3470000000, assessmentYear, representativeLicense: false }, afterValue: { amountKrw: 3890000000, assessmentYear: alertYear ?? 2026, representativeLicense: true }, status: "PENDING" },
       { itemId: "women-change", version: 1, fieldType: "PUBLIC_CERTIFICATION", target: { type: "WOMEN_OWNED" }, beforeValue: { status: "NO" }, afterValue: { status: "YES" }, status: "PENDING" },
     ],
   }] : [];
   let positionConflictInjected = false;
   let positions = structuredClone(initialPositions), members = scenario === "team-empty" ? [] : structuredClone(initialMembers);
+  // 파일 본문은 시나리오의 메모리에서만 보관하고 팀원 응답에는 임시 주소만 넣는다.
+  const photoUploads = new Map<string, {
+    accountId: number; contentType: string; sizeBytes: number; sha256: string; expiresAt: number; file?: Blob;
+  }>();
+  const uploadPath = "/preview/live/mock-files/account-photo/";
+  function activePhotoUpload(uploadId: string) {
+    const session = photoUploads.get(uploadId);
+    if (session && session.accountId === currentAccountId() && Date.now() < session.expiresAt) return session;
+  }
   function readOnlyMembers() {
     return members.map(member => ({ ...member, capabilities: {
       canChangePermissions: false, canChangePosition: false, canRemove: false,
@@ -142,9 +187,12 @@ export function createCompanyFixtureHandler(scenario: string) {
       { ...initialMembers[1], membershipId: 15, accountId: 45, displayName: "홍지훈", contactEmail: "worker@example.invalid", googleVerifiedEmail: null },
     ] : [],
   ];
+  const resends = new Map<string, { roundId: number; revision: number; message: string | null }>();
+  const inquiries = new Map<string, string>();
   let mergeCase: CompanyMergeCaseResponse = {
     caseId: 3, type: "CROSS_COMPANY", status: scenario === "merge-rejected" ? "REJECTED" : scenario === "merge-completed" ? "FINALIZED" : "REVIEW_PENDING",
     verifiedCompanyId: mergeSourceView ? 88 : 77, verifiedCompanyName: basic.companyName, sourceCompanyId: mergeSourceView ? 77 : 88, sourceCompanyName: "파인엠이이에스(미인증)",
+    requestRound: scenario === "merge-source" ? { roundId: 1, sentAt: now, status: "ACTIVE", message: null } : null,
     revision: 1, reviewRequested: scenario !== "merge-request", proposal: null, proposalResponse: null, reviewOpening: scenario === "merge-request" ? null : { openedAt: now, origin: "SOURCE_REQUEST" }, requestMessage: null,
     manualSettingsDecision: scenario === "merge-completed" ? "TRANSFER" : "PENDING", decisionDueAt: future, rejectedAt: scenario === "merge-rejected" ? now : null, appealDueAt: scenario === "merge-rejected" ? future : null,
     rejectionOrigin: scenario === "merge-rejected" ? "TARGET_REVIEW_REJECTED" : null, rejectionReason: scenario === "merge-rejected" ? "제출한 사업자 정보와 구성원 명단을 확인할 수 없어 거절합니다." : null,
@@ -168,13 +216,59 @@ export function createCompanyFixtureHandler(scenario: string) {
       : "NOT_REQUIRED";
     const complete = mergeCase.members.every(member => member.decision !== "PENDING") && mergeCase.manualSettingsDecision !== "PENDING" && representativeApprovalState !== "REQUIRED";
     mergeCase = { ...mergeCase, actions: { ...mergeCase.actions,
-      canRequest: mergeSourceView ? active && !mergeCase.reviewRequested : null,
+      canRequest: mergeSourceView ? active && !mergeCase.reviewRequested && !mergeCase.requestRound : null,
+      canWithdrawRequest: mergeSourceView ? active && mergeCase.requestRound?.status === "ACTIVE" : null,
+      canResendRequest: mergeSourceView ? active && !mergeCase.reviewOpening && mergeCase.requestRound?.status === "WITHDRAWN" : null,
       canReview: mergeSourceView ? null : active,
       canEditPosition: mergeSourceView ? null : active, canManagePermissions: mergeSourceView ? null : active, canAssignRepresentative: mergeSourceView ? null : active,
       canDecideManualSettings: mergeSourceView ? null : active, canApproveRepresentatives: mergeSourceView ? null : active && representativeApprovalState === "REQUIRED",
       canReject: mergeSourceView ? null : active, canFinalize: mergeSourceView ? null : active && complete,
       canAppeal: mergeSourceView ? mergeCase.status === "REJECTED" : null, representativeApprovalState: mergeSourceView ? null : representativeApprovalState,
     } };
+  }
+  function sourceCommand(path: string, input: Record<string, unknown>) {
+    const round = path.match(/^request-rounds\/(\d+)\/(withdrawals|resends)$/);
+    if (!round && path !== "request" && path !== "inquiries") return null;
+    if (!mergeSourceView) return failure("COMPANY_MERGE_REVIEW_FORBIDDEN", 403);
+    const { expectedRevision, commandId, idempotencyKey } = input;
+    if (typeof expectedRevision !== "number" || !Number.isSafeInteger(expectedRevision) || expectedRevision < 1) return failure("C001", 400);
+    if (input.message != null && (typeof input.message !== "string" || input.message.length > 1000)) return failure("C001", 400);
+    const message = typeof input.message === "string" ? input.message.trim() || null : null;
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+    if (path === "inquiries") {
+      if (!mergeCase.actions.canSubmitInquiry) return failure("COMPANY_MERGE_REVIEW_FORBIDDEN", 403);
+      if (!message || typeof idempotencyKey !== "string" || !uuid.test(idempotencyKey)) return failure("C001", 400);
+      if (inquiries.has(idempotencyKey) && inquiries.get(idempotencyKey) !== message) return failure("COMPANY_MERGE_STATE_CONFLICT");
+      inquiries.set(idempotencyKey, message);
+      return ok(mergeCase);
+    }
+
+    const roundId = Number(round?.[1]);
+    const previous = mergeCase.requestRound;
+    const resend = round?.[2] === "resends";
+    if (resend) {
+      if (typeof commandId !== "string" || !uuid.test(commandId)) return failure("C001", 400);
+      const sent = resends.get(commandId);
+      if (sent) return sent.roundId === roundId && sent.revision === expectedRevision && sent.message === message
+        ? ok(mergeCase) : failure("COMPANY_MERGE_STATE_CONFLICT");
+    }
+    if (path === "request" && previous?.status === "ACTIVE" && previous.message === message) return ok(mergeCase);
+    if (mergeCase.revision !== expectedRevision) return failure("COMPANY_MERGE_REVISION_CONFLICT");
+    if (round && previous?.roundId !== roundId) return failure("COMPANY_MERGE_STATE_CONFLICT");
+
+    if (round?.[2] === "withdrawals") {
+      if (!previous || !mergeCase.actions.canWithdrawRequest) return failure("COMPANY_MERGE_STATE_CONFLICT");
+      mergeCase = { ...mergeCase, reviewRequested: false, reviewOpening: null, requestMessage: null,
+        requestRound: { ...previous, status: "WITHDRAWN" } };
+    } else {
+      if (!(resend ? mergeCase.actions.canResendRequest : mergeCase.actions.canRequest)) return failure("COMPANY_MERGE_STATE_CONFLICT");
+      if (resend && typeof commandId === "string") resends.set(commandId, { roundId, revision: expectedRevision, message });
+      mergeCase = { ...mergeCase, reviewRequested: true, requestMessage: message, reviewOpening: { openedAt: now, origin: "SOURCE_REQUEST" },
+        requestRound: { roundId: (previous?.roundId ?? 0) + 1, sentAt: now, status: "ACTIVE", message } };
+    }
+    mergeCase = { ...mergeCase, revision: mergeCase.revision + 1 };
+    refreshMergeActions();
+    return ok(mergeCase);
   }
   refreshMergeActions();
   let connectionSequence = 0;
@@ -199,11 +293,52 @@ export function createCompanyFixtureHandler(scenario: string) {
   }
   const handler = async (url: URL, init: RequestInit) => {
     const path = url.pathname, method = init.method?.toUpperCase() ?? "GET", input = body(init);
+    if (path === "/api/v1/me/profile-photo/upload-sessions" && method === "POST") {
+      const accountId = currentAccountId();
+      if (!accountId) return failure("C004", 401);
+      const { contentType, sizeBytes, sha256 } = input;
+      if (contentType !== "image/png" && contentType !== "image/jpeg") return failure("ACCOUNT_PROFILE_PHOTO_TYPE_NOT_ALLOWED", 415);
+      if (typeof sizeBytes !== "number" || !Number.isInteger(sizeBytes) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) return failure("C001", 400);
+      if (sizeBytes > 5 * 1024 * 1024) return failure("ACCOUNT_PROFILE_PHOTO_TOO_LARGE", 413);
+      if (sizeBytes < 1) return failure("ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", 422);
+      const issuedAt = Date.now();
+      for (const [id, session] of photoUploads) {
+        if (session.expiresAt <= issuedAt) photoUploads.delete(id);
+      }
+      const uploadId = crypto.randomUUID(), expiresAt = issuedAt + 10 * 60 * 1000;
+      photoUploads.set(uploadId, { accountId, contentType, sizeBytes, sha256, expiresAt });
+      return ok({ uploadId, upload: { method: "PUT", url: uploadPath + uploadId, headers: { "Content-Type": contentType }, expiresAt: new Date(expiresAt).toISOString() } });
+    }
+    if (path.startsWith(uploadPath) && method === "PUT") {
+      const uploadId = path.slice(uploadPath.length);
+      const session = activePhotoUpload(uploadId);
+      const file = init.body;
+      if (!session || !(file instanceof Blob) || file.size !== session.sizeBytes || file.type !== session.contentType) return new Response(null, { status: 403 });
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      if (checksum !== session.sha256) return new Response(null, { status: 400 });
+      if (activePhotoUpload(uploadId) !== session) return new Response(null, { status: 403 });
+      session.file = file;
+      return new Response(null, { status: 200 });
+    }
+    if (path === "/api/v1/me/profile-photo" && method === "PUT") {
+      const accountId = currentAccountId();
+      if (!accountId) return failure("C004", 401);
+      const member = members.find(row => row.accountId === accountId);
+      const uploadId = typeof input.uploadId === "string" ? input.uploadId : "";
+      const photoUpload = activePhotoUpload(uploadId);
+      if (!member || !photoUpload?.file) return failure("ACCOUNT_PROFILE_PHOTO_UPLOAD_INVALID", 422);
+      const profileImageUrl = URL.createObjectURL(photoUpload.file);
+      photoUploads.delete(uploadId);
+      if (member.profileImageUrl?.startsWith("blob:")) URL.revokeObjectURL(member.profileImageUrl);
+      members = members.map(row => row.accountId === accountId ? { ...row, profileImageUrl } : row);
+      return ok({ profileImageUrl });
+    }
     if (path === "/api/v1/company-permission-definitions" && method === "GET") return ok(definitions);
     if (/\/companies\/\d+\/memberships\/me$/.test(path) && method === "GET") return ok({ membershipId: 12, companyId: 77, permissionCodes: viewer ? [codes[0], codes[4]] : codes });
     if (/\/companies\/77$/.test(path) && method === "GET") return ok(basic);
     if (path.endsWith("/basic-information") && method === "PUT") {
-      const known = [...(basic.primaryIndustries ?? []), basicProfile.primaryIndustry!];
+      const known = [...industryCatalog.map(({ code, name }) => ({ code, name })), ...(basic.primaryIndustries ?? [])];
       const industries = (input.industryCodes as string[]).map(code => known.find(i => i.code === code) ?? { code, name: code });
       basic = { ...basic, address: input.address as CompanyBasicProfileResponse["address"], openingDate: input.openingDate as string | null, primaryIndustries: industries, primaryIndustry: industries.find(i => i.code === input.primaryIndustryCode) ?? null, updatedAt: now };
       return ok(basic);
@@ -327,8 +462,24 @@ export function createCompanyFixtureHandler(scenario: string) {
     if (/\/companies\/\d+\/membership-requests\/\d+$/.test(path) && method === "GET") return ok(requests.find(r => r.requestId === Number(path.split("/").at(-1))));
     if (/\/companies\/\d+\/membership-requests\/\d+\/(?:approval|rejection)$/.test(path) && method === "POST") {
       const id = Number(path.split("/").at(-2)), current = requests.find(r => r.requestId === id); if (!current) return failure("NOT_FOUND", 404);
-      if (current.version !== input.expectedVersion) return failure("VERSION_CONFLICT");
-      const approved = path.endsWith("/approval"), next: CompanyMembershipRequestReviewResponse = { ...current, status: approved ? "APPROVED" : "REJECTED", version: current.version + 1, rejectionReason: approved ? null : String(input.reason), appliedMembershipId: approved ? 14 : null, completedAt: now };
+      if (current.version !== input.expectedVersion || current.status !== "PENDING") return failure("VERSION_CONFLICT");
+      const approved = path.endsWith("/approval");
+      let next: CompanyMembershipRequestReviewResponse = { ...current, status: approved ? "APPROVED" : "REJECTED", version: current.version + 1, rejectionReason: approved ? null : String(input.reason), completedAt: now };
+      if (approved) {
+        const approval = previewApproval(input as ApproveCompanyMembershipRequest, positions);
+        if (!approval) return failure("INVALID_APPROVAL", 400);
+        const { position, role, permissions } = approval;
+        if (!positions.includes(position)) positions = [...positions, position];
+        const membershipId = Math.max(0, ...members.map(member => member.membershipId)) + 1;
+        members = [...members, {
+          membershipId, accountId: current.accountId, displayName: current.accountName,
+          contactEmail: current.googleVerifiedEmail ?? "", profileImageUrl: null,
+          positionId: position.id, positionName: position.name, positionType: position.type,
+          role, permissions, joinedAt: now, lastLoginAt: null, version: 1, capabilities: memberCapabilities,
+        }];
+        next = { ...next, appliedMembershipId: membershipId, appliedPositionId: position.id, appliedPositionName: position.name,
+          appliedRepresentative: position.type === "REPRESENTATIVE", appliedRole: role, appliedPermissions: permissions };
+      }
       requests = requests.map(r => r.requestId === id ? next : r); return ok(next);
     }
     if (/\/companies\/\d+\/membership-invitations\/\d+(?:\/resend)?$/.test(path)) {
@@ -339,8 +490,20 @@ export function createCompanyFixtureHandler(scenario: string) {
       const next: CompanyInvitationResponse = { ...current, version: current.version + 1, status: method === "DELETE" ? "CANCELED" : "PENDING", updatedAt: now, ...(method === "PATCH" ? { inviteeDisplayName: String(input.inviteeDisplayName), representative: Boolean(input.representative), role: (input.preset ?? current.role) as "VIEWER" | "AGENT" | "ADMIN" } : {}) };
       invitations = invitations.map(i => i.invitationId === id ? next : i); return ok(next);
     }
-    if (/\/companies\/\d+\/merge-cases\/(?:current|\d+)$/.test(path) && method === "GET") return scenario === "merge-empty" ? new Response(null, { status: 204 }) : ok(mergeCase);
-    if (/\/companies\/\d+\/merge-cases\/\d+\//.test(path) && method === "POST") {
+    const mergePath = path.match(/^\/api\/v1\/companies\/(\d+)\/merge-cases\/(current|\d+)(?:\/(.+))?$/);
+    if (mergePath) {
+      const accountId = currentAccountId();
+      if (!accountId) return failure("ACCESS_TOKEN_INVALID", 401);
+      if (accountId !== companyFixtureIds.accountId) return failure("COMPANY_MERGE_REVIEW_FORBIDDEN", 403);
+      if (Number(mergePath[1]) !== companyFixtureIds.companyId || (mergePath[2] !== "current" && Number(mergePath[2]) !== mergeCase.caseId)) {
+        return failure("COMPANY_MERGE_CASE_NOT_FOUND", 404);
+      }
+      if (scenario === "merge-empty") return mergePath[2] === "current" && method === "GET" ? new Response(null, { status: 204 }) : failure("COMPANY_MERGE_CASE_NOT_FOUND", 404);
+      if (!mergePath[3] && method === "GET") return ok(mergeCase);
+    }
+    if (mergePath?.[3] && mergePath[2] !== "current" && method === "POST") {
+      const sourceResult = sourceCommand(mergePath[3], input);
+      if (sourceResult) return sourceResult;
       if (input.expectedRevision !== mergeCase.revision) return failure("VERSION_CONFLICT");
       if (/\/members\/(?:\d+\/)?decision$/.test(path)) {
         if (mergeCase.actions.canReview !== true) return failure("REVIEW_NOT_AVAILABLE", 403);
@@ -356,11 +519,7 @@ export function createCompanyFixtureHandler(scenario: string) {
       else if (path.endsWith("/finalization")) {
         if (mergeCase.actions.canFinalize !== true) return failure("REVIEW_INCOMPLETE");
         mergeCase = { ...mergeCase, status: "FINALIZED", finalizedAt: now, finalizedMemberCount: mergeCase.members.filter(m => m.decision === "APPROVED").length };
-      } else if (path.endsWith("/request")) {
-        if (mergeCase.actions.canRequest !== true) return failure("REQUEST_NOT_AVAILABLE", 403);
-        mergeCase = { ...mergeCase, reviewRequested: true, reviewOpening: { openedAt: now, origin: "SOURCE_REQUEST" }, requestMessage: typeof input.message === "string" ? input.message : null };
-      }
-      else return null;
+      } else return null;
       mergeCase = { ...mergeCase, revision: mergeCase.revision + 1 }; refreshMergeActions(); return ok(mergeCase);
     }
     if (path === "/api/v1/account-business-connections/current") {
@@ -378,9 +537,21 @@ export function createCompanyFixtureHandler(scenario: string) {
       connection = createConnection(String(input.businessNumber));
       return Response.json({ isSuccess: true, data: connection }, { status: 201 });
     }
-    if (path === "/api/v1/industries" && method === "GET") return ok({ items: [{ ...basicProfile.primaryIndustry, industryId: 8, classificationCode: null, classificationName: null, categoryCodes: [] }], totalCount: 1 });
+    if (path === "/api/v1/industries" && method === "GET") {
+      const keyword = url.searchParams.get("keyword")?.trim() ?? "";
+      const items = industryCatalog.filter(item => item.name.includes(keyword) || item.code.includes(keyword))
+        .map(item => ({ ...item, classificationCode: null, classificationName: null, categoryCodes: [] }));
+      return ok({ items, totalCount: items.length });
+    }
     if (["/api/v1/unverified-company-registrations", "/api/v1/company-registrations"].includes(path) && method === "POST") {
       if (path.includes("unverified") && connection?.businessStatus === "CLOSED") return failure("COMPANY_REGISTRATION_BUSINESS_CLOSED");
+      if (Array.isArray(input.industryCodes)) {
+        const selected = input.industryCodes;
+        const primaryIndustries = industryCatalog.filter(item => selected.includes(item.code)).map(({ code, name }) => ({ code, name }));
+        const primaryIndustry = primaryIndustries.find(item => item.code === input.primaryIndustryCode);
+        if (!primaryIndustry || primaryIndustries.length !== input.industryCodes.length) return failure("INVALID_INPUT", 400);
+        basic = { ...basic, primaryIndustries, primaryIndustry };
+      }
       basic = path.includes("unverified")
         ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
         : { ...basic, verificationStatus: "VERIFIED" };
@@ -416,5 +587,13 @@ export function createCompanyFixtureHandler(scenario: string) {
     // Other writes intentionally remain unhandled. The preview boundary must fail closed.
     return null;
   };
-  return Object.assign(handler, { requiresManagerTransfer });
+  return Object.assign(handler, {
+    requiresManagerTransfer,
+    dispose() {
+      photoUploads.clear();
+      for (const member of members) {
+        if (member.profileImageUrl?.startsWith("blob:")) URL.revokeObjectURL(member.profileImageUrl);
+      }
+    },
+  });
 }

@@ -40,6 +40,7 @@ export type RequiredAgreement = {
   readonly code: string;
   readonly version: string;
   readonly title: string;
+  readonly content: string | null;
 };
 
 export type SocialSignupContextResponse = {

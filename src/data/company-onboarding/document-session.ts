@@ -97,6 +97,7 @@ export function saveCompanyDocumentBrowserState(
   state: CompanyDocumentBrowserState,
 ): void {
   isolatedStorage(storage).setItem(STORAGE_KEY, JSON.stringify(state));
+  clearCompanyDocumentReview(storage, state.ownerAccountId);
   notifyBrowserStateChanged(storage);
 }
 
@@ -120,6 +121,22 @@ export function loadCompanyDocumentBrowserState(
     notifyBrowserStateChanged(storage);
     return null;
   }
+}
+
+// 진행 중 요청이 아니므로 다른 온보딩 경로를 잠그지 않는다. 동의한 판본과 서류 내용은 보관하지 않는다.
+const reviewKey = (accountId: number) => STORAGE_KEY + ".review." + accountId;
+
+export function rememberCompanyDocumentForReview(storage: SessionStorage, accountId: number, documentId: string): void {
+  isolatedStorage(storage).setItem(reviewKey(accountId), documentId);
+  clearCompanyDocumentBrowserState(storage);
+}
+
+export function loadCompanyDocumentReviewId(storage: SessionStorage, accountId: number): string | null {
+  return isolatedStorage(storage).getItem(reviewKey(accountId));
+}
+
+export function clearCompanyDocumentReview(storage: SessionStorage, accountId: number): void {
+  isolatedStorage(storage).removeItem(reviewKey(accountId));
 }
 
 export function clearCompanyDocumentBrowserState(storage: SessionStorage, ownerAccountId?: number): void {

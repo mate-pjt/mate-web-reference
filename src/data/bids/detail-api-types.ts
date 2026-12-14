@@ -1,3 +1,4 @@
+import type { PublicContractMethod } from "./contracts";
 import type { BidNoticeSectionCollectionStateApiResponse } from "./api-types";
 
 export type BidDetailValueAvailability =
@@ -45,7 +46,7 @@ export type PublicBidDetailApiResponse = {
   };
   readonly procedure: {
     readonly bidMethod: string | null;
-    readonly contractMethod: "GENERAL" | "LIMITED" | "NOMINATION" | "PRIVATE" | null;
+    readonly contractMethod: PublicContractMethod | null;
     readonly successfulBidMethod: string | null;
     readonly successfulBidMethodStandard: string | null;
     readonly internationalBid: BidBooleanMetadata;
@@ -230,6 +231,8 @@ export type BidResultSectionApiResponse = {
     readonly participantCount: number | null;
     readonly openingResultMessage: string | null;
     readonly openingFirstPlace: BidResultParticipantApiResponse | null;
+    /** 사업자번호를 대조할 수 없거나 이전 응답에 값이 없으면 낙찰자로 표시하지 않는다. */
+    readonly openingFirstPlaceIsWinner?: boolean | null;
     readonly winner: {
       readonly companyName: string;
       readonly businessNo: string;
