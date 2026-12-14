@@ -103,6 +103,7 @@ export type CompanyRegistrationConflictChoice =
   | "CREATE_NEW_VERIFIED";
 
 export type CompanyRegistrationConflictResponse = {
+  readonly currentCompanyIndustrySelectionAllowed?: boolean;
   readonly reuseMode?: "VERIFY_CURRENT_COMPANY" | "PROPOSE_MERGE" | null;
   readonly existingCompanyId: number;
   readonly existingCompanyName: string;

@@ -14,6 +14,7 @@ export type RegistrationIndustries = {
 export function registrationIndustries(
   profile: CompanyRegistrationProfileResponse,
   resolved: RegistrationManualProfile["resolvedIndustry"],
+  requirePrimaryChoice = false,
 ): RegistrationIndustries {
   const primary = profile.primaryIndustry ?? resolved;
   const items = new Map<string, RegistrationIndustry>();
@@ -23,7 +24,7 @@ export function registrationIndustries(
     if (!code || items.has(code) && !("industryId" in industry)) continue;
     items.set(code, { ...industry, code, imported: true });
   }
-  const primaryIndustryCode = primary?.code.trim() || items.keys().next().value || null;
+  const primaryIndustryCode = primary?.code.trim() || (requirePrimaryChoice ? null : items.keys().next().value ?? null);
   return { items: [...items.values()], primaryIndustryCode };
 }
 
