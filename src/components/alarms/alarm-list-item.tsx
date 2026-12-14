@@ -11,6 +11,7 @@ type AlarmListItemProps = {
   readonly pending: boolean;
   readonly onRead: (notificationId: number) => void;
   readonly editing?: boolean;
+  readonly striped?: boolean;
   readonly selected?: boolean;
   readonly onSelect?: () => void;
 };
@@ -39,13 +40,13 @@ const contentByType: Readonly<Partial<Record<AccountNotificationType, AlarmConte
   },
 };
 
-export function AlarmListItem({ notification, index, onRead, pending, editing = false, selected = false, onSelect }: AlarmListItemProps) {
+export function AlarmListItem({ notification, index, onRead, pending, editing = false, striped = true, selected = false, onSelect }: AlarmListItemProps) {
   const content = resolveAlarmContent(notification);
   const unread = notification.readAt === null;
   const body = content.lines.join("\n");
   const displayedBody = editing && notification.type.startsWith("BID_NOTICE_") ? body.replace(/^([A-Z]\d+[A-Z0-9]+-\d+)\s/, "[$1] ") : body;
   return (
-    <div className={`flex min-h-32 items-center rounded-2xl p-4 ${!editing && index % 2 === 0 ? "bg-grayscale-50" : "bg-white"}`}>
+    <div className={`flex min-h-32 items-center rounded-2xl p-4 ${striped && !editing && index % 2 === 0 ? "bg-grayscale-50" : "bg-white"}`}>
       {editing ? <div className="mr-4 flex w-10 shrink-0 justify-center"><button type="button" role="checkbox" disabled={pending} aria-checked={selected} aria-label={`${content.label} ${notification.notificationId} 선택`} onClick={onSelect} className="grid size-10 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"><Image alt="" aria-hidden width={40} height={40} src={`/icon/24dp/${selected ? "check_circle" : "check_circle_unselected"}.svg`} /></button></div> : null}
       <button type="button" aria-busy={pending} disabled={pending} onClick={() => editing ? onSelect?.() : onRead(notification.notificationId)} className="block min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
         <span className="sr-only">{unread ? "미확인 소식" : "확인한 소식"}</span>

@@ -47,12 +47,8 @@ export async function getNewsPage(category: NewsCategory | undefined, cursor: Ne
   return { items: page.items.map(toSummary), nextCursor: page.nextCursor };
 }
 
-/**
- * 발행 중인 글만 돌려준다. 임시저장·게시 중단·없는 글은 404(NEWS002)다.
- * body는 CommonMark 원문이지만 이번 범위는 텍스트만 보여 주므로 빈 줄 기준 문단으로만 나누고 HTML·마크다운은 해석하지 않는다.
- * 문단 안의 한 줄 줄바꿈은 그대로 두고 화면(`whitespace-pre-line`)에서 줄을 바꿔 보여 준다.
- */
+/** 공개 글의 CommonMark 원문을 그대로 전달한다. 미발행·게시 중단·없는 글은 404(NEWS002)다. */
 export async function getNewsArticle(id: string, signal?: AbortSignal): Promise<NewsArticle> {
   const article = await request<NewsDetailResponse>(`/${encodeURIComponent(id)}`, signal);
-  return { ...toSummary(article), paragraphs: article.body.split(/\r?\n[ \t]*\r?\n/).map(text => text.trim()).filter(Boolean) };
+  return { ...toSummary(article), body: article.body };
 }

@@ -5,6 +5,7 @@ import { ToastViewport } from "@/components/ui/toast";
 import { AppVersionNotice } from "@/features/app-version/app-version-notice";
 import { AuthSessionProvider } from "@/features/auth/session/auth-session-provider";
 import { NotificationRealtimeProvider } from "@/features/notifications/notification-realtime-provider";
+import { shareImage } from "@/lib/metadata";
 import { siteConfig } from "@/lib/site";
 import "./globals.css";
 
@@ -28,6 +29,7 @@ export const metadata: Metadata = {
     description: siteConfig.description,
     url: "/",
     siteName: siteConfig.name,
+    images: [shareImage],
     locale: "ko_KR",
     type: "website",
   },

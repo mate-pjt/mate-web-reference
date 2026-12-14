@@ -18,7 +18,7 @@ export function detailFrameState(id: string) {
     offsetMain: ["2113:19107", "2181:10878", "2181:69353", "2191:11467"].includes(id),
     compactConditions: !correctionNotice && !(alert && name.includes("(공사)")),
     signedOut: name.includes("로그인전") || result || corrected,
-    unverified: name.includes("미인증"),
+    genericGreeting: id === "2181:10878",
     compactMoney: !result && (goods || amountChanged || id === "2196:17153" || alert),
     active: [...receiving, ...receivingDialog, ...releaseDialog].includes(id),
     toggle: [...alertOn, ...receivingDialog].includes(id),
