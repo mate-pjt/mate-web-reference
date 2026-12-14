@@ -41,9 +41,11 @@ export type ProfileDraft = {
   preference: PreferredBidNoticeAmountRange | null;
 };
 type AssessmentEdit = { original: CapabilityWrite; value: CapabilityWrite; version: number };
-type ProfileEdits = Partial<Omit<ProfileDraft, "assessments">> & { assessments: Record<string, AssessmentEdit> };
+type ProfileEdits = Partial<Omit<ProfileDraft, "assessments" | "telephoneNumber">> & { assessments: Record<string, AssessmentEdit> };
 type ProfileSubmission = ProfileDraft & { assessmentVersions: Record<string, number> };
-export type SaveProfile = (draft: ProfileSubmission, saved: { basic(): void; contact(): void; assessment(id: string): void }) => Promise<void>;
+export type SaveProfile = (draft: ProfileSubmission, saved: {
+  basic(): void; contact(): void; assessment(id: string): void; certification(type: string): void; preference(): void;
+}) => Promise<void>;
 
 export const amountRanges: Record<PreferredBidNoticeAmountRange, string> = {
   BELOW_100_MILLION: "1억 원 미만", FROM_100_MILLION_TO_500_MILLION: "1억 원 ~ 5억 원",
@@ -163,6 +165,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
         : value !== initial[key as keyof BasicInformationDraft]);
     setEditedBasic({ source: data.basic, input: next, changes: Object.fromEntries(changes) });
   }
+  const [contact, setContact] = useState<{ source: CompanyBasicProfileResponse; input: string }>();
   const [edits, setEdits] = useState<ProfileEdits>({ assessments: {} });
   const [photo, setPhoto] = useState(data.presentation?.photo ?? null);
   const [photoMessage, setPhotoMessage] = useState(""), [photoBusy, setPhotoBusy] = useState(false);
@@ -179,9 +182,11 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     setEdits({ ...edits, assessments, firstAssessment: undefined });
   }
   // 직접 수정한 항목만 재조회 결과에 덮어쓴다. 실적은 편집을 시작한 버전에 묶는다.
+  const contactChanged = contact && contact.input.trim() !== (contact.source.telephoneNumber ?? "").trim();
   const draft: ProfileDraft = {
     ...original, ...edits,
-    telephoneNumber: edits.telephoneNumber ?? original.telephoneNumber,
+    telephoneNumber: contactChanged ? contact.input.trim() : original.telephoneNumber,
+    preference: edits.preference ?? original.preference,
     certifications: { ...original.certifications, ...edits.certifications },
     assessments: Object.fromEntries(Object.entries(original.assessments).map(([id, value]) => [id, edits.assessments[id]?.value ?? value])),
   };
@@ -191,11 +196,16 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const changed = basicChanged || JSON.stringify(draft) !== JSON.stringify(original) || photo !== (data.presentation?.photo ?? null);
   const locked = busy || photoBusy;
   const missingAssessments = !data.capabilities && (Boolean(edits.firstAssessment) || Object.keys(edits.assessments).length > 0);
-  const disabled = locked || !onSave || (verified && !changed) || missingAssessments || Boolean(edits.certifications && !data.certifications);
+  const missingCertifications = !data.certifications && Object.keys(edits.certifications ?? {}).length > 0;
+  const disabled = locked || !onSave || (verified && !changed) || missingAssessments || missingCertifications;
   const assessments = data.capabilities?.industries.flatMap(i => i.assessments.map(a => ({ ...a, industryName: i.industryName }))) ?? [];
   const primary = basic.industries.find(i => i.code === basic.primaryIndustryCode);
   const certifications = Object.keys(draft.certifications);
   const none = certifications.every(type => draft.certifications[type] === false);
+  function changeCertifications(next: ProfileDraft["certifications"]) {
+    const changes = Object.entries(next).filter(([type, value]) => value !== original.certifications[type]);
+    setEdits({ ...edits, certifications: Object.fromEntries(changes) });
+  }
   function changeAssessment(id: string, version: number, value: CapabilityWrite) {
     const changes = { ...edits.assessments };
     const before = changes[id]?.original ?? original.assessments[id];
@@ -231,7 +241,13 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
     const assessmentVersions = Object.fromEntries(Object.entries(edits.assessments).map(([id, edit]) => [id, edit.version]));
     await onSave?.({ ...draft, assessmentVersions, presentation, basicInformation: basic }, {
       basic: () => setEditedBasic(undefined),
-      contact: () => setEdits(current => ({ ...current, telephoneNumber: undefined })),
+      contact: () => setContact(undefined),
+      preference: () => setEdits(current => ({ ...current, preference: undefined })),
+      certification: type => setEdits(current => {
+        const certifications = { ...current.certifications };
+        delete certifications[type];
+        return { ...current, certifications };
+      }),
       assessment: id => setEdits(current => {
         const assessments = { ...current.assessments };
         delete assessments[id];
@@ -270,8 +286,9 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
           <EditorHint>사업자 인증으로 확인된 정보라 바꿀 수 없어요.</EditorHint>
         </EditorCard>
         <CompanyBasicInformationEditor draft={basic} onChange={setBasic} onSearchIndustries={onSearchIndustries} preview={preview}
-          telephone={<EditorField label="전화번호"><input aria-label="전화번호" type="tel" maxLength={30} className={editorFieldClass} value={draft.telephoneNumber}
-            onChange={e => setEdits({ ...edits, telephoneNumber: e.target.value })} /></EditorField>} />
+          telephone={<EditorField label="전화번호"><input aria-label="전화번호" type="tel" maxLength={30} className={editorFieldClass}
+            value={contact?.source === data.basic ? contact.input : draft.telephoneNumber}
+            onChange={e => setContact({ source: data.basic, input: e.target.value })} /></EditorField>} />
         {assessments.map((item, index) => <AssessmentEditor key={item.assessmentId}
           label={assessments.length > 1 ? `${item.industryName} · ${item.assessmentSubjectName}` : undefined}
           value={draft.assessments[item.assessmentId]} originalAmount={String(item.amountKrw)}
@@ -286,15 +303,15 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
           <div className="grid grid-cols-2 gap-2">
             {Object.entries(certificationLabels).filter(([type]) => type in draft.certifications).map(([type, label]) =>
               <EditorChoice key={type} selected={draft.certifications[type] === true}
-                onSelect={() => setEdits({ ...edits, certifications: { ...edits.certifications, [type]: !draft.certifications[type] } })}>{label}</EditorChoice>)}
-            <EditorChoice selected={none} onSelect={() => setEdits({ ...edits, certifications: Object.fromEntries(certifications.map(type => [type, false])) })}>해당 없어요</EditorChoice>
+                onSelect={() => changeCertifications({ ...edits.certifications, [type]: !draft.certifications[type] })}>{label}</EditorChoice>)}
+            <EditorChoice selected={none} onSelect={() => changeCertifications(Object.fromEntries(certifications.map(type => [type, false])))}>해당 없어요</EditorChoice>
           </div>
           <EditorHint>해당하는 걸 모두 골라 주세요. 없으면 &apos;해당없음&apos;을 눌러주세요.</EditorHint>
         </EditorCard>}
         <EditorCard title="희망하시는 입찰공고 금액대가 있나요?">
           <div className="grid grid-cols-2 gap-2">
             {Object.entries(editorAmountRanges).map(([value, label]) => <EditorChoice key={value} small={!verified} selected={draft.preference === value}
-              onSelect={() => setEdits({ ...edits, preference: value as PreferredBidNoticeAmountRange })}>{label}</EditorChoice>)}
+              onSelect={() => setEdits({ ...edits, preference: value === original.preference ? undefined : value as PreferredBidNoticeAmountRange })}>{label}</EditorChoice>)}
           </div>
         </EditorCard>
       </fieldset>

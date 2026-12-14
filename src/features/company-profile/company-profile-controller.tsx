@@ -175,10 +175,13 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
         saved.basic();
         current = { ...current, basic }; setData(current); savedCount++;
       }
-      if (draft.telephoneNumber !== (data.basic.telephoneNumber ?? "") && draft.telephoneNumber !== (current.basic.telephoneNumber ?? "")) {
-        const contact = await api.updateCompanyContactInformation(accessToken, companyId, draft.telephoneNumber.trim() || null);
+      const telephoneNumber = draft.telephoneNumber.trim() || null;
+      if (telephoneNumber !== (data.basic.telephoneNumber?.trim() || null)) {
+        if (telephoneNumber !== (current.basic.telephoneNumber?.trim() || null)) {
+          const contact = await api.updateCompanyContactInformation(accessToken, companyId, telephoneNumber);
+          current = { ...current, basic: { ...current.basic, ...contact } }; setData(current); savedCount++;
+        }
         saved.contact();
-        current = { ...current, basic: { ...current.basic, ...contact } }; setData(current); savedCount++;
       }
       for (const industry of current.capabilities?.industries ?? []) {
         for (const item of industry.assessments) {
@@ -195,10 +198,12 @@ export function CompanyProfileController({ view = "dashboard" }: { view?: "dashb
         const before = item.status === "UNKNOWN" ? null : item.status === "YES";
         if (!(item.type in draft.certifications) || draft.certifications[item.type] === before) continue;
         const updated = await api.updateCompanyCertification(accessToken, companyId, item.type, draft.certifications[item.type], item.version);
+        saved.certification(item.type);
         current = { ...current, certifications: { items: current.certifications!.items.map(c => c.type === item.type ? updated : c) } }; setData(current); savedCount++;
       }
       if (draft.preference && draft.preference !== current.preference) {
         const updated = await api.updateCompanyBidPreference(accessToken, companyId, draft.preference);
+        saved.preference();
         current = { ...current, preference: updated.preferredBidNoticeAmountRange }; setData(current); savedCount++;
       }
       // 신규 등록을 마지막에 실행해 앞선 저장의 재시도에서 POST가 반복되지 않게 한다.
