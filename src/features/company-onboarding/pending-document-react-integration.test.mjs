@@ -304,6 +304,124 @@ test("same-path account change blocks real business access and back-link on the 
   }
 });
 
+async function renderDocumentPreview(t, frameId) {
+  resetBrowser();
+  const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  t.mock.method(window, "scrollTo", () => {});
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", { configurable: true, value() {} });
+  t.after(() => { delete HTMLElement.prototype.scrollTo; });
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => act(async () => root.unmount()));
+  await act(async () => root.render(React.createElement(PreviewProvider, { initialProfile: {}, initialAlerts: [] },
+    React.createElement(FigmaOnboarding, { frameId }))));
+}
+
+for (const [entry, frameId] of [["마이페이지", "3162:51414"], ["가입", "3140:122773"]]) {
+  test(`${entry} 미리보기는 스캔, 회사 확인, 확인 화면을 차례로 보여 준다`, async (t) => {
+    await renderDocumentPreview(t, frameId);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await click("정보 불러오기");
+    assert.match(document.body.textContent, /사업자등록증명서 텍스트 스캔 중/);
+    await act(async () => t.mock.timers.tick(1_200));
+    assert.match(document.body.textContent, /파인엠이에스 회사 정보 확인 중/);
+    await act(async () => t.mock.timers.tick(1_200));
+    assert.match(document.body.textContent, /회사가 맞나요/);
+  });
+}
+
+for (const [frameId, title] of [
+  ["3162:51531", "사업자등록증명서 텍스트 스캔 중..."],
+  ["3162:51537", "파인엠이에스 회사 정보 확인 중..."],
+  ["3140:123030", "사업자등록증명서 텍스트 스캔 중..."],
+  ["3140:123075", "파인엠이에스 회사 정보 확인 중..."],
+]) {
+  test(`시안 ${frameId}의 대기 화면을 직접 열면 해당 단계에서 머문다`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await renderDocumentPreview(t, frameId);
+    await act(async () => t.mock.timers.tick(5_000));
+    assert.equal(document.querySelector('[role="status"]')?.textContent, title);
+  });
+}
+
+async function selectPreviewFile(file) {
+  const input = document.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { configurable: true, value: [file] });
+  await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+}
+
+for (const [size, bytes, accepted] of [
+  ["0바이트", 0, false],
+  ["정확히 10MB", 10 * 1024 * 1024, true],
+  ["10MB보다 1바이트 큰", 10 * 1024 * 1024 + 1, false],
+]) {
+  test(`마이페이지 미리보기에서 ${size} PDF를 ${accepted ? "허용한다" : "크기 오류로 거절한다"}`, async (t) => {
+    await renderDocumentPreview(t, "3162:51362");
+    await selectPreviewFile(new window.File([new Uint8Array(bytes)], "증명서.pdf", { type: "application/pdf" }));
+    const dialog = document.querySelector('[role="dialog"]');
+    if (accepted) {
+      assert.equal(dialog, null);
+      assert.match(document.body.textContent, /증명서\.pdf10\.0MB/);
+    } else {
+      assert.match(dialog?.textContent, /파일 크기를 확인해주세요!/);
+      assert.match(dialog.textContent, /내용이 있는 10MB 이하 파일을/);
+      await click("확인");
+    }
+    assert.equal(businessButton("정보 불러오기").disabled, !accepted);
+  });
+}
+
+test("마이페이지 미리보기에서 잘못된 첨부를 교체하면 새 파일의 이름과 크기가 표시된다", async (t) => {
+  await renderDocumentPreview(t, "3162:51362");
+  assert.equal(businessButton("정보 불러오기").disabled, true);
+  await selectPreviewFile(new window.File(["문서"], "서류.txt", { type: "text/plain" }));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /변환해서 다시 올려주세요\./);
+  await click("확인");
+  const file = new window.File([new Uint8Array(1024 * 1024)], "오늘.pdf", { type: "application/pdf" });
+  await selectPreviewFile(file);
+  assert.match(document.body.textContent, /오늘.pdf1.0MB/);
+  await click("첨부 파일 삭제");
+  assert.equal(businessButton("정보 불러오기").disabled, true);
+  await selectPreviewFile(file);
+  assert.equal(businessButton("정보 불러오기").disabled, false);
+});
+
+test("마이페이지 서류 선택은 오류를 닫고 같은 파일을 삭제한 뒤 다시 첨부할 수 있다", async (t) => {
+  resetBrowser();
+  const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule(
+    "/src/features/company-onboarding/company-document-registration-client.tsx",
+  );
+  const root = createRoot(document.getElementById("root"));
+  const url = window.location.href;
+  t.after(async () => {
+    await act(async () => root.unmount());
+    window.history.replaceState({}, "", url);
+  });
+  window.history.replaceState({}, "", DOCUMENT_PATH + "?entry=my");
+  await act(async () => root.render(React.createElement(CompanyDocumentRegistrationClient, {
+    accessToken: "test", accountId: ACCOUNT_ID, refreshAuthentication: async () => {},
+  })));
+  const attach = async (file) => {
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { configurable: true, value: { item: () => file } });
+    await act(async () => input.dispatchEvent(new window.Event("change", { bubbles: true })));
+  };
+  assert.match(document.body.textContent, /사업자등록증명서를 올려주세요\./);
+  assert.equal(businessButton("정보 불러오기").disabled, true);
+  await attach(new window.File(["문서"], "서류.txt", { type: "text/plain" }));
+  assert.match(document.querySelector('[role="dialog"]').textContent, /변환해서 다시 올려주세요\./);
+  await click("확인");
+  const file = new window.File(["증명"], "서류.pdf", { type: "application/pdf" });
+  await attach(file);
+  assert.match(document.body.textContent, /사업자등록증명서를 올려 주세요\./);
+  assert.equal(businessButton("정보 불러오기").disabled, false);
+  await click("첨부 파일 삭제");
+  assert.equal(businessButton("정보 불러오기").disabled, true);
+  await attach(file);
+  assert.match(document.body.textContent, /서류.pdf/);
+  assert.equal(businessButton("정보 불러오기").disabled, false);
+});
+
 test("actual registration page wrappers include the guard and document back-link policy", async () => {
   const [{ default: RegisterPage }, { default: BusinessPage }, { default: DocumentPage }] =
     await Promise.all([
