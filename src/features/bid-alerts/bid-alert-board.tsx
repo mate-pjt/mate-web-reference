@@ -36,7 +36,7 @@ export function BidAlertBoard() {
   return <AuthenticatedAlertBoard key={`${authentication.account.id}:${authentication.companyContext?.companyId ?? "none"}`} token={authentication.accessToken} companyId={authentication.companyContext?.companyId} />;
 }
 type CompanyNotice = "refresh" | "proposal";
-const seoulYear = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" });
+const seoulYearMonth = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric", month: "numeric" });
 
 async function companyNotice(token: string, companyId: number): Promise<CompanyNotice | undefined> {
   const { permissionCodes } = await getCurrentCompanyPermissions(token, companyId);
@@ -49,10 +49,11 @@ async function companyNotice(token: string, companyId: number): Promise<CompanyN
     refresh ? getCompanyConstructionCapabilities(token, companyId) : undefined,
     review ? getCompanyProfileChangeProposals(token, companyId) : undefined,
   ]);
-  if (basic.status === "fulfilled" && basic.value?.verificationStatus === "VERIFIED" && capabilities.status === "fulfilled") {
+  const status = basic.status === "fulfilled" ? basic.value?.verificationStatus : undefined;
+  if ((status === "VERIFIED" || status === "UNVERIFIED") && capabilities.status === "fulfilled") {
     const items = capabilities.value?.industries.flatMap(industry => industry.assessments);
-    const currentYear = Number(seoulYear.format(new Date()));
-    if (items?.length && items.every(item => item.assessmentYear !== null && item.assessmentYear < currentYear)) return "refresh";
+    const { year, month } = Object.fromEntries(seoulYearMonth.formatToParts(new Date()).map(part => [part.type, Number(part.value)]));
+    if (month >= 8 && items?.length && items.every(item => item.assessmentYear !== null && item.assessmentYear < year)) return "refresh";
   }
   if (proposals.status === "fulfilled" && proposals.value?.items.some(p => p.items.some(item => item.status === "PENDING"))) return "proposal";
 }
@@ -177,7 +178,7 @@ export function BidAlertBoardView({ items, counts, category, onCategory, onRelea
   return <div data-figma-screen={frameId}>
     {shown.length || loading || category !== "ALL" ? <>
       <FigmaPageHeading title="놓치고 있는 공고의 소식이 있을까요?" description="입찰공고 정정, 마감, 개찰 현황까지, 공고의 소식을 한곳에 모았어요!" />
-      {notice && <Link href={preview ? "/preview/my/company" : "/my/company"} className="mt-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white"><Image src="/icon/24dp/important.svg" width={32} height={32} alt="" /><span>{notice === "refresh" ? "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!" : "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!"}</span><span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc]"><span className="w-[119px]">최신 정보 불러오기</span><RightArrowIcon className="size-4" /></span></Link>}
+      {notice && <Link href={preview ? "/preview/my/company" : "/my/company"} className="mt-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white max-sm:grid max-sm:grid-cols-[32px_minmax(0,1fr)] max-sm:gap-y-1 max-sm:px-4"><Image src="/icon/24dp/important.svg" width={32} height={32} alt="" /><span>{notice === "refresh" ? "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!" : "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!"}</span><span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc] max-sm:col-span-2"><span className="w-[119px]">최신 정보 불러오기</span><RightArrowIcon className="size-4" /></span></Link>}
       <div className={`mt-8 flex flex-wrap items-center gap-2 ${editing ? "opacity-40" : ""}`}>
         {categories.map(key => {
           const { label, icon, count } = categoryTabs[key];
