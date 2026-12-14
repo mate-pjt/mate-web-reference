@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { DownArrowIcon } from "@/components/icons";
+import { CheckIcon, DownArrowIcon } from "@/components/icons";
 import type { PublicBidListView } from "@/data/bids/contracts";
 
 import { publicBidViewOptions } from "./bid-list-presentation";
@@ -17,7 +17,11 @@ type BidViewSelectorProps = {
 export function BidViewSelector({ onValueChange, value, matched = false, onMatchedSelect }: BidViewSelectorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const selected = publicBidViewOptions.find((option) => option.value === value) ?? publicBidViewOptions[0];
+  const options = onMatchedSelect
+    ? [...publicBidViewOptions, { value: "MATCHED" as const, label: "나를 위한 맞춤 입찰공고" }]
+    : publicBidViewOptions;
+  const current = matched ? "MATCHED" : value;
+  const selected = options.find(option => option.value === current) ?? options[0];
 
   useEffect(() => {
     if (!open) return;
@@ -43,26 +47,27 @@ export function BidViewSelector({ onValueChange, value, matched = false, onMatch
         onClick={() => setOpen((current) => !current)}
         type="button"
       >
-        {matched ? "나를 위한 맞춤 입찰공고" : selected.label}
+        {selected.label}
         <DownArrowIcon aria-hidden className="size-8 shrink-0" focusable="false" />
       </button>
       {open && (
-        <div className="absolute left-0 top-[calc(100%+12px)] z-30 min-w-[320px] overflow-hidden rounded-[12px] border border-grayscale-200 bg-white py-2 shadow-[var(--shadow-floating)]">
-          {publicBidViewOptions.map((option) => (
+        <div className="absolute left-0 top-[calc(100%+12px)] z-30 w-[332px] max-w-[calc(100vw-76px)] rounded-lg border border-grayscale-200 bg-white p-[7px]">
+          {options.map((option) => (
             <button
-              aria-current={option.value === value ? "true" : undefined}
-              className={`flex w-full px-4 py-3 text-left type-body-3 ${option.value === value ? "bg-primary-100 text-primary-400" : "text-grayscale-700 hover:bg-grayscale-50"}`}
+              aria-current={option.value === current ? "true" : undefined}
+              className={`flex h-9 w-full items-center justify-between rounded-lg px-2 text-left type-body-7 ${option.value === current ? "bg-primary-100 text-primary-400" : "text-grayscale-700 hover:bg-grayscale-50"}`}
               key={option.value}
               onClick={() => {
                 setOpen(false);
-                onValueChange(option.value);
+                if (option.value === "MATCHED") onMatchedSelect?.();
+                else onValueChange(option.value);
               }}
               type="button"
             >
-              {option.label}
+              <span className="translate-y-px">{option.label}</span>
+              {option.value === current && <CheckIcon aria-hidden className="size-4" />}
             </button>
           ))}
-          {onMatchedSelect ? <button type="button" className={`flex w-full px-4 py-3 text-left type-body-3 ${matched ? "bg-primary-100 text-primary-400" : "text-grayscale-700 hover:bg-grayscale-50"}`} onClick={() => { setOpen(false); onMatchedSelect(); }}>나를 위한 맞춤 입찰공고</button> : null}
         </div>
       )}
     </div>
