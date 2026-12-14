@@ -524,8 +524,8 @@ function businessButton(label) {
   return element;
 }
 
-async function click(label) {
-  await act(async () => businessButton(label).click());
+async function click(...labels) {
+  for (const label of labels) await act(async () => businessButton(label).click());
 }
 
 async function enterNumber(value) {
@@ -645,6 +645,161 @@ test("연결 생성 실패 후 같은 키로 재시도하고 다른 회사 응�
   assert.equal(businessButton("다음").disabled, true);
   await click("입력값 지우기");
   assert.equal(document.querySelector("input").value, "");
+});
+
+async function mountOnboardingPreview(t) {
+  resetBrowser();
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const { FigmaOnboarding } = await vite.ssrLoadModule("/src/features/reference-preview/figma-onboarding.tsx");
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  t.mock.method(window, "scrollTo", () => {});
+  window.HTMLElement.prototype.scrollTo = () => {};
+  t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
+  return frameId => act(async () => root.render(React.createElement(
+    PreviewProvider, { key: frameId }, React.createElement(FigmaOnboarding, { frameId }),
+  )));
+}
+
+for (const [frameId, steps] of [
+  ["3141:52919", 2], ["3141:54519", 3], ["3141:54963", 3],
+  ["3141:55492", 3], ["3141:55594", 3], ["3141:55269", 3],
+]) {
+  test("번호 조회 시안에서 회사 정보를 거쳐 번호 입력으로 돌아간다. " + frameId, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(frameId);
+    for (let i = 0; i < steps; i++) await click("뒤로가기");
+    assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+    assert.equal(document.querySelector('input[type="file"]'), null);
+  });
+}
+
+test("조회 불가 시안에서 다시 조회하고 뒤로가면 입력했던 사업자등록번호를 유지한다", async t => {
+  const render = await mountOnboardingPreview(t);
+  await render("3141:53001");
+  const input = () => document.querySelector('input[aria-label="사업자등록번호"]');
+  const previous = input().value;
+  assert.equal(previous.replace(/\D/g, "").length, 10);
+  await click("조회하기");
+  assert.match(document.body.textContent, /회사가 맞나요/);
+  await click("뒤로가기");
+  assert.equal(input()?.value, previous);
+  assert.equal(document.querySelector('input[type="file"]'), null);
+});
+
+test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아가고 번호 등록의 수기 요약을 표시한다", async t => {
+  const render = await mountOnboardingPreview(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const choose = async label => {
+    await click(label === "사업자등록번호로 조회하기" ? "서류 첨부 닫기" : "뒤로가기");
+    const button = [...document.querySelectorAll("button")].find(item => item.textContent.includes(label));
+    assert.ok(button, label);
+    await act(async () => button.click());
+  };
+  const retryDocument = async () => {
+    await choose("사업자등록증명서로 등록하기");
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { value: [new window.File(["서류"], "등록증.pdf", { type: "application/pdf" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await click("정보 불러오기");
+    await act(async () => t.mock.timers.tick(1200));
+    await act(async () => t.mock.timers.tick(1200));
+    await click("다음", "다시 올리기");
+    assert.ok(document.querySelector('input[type="file"]'));
+  };
+  await render("4051:75331");
+  assert.match(document.body.textContent, /다시 올리거나 직접 입력해 주세요!/);
+  await click("다시 올리기");
+  assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+  await retryDocument();
+  await render("3141:54055");
+  await click("다시 올리기");
+  assert.ok(document.querySelector('input[type="file"]'));
+  await choose("사업자등록번호로 조회하기");
+  await enterNumber("3058178663");
+  await click("조회하기", "다음", "다시 올리기");
+  assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+  await retryDocument();
+  await render("4051:75412");
+  assert.deepEqual([...document.querySelectorAll("dl > dd:first-of-type")].map(e => e.textContent),
+    ["34.7억 원", "보유", "해당 없음", "해당 없음", "해당 없음"]);
+});
+
+function performanceConnection(type, status) {
+  const step = { ...connection.enrichmentRun.steps[0], type, status };
+  return {
+    ...connection,
+    companyProfile: { ...connection.companyProfile, capability: { ...connection.companyProfile.capability, amountKrw: null } },
+    enrichmentRun: { ...connection.enrichmentRun, steps: [step] },
+  };
+}
+
+for (const type of ["G2B_CAPABILITY_REPORT", "PUBLIC_PROCUREMENT_CONSTRUCTION_PERFORMANCE"]) {
+  test(type + " 조회 실패일 때 같은 사업자번호로 재조회하고 새 결과를 보여 준다", async t => {
+    const { calls } = await renderBusiness(t, performanceConnection(type, "PERMANENT_FAILURE"), null, connection);
+    await click("다음", "다음", "다음");
+    assert.match(document.body.textContent, /실적 정보를 불러오지 못했어요/);
+    assert.match(document.body.textContent, /다시 올리거나 직접 입력해 주세요!/);
+    await click("다시 올리기");
+    assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE", "POST"]);
+    assert.equal(JSON.parse(calls[2].body).businessNumber, connection.businessNumber);
+    await click("다음", "다음", "다음");
+    assert.match(document.body.textContent, /34.7억 원/);
+  });
+}
+
+for (const [failed, action] of [[true, "다시 올리기"], [true, "직접 입력하기"], [false, "직접 입력하기"], [false, "다음"], [undefined, "다음"]]) {
+  test(`서류 가입에서 실적 조회 실패 표시가 ${failed ?? "누락"}일 때 ‘${action}’ 버튼으로 진행한다`, async t => {
+    resetBrowser();
+    const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule("/src/features/company-onboarding/company-document-registration-client.tsx");
+    const state = resolved(ACCOUNT_ID);
+    documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, state);
+    const { companyProfile } = performanceConnection("G2B_CAPABILITY_REPORT", failed ? "PERMANENT_FAILURE" : "NO_DATA");
+    const proposal = {
+      ...companyProfile, companyProfile, proposalId: "proposal-1", revision: 1, performanceLookupFailed: failed,
+      documentId: state.documentId, versionId: state.versionId, primaryIndustrySelectionRequired: false,
+    };
+    const responses = {
+      [`/api/v1/company-documents/${state.documentId}`]: { status: "COMPANY_CONFIRMATION_REQUIRED", proposalId: proposal.proposalId },
+      [`/api/v1/company-registration-proposals/${proposal.proposalId}`]: proposal,
+    };
+    t.mock.method(globalThis, "fetch", async url => {
+      const data = responses[new URL(url).pathname];
+      assert.ok(data);
+      return Response.json({ isSuccess: true, data });
+    });
+    const root = createRoot(document.getElementById("root"));
+    t.after(async () => { await act(async () => root.unmount()); });
+    await act(async () => root.render(React.createElement(CompanyDocumentRegistrationClient, {
+      accountId: ACCOUNT_ID, accessToken: "test", refreshAuthentication: async () => {},
+    })));
+    await click("다음", "다음");
+    assert.equal(document.body.textContent.includes("실적 정보를 불러오지 못했어요"), failed === true);
+    await click(action);
+    if (action === "다시 올리기") {
+      assert.ok(document.querySelector('input[type="file"]'));
+      return;
+    }
+    if (action === "직접 입력하기") {
+      await click("잘 모르겠어요!", "다음", "아니요, 없어요", "다음", "여성기업");
+      const lookupFailed = step => document.querySelector(`[data-registration-performance="${step}"]`).dataset.performanceLookupFailed;
+      assert.equal(lookupFailed("certifications"), String(failed));
+      await act(async () => document.querySelector('button[type="submit"]').click());
+      assert.equal(lookupFailed("summary"), String(failed));
+      assert.doesNotMatch(document.body.textContent, /다시 올리기/);
+      await click("다음");
+    }
+    assert.match(document.body.textContent, /네, 대표자예요/);
+  });
+}
+
+test("실적 조회는 성공했지만 자료가 없으면 재조회 없이 다음으로 이동한다", async t => {
+  const { calls } = await renderBusiness(t, performanceConnection("G2B_CAPABILITY_REPORT", "NO_DATA"));
+  await click("다음", "다음", "다음");
+  assert.doesNotMatch(document.body.textContent, /실적 정보를 불러오지 못했어요/);
+  await click("다음");
+  assert.match(document.body.textContent, /네, 대표자예요/);
+  assert.equal(calls.length, 1);
 });
 
 test("나라장터 조회 자체가 실패하면 미등록으로 단정하지 않고 명시적으로 지운다", async (t) => {
@@ -1467,9 +1622,9 @@ for (const keep of [true, false]) {
     await click("다음");
     await click("다음");
     await click("다음");
-    await click("직접 수정하기");
+    await click("직접 입력하기");
     await enterNumber("150000000");
-    await click("다음");
+    await finishManualPerformance();
     await click("뒤로가기");
     await click("뒤로가기");
     await click(keep ? "실내건축공사업 주력 업종으로 지정" : "금속창호공사업 삭제");
@@ -1495,17 +1650,16 @@ test("인증만 편집한 후 주력을 바꾸면 처음 입력한 시평액을 
   await click("다음");
   await click("다음");
   await click("다음");
-  await click("직접 수정하기");
-  const women = [...document.querySelectorAll("legend")].find(legend => legend.textContent.includes("여성기업"));
-  await act(async () => women.closest("fieldset").querySelector("button").click());
-  await click("다음");
+  await click("직접 입력하기");
+  await click("잘 모르겠어요!");
+  await finishManualPerformance({ women: true });
   await click("뒤로가기");
   await click("뒤로가기");
   await click("실내건축공사업 주력 업종으로 지정");
   await click("다음");
-  await click("직접 수정하기");
+  await click("직접 입력하기");
   await enterNumber("170000000");
-  await click("다음");
+  await finishManualPerformance({ women: true });
   await finishRegistration();
   const posted = JSON.parse(calls.at(-1).body);
   assert.deepEqual(posted.industryCodes, [metal.code, interior.code]);
@@ -1528,19 +1682,20 @@ for (const clearAmount of [false, true]) {
     await click("다음");
     if (clearAmount) {
       await click("다음");
-      await click("직접 수정하기");
+      await click("직접 입력하기");
       await enterNumber("");
       assert.equal(document.querySelector("input").value, "");
-      await click("다음");
+      await click("잘 모르겠어요!");
+      await finishManualPerformance();
       await click("뒤로가기");
       await click("뒤로가기");
     }
     await click("금속창호공사업 삭제");
     await click("다음");
-    await click("직접 수정하기");
+    await click("직접 입력하기");
     assert.equal(document.querySelector("input").value, "");
     await enterNumber("170000000");
-    await click("다음");
+    await finishManualPerformance();
     await finishRegistration();
     globalThis.__MATE_TEST_AUTH__.authentication.companyContext = { companyId: 77 };
     await act(async () => registration.resolve({ companyId: 77 }));
@@ -1549,7 +1704,7 @@ for (const clearAmount of [false, true]) {
     assert.ok(write, JSON.stringify(calls.map(c => [c.method, c.path])));
     assert.deepEqual(JSON.parse(write.body), {
       industryId: interior.industryId, assessmentSubjectName: interior.name, amountKrw: "170000000",
-      assessmentYear: null, representativeLicense: null,
+      assessmentYear: null, representativeLicense: false,
     });
     assert.equal(calls.some(call => call.method === "PUT"), false);
   });
@@ -1578,9 +1733,9 @@ test("서류에 주력 코드만 있으면 일치하는 식별자를 찾은 뒤�
   assert.equal(calls.some(call => call.method === "POST"), false);
   await click("다음");
   assert.deepEqual(calls.filter(call => call.path === "/api/v1/industries").map(call => call.query.get("keyword")), ["", "", ""]);
-  await click("직접 수정하기");
+  await click("직접 입력하기");
   await enterNumber("185000000");
-  await click("다음");
+  await finishManualPerformance();
   await finishRegistration();
   assert.equal(calls.at(-1).path, "/api/v1/company-registrations");
   const posted = JSON.parse(calls.at(-1).body);
@@ -1617,10 +1772,9 @@ for (const [scenario, { profile, required = false, reuseMode = "VERIFY_CURRENT_C
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(resolved(ACCOUNT_ID)));
     await render(CompanyDocumentRegistrationAccess);
     await click("다음");
-    await click("직접 수정하기");
+    await click("직접 입력하기");
     if (!amountKrw) await enterNumber("185000000");
-    await click("네, 있어요!");
-    await click("다음");
+    await finishManualPerformance({ license: true });
     assert.match(document.body.textContent, confirmed ? /현재 회사 인증/ : /회사의 주력 업종을 선택해 주세요/);
     assert.equal(calls.some(call => call.method === "POST" || call.path === "/api/v1/industries"), false);
     if (!confirmed) return;
@@ -2134,9 +2288,9 @@ for (const [scenario, amountKrw, missingId] of [
       ...(missingId ? [{ items: [finishTrade, roofTrade] }] : []), registration.promise, { industries: [] }, {}, { items: [] });
     if (missingId) await click("실내건축공사업 주력 업종으로 지정");
     await click("다음");
-    await click("직접 수정하기");
+    await click("직접 입력하기");
     await enterNumber("185000000");
-    await click("다음");
+    await finishManualPerformance();
     if (!missingId) {
       await click("이전");
       await click("뒤로가기");
@@ -2194,7 +2348,7 @@ test("현재 회사 인증에서 실적의 업종 식별자가 없으면 코드 
   await click("다음");
   await click("뒤로가기");
   await click("다음");
-  assert.ok(businessButton("직접 수정하기"));
+  assert.ok(businessButton("직접 입력하기"));
   assert.deepEqual(calls.filter(call => call.path === "/api/v1/industries").map(call => call.query.get("keyword")), ["", "", ""]);
   assert.equal(calls.some(call => call.method !== "GET"), false);
 });
@@ -2206,7 +2360,7 @@ for (const exclude of [false, true]) {
     await click("실내건축공사업 주력 업종으로 지정");
     if (exclude) await click("금속창호·지붕·건축물조립공사업 이번 인증에서 제외");
     await click("다음");
-    assert.ok(businessButton("직접 수정하기"));
+    assert.ok(businessButton("직접 입력하기"));
     assert.equal(calls.some(call => call.path === "/api/v1/industries"), false);
   });
 }
@@ -2219,9 +2373,18 @@ async function saveCurrentPerformance(registration) {
   await flushEffects();
 }
 
-function companyChoice(legend) {
-  const field = [...document.querySelectorAll("legend")].find(el => el.textContent.includes(legend));
-  return field.parentElement.querySelector("button");
+async function confirmPerformanceSummary() {
+  assert.ok(document.querySelector('[data-registration-performance="certifications"]'));
+  await act(async () => document.querySelector('button[type="submit"]').click());
+  assert.ok(document.querySelector('[data-registration-performance="summary"]'));
+  await click("다음");
+}
+
+async function finishManualPerformance({ license = false, women = false } = {}) {
+  await click("다음", license ? "네, 있어요" : "아니요, 없어요", "다음");
+  const choice = women ? "여성기업" : "해당 없어요";
+  if (businessButton(choice).getAttribute("aria-pressed") !== "true") await click(choice);
+  await confirmPerformanceSummary();
 }
 
 test("현재 회사 인증에서 금액 없는 조회 업종의 연도와 대표면허는 새 주력의 첫 실적으로 옮기지 않는다", async t => {
@@ -2231,13 +2394,13 @@ test("현재 회사 인증에서 금액 없는 조회 업종의 연도와 대표
   }, registration.promise, { industries: [] }, {}, { items: [] });
   await click("실내건축공사업 주력 업종으로 지정");
   await click("다음");
-  await click("직접 수정하기");
+  await click("직접 입력하기");
   await enterNumber("185000000");
-  await click("다음");
+  await finishManualPerformance();
   await saveCurrentPerformance(registration);
   const write = calls.find(c => c.method === "POST" && c.path.endsWith("/construction-capability-assessments"));
   assert.deepEqual(JSON.parse(write.body), {
-    industryId: 7, assessmentSubjectName: finishTrade.name, amountKrw: "185000000", assessmentYear: null, representativeLicense: null,
+    industryId: 7, assessmentSubjectName: finishTrade.name, amountKrw: "185000000", assessmentYear: null, representativeLicense: false,
   });
 });
 
@@ -2246,23 +2409,43 @@ test("현재 회사 인증에서 수기 실적 업종을 제외하면 회사 인
   const { calls } = await renderCurrentVerification(t, { allowed: true }, registration.promise,
     { items: [{ type: "WOMEN_OWNED", status: "NO", version: 2 }] }, {});
   await click("다음");
-  await click("직접 수정하기");
+  await click("직접 입력하기");
   await enterNumber("185000000");
-  await act(async () => companyChoice("대표하는 면허").click());
-  await act(async () => companyChoice("여성기업").click());
-  await click("다음");
+  await finishManualPerformance({ license: true, women: true });
   await click("이전");
   await click("뒤로가기");
   await click(roofTrade.name + " 이번 인증에서 제외");
   await click("다음");
   assert.doesNotMatch(document.body.textContent, /1\.85억 원/);
-  await click("직접 수정하기");
+  await click("직접 입력하기");
   assert.equal(document.querySelector("input").value, "");
-  assert.equal(companyChoice("대표하는 면허").getAttribute("aria-pressed"), "false");
-  assert.equal(companyChoice("여성기업").getAttribute("aria-pressed"), "true");
+  await click("잘 모르겠어요!", "다음");
+  assert.equal(businessButton("네, 있어요").getAttribute("aria-pressed"), "false");
+  await click("아니요, 없어요", "다음");
+  assert.equal(businessButton("여성기업").getAttribute("aria-pressed"), "true");
+  await confirmPerformanceSummary();
+  await saveCurrentPerformance(registration);
+  const writes = calls.filter(c => c.method !== "GET");
+  assert.deepEqual(writes.map(c => c.path), ["/api/v1/company-registrations", "/api/v1/companies/77/public-certifications/WOMEN_OWNED"]);
+  assert.deepEqual(JSON.parse(writes[1].body), { value: true, expectedVersion: 2 });
+});
+
+test("조회 업종을 복원하고 바로 등록하면 다른 업종의 면허 답변은 제외하고 회사 인증만 저장한다", async t => {
+  const registration = Promise.withResolvers();
+  const { calls } = await renderCurrentVerification(t, {
+    allowed: true, amountKrw: "3470000000", capability: { assessmentYear: 2025, representativeLicenseStatus: "YES" },
+  }, { items: [roofTrade] }, registration.promise,
+    { items: [{ type: "WOMEN_OWNED", status: "NO", version: 2 }] }, {});
+  await click("다음", "뒤로가기", roofTrade.name + " 이번 인증에서 제외", "다음");
+  await click("직접 입력하기", "잘 모르겠어요!");
+  await finishManualPerformance({ license: false, women: true });
+  await click("이전", "뒤로가기", "업종 추가하기", roofTrade.name + " 추가", "다음");
+  assert.match(document.body.textContent, /25년 시공능력평가액34[.]7억 원/);
+  assert.match(document.body.textContent, /대표면허(?: 여부)?보유/);
   await click("다음");
   await saveCurrentPerformance(registration);
   const writes = calls.filter(c => c.method !== "GET");
+  assert.equal(JSON.parse(writes[0].body).manualProfile?.representativeLicense, undefined);
   assert.deepEqual(writes.map(c => c.path), ["/api/v1/company-registrations", "/api/v1/companies/77/public-certifications/WOMEN_OWNED"]);
   assert.deepEqual(JSON.parse(writes[1].body), { value: true, expectedVersion: 2 });
 });
@@ -2278,10 +2461,9 @@ for (const editAfterRemoval of [false, true]) {
     }, {}, { items: [] });
     await click("다음");
     if (!editAfterRemoval) {
-      await click("직접 수정하기");
+      await click("직접 입력하기");
       await enterNumber("185000000");
-      await act(async () => companyChoice("여성기업").click());
-      await click("다음");
+      await finishManualPerformance({ license: true, women: true });
       await click("이전");
     }
     await click("뒤로가기");
@@ -2289,10 +2471,10 @@ for (const editAfterRemoval of [false, true]) {
     await click("다음");
     assert.doesNotMatch(document.body.textContent, /34\.7억 원|1\.85억 원|25년 시공능력평가액/);
     if (editAfterRemoval) {
-      await click("직접 수정하기");
+      await click("직접 입력하기");
       assert.equal(document.querySelector("input").value, "");
-      await act(async () => companyChoice("여성기업").click());
-      await click("다음");
+      await click("잘 모르겠어요!");
+      await finishManualPerformance({ women: true });
       await click("이전");
     }
     await click("뒤로가기");
@@ -2300,12 +2482,14 @@ for (const editAfterRemoval of [false, true]) {
     await click(roofTrade.name + " 추가");
     await click("다음");
     assert.match(document.body.textContent, /25년 시공능력평가액34\.7억 원/);
-    await click("직접 수정하기");
+    await click("직접 입력하기");
     assert.equal(document.querySelector("input").value.replaceAll(",", ""), "3470000000");
-    assert.equal(companyChoice("대표하는 면허").getAttribute("aria-pressed"), "true");
-    assert.equal(companyChoice("여성기업").getAttribute("aria-pressed"), "true");
     await enterNumber("235000000");
     await click("다음");
+    assert.equal(businessButton("네, 있어요").getAttribute("aria-pressed"), "true");
+    await click("다음");
+    assert.equal(businessButton("여성기업").getAttribute("aria-pressed"), "true");
+    await confirmPerformanceSummary();
     await saveCurrentPerformance(registration);
     const write = calls.find(c => c.method === "PATCH" && c.path.endsWith("/construction-capability-assessments/original"));
     assert.deepEqual(JSON.parse(write.body), {
@@ -2324,11 +2508,14 @@ test("현재 회사 인증에서 주력 미정일 때 입력한 실적은 직접
   await click("실내건축공사업 주력 업종으로 지정");
   await click("다음");
   assert.match(document.body.textContent, /34\.7억 원/);
-  await click("직접 수정하기");
+  await click("직접 입력하기");
   assert.equal(document.querySelector("input").value, "");
-  assert.equal(companyChoice("대표하는 면허").getAttribute("aria-pressed"), "false");
   await enterNumber("185000000");
   await click("다음");
+  assert.equal(businessButton("네, 있어요").getAttribute("aria-pressed"), "false");
+  await click("아니요, 없어요", "다음");
+  if (businessButton("해당 없어요").getAttribute("aria-pressed") !== "true") await click("해당 없어요");
+  await confirmPerformanceSummary();
   await click("이전");
   assert.match(document.body.textContent, /1\.85억 원/);
   await click("다음");
@@ -2336,7 +2523,7 @@ test("현재 회사 인증에서 주력 미정일 때 입력한 실적은 직접
   const writes = calls.filter(c => c.method !== "GET" && c.path.includes("construction-capability-assessments"));
   assert.deepEqual(writes.map(c => [c.method, c.path]), [["POST", "/api/v1/companies/77/construction-capability-assessments"]]);
   assert.deepEqual(JSON.parse(writes[0].body), {
-    industryId: 7, assessmentSubjectName: finishTrade.name, amountKrw: "185000000", assessmentYear: null, representativeLicense: null,
+    industryId: 7, assessmentSubjectName: finishTrade.name, amountKrw: "185000000", assessmentYear: null, representativeLicense: false,
   });
 });
 

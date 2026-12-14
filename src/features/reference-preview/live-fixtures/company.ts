@@ -554,6 +554,8 @@ export function createCompanyFixtureHandler(
         if (!primaryIndustry || primaryIndustries.length !== input.industryCodes.length) return failure("INVALID_INPUT", 400);
         basic = { ...basic, primaryIndustries, primaryIndustry };
       }
+      const license = (input.manualProfile as { representativeLicense?: unknown } | undefined)?.representativeLicense;
+      if (typeof license === "boolean") basic = { ...basic, registrationRepresentativeLicense: license };
       basic = path.includes("unverified")
         ? { ...basic, verificationStatus: "UNVERIFIED", openingDate: null }
         : { ...basic, verificationStatus: "VERIFIED" };

@@ -74,6 +74,7 @@ export function CompanyRegistrationFlow({
   alternativeHref,
   alternativeLabel,
   onRestart,
+  onRetryPerformance,
   onSubmit,
   primaryIndustrySelection,
   profile,
@@ -95,6 +96,7 @@ export function CompanyRegistrationFlow({
   readonly alternativeHref: string;
   readonly alternativeLabel: string;
   readonly onRestart: () => void;
+  readonly onRetryPerformance?: () => void;
   readonly onSubmit: (selection: CompanyRegistrationSubmission) => void;
   readonly primaryIndustrySelection?: PrimaryIndustrySelection;
   readonly profile: CompanyRegistrationProfileResponse;
@@ -195,7 +197,7 @@ export function CompanyRegistrationFlow({
       primaryIndustrySource: null,
       capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
     } : {}),
-    certifications: manualPerformance && (step === "PUBLIC_PROFILE" || !performanceDraft)
+    certifications: manualPerformance && !performanceDraft
       ? Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => {
           const edited = manualPerformance.certifications[type as keyof typeof manualPerformance.certifications];
           return [type, edited === undefined ? fact : {
@@ -207,6 +209,7 @@ export function CompanyRegistrationFlow({
 
   if (step === "MANUAL_PERFORMANCE") {
     return <ManualPerformanceEntry
+      lookupFailed={Boolean(onRetryPerformance)}
       profile={performanceProfile}
       initial={performanceDraft}
       onBack={() => setStep("PUBLIC_PROFILE")}
@@ -214,7 +217,7 @@ export function CompanyRegistrationFlow({
         const resolved = draft.resolvedIndustry ?? (draft.primaryIndustryCode && draft.primaryIndustryCode !== target?.code ? null : industryTarget(target));
         const next = { ...draft, primaryIndustryCode: draft.primaryIndustryCode ?? resolved?.code ?? null, resolvedIndustry: resolved };
         setManualPerformance(next);
-        setStep(nextStepAfterProfile(next));
+        setStep("PUBLIC_PROFILE");
       }}
     />;
   }
@@ -224,17 +227,13 @@ export function CompanyRegistrationFlow({
       <CompanyPublicProfileConfirmation
         browseHref={browseHref}
         description={publicProfileDescription}
+        onRetry={onRetryPerformance}
+        fromBusinessNumber={fromBusinessNumber}
         onEdit={() => setStep("MANUAL_PERFORMANCE")}
         onBack={() => setStep(primaryIndustrySelection?.multiple ? "INDUSTRIES" : "BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}
-        profile={performanceDraft?.amountKrw ? {
-          ...performanceProfile,
-          capability: {
-            amountKrw: performanceDraft.amountKrw, assessmentYear: performanceDraft.assessmentYear,
-            representativeLicenseStatus: performanceDraft.representativeLicense === null ? "UNKNOWN" : performanceDraft.representativeLicense ? "YES" : "NO",
-            source: "USER_INPUT", sourceSnapshotDate: null,
-          },
-        } : performanceProfile}
+        profile={performanceProfile}
+        draft={performanceDraft}
         showCompanyInformation={separatePublicInformation}
       />
     );
@@ -244,7 +243,7 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyPrimaryIndustrySelection
         accessToken={singleSelection.accessToken}
-        onBack={() => setStep(manualPerformance ? "MANUAL_PERFORMANCE" : "PUBLIC_PROFILE")}
+        onBack={() => setStep("PUBLIC_PROFILE")}
         onConfirm={(industry) => {
           singleSelection.onSelect(industry);
           setStep(nextStepAfterIndustry());
@@ -282,7 +281,10 @@ export function CompanyRegistrationFlow({
       } : {}),
       ...(manualProfile ? { manualProfile } : {}),
       ...(manualPerformance ? {
-        manualPerformance: profile.capability.amountKrw !== null ? manualPerformance : {
+        // 조회 업종을 복원하면 확인 화면처럼 다른 업종의 답변을 제외하고 회사 인증만 보낸다.
+        manualPerformance: !performanceDraft ? {
+          ...manualPerformance, assessmentYear: null, representativeLicense: null, primaryIndustryCode: null, resolvedIndustry: null,
+        } : profile.capability.amountKrw !== null ? performanceDraft : {
           ...manualPerformance,
           primaryIndustryCode: selected?.code ?? manualPerformance.primaryIndustryCode,
           resolvedIndustry: selected && Number.isSafeInteger(selected.industryId) && selected.industryId > 0

@@ -142,6 +142,19 @@ test("번호 조회와 복원 시 입력한 번호를 유지하고 업종과 등
   assert.equal(registered.verificationStatus, "UNVERIFIED");
   assert.equal(registered.openingDate, null);
 });
+test("번호와 서류 등록 미리보기에서 시평액 없는 면허 답변은 기존 평가를 바꾸지 않는다", async () => {
+  for (const [scenario, registration, representativeLicense] of [
+    ["onboarding-number-result", "unverified-company-registrations", false],
+    ["onboarding-document", "company-registrations", true],
+  ]) {
+    const handler = createCompanyFixtureHandler(scenario);
+    const assessments = "/api/v1/companies/77/construction-capability-assessments";
+    const before = await payload(await request(handler, assessments));
+    await payload(await request(handler, `/api/v1/${registration}`, "POST", { manualProfile: { representativeLicense } }));
+    assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).registrationRepresentativeLicense, representativeLicense);
+    assert.deepEqual(await payload(await request(handler, assessments)), before);
+  }
+});
 test("미리보기에서도 이전 연결 ID로 새 연결을 지울 수 없다", async () => {
   const handler = createCompanyFixtureHandler("onboarding-number-result");
   const base = "/api/v1/account-business-connections";
