@@ -3,6 +3,7 @@ import Image from "@/components/ui/figma-image";
 import { CloseIcon, DownArrowIcon, InfoIcon } from "@/components/icons";
 import Link from "@/components/ui/fixture-link";
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { SignupAttachmentStep } from "@/features/company-onboarding/company-registration-step";
 import { MyPageShell } from "@/components/my-page-shell";
 import { SearchInput } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
@@ -44,8 +45,10 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [keyword, setKeyword] = useState(initial.searched ? "파인" : "");
   const [searched, setSearched] = useState(initial.searched);
   const [searchFailed, setSearchFailed] = useState(initial.searchFailed);
-  const [file, setFile] = useState(initial.attached ? { name: "사업자등록증명서_파인엠이에스_2024.pdf", size: "2.4MB" } : null);
-  const [fileError, setFileError] = useState<"type" | "size" | null>(initial.fileError ? "type" : null);
+  const [file, setFile] = useState(initial.attached ? { name: signup ? "사업자등록증_파인엠이에스_2024.pdf" : "사업자등록증명서_파인엠이에스_2024.pdf", size: "2.4MB" } : null);
+  const [fileError, setFileError] = useState<"preview" | "type" | "size" | null>(
+    initial.fileError ? (initial.signup ? "preview" : "type") : null,
+  );
   const [toast, setToast] = useState(initial.cancel ? "성공적으로 통합 요청을 취소했어요!" : initial.step === "pending" && !signup ? "관리자에게 통합 요청을 보냈어요!" : "");
   const [message, setMessage] = useState("");
   const [verified, setVerified] = useState(initial.verified);
@@ -107,7 +110,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   }
   if (step === "upload") {
     title = <span className={signup ? "" : "text-[#343a40]"}>사업자등록증명서 한 장만 올리면<br />회사 정보와 실적까지 한 번에 채워줘요!</span>;
-    content = <RegistrationUpload wideFilename={signup} invalid={Boolean(fileError)} filename={file?.name ?? ""} fileSize={file?.size} onRemove={() => setFile(null)} onFile={f => {
+    content = <RegistrationUpload signup={signup} invalid={Boolean(fileError)} filename={file?.name ?? ""} fileSize={file?.size} onRemove={() => setFile(null)} onFile={f => {
       const error = !["application/pdf", "image/jpeg", "image/png"].includes(f.type) ? "type"
         : f.size < 1 || f.size > 10 * 1024 * 1024 ? "size" : null;
       setFileError(error);
@@ -152,6 +155,23 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   if (step === "declined") content = <InvitationResult state="declined">
     <Link href="/preview/bids" className="inline-flex rounded-xl bg-primary-400 px-[18px] py-2.5 text-xl font-bold text-white">입찰공고 보러가기</Link>
   </InvitationResult>;
+  const closeError = () => setFileError(null);
+  const fileErrorDialog = fileError && <ReferenceDialog variant="notice" icon="warning" footerGap={48} titleClassName={signup ? "" : "text-[#343a40]!"}
+    title={fileError === "preview" ? "회사 정보만 먼저 불러왔어요!" : fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"}
+    onClose={closeError} footer={<OnboardingButton onClick={closeError}>확인</OnboardingButton>}>
+    {fileError === "size" ? <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>
+      : <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요.</>}
+  </ReferenceDialog>;
+  if (signup && step === "upload") {
+    return <>{header}<div data-figma-screen={frameId} data-figma-onboarding="auth" className="figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center px-4 pb-14">
+      <section className="w-full max-w-[640px] rounded-[20px] bg-white p-6">
+        <SignupAttachmentStep title={title} actions={footer} back={
+          <button type="button" aria-label="서류 첨부 닫기" onClick={back} className="size-6 text-grayscale-700"><CloseIcon className="size-6" /></button>
+        }>{content}</SignupAttachmentStep>
+      </section>
+      {fileErrorDialog}
+    </div></>;
+  }
   const cardWidth = step === "start" && signup ? "max-w-[692px]" : step === "method" ? "max-w-[640px] pr-6! shadow-[inset_0_0_0_1px_#e9ecef,0_0_40px_#3182f60a]!" : "max-w-[640px]";
   const shifted = signup && ["find", "join", "pending"].includes(step);
   return <>{header}<div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} className={`relative min-h-[calc(100dvh-56px)] ${signup ? "figma-auth-background" : "bg-white"}`} style={{ "--onboarding-title": signup || ["pending", "rejected"].includes(step) ? "20px" : "24px", "--onboarding-leading": signup || ["pending", "rejected"].includes(step) ? "28px" : "34px" } as CSSProperties}>
@@ -164,13 +184,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
       </div>{!signup && footer && !["pending", "rejected"].includes(step) && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[90px] bg-[linear-gradient(to_bottom,transparent_0%,white_75.556%)]" />}</div>
       {footer && <div className={`${signup && step === "pending" ? "grid grid-cols-2" : "flex"} gap-2 [&>*]:min-w-0 [&>*]:flex-1 ${signup || ["pending", "rejected"].includes(step) ? "mt-[30px]" : ""}`}>{footer}</div>}
     </section></div>}
-    {fileError && <ReferenceDialog variant="notice" icon="warning" footerGap={signup ? undefined : 48}
-      titleClassName={signup ? "" : "text-[#343a40]!"}
-      title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"}
-      onClose={() => setFileError(null)} footer={<OnboardingButton onClick={() => setFileError(null)}>확인</OnboardingButton>}>
-      {fileError === "type" ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요{signup ? "!" : "."}</>
-        : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
-    </ReferenceDialog>}
+    {fileErrorDialog}
     {toast && <FigmaToast>{toast}</FigmaToast>}
   </div></>;
 }
