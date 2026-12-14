@@ -7,8 +7,9 @@ import { readReferenceAlerts } from "@/data/reference-preview/reader";
 import { findFigmaFrame } from "@/data/reference-preview/figma-coverage";
 import { useState } from "react";
 import { MyPageShell } from "@/components/my-page-shell";
+import { CompanyEditorPage } from "@/features/company-profile/company-editor-page";
 import { readReferenceProfile, readReferenceProfileUpdates } from "@/data/reference-preview/reader";
-import { capabilityDifferences, CompanyProfileScreen, ProfileUpdates, type ProfileDraft } from "@/features/company-profile/company-profile-screen";
+import { capabilityDifferences, CompanyProfileScreen, ProfileUpdates, type ProfileDraft, type ProfileScreenData } from "@/features/company-profile/company-profile-screen";
 import { BidAlertBoardView } from "@/features/bid-alerts/bid-alert-board";
 import type { AlertCategory } from "@/data/bid-alerts/client";
 import { useReferencePreview } from "./preview-provider";
@@ -27,16 +28,25 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
   const [message, setMessage] = useState(["3135:69434", "3135:72982"].includes(frameId ?? "") ? "이미 최신 정보로 유지되고 있어요!" : ["3135:70479", "3135:72660"].includes(frameId ?? "") ? "정보가 새롭게 업데이트되었어요!" : frameId === "3135:70640" ? "프로필 사진을 변경했어요!" : "");
   const data = { ...profile, proposals: [], basic: { ...profile.basic, verificationStatus: unverified ? "UNVERIFIED" : profile.basic.verificationStatus } };
   async function save(draft: ProfileDraft) {
-    setProfile(current => ({ ...current, presentation: draft.presentation, basic: { ...current.basic, telephoneNumber: draft.telephoneNumber }, preference: draft.preference,
+    const info = draft.basicInformation;
+    setProfile(current => ({ ...current, presentation: draft.presentation, basic: {
+      ...current.basic, telephoneNumber: draft.telephoneNumber,
+      primaryIndustry: info?.industries.find(i => i.code === info.primaryIndustryCode) ?? null,
+      primaryIndustries: info?.industries,
+      address: info ? { zipCode: info.zipCode, baseAddress: info.baseAddress, detailAddress: info.detailAddress } : current.basic.address,
+    }, preference: draft.preference,
       capabilities: current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(i => ({ ...i, assessments: i.assessments.map(a => ({ ...a, ...draft.assessments[a.assessmentId] })) })) } : null,
       certifications: current.certifications ? { items: current.certifications.items.map(c => ({ ...c, status: draft.certifications[c.type] === true ? "YES" : draft.certifications[c.type] === false ? "NO" : "UNKNOWN" })) } : null,
     })); setMessage("정보가 새롭게 업데이트되었어요!"); setView("detail");
   }
-  const screen = <CompanyProfileScreen presentationLabels={{
+  const screen = view === "edit" ? <CompanyEditorPage preview>
+    <CompanyProfileScreen data={editorExample(data, frameId)} view="edit" preview onSave={save}
+      onSearchIndustries={async keyword => industryExamples.filter(item => item.name.includes(keyword))} />
+  </CompanyEditorPage> : <CompanyProfileScreen presentationLabels={{
     refreshBanner: frameId === "3135:68266" ? "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해보세요!" : undefined,
     refresh: ["3135:72134", "3135:72660", "3135:72982"].includes(frameId ?? "") ? "최신정보 불러오기" : undefined, preferredAmount: frameId === "3135:72134" ? "희망입찰공고금액" : undefined, certificationTitles: frameId === "3134:65013" ? { WOMEN_OWNED: "여성기업 인증" } : undefined }} tallMetrics={["3135:71953", "3135:72134"].includes(frameId ?? "")} data={data} view={view as "dashboard" | "detail" | "edit"} banner={view === "dashboard" ? banner : undefined} preview onSave={save} onEditRequest={() => setDialog("edit")} onRefresh={async () => { setDialog("loading"); window.setTimeout(() => setDialog(unverified ? "partial" : "updates"), 1200); }} />;
-  return <div data-figma-screen={frameId} className={frameId === "3135:69602" ? "[&_[data-profile-divider]]:w-[1135px]" : frameId === "3135:75183" ? "[&_[data-profile-divider=basic]]:w-[1122px]" : undefined}>
-    {dialog === "loading" || dialog === "partial" ? <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50" /> : view === "dashboard" ? <MyPageShell current="company" preview>{screen}</MyPageShell> : <div className={`min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 ${frameId === "3135:71288" ? "pt-[29px]" : "pt-[30px]"}`}><div className={`mx-auto ${frameId === "3135:75183" ? "max-w-[1183px] translate-x-[0.5px]" : "max-w-[1100px]"}`}><p className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium text-grayscale-600"><Link href="/preview/my">마이페이지</Link><RightArrowIcon className="size-4" /><span className={frameId === "3135:75183" ? "font-medium text-grayscale-600" : "font-bold text-grayscale-800"}>회사 정보 관리</span>{frameId === "3135:75183" && <><RightArrowIcon className="size-4" /><span className="font-bold text-grayscale-800">직접 편집</span></>}</p><div className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{screen}</div></div></div>}
+  return <div data-figma-screen={frameId}>
+    {view === "edit" ? screen : dialog === "loading" || dialog === "partial" ? <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50" /> : view === "dashboard" ? <MyPageShell current="company" preview>{screen}</MyPageShell> : <div className={`min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 ${frameId === "3135:71288" ? "pt-[29px]" : "pt-[30px]"}`}><div className="mx-auto max-w-[1100px]"><p className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium text-grayscale-600"><Link href="/preview/my">마이페이지</Link><RightArrowIcon className="size-4" /><span className="font-bold text-grayscale-800">회사 정보 관리</span></p><div className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{screen}</div></div></div>}
     {dialog === "loading" && <CompanyProfileRefreshLoading unverified={unverified} />}
     {dialog === "edit" && <CompanyProfileEditDialog onClose={() => setDialog(null)} onConfirm={() => { setDialog(null); setView("edit"); }} />}
     {dialog === "partial" && <CompanyProfilePartialDialog onClose={() => setDialog(null)} onConfirm={() => { setDialog(null); setView("edit"); }} />}
@@ -72,6 +82,22 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
     {message && <FigmaToast icon={message.startsWith("이미") ? "exclamation" : "check_circle"}>{message}</FigmaToast>}
   </div>;
 }
+const industryExamples = ["금속창호∙지붕∙건축물조립공사업", "실내건축공사업", "철근콘크리트공사업", "토공사업", "정보통신공사업"]
+  .map((name, index) => ({ code: `preview-${index}`, name }));
+
+/** 편집 시안에 직접 들어온 경우에만 시안의 예시값으로 시작한다. 저장 이후엔 편집값을 그대로 사용한다. */
+function editorExample(data: ProfileScreenData, frameId?: string): ProfileScreenData {
+  if (data.basic.primaryIndustries || (frameId !== "3135:69602" && frameId !== "3135:75183")) return data;
+  return {
+    ...data,
+    basic: { ...data.basic, updatedAt: "2026-11-25T00:00:00+09:00", telephoneNumber: "042-365-3371",
+      primaryIndustry: industryExamples[0], primaryIndustries: industryExamples.slice(0, 3) },
+    capabilities: data.capabilities && { ...data.capabilities, industries: data.capabilities.industries.map(i => ({
+      ...i, assessments: i.assessments.map(a => ({ ...a, amountKrw: "120000000", representativeLicense: true })),
+    })) },
+  };
+}
+
 export function PreviewAlerts({ frameId }: { frameId?: string }) {
   const shared = useReferencePreview();
   // 시안별 예시와 일반 미리보기의 관심 공고는 서로 바꾸지 않는다.

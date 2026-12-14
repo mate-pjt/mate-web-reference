@@ -1,6 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { CompanyProfileController } from "@/features/company-profile/company-profile-controller";
+import { CompanyEditorPage } from "@/features/company-profile/company-editor-page";
 import { CompanySubpage } from "@/features/company-profile/company-subpage";
 import { CompanyTeamAccess } from "@/features/team-preview/company-team-access";
 import { TeamPreviewLayout } from "@/features/team-preview/team-preview-layout";
@@ -30,10 +31,8 @@ export function LiveCompanyFixtureView({ screen, scenario }: { screen: string; s
   const route = new URL(screen.startsWith("/") ? screen : `/${screen}`, "https://preview.invalid");
   const path = route.pathname;
   if (path === "/my") return <TeamPreviewLayout current="company"><div className="space-y-8"><CompanyProfileController /></div></TeamPreviewLayout>;
-  if (path === "/my/company" || path === "/my/company/edit") {
-    const edit = path.endsWith("/edit");
-    return <CompanyTeamAccess returnTo={path}><CompanySubpage breadcrumbs={[{ label: "마이페이지", href: "/my" }, { label: "회사 정보 관리", ...(edit ? { href: "/my/company" } : {}) }, ...(edit ? [{ label: "직접 편집" }] : [])]}><div className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]"><CompanyProfileController view={edit ? "edit" : "detail"} /></div></CompanySubpage></CompanyTeamAccess>;
-  }
+  if (path === "/my/company/edit") return <CompanyTeamAccess returnTo={path}><CompanyEditorPage><CompanyProfileController view="edit" /></CompanyEditorPage></CompanyTeamAccess>;
+  if (path === "/my/company") return <CompanyTeamAccess returnTo={path}><CompanySubpage breadcrumbs={[{ label: "마이페이지", href: "/my" }, { label: "회사 정보 관리" }]}><div className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]"><CompanyProfileController view="detail" /></div></CompanySubpage></CompanyTeamAccess>;
   if (path === "/my/documents" || path === "/my/company-documents") return <CompanyTeamAccess returnTo="/my/documents"><CompanySubpage breadcrumbs={[{ label: "마이페이지", href: "/my" }, { label: "서류함" }]}><CompanyDocumentBox /></CompanySubpage></CompanyTeamAccess>;
   if (path.startsWith("/my/documents/")) return <CompanyTeamAccess returnTo={path}><CompanySubpage breadcrumbs={[{ label: "마이페이지", href: "/my" }, { label: "서류함", href: "/my/documents" }, { label: "사업자등록증명서" }]}><CompanyDocumentDetail documentId={path.split("/").at(-1) || companyFixtureIds.documentId} initialReplace={route.searchParams.get("replace") === "1" || scenario === "document-replace"} /></CompanySubpage></CompanyTeamAccess>;
   if (path === "/my/team") return <TeamPreviewLayout current="members"><TeamSectionTabs current="members" /><TeamMembersConnected /></TeamPreviewLayout>;
