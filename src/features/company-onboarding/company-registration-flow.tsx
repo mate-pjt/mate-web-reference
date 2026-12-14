@@ -281,7 +281,10 @@ export function CompanyRegistrationFlow({
       } : {}),
       ...(manualProfile ? { manualProfile } : {}),
       ...(manualPerformance ? {
-        manualPerformance: profile.capability.amountKrw !== null ? manualPerformance : {
+        // 조회 업종을 복원하면 확인 화면처럼 다른 업종의 답변을 제외하고 회사 인증만 보낸다.
+        manualPerformance: !performanceDraft ? {
+          ...manualPerformance, assessmentYear: null, representativeLicense: null, primaryIndustryCode: null, resolvedIndustry: null,
+        } : profile.capability.amountKrw !== null ? performanceDraft : {
           ...manualPerformance,
           primaryIndustryCode: selected?.code ?? manualPerformance.primaryIndustryCode,
           resolvedIndustry: selected && Number.isSafeInteger(selected.industryId) && selected.industryId > 0

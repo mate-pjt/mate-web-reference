@@ -2430,6 +2430,26 @@ test("현재 회사 인증에서 수기 실적 업종을 제외하면 회사 인
   assert.deepEqual(JSON.parse(writes[1].body), { value: true, expectedVersion: 2 });
 });
 
+test("조회 업종을 복원하고 바로 등록하면 다른 업종의 면허 답변은 제외하고 회사 인증만 저장한다", async t => {
+  const registration = Promise.withResolvers();
+  const { calls } = await renderCurrentVerification(t, {
+    allowed: true, amountKrw: "3470000000", capability: { assessmentYear: 2025, representativeLicenseStatus: "YES" },
+  }, { items: [roofTrade] }, registration.promise,
+    { items: [{ type: "WOMEN_OWNED", status: "NO", version: 2 }] }, {});
+  await click("다음", "뒤로가기", roofTrade.name + " 이번 인증에서 제외", "다음");
+  await click("직접 입력하기", "잘 모르겠어요!");
+  await finishManualPerformance({ license: false, women: true });
+  await click("이전", "뒤로가기", "업종 추가하기", roofTrade.name + " 추가", "다음");
+  assert.match(document.body.textContent, /25년 시공능력평가액34[.]7억 원/);
+  assert.match(document.body.textContent, /대표면허(?: 여부)?보유/);
+  await click("다음");
+  await saveCurrentPerformance(registration);
+  const writes = calls.filter(c => c.method !== "GET");
+  assert.equal(JSON.parse(writes[0].body).manualProfile?.representativeLicense, undefined);
+  assert.deepEqual(writes.map(c => c.path), ["/api/v1/company-registrations", "/api/v1/companies/77/public-certifications/WOMEN_OWNED"]);
+  assert.deepEqual(JSON.parse(writes[1].body), { value: true, expectedVersion: 2 });
+});
+
 for (const editAfterRemoval of [false, true]) {
   test("현재 회사 인증에서 조회 업종을 제외한 뒤 다시 추가하면 조회 실적과 회사 인증을 함께 복원한다 " +
     (editAfterRemoval ? "제외 뒤 회사 인증만 수정" : "제외 전 실적과 회사 인증 수정"), async t => {
