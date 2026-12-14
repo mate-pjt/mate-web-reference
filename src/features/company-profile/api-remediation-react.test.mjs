@@ -1005,6 +1005,8 @@ test("missing proposal list after refresh does not open stale proposals as a fre
  await mounted(t,React.createElement(Controller,{view:"detail"}));await click(button("최신 정보 불러오기"));
  assert.equal(document.querySelector('[role="dialog"]'),null);assert.match(document.body.textContent,/일부 회사 정보를 불러오지 못했어요/);
  assert.doesNotMatch(document.body.textContent,/이미 최신 정보로 유지되고 있어요/);
+ assert.ok(button("새로 확인된 회사 정보"));
+ await click(button("다시 불러오기"));
  await click(button("새로 확인된 회사 정보"));assert.match(document.querySelector('[role="dialog"]').textContent,/기본 실적/);
 });
 
@@ -1610,3 +1612,312 @@ test("주력업종 검색의 공백을 지우면 입력칸에 초점이 돌아�
   assert.equal(industryOptions()[0].getAttribute("aria-selected"), "true");
   assert.deepEqual(queries, []);
 });
+
+test("회사 정보 관리에서 최근 업데이트는 한국 날짜이고 사진 편집은 직접 편집에만 있다", async t => {
+ const profile = {...data(), basic: {...basic(), updatedAt: "2026-11-24T15:00:00Z"}};
+ await mounted(t, React.createElement(Screen, {view:"detail", data:profile}));
+ assert.match(document.body.textContent, /최근 업데이트 2026\.11\.25/);
+ assert.doesNotMatch(document.body.textContent, /프로필 사진 업로드|프로필 사진은 직접 편집/);
+ assert.equal(document.querySelector('input[type="file"]'), null);
+});
+
+test("회사 사진 변경 알림은 확정 후 같은 계정과 회사의 상세 첫 진입에서만 보인다", async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = (view, key) => React.createElement(Layout, null, React.createElement(Controller, {view, key}));
+ const notice = /프로필 사진을 변경했어요!/;
+ for (const [name, confirmed, accountId, companyId, expected, save] of [
+  ["저장하기로 돌아온 뒤 다시 진입", true, 42, 77, true, true],
+  ["사진이 이미 저장되어 돌아가기로 진입", true, 42, 77, true],
+  ["확정 실패", false, 42, 77, false],
+  ["계정 전환", true, 43, 77, false],
+  ["회사 전환", true, 42, 78, false],
+ ]) {
+  await t.test(name, async t => {
+   const original = globalThis.__companySession;
+   t.after(() => {globalThis.__companySession = original});
+   const calls = photoServer(t, () => confirmed
+    ? ok({...basic(), profilePhotoUrl:"https://objects.example.test/new-photo"})
+    : Response.json({isSuccess:false, code:"COMPANY_PROFILE_PHOTO_UPLOAD_NOT_FOUND"}, {status:404}));
+   const read = globalThis.fetch;
+   t.mock.method(globalThis,"fetch",async(url,init) => {
+    if(new URL(url).pathname.endsWith("/companies/78")) return ok({...basic(),companyId:78});
+    return read(String(url).replace("/companies/78/", "/companies/77/"),init);
+   });
+   const root = await mounted(t, page("edit","edit"));
+   await choosePhoto(photoFile());
+   assert.deepEqual(calls,["session","storage","confirm"]);
+   if(save){
+    const routes=recordReplacements(t);
+    await inputValue(document.querySelector('input[type="tel"]'),"051-999-0000");
+    await click(button("저장하기"));
+    assert.deepEqual(routes,["/my/company"]);
+   }
+   globalThis.__companySession = {...original, accountId, companyId};
+   await act(async () => root.render(page("detail","first")));
+   await settle();
+   assert.match(document.body.textContent,/테스트 회사/);
+   assert.equal(notice.test(document.body.textContent),expected);
+   globalThis.__companySession = original;
+   await act(async () => root.render(page("detail","second")));
+   await settle();
+   assert.doesNotMatch(document.body.textContent,notice);
+  });
+ }
+});
+
+for (const scenario of ["실패 후 재시도", "실패 후 이탈", "상세 조회 후 확정", "확정 전 시작한 조회가 마지막에 도착"]) {
+ test(`회사 사진 변경 알림과 새 사진을 같은 상세에서 한 번만 확인한다 · ${scenario}`, async t => {
+  const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+  const page = key => React.createElement(Layout, null, React.createElement(Controller, {view:key === "edit" ? "edit" : "detail", key}));
+  const notice = /프로필 사진을 변경했어요!/;
+  const photo = name => ok({...basic(), profilePhotoUrl:"https://objects.example.test/" + name});
+  const late = !scenario.startsWith("실패");
+  const confirmed = Promise.withResolvers();
+  const previous = Promise.withResolvers();
+  let updated = false, first = true;
+  const calls = photoServer(t, async () => {
+   if (late) await confirmed.promise;
+   updated = true;
+   return photo("new-photo");
+  });
+  const read = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+   if (!new URL(url).pathname.endsWith("/companies/77") || !calls.includes("confirm")) return read(url, init);
+   if (first) {
+    first = false;
+    if (!late) return Response.json({isSuccess:false}, {status:503});
+    if (scenario.startsWith("확정 전")) return previous.promise;
+   }
+   return photo(updated ? "new-photo" : "old-photo");
+  });
+  const root = await mounted(t, page("edit"));
+  await choosePhoto(photoFile());
+  assert.deepEqual(calls, ["session", "storage", "confirm"]);
+  const visit = async key => { await act(async () => root.render(page(key))); await settle(); };
+  const image = () => document.querySelector('[role="img"][aria-label="회사 프로필"]')?.style.backgroundImage;
+  await visit("first");
+  assert.doesNotMatch(document.body.textContent, notice);
+  if (!late) {
+   assert.match(document.body.textContent, /회사 정보를 불러오지 못했어요/);
+   if (scenario === "실패 후 재시도") await click(button("다시 불러오기"));
+  } else {
+   if (scenario.startsWith("상세")) assert.match(image(), /old-photo/);
+   await act(async () => confirmed.resolve());
+   await settle();
+   await act(async () => previous.resolve(photo("old-photo")));
+   await settle();
+  }
+  if (scenario !== "실패 후 이탈") {
+   assert.match(image(), /new-photo/);
+   assert.match(document.body.textContent, notice);
+   assert.doesNotMatch(document.body.textContent, /회사 정보를 불러오지 못했어요/);
+  }
+  await visit("second");
+  assert.match(image(), /new-photo/);
+  assert.doesNotMatch(document.body.textContent, notice);
+ });
+}
+
+for (const photoFirst of [true, false]) {
+test(`열린 상세에서 ${photoFirst ? "사진을 확정한 뒤 제안을 승인" : "제안을 승인한 뒤 사진을 확정"}해도 사진과 승인한 실적을 유지한다`, async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
+ const confirmed = Promise.withResolvers(), previous = Promise.withResolvers();
+ const accepted = {...proposal(2), status:"DECIDED", items:proposal(2).items.map(item => ({...item, status:"ACCEPTED"}))};
+ let updated = false, decided = false;
+ const photo = () => ok({...basic(), updatedAt:(photoFirst ? decided : updated) ? "2026-10-20T00:00:00Z" : basic().updatedAt, profilePhotoUrl:"https://objects.example.test/" + (updated ? "new-photo" : "old-photo")});
+ const calls = photoServer(t, async () => {
+  await confirmed.promise;
+  updated = true;
+  return photo();
+ });
+ const read = globalThis.fetch;
+ t.mock.method(globalThis, "fetch", async (url, init) => {
+  const path = new URL(url).pathname;
+  if (path.endsWith("/companies/77")) {
+   const profile = photo();
+   if (photoFirst && updated && !decided) await previous.promise;
+   return profile;
+  }
+  if (path.endsWith("/decisions")) {
+   decided = true;
+   return ok({proposal:accepted, conflictReason:null});
+  }
+  if (decided && path.endsWith("/profile-change-proposals")) return ok({items:[accepted], page:0, size:2, totalPages:1, totalElements:1});
+  if (path.endsWith("/construction-capability-assessments")) {
+   if (photoFirst ? updated && !decided : decided && !updated) await previous.promise;
+   const cap = capabilities();
+   if (decided) cap.industries[0].assessments[0].amountKrw = "200";
+   return ok(cap);
+  }
+  return read(url, init);
+ });
+ const root = await mounted(t, page("edit"));
+ await choosePhoto(photoFile());
+ assert.deepEqual(calls, ["session", "storage", "confirm"]);
+ await act(async () => root.render(page("detail")));
+ await settle();
+ assert.match(document.body.textContent, /시공능력평가액100원/);
+ const confirmPhoto = async () => { await act(async () => confirmed.resolve()); await settle(); };
+ if (photoFirst) await confirmPhoto();
+ await click(button("새로 확인된 회사 정보"));
+ await click(document.querySelector('input[type="checkbox"]'));
+ await click(button("선택한 정보 업데이트"));
+ if (!photoFirst) await confirmPhoto();
+ const assertPhoto = () => assert.deepEqual({
+  date:document.body.textContent.match(/최근 업데이트 ([\d.]+)/)?.[1],
+  photo:document.querySelector('[role="img"][aria-label="회사 프로필"]').style.backgroundImage.match(/(new|old)-photo/)?.[0],
+ }, {date:"2026.10.20", photo:"new-photo"});
+ const assertAccepted = () => {
+  assert.match(document.body.textContent, /시공능력평가액200원/);
+  assert.doesNotMatch(document.body.textContent, /새로 확인된 회사 정보/);
+ };
+ assertPhoto();
+ if (photoFirst) assertAccepted();
+ await act(async () => previous.resolve());
+ await settle();
+ assertPhoto();
+ assertAccepted();
+});
+}
+
+test("직접 편집 확인 창을 닫은 뒤 사진 변경 안내가 한 번만 5초간 보인다", async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
+ const confirmed = Promise.withResolvers();
+ const notice = /프로필 사진을 변경했어요!/;
+ photoServer(t, async () => { await confirmed.promise; return ok({...basic(), profilePhotoUrl:"https://objects.example.test/new-photo"}); });
+ const root = await mounted(t, page("edit"));
+ await choosePhoto(photoFile());
+ await act(async () => root.render(page("detail")));
+ await settle();
+ await click(button("직접 편집"));
+ t.mock.timers.enable({apis:["setTimeout"]});
+ t.mock.method(window, "setTimeout", setTimeout);
+ t.mock.method(window, "clearTimeout", clearTimeout);
+ await act(async () => confirmed.resolve());
+ assert.ok(document.querySelector('[role="dialog"]'));
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(6_100));
+ await act(async () => button("그대로 두기").click());
+ assert.equal(document.querySelector('[role="dialog"]'), null);
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(4_999));
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(1));
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => button("직접 편집").click());
+ await act(async () => button("그대로 두기").click());
+ assert.doesNotMatch(document.body.textContent, notice);
+});
+
+for (const [action, result] of [
+ ["제안 없음", null],
+ ["닫기", null],
+ ["선택한 정보 업데이트", /정보가 새롭게 업데이트되었어요!/],
+ ["선택 정보 유지", /선택한 회사 정보를 유지했어요[.]/],
+]) {
+test(`최신 정보 조회와 변경 제안 검토 후 사진 확정 안내는 5초 동안만 보인다 · ${action}`, async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
+ const confirmed = Promise.withResolvers(), refresh = Promise.withResolvers();
+ const notice = /프로필 사진을 변경했어요!/;
+ let updated = false;
+ const photo = () => ok({...basic(), profilePhotoUrl:updated ? "https://objects.example.test/new-photo" : null});
+ photoServer(t, async () => { await confirmed.promise; updated = true; return photo(); });
+ const read = globalThis.fetch;
+ t.mock.method(globalThis, "fetch", async (url, init) => {
+  const path = new URL(url).pathname;
+  if (path.endsWith("/companies/77")) return photo();
+  if (path.endsWith("/profile-enrichment-runs")) return refresh.promise;
+  if (action === "제안 없음" && path.endsWith("/profile-change-proposals")) return ok({items:[], page:0, size:2, totalPages:0, totalElements:0});
+  return read(url, init);
+ });
+ const root = await mounted(t, page("edit"));
+ await choosePhoto(photoFile());
+ await act(async () => root.render(page("detail")));
+ await settle();
+ await click(button("최신 정보 불러오기"));
+ t.mock.timers.enable({apis:["setTimeout"]});
+ t.mock.method(window, "setTimeout", setTimeout);
+ t.mock.method(window, "clearTimeout", clearTimeout);
+ await act(async () => confirmed.resolve());
+ await act(async () => t.mock.timers.tick(6_100));
+ assert.match(document.body.textContent, /최신 정보를 불러오는중/);
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => refresh.resolve(ok({id:"run", status:"COMPLETED", totalSteps:1, completedSteps:1, steps:[{type:"NARA_REGISTERED_INDUSTRIES", status:"SUCCESS"}]})));
+ assert.doesNotMatch(document.body.textContent, /불러오는중/);
+ if (action !== "제안 없음") {
+  assert.ok(document.querySelector('[role="dialog"]'));
+  assert.doesNotMatch(document.body.textContent, notice);
+  await act(async () => t.mock.timers.tick(6_100));
+  assert.doesNotMatch(document.body.textContent, notice);
+  if (result) await act(async () => document.querySelector('input[type="checkbox"]').click());
+  await act(async () => button(action).click());
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  if (result) {
+   assert.match(document.body.textContent, result);
+   assert.doesNotMatch(document.body.textContent, notice);
+   await act(async () => t.mock.timers.tick(4_999));
+   assert.match(document.body.textContent, result);
+   assert.doesNotMatch(document.body.textContent, notice);
+   await act(async () => t.mock.timers.tick(1));
+   assert.doesNotMatch(document.body.textContent, result);
+  }
+ }
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(4_999));
+ assert.match(document.body.textContent, notice);
+ await act(async () => t.mock.timers.tick(1));
+ assert.doesNotMatch(document.body.textContent, notice);
+ await act(async () => root.render(page("edit")));
+ await act(async () => root.render(page("detail")));
+ assert.doesNotMatch(document.body.textContent, notice);
+});
+
+test(`이미 본 사진 안내는 다시 보이지 않고 다음 사진 변경은 알린다 · ${action === "제안 없음" ? "최신 정보 재조회" : action}`, async t => {
+ const {default:Layout} = await vite.ssrLoadModule("/src/app/my/company/layout.tsx");
+ const page = view => React.createElement(Layout, null, React.createElement(Controller, {view, key:view}));
+ const notice = /프로필 사진을 변경했어요!/;
+ const calls = photoServer(t, () => ok({...basic(), profilePhotoUrl:"https://objects.example.test/new-photo"}));
+ const root = await mounted(t, page("edit"));
+ await choosePhoto(photoFile());
+ t.mock.timers.enable({apis:["setTimeout"]});
+ t.mock.method(window, "setTimeout", setTimeout);
+ t.mock.method(window, "clearTimeout", clearTimeout);
+ await act(async () => root.render(page("detail")));
+ await act(async () => t.mock.timers.tick(4_000));
+ assert.match(document.body.textContent, notice);
+ if (action === "제안 없음") {
+  const read = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+   const path = new URL(url).pathname;
+   if (path.endsWith("/profile-enrichment-runs")) return ok({id:"run", status:"COMPLETED", totalSteps:1, completedSteps:1, steps:[{type:"NARA_REGISTERED_INDUSTRIES", status:"SUCCESS"}]});
+   if (path.endsWith("/profile-change-proposals")) return ok({items:[], page:0, size:2, totalPages:0, totalElements:0});
+   return read(url, init);
+  });
+  await act(async () => button("최신 정보 불러오기").click());
+ } else {
+  await act(async () => button("새로 확인된 회사 정보").click());
+  assert.doesNotMatch(document.body.textContent, notice);
+  await act(async () => t.mock.timers.tick(2_000));
+  if (result) await act(async () => document.querySelector('input[type="checkbox"]').click());
+  await act(async () => button(action).click());
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  if (result) {
+   assert.match(document.body.textContent, result);
+   await act(async () => t.mock.timers.tick(5_000));
+   assert.doesNotMatch(document.body.textContent, result);
+  }
+ }
+ assert.doesNotMatch(document.body.textContent, notice);
+ window.setTimeout.mock.restore();
+ window.clearTimeout.mock.restore();
+ t.mock.timers.reset();
+ await act(async () => root.render(page("edit")));
+ await choosePhoto(photoFile("image/png", 8));
+ await act(async () => root.render(page("detail")));
+ assert.equal(calls.filter(call => call === "confirm").length, 2);
+ assert.match(document.body.textContent, notice);
+});
+}
