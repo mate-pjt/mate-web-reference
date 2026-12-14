@@ -66,6 +66,7 @@ export type CompanyDocumentProcessingResponse = {
   readonly retryExpiresAt: string | null;
   readonly proposalId: string | null;
   readonly updatedAt: string;
+  readonly proposedTelephoneNumber?: string | null;
   readonly extractedFields: BusinessRegistrationExtractedFields | null;
   readonly current: boolean;
 };

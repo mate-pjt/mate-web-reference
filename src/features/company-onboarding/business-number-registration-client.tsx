@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CompanyMembershipApplicationContextResponse } from "@/data/company-membership/api-types";
 import type { CompanyMembershipApplicationDraft } from "@/data/company-membership/application-form-state";
-import { getCompanyMembershipApplicationContext, searchCompanies } from "@/data/company-membership/client";
+import { verifiedCompanyContext } from "./verified-company-context";
 import type {
   AccountBusinessConnectionResponse,
   UnverifiedCompanyRegistrationResponse,
@@ -82,18 +82,9 @@ function lookupResult(connection: AccountBusinessConnectionResponse, expected?: 
 async function findVerifiedCompany(accessToken: string, digits: string): Promise<Extract<Lookup, { state: "verified" | "error" }>> {
   const unavailable = "해당 사업자번호로 소속 신청이 가능한 인증 회사를 찾지 못했어요.";
   try {
-    const page = await searchCompanies(accessToken, digits, 0, 5);
-    const matched = page.content.find(company =>
-      company.verificationStatus === "VERIFIED" && normalizeBusinessNumber(company.businessNumber) === digits);
-    if (!matched) return { state: "error", digits, error: unavailable };
-
-    const context = await getCompanyMembershipApplicationContext(accessToken, matched.companyId);
-    const { company, availability } = context;
-    if (company.companyId !== matched.companyId || company.verificationStatus !== "VERIFIED" ||
-        normalizeBusinessNumber(company.businessNumber) !== digits) {
-      return { state: "error", digits, error: unavailable };
-    }
-    if (availability !== "AVAILABLE") return { state: "error", digits, error: availabilityMessage(availability) };
+    const context = await verifiedCompanyContext(accessToken, digits);
+    if (!context) return { state: "error", digits, error: unavailable };
+    if (context.availability !== "AVAILABLE") return { state: "error", digits, error: availabilityMessage(context.availability) };
     return { state: "verified", digits, context };
   } catch {
     return { state: "error", digits, error: "기존 회사의 소속 신청 정보를 확인하지 못했어요. 잠시 후 다시 조회해 주세요." };
