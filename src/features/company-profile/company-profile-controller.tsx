@@ -15,19 +15,20 @@ import { CompanyCapabilityManager, CompanyProcurementPerformance } from "./compa
 import { useRouter } from "@/lib/fixture-aware-router";
 import type { ProfileProposal, CompanyProfileDataStatusesResponse, CompanyProfileEnrichmentRunResponse } from "@/data/company-profile/api-types";
 
-const seoulYear = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" });
+const seoulYearMonth = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric", month: "numeric" });
 
 function dashboardBanner({ basic, capabilities }: ProfileScreenData, hasPermission: CompanyTeamSession["hasPermission"]) {
   if (!hasPermission("COMPANY_INFORMATION_VIEW")) return;
-  if (basic.verificationStatus === "UNVERIFIED") {
-    return hasPermission("COMPANY_VERIFICATION_DOCUMENT_MANAGE") ? "verify" : undefined;
+  const unverified = basic.verificationStatus === "UNVERIFIED";
+  if (!unverified && basic.verificationStatus !== "VERIFIED") return;
+  if (hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")) {
+    const { year, month } = Object.fromEntries(seoulYearMonth.formatToParts(new Date()).map(part => [part.type, Number(part.value)]));
+    const assessments = capabilities?.industries.flatMap(industry => industry.assessments);
+    if (month >= 8 && assessments?.length && assessments.every(item => item.assessmentYear !== null && item.assessmentYear < year)) {
+      return "refresh";
+    }
   }
-  if (basic.verificationStatus !== "VERIFIED" || !hasPermission("COMPANY_INFORMATION_REFRESH_REQUEST")) return;
-  const assessments = capabilities?.industries.flatMap(industry => industry.assessments);
-  const currentYear = Number(seoulYear.format(new Date()));
-  if (assessments?.length && assessments.every(item => item.assessmentYear !== null && item.assessmentYear < currentYear)) {
-    return "refresh";
-  }
+  if (unverified && hasPermission("COMPANY_VERIFICATION_DOCUMENT_MANAGE")) return "verify";
 }
 
 export function CompanyProfileController({ view = "dashboard" }: { view?: "dashboard" | "detail" | "edit" }) {
