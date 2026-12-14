@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/fixture-aware-router";
 
 import { Button, ButtonLink } from "@/components/ui/button";
-import { FigmaPageHeading, PageTopButton } from "@/components/ui/figma-page";
+import { FigmaPageHeading, FigmaToast, PageTopButton } from "@/components/ui/figma-page";
 import type {
   AccountNotificationPageResponse,
   AccountNotificationResponse,
@@ -22,6 +22,10 @@ import { AlarmEmpty } from "./alarm-empty";
 import { AlarmListItem, notificationActionPath } from "./alarm-list-item";
 
 const PAGE_SIZE = 20;
+
+type DeleteFeedback =
+  | { kind: "success"; accountId: number; message: string }
+  | { kind: "delete" | "refresh"; message: string };
 
 export function AlarmPageClient() {
   const router = useRouter();
@@ -47,7 +51,7 @@ export function AlarmPageClient() {
   const [selected, setSelected] = useState<number[]>([]);
   const [allSelected, setAllSelected] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<{ kind: "delete" | "refresh"; message: string } | null>(null);
+  const [deleteFeedback, setDeleteFeedback] = useState<DeleteFeedback | null>(null);
   const [failedLoad, setFailedLoad] = useState({ page: 0, append: false });
 
   useEffect(() => {
@@ -57,6 +61,14 @@ export function AlarmPageClient() {
   useEffect(() => {
     resyncRevisionRef.current = resyncRevision;
   }, [resyncRevision]);
+
+  useEffect(() => {
+    if (deleteFeedback?.kind !== "success") return;
+    const timer = window.setTimeout(() => {
+      setDeleteFeedback(current => current === deleteFeedback ? null : current);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [deleteFeedback]);
 
   const load = useCallback(async (page: number, append: boolean) => {
     const currentAuthentication = authenticationRef.current;
@@ -75,12 +87,12 @@ export function AlarmPageClient() {
         if (append || pageIndex === page || pageIndex + 1 >= next.totalPages) {
           loadedPageRef.current = next.page;
           setPageResult(next);
-          setDeleteError(current => current?.kind === "refresh" ? null : current);
+          setDeleteFeedback(current => current?.kind === "refresh" ? null : current);
           setNotifications((current) => append ? mergeNotifications(current, refreshed) : refreshed);
-          break;
+          return next;
         }
       }
-      return true;
+      return false;
     } catch (cause) {
       if (requestId !== latestLoadRef.current) return false;
       setFailedLoad({ page, append });
@@ -107,7 +119,7 @@ export function AlarmPageClient() {
     if (status !== "authenticated" || accountId === null) {
       void Promise.resolve().then(() => {
         setDeleting(false);
-        setDeleteError(null);
+        setDeleteFeedback(null);
         setAllSelected(false);
         setReadPendingId(null);
         setReadError(null);
@@ -117,7 +129,7 @@ export function AlarmPageClient() {
     observedRevisionRef.current = resyncRevisionRef.current;
     void Promise.resolve().then(() => {
       setDeleting(false);
-      setDeleteError(null);
+      setDeleteFeedback(null);
       setAllSelected(false);
       setReadPendingId(null);
       setReadError(null);
@@ -209,7 +221,7 @@ export function AlarmPageClient() {
     setReadPendingId(null);
     setReadError(null);
     setDeleting(true);
-    setDeleteError(null);
+    setDeleteFeedback(null);
     let acknowledged = false;
     let completed = false;
     try {
@@ -228,14 +240,23 @@ export function AlarmPageClient() {
     } catch (cause) {
       if (!stillCurrent()) return;
       const message = cause instanceof AccountNotificationApiError ? cause.message : "삭제 결과를 확인하지 못했습니다.";
-      setDeleteError({ kind: "delete", message: `${acknowledged ? "일부 소식을 삭제했습니다. 남은 선택은 다시 삭제할 수 있어요. " : "소식을 삭제하지 못했거나 응답을 확인하지 못했습니다. 선택을 유지합니다. "}${message}` });
+      setDeleteFeedback({ kind: "delete", message: `${acknowledged ? "일부 소식을 삭제했습니다. 남은 선택은 다시 삭제할 수 있어요. " : "소식을 삭제하지 못했거나 응답을 확인하지 못했습니다. 선택을 유지합니다. "}${message}` });
     } finally {
       if (stillCurrent()) {
         deletingRef.current = false;
         // offset이 당겨진 목록을 첫 페이지부터 채우고 새 총수에 맞춰 다음 cursor를 잡는다.
         const refreshed = await load(loadedDepth, false);
         if (stillCurrent()) {
-          if (completed && !refreshed) setDeleteError({ kind: "refresh", message: "삭제는 완료됐지만 목록을 다시 불러오지 못했습니다. 다시 불러오기를 눌러 주세요." });
+          if (completed && refreshed) {
+            setEditing(false);
+            setDeleteFeedback({
+              kind: "success",
+              accountId: currentAuthentication.account.id,
+              message: refreshed.totalElements > 0 ? "선택한 소식을 삭제했어요!" : "소식을 삭제했어요!",
+            });
+          } else if (completed) {
+            setDeleteFeedback({ kind: "refresh", message: "삭제는 완료됐지만 목록을 다시 불러오지 못했습니다. 다시 불러오기를 눌러 주세요." });
+          }
           setDeleting(false);
           requestResync();
         }
@@ -256,10 +277,14 @@ export function AlarmPageClient() {
     return <CenteredState label={loadError}><Button onClick={() => void load(0, false)} size="lg">다시 불러오기</Button></CenteredState>;
   }
   if (!pageResult) return <CenteredState label="받은 소식을 불러오고 있어요." loading />;
+  const deleteError = deleteFeedback?.kind === "success" ? null : deleteFeedback;
+  const toast = deleteFeedback?.kind === "success" && deleteFeedback.accountId === accountId
+    ? <FigmaToast className="bg-[#212529]!">{deleteFeedback.message}</FigmaToast>
+    : null;
   if (notifications.length === 0 && loadError) {
     return <CenteredState label={deleteError?.message ?? loadError}><Button onClick={() => void load(loadedPageRef.current, false)} size="lg">다시 불러오기</Button></CenteredState>;
   }
-  if (notifications.length === 0 && !loading && !deleting) return <AlarmEmpty />;
+  if (notifications.length === 0 && !deleting && (!loading || toast)) return <><AlarmEmpty />{toast}</>;
 
   return (
     <>
@@ -268,7 +293,7 @@ export function AlarmPageClient() {
       <p className="sr-only" aria-live="polite">읽지 않은 소식이 {pageResult.unreadCount}개 있습니다.</p>
       <div className="mb-6 mt-8 flex h-[38px] items-center justify-between">
         {editing ? <button type="button" aria-label="계정의 모든 소식 선택 또는 해제" disabled={deleting} onClick={() => { setAllSelected(!allSelected); setSelected([]); }} className="h-[38px] w-[88px] rounded-lg border border-grayscale-200 text-base font-semibold leading-[22px] text-grayscale-800">{allSelected ? "전체해제" : "전체선택"}</button> : <span />}
-        <div className="flex gap-2">{editing ? <><button type="button" disabled={deleting || (!allSelected && selected.length === 0)} aria-busy={deleting} onClick={() => void deleteSelected()} className="h-[38px] w-[60px] rounded-lg bg-[#ffebee] text-base font-semibold leading-[22px] text-[#ee2f3f] disabled:opacity-40">삭제</button><button type="button" disabled={deleting} onClick={() => { setEditing(false); setSelected([]); setAllSelected(false); setDeleteError(null); }} className="h-[38px] w-[60px] rounded-lg bg-primary-400 text-base font-semibold leading-[22px] text-white">완료</button></> : <button type="button" onClick={() => setEditing(true)} className="h-[38px] w-[60px] rounded-lg bg-grayscale-50 text-base font-semibold leading-[22px] text-[#2e3338]">편집</button>}</div>
+        <div className="flex gap-2">{editing ? <><button type="button" disabled={deleting || (!allSelected && selected.length === 0)} aria-busy={deleting} onClick={() => void deleteSelected()} className="h-[38px] w-[60px] rounded-lg bg-[#ffebee] text-base font-semibold leading-[22px] text-[#ee2f3f] disabled:opacity-40">삭제</button><button type="button" disabled={deleting} onClick={() => { setEditing(false); setSelected([]); setAllSelected(false); setDeleteFeedback(null); }} className="h-[38px] w-[60px] rounded-lg bg-primary-400 text-base font-semibold leading-[22px] text-white">완료</button></> : <button type="button" onClick={() => setEditing(true)} className="h-[38px] w-[60px] rounded-lg bg-grayscale-50 text-base font-semibold leading-[22px] text-[#2e3338]">편집</button>}</div>
       </div>
       <div>
         {deleteError ? <p role="alert" className="rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">{deleteError.message}</p> : null}
@@ -282,6 +307,7 @@ export function AlarmPageClient() {
                 onRead={() => void openNotification(notification)}
                 pending={deleting || readPendingId === notification.notificationId}
                 editing={editing}
+                striped={!toast}
                 selected={allSelected || selected.includes(notification.notificationId)}
                 onSelect={() => toggleSelected(notification.notificationId)}
               />
@@ -294,7 +320,7 @@ export function AlarmPageClient() {
         {loading ? <p role="status" className="py-4 text-center text-sm text-grayscale-600">소식을 불러오고 있어요.</p> : null}
       </div>
     </section>
-    <PageTopButton />
+    {toast ?? <PageTopButton />}
     </>
   );
 }

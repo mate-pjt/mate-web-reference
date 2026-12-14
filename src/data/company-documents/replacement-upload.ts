@@ -2,7 +2,7 @@ import type { CreateCompanyDocumentResponse, CreateCompanyDocumentVersionRequest
 import { CompanyOnboardingApiError, completeCompanyDocumentUpload, createCompanyDocumentVersion, uploadCompanyDocumentObject } from "../company-onboarding/client.ts";
 import { getCompanyDocument, getCompanyDocumentVersions } from "./client.ts";
 export type ReplacementAttempt = { expired?: boolean; key: string; metadata: CreateCompanyDocumentVersionRequest; session?: CreateCompanyDocumentResponse; uploaded?: boolean };
-export async function executeReplacementUpload(token: string, documentId: string, file: File, attempt: ReplacementAttempt): Promise<void> {
+export async function executeReplacementUpload(token: string, documentId: string, file: File, attempt: ReplacementAttempt): Promise<string> {
   if (attempt.expired) throw new Error("업로드 세션이 만료됐어요. 상태를 확인하고 새 업로드를 시작해 주세요.");
   try {
   if (!attempt.uploaded) {
@@ -14,6 +14,7 @@ export async function executeReplacementUpload(token: string, documentId: string
   }
   if (!attempt.session) throw new Error("업로드 세션을 확인할 수 없어요. 문서 상태를 다시 확인해 주세요.");
   await completeCompanyDocumentUpload(token, documentId, attempt.session.versionId);
+  return attempt.session.versionId;
   } catch (cause) {
     if (cause instanceof CompanyOnboardingApiError && cause.code === "COMPANY_DOCUMENT_UPLOAD_SESSION_EXPIRED") attempt.expired = true;
     throw cause;

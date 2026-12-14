@@ -230,6 +230,8 @@ export type BidResultSectionApiResponse = {
     readonly participantCount: number | null;
     readonly openingResultMessage: string | null;
     readonly openingFirstPlace: BidResultParticipantApiResponse | null;
+    /** 사업자번호를 대조할 수 없거나 이전 응답에 값이 없으면 낙찰자로 표시하지 않는다. */
+    readonly openingFirstPlaceIsWinner?: boolean | null;
     readonly winner: {
       readonly companyName: string;
       readonly businessNo: string;

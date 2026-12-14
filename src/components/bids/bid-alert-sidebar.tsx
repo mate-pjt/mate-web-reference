@@ -29,12 +29,19 @@ function ScopedBidAlertSidebar({ bidNoticeId, closeAt, preview = false, previewA
   const statusReady = preview || (loaded && loadedToken === token);
   const isActive = preview ? (previewActive ?? active) : active;
   useEffect(() => { if (!message) return; const timer = setTimeout(() => setMessage(""), 4000); return () => clearTimeout(timer); }, [message]);
+  const deadline = closeAt ? Date.parse(closeAt) : NaN;
   useEffect(() => {
-    const updateClock = () => setNow(Date.now());
-    const initialTick = setTimeout(updateClock, 0);
-    const timer = setInterval(updateClock, 1000);
-    return () => { clearTimeout(initialTick); clearInterval(timer); };
-  }, []);
+    if (!Number.isFinite(deadline)) return;
+    function updateClock() {
+      const current = Date.now();
+      setNow(current);
+      const remaining = deadline - current;
+      // 마감까지 남은 초가 바뀔 때 갱신하고 마감 시각에는 멈춘다.
+      if (remaining > 0) timer = setTimeout(updateClock, remaining % 1000 || 1000);
+    }
+    let timer = setTimeout(updateClock, 0);
+    return () => clearTimeout(timer);
+  }, [deadline]);
   useEffect(() => {
     if (!token || preview) return;
     const controller = new AbortController();
@@ -51,8 +58,7 @@ function ScopedBidAlertSidebar({ bidNoticeId, closeAt, preview = false, previewA
     try { const result = await setBidAlert(token, bidNoticeId, draftActive, controller.signal); if (!controller.signal.aborted) { setActive(result.active); setConfirm(false); setMessage(result.active ? "공고 알림을 설정했어요!" : "공고 알림을 해제했어요!"); } }
     catch { if (!controller.signal.aborted) setError("알림 설정을 변경하지 못했어요. 다시 시도해 주세요."); } finally { if (!controller.signal.aborted) setBusy(false); }
   }
-  const milliseconds = closeAt && now ? new Date(closeAt).getTime() - now : null;
-  const seconds = milliseconds === null || !Number.isFinite(milliseconds) ? null : Math.max(0, Math.floor(milliseconds / 1000));
+  const seconds = now === null || !Number.isFinite(deadline) ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
   const countdown = seconds === null ? (closeAt ? "일정 확인 중" : "마감일 미제공") : seconds === 0 ? "입찰 마감" : <BidDeadlineCountdown seconds={seconds} />;
   const signedOut = !preview && !token;
   return <aside className="sticky top-5 rounded-[20px] bg-white p-6 shadow-[0_0_20px_rgba(0,0,0,0.02)] group-has-[[data-bid-results=true]]/detail:hidden" aria-label="공고 알림">

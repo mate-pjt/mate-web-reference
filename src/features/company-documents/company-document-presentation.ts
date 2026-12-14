@@ -38,10 +38,6 @@ export function companyDocumentStatusClass(status: CompanyDocumentStatus): strin
   return "bg-primary-100 text-primary-700";
 }
 
-export function formatCompanyDocumentDateTime(value: string | null): string {
-  return formatCompanyDate(value, "korean");
-}
-
 export function formatCompanyDocumentSize(sizeBytes: number | null): string {
   if (sizeBytes === null) return "미제공";
   if (sizeBytes < 1024) return `${sizeBytes} B`;
@@ -49,6 +45,6 @@ export function formatCompanyDocumentSize(sizeBytes: number | null): string {
   return `${(sizeBytes / 1024 ** 2).toFixed(1)} MB`;
 }
 
-export function formatCompanyDocumentListDate(value: string | null): string {
+export function formatCompanyDocumentDate(value: string | null): string {
   return formatCompanyDate(value).replaceAll("-", ".");
 }
