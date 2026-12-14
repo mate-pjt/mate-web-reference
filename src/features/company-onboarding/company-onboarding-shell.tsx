@@ -3,6 +3,7 @@ import { CompanyEntryBoundary } from "./company-entry-boundary";
 
 export function CompanyOnboardingShell({
   backHref,
+  backButton,
   children,
   description,
   title,
@@ -10,6 +11,7 @@ export function CompanyOnboardingShell({
   wide = false,
 }: {
   readonly backHref?: string;
+  readonly backButton?: React.ReactNode;
   readonly children: React.ReactNode;
   readonly description?: string;
   readonly title: string;
@@ -30,13 +32,13 @@ export function CompanyOnboardingShell({
         wide ? "max-w-[692px] [[data-company-entry=my]_&]:max-w-[594px]" : "max-w-[640px] [[data-company-entry=my]_&]:max-w-[594px]"
       }`}
     >
-      {backHref ? (
+      {backButton ?? (backHref ? (
         <PendingAwareBackLink
           hiddenWhenDocumentPending={hideBackWhenDocumentPending}
           href={backHref}
         />
-      ) : null}
-      <header className={backHref ? "mt-6" : ""}>
+      ) : null)}
+      <header className={backButton || backHref ? "mt-6" : ""}>
         <h1 className="whitespace-pre-line text-xl font-bold leading-7 [[data-company-entry=my]_&]:text-2xl [[data-company-entry=my]_&]:leading-[34px]">{title}</h1>
         {description ? (
           <p className="mt-3 whitespace-pre-line text-base font-medium leading-[22px] text-grayscale-600">{description}</p>
