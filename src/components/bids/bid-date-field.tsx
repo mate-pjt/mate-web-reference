@@ -32,6 +32,7 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
+  const monthControls = useRef<HTMLDivElement>(null);
   const activeDay = useRef<HTMLButtonElement>(null);
   const dialogId = useId();
   const [cursor, setCursor] = useState<Date | null>(null);
@@ -42,6 +43,7 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
     const day = activeDay.current;
     if (!calendar || !day) return;
 
+    const focusedMonthButton = () => monthControls.current?.querySelector<HTMLButtonElement>("button:enabled:focus");
     const position = () => {
       const viewport = document.documentElement;
       calendar.style.left = "";
@@ -53,10 +55,10 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
         calendar.style.left = `${calendar.offsetLeft + shift}px`;
         calendar.style.right = "auto";
       }
-      scrollNearest(height <= viewport.clientHeight ? calendar : day);
+      scrollNearest(height <= viewport.clientHeight ? calendar : focusedMonthButton() ?? day);
     };
 
-    day.focus({ preventScroll: true });
+    if (!focusedMonthButton()) day.focus({ preventScroll: true });
     position();
     let frame = 0;
     const resize = () => {
@@ -172,7 +174,7 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
           id={dialogId}
           className="absolute top-[calc(100%+10px)] z-10 min-h-[344px] w-[320px] scroll-mb-px rounded-lg border border-grayscale-200 bg-white p-[23px] max-[336px]:px-[15px] text-center text-sm font-medium leading-5 group-first/date:-left-px group-last/date:-right-px"
         >
-          <div className="flex h-[22px] items-center justify-center gap-2">
+          <div ref={monthControls} className="flex h-[22px] items-center justify-center gap-2">
             <button type="button" aria-label="이전 달" disabled={year === 1 && month === 1} onClick={() => moveMonth(-1)}>
               <LeftArrowIcon aria-hidden className="size-5 text-grayscale-700" />
             </button>
