@@ -209,28 +209,34 @@ test("취소 탭은 마감과 구분하고 편집 중에는 이동을 막으며 
   await settle(() => root.unmount());
 });
 
-test("지난 연도 실적만 있으면 대기 중인 제안이 없어도 최신 정보 불러오기를 안내한다", async () => {
-  const year = Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()));
-  const permissions = ["COMPANY_INFORMATION_VIEW", "COMPANY_INFORMATION_REFRESH_REQUEST", "COMPANY_INFORMATION_CHANGE_REVIEW"];
-  const refresh = "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!";
-  const pending = "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!";
-  for (const [years, review, text, options = {}] of [
-    [[year - 2, year - 1], false, refresh],
-    [[year - 1], true, refresh],
-    [[year], true, pending],
-    [[year - 1, year], false, undefined],
-    [[year - 1, null], false, undefined],
-    [[], false, undefined],
-    [[year - 1], false, undefined, { unverified: true }],
-    [[year - 1], true, pending, { assessmentFailed: true }],
-    [[year - 1], false, undefined, { readOnly: true }],
-    [[year - 1], true, undefined, { noCompany: true }],
-  ]) {
+const permissions = ["COMPANY_INFORMATION_VIEW", "COMPANY_INFORMATION_REFRESH_REQUEST", "COMPANY_INFORMATION_CHANGE_REVIEW"];
+const refresh = "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!";
+const pending = "새로 확인된 우리 회사 정보를 확인하고 최신 정보로 업데이트해보세요!";
+const julyEnd = "2026-07-31T23:59:59.999+09:00";
+for (const [name, years, review, text, options = {}] of [
+  ["7월 말에는 갱신을 안내하지 않는다", [2025], false, undefined, { now: julyEnd }],
+  ["7월 말에는 검토할 제안을 안내한다", [2025], true, pending, { now: julyEnd }],
+  ["서울 기준 8월 1일 0시부터 지난 연도 실적의 갱신을 안내한다", [2024, 2025], false, refresh],
+  ["8월에는 갱신 안내가 제안보다 우선한다", [2025], true, refresh],
+  ["미인증 회사도 지난 연도 실적 갱신을 안내한다", [2025], false, refresh, { status: "UNVERIFIED" }],
+  ["인증 상태를 알 수 없으면 갱신을 안내하지 않는다", [2025], false, undefined, { status: "UNKNOWN" }],
+  ["연말까지 갱신을 안내한다", [2025], false, refresh, { now: "2026-12-31T23:59:59.999+09:00" }],
+  ["새해가 되면 갱신 안내를 거둔다", [2025], false, undefined, { now: "2027-01-01T00:00:00+09:00" }],
+  ["올해 실적이 있으면 검토할 제안을 안내한다", [2026], true, pending],
+  ["올해 실적이 섞여 있으면 갱신을 안내하지 않는다", [2025, 2026], false, undefined],
+  ["평가 연도가 누락되면 갱신을 안내하지 않는다", [2025, null], false, undefined],
+  ["실적이 없으면 갱신을 안내하지 않는다", [], false, undefined],
+  ["실적 조회가 실패해도 검토할 제안은 안내한다", [2025], true, pending, { assessmentFailed: true }],
+  ["읽기만 가능하면 갱신을 안내하지 않는다", [2025], false, undefined, { readOnly: true }],
+  ["소속 전에는 회사 안내가 없다", [2025], true, undefined, { noCompany: true }],
+]) {
+  test(`알림 설정 공고에서 ${name}`, async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(options.now ?? "2026-08-01T00:00:00+09:00") });
     const h = globalThis.__alertTest = fixture([1]);
     if (!options.noCompany) h.session.authentication.companyContext = { companyId: 3, role: "ADMIN" };
     const calls = [];
     h.permissions = async () => { calls.push("권한"); return { permissionCodes: options.readOnly ? permissions.slice(0, 1) : permissions }; };
-    h.basic = async () => { calls.push("기본"); return { verificationStatus: options.unverified ? "UNVERIFIED" : "VERIFIED" }; };
+    h.basic = async () => { calls.push("기본"); return { verificationStatus: options.status ?? "VERIFIED" }; };
     h.capabilities = async () => {
       calls.push("실적");
       if (options.assessmentFailed) throw new Error("실적 조회 실패");
@@ -238,12 +244,11 @@ test("지난 연도 실적만 있으면 대기 중인 제안이 없어도 최신
     };
     h.proposals = async () => { calls.push("제안"); return { items: [{ items: [{ status: review ? "PENDING" : "ACCEPTED" }] }] }; };
     const root = await mount();
+    t.after(() => settle(() => root.unmount()));
     const banner = document.querySelector('a[href="/my/company"]');
-    if (text) assert.equal(banner?.textContent, text + "최신 정보 불러오기");
-    else assert.equal(banner, null);
+    assert.equal(banner?.textContent, text ? text + "최신 정보 불러오기" : undefined);
     if (options.noCompany) assert.deepEqual(calls, []);
     if (options.readOnly) assert.deepEqual(calls, ["권한"]);
     assert.equal(cards(), 1);
-    await settle(() => root.unmount());
-  }
-});
+  });
+}
