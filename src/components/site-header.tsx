@@ -40,6 +40,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
   const frameId = frameIdFromPath(pathname);
   const signedOut = (!!frameId && findFigmaFrame(frameId)?.category === "02" && detailFrameState(frameId).signedOut) || ["2855:113653", "2016:57355", "2045:59107"].includes(frameId ?? "") || pathname.startsWith("/preview/auth") || (!!frameId && findFigmaFrame(frameId)?.category === "01" && bidFrameState(frameId).signedOut);
   const category = frameId ? findFigmaFrame(frameId)?.category : undefined;
+  if (category === "15") return null;
   const bidListPage = category === "01" || frameId === "3140:121033" || pathname === "/bids" || pathname === "/preview/bids";
   const bidDetailPage = category === "02" || pathname.startsWith("/bids/") || pathname.startsWith("/preview/bids/");
   const qnaPage = category === "11" || pathname === "/qna" || pathname === "/preview/qna";
