@@ -465,6 +465,69 @@ test("검색어를 다 지워도 선택한 대분류의 업종을 조회하고 �
   assert.ok(industryOption("건설"));
 });
 
+async function focusLongIndustry(t) {
+  const name = "금속창호ㆍ지붕건축물조립공사업";
+  const options = [{ code: "4991", name }, { code: "9602", name: "전기" }];
+  await industryPopup(t, async query => options.filter(item => item.name.includes(query)));
+  for (const item of options) {
+    await enterIndustry(item.name);
+    await waitForSearch();
+    await click(industryOption(item.name));
+  }
+  const remove = document.querySelector(`[aria-label="${name} 삭제"]`);
+  const chip = remove.parentElement;
+  const list = chip.parentElement;
+  const text = chip.querySelector("span");
+  Object.defineProperties(text, { scrollWidth: { value: 216 }, clientWidth: { value: 140 } });
+  list.parentElement.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 332, 136);
+  chip.getBoundingClientRect = () => new dom.window.DOMRect(0, 108, 332, 28);
+  await act(async () => remove.focus());
+  const tooltip = () => document.querySelector('[role="tooltip"]')?.textContent;
+  assert.equal(tooltip(), name);
+  const other = document.querySelector('[aria-label="전기 삭제"]');
+  return { name, chip, list, remove, other, tooltip };
+}
+
+test("긴 업종에 초점이 있으면 마우스가 떠나도 전체 이름이 보인다", async t => {
+  const { name, chip, remove, tooltip } = await focusLongIndustry(t);
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })));
+  assert.equal(tooltip(), name);
+  await act(async () => remove.blur());
+  assert.equal(tooltip(), undefined);
+});
+
+test("긴 업종에 초점을 둔 채 짧은 업종으로 마우스를 옮겨도 전체 이름이 보인다", async t => {
+  const { name, chip, other, tooltip } = await focusLongIndustry(t);
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: other })));
+  assert.equal(tooltip(), name);
+});
+
+test("긴 업종을 가리키는 동안 다른 업종에서 초점이 벗어나도 전체 이름이 보인다", async t => {
+  const { name, chip, other, tooltip } = await focusLongIndustry(t);
+  await act(async () => other.focus());
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), name);
+  await act(async () => button("저장").focus());
+  assert.equal(tooltip(), name);
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+  assert.equal(tooltip(), undefined);
+});
+
+test("스크롤할 때 초점이 있는 긴 업종이 보이는 동안에만 전체 이름을 표시한다", async t => {
+  const { name, chip, list, tooltip } = await focusLongIndustry(t);
+  const scroll = () => act(async () => list.dispatchEvent(new dom.window.Event("scroll")));
+  await scroll();
+  assert.equal(tooltip(), name);
+  for (const y of [-28, 136]) {
+    chip.getBoundingClientRect = () => new dom.window.DOMRect(0, y, 332, 28);
+    await scroll();
+    assert.equal(tooltip(), undefined);
+    chip.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 332, 28);
+    await scroll();
+    assert.equal(tooltip(), name);
+  }
+});
+
 test("업종 선택은 검색어와 목록만 닫고 중복 없이 남은 업종의 코드만 저장한다", async t => {
   const saved = [];
   const options = [{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }];
