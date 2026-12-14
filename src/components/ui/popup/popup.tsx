@@ -643,17 +643,21 @@ const withdrawalPhrase = "확인했어요";
 
 export type WithdrawalConfirmPopupProps = React.HTMLAttributes<HTMLDivElement> & {
     dialog?: boolean;
+    busy?: boolean;
+    error?: React.ReactNode;
     defaultChecked?: boolean;
     defaultConfirmation?: string;
     checked?: boolean;
     onClose?: () => void;
     onCheckedChange?: (checked: boolean) => void;
     onCancel?: () => void;
-    onConfirm?: () => void;
+    onConfirm?: (value: { acknowledged: true; confirmation: typeof withdrawalPhrase }) => void;
 };
 
 export function WithdrawalConfirmPopup({
     dialog = false,
+    busy = false,
+    error,
     checked,
     defaultChecked = false,
     defaultConfirmation = "",
@@ -693,6 +697,7 @@ export function WithdrawalConfirmPopup({
                     ariaLabel="상기내용을 확인했어요."
                     className="[&>span]:border-2"
                     checked={agreed}
+                    disabled={busy}
                     onCheckedChange={handleCheckedChange}
                 />
                 <span className="relative top-px">상기내용을 확인했어요.</span>
@@ -705,6 +710,7 @@ export function WithdrawalConfirmPopup({
                         autoComplete="off"
                         className="h-full w-full rounded-lg bg-white pl-3 pr-10 placeholder:text-grayscale-500 inset-ring inset-ring-grayscale-200 outline-none focus:inset-ring-primary-400"
                         value={confirmation}
+                        disabled={busy}
                         onChange={event => setConfirmation(event.target.value)}
                         placeholder="‘확인했어요’를 입력해 주세요."
                     />
@@ -712,6 +718,7 @@ export function WithdrawalConfirmPopup({
                 {agreed && confirmation && (
                     <button
                         aria-label="입력값 지우기"
+                        disabled={busy}
                         type="button"
                         onClick={() => { setConfirmation(""); input.current?.focus(); }}
                         className="absolute right-3 top-3.5 size-5"
@@ -720,17 +727,20 @@ export function WithdrawalConfirmPopup({
                     </button>
                 )}
             </div>
+            {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         </div>
     );
     const footer = (
         <>
             <PopupActionButton action={{
-                label: "탈퇴하기",
+                label: busy ? "탈퇴 처리 중…" : "탈퇴하기",
                 tone: "danger",
-                disabled: !agreed || confirmation !== withdrawalPhrase,
-                onClick: onConfirm,
+                disabled: busy || !agreed || confirmation !== withdrawalPhrase,
+                onClick: () => {
+                    if (!busy && agreed && confirmation === withdrawalPhrase) onConfirm?.({ acknowledged: agreed, confirmation });
+                },
             }} />
-            <PopupActionButton action={{ label: "계속 이용하기", onClick: onCancel }} />
+            <PopupActionButton action={{ label: "계속 이용하기", disabled: busy, onClick: onCancel }} />
         </>
     );
 
@@ -741,7 +751,7 @@ export function WithdrawalConfirmPopup({
                 title={title}
                 titleClassName="text-[#343a40]!"
                 panelClassName="rounded-[20px]! inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700 [&>div:last-child>button]:pb-0.5"
-                onClose={() => onClose?.()}
+                onClose={() => { if (!busy) onClose?.(); }}
                 footer={footer}
             >
                 {content}

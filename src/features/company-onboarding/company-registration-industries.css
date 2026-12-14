@@ -30,7 +30,7 @@
   padding-right: 24px;
 }
 
-[data-company-entry="signup"] [data-registration-industries] [data-registration-scroll] {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-industries] [data-registration-scroll] {
   min-height: 426px;
 }
 
@@ -38,21 +38,21 @@
   min-height: 434px;
 }
 
-[data-company-entry="signup"] [data-registration-industries] [data-onboarding-step-back] svg {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-industries] [data-onboarding-step-back] svg {
   align-self: flex-start;
 }
 
-[data-company-entry="signup"] [data-registration-industries] [data-registration-actions] {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-industries] [data-registration-actions] {
   margin-top: 48px;
 }
 
-[data-company-entry="signup"] [data-registration-industries] ul {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-industries] ul {
   height: 262px;
   overflow-y: auto;
   mask-image: linear-gradient(black 0 88%, transparent 99%);
 }
 
-[data-company-entry="signup"] [data-registration-industries="long"] ul {
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-industries="long"] ul {
   padding-bottom: 64px;
   overflow-x: hidden;
 }

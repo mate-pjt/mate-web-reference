@@ -132,6 +132,49 @@ test("실적이 여러 건이면 서버에서 지정한 대표 평가만 요약�
  assert.match(document.body.textContent, /대표면허미확인/);
 });
 
+for (const [name, verificationStatus, years, deniedPermission, expected, now = "2026-08-01T00:00:00+09:00"] of [
+  ["1월 1일에 이전 연도 실적 갱신을 안내하지 않는다", "VERIFIED", [2025], null, null, "2026-01-01T00:00:00+09:00"],
+  ["한국 시간 7월 말까지 갱신을 안내하지 않는다", "VERIFIED", [2025], null, null, "2026-07-31T23:59:59.999+09:00"],
+  ["7월 말까지 미인증 회사에 서류 첨부를 안내한다", "UNVERIFIED", [2025], null, "verify", "2026-07-31T23:59:59.999+09:00"],
+  ["한국 시간 8월 1일부터 이전 연도 실적만 있으면 회사 정보 갱신을 안내한다", "VERIFIED", [2024, 2025], null, "refresh"],
+  ["미인증 회사도 갱신 안내가 서류 첨부보다 우선한다", "UNVERIFIED", [2025], null, "refresh"],
+  ["서류 관리 권한이 없어도 갱신할 수 있으면 갱신을 안내한다", "UNVERIFIED", [2025], "COMPANY_VERIFICATION_DOCUMENT_MANAGE", "refresh"],
+  ["갱신 권한이 없는 미인증 회사에는 서류 첨부를 안내한다", "UNVERIFIED", [2025], "COMPANY_INFORMATION_REFRESH_REQUEST", "verify"],
+  ["실적이 없는 미인증 회사에는 서류 첨부를 안내한다", "UNVERIFIED", [], null, "verify"],
+  ["회사 정보 조회 권한이 없으면 둘 다 안내하지 않는다", "UNVERIFIED", [2025], "COMPANY_INFORMATION_VIEW"],
+  ["다른 업종에 올해 실적이 있으면 갱신을 안내하지 않는다", "VERIFIED", [2025, 2026]],
+  ["평가연도를 모르면 갱신을 안내하지 않는다", "VERIFIED", [2025, null]],
+  ["실적이 없으면 갱신을 안내하지 않는다", "VERIFIED", []],
+  ["서류 관리 권한이 없으면 첨부를 안내하지 않는다", "UNVERIFIED", [2026], "COMPANY_VERIFICATION_DOCUMENT_MANAGE"],
+  ["갱신 권한이 없으면 갱신을 안내하지 않는다", "VERIFIED", [2025], "COMPANY_INFORMATION_REFRESH_REQUEST"],
+]) {
+  test(`마이페이지에서 ${name}`, async t => {
+    t.mock.timers.enable({apis: ["Date"], now: Date.parse(now)});
+    t.mock.method(globalThis.__companySession, "hasPermission", permission => permission !== deniedPermission);
+    const profile = capabilities();
+    const [industry] = profile.industries;
+    profile.industries = years.map((year, index) => ({
+      ...industry, industryId: 8 + index,
+      assessments: [{...industry.assessments[0], assessmentId: index ? "b" : "a", assessmentYear: year}],
+    }));
+    profileServer(t);
+    const read = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/companies/77")) return ok({...basic(), verificationStatus});
+      if (path.endsWith("construction-capability-assessments")) return ok(profile);
+      return read(url, init);
+    });
+    await mounted(t, React.createElement(Controller, {view: "dashboard"}));
+    assert.match(document.body.textContent, /테스트 회사 사장님/);
+    const banners = [...document.querySelectorAll("a")].filter(link => /첨부하러가기|최신 정보 불러오기/.test(link.textContent));
+    if (!expected) return assert.equal(banners.length, 0);
+    assert.equal(banners.length, 1);
+    assert.equal(banners[0].pathname, expected === "verify" ? "/my/documents" : "/my/company");
+    assert.match(banners[0].textContent, expected === "verify" ? /사업자등록증을 첨부하여 인증받으면/ : /해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!/);
+  });
+}
+
 test("capability proposals disclose year and representative-license changes even when the amount is unchanged",async t=>{
  const profile=data(),p=proposal(1);
  p.items=[
@@ -1427,4 +1470,143 @@ test("서류함 상세 미리보기에서 교체 파일을 골라도 취소하�
   assert.match(document.body.textContent, /Business Registration Certificate/);
   assert.match(document.body.textContent, /v0 \(현재\)/);
   assert.doesNotMatch(document.body.textContent, /교체\.pdf|전체 기록 보기|서류가 업데이트/);
+});
+
+const industryInput = () => document.querySelector('input[aria-label="주력업종 검색"]');
+const industryOptions = () => [...document.querySelectorAll('[aria-label="업종 대분류"] [role="option"]')];
+const industryResults = () => document.querySelector('[aria-label="업종 검색 결과"]');
+async function industryKey(key, options = {}) {
+  const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+  await act(async () => industryInput().dispatchEvent(event));
+  return event;
+}
+
+test("주력업종의 여덟 분류는 실제 검색 결과 안에서만 고르고 나머지는 기타에서 찾는다", async t => {
+  const items = [
+    ["1001", "토목공사업", "GENERAL_CONSTRUCTION"],
+    ["1002", "금속구조물공사업", "SPECIALTY_CONSTRUCTION"],
+    ["1003", "전기공사업", "ELECTRIC_COMM_FIRE"],
+    ["1004", "정보통신공사업", "ELECTRIC_COMM_FIRE"],
+    ["1005", "소방시설공사업", "ELECTRIC_COMM_FIRE"],
+    ["1006", "문화재수리업", "FOREST_LANDSCAPE_HERITAGE"],
+    ["1007", "조경업", "FOREST_LANDSCAPE_HERITAGE"],
+    ["1008", "전기제품판매업"],
+    ["4991", "지붕판금", "SPECIALTY_CONSTRUCTION", "GENERAL_CONSTRUCTION"],
+  ].map(([code, name, ...categoryCodes]) => ({ code, name, categoryCodes }));
+  items.push({ code: "preview-0", name: "금속창호∙지붕∙건축물조립공사업" });
+  const queries = [];
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => { queries.push(keyword); return items; },
+  }));
+  const labels = ["전체", "종합", "전문", "전기", "통신", "소방", "문화재", "기타"];
+  await act(async () => industryInput().focus());
+  assert.deepEqual(industryOptions().map(o => o.textContent), labels);
+  assert.deepEqual(queries, []);
+  const expected = [items, [items[0], items[8]], [items[1], items[8]], [items[2]], [items[3]], [items[4]], [items[5]], [items[6], items[7], items[9]]];
+  for (const [index, matches] of expected.entries()) {
+    await click(industryOptions()[index]);
+    assert.deepEqual([...industryResults().querySelectorAll("li span")].map(row => row.textContent),
+      matches.map(item => `${item.name} (${item.code})`));
+    if (index === 1) assert.equal(button("추가됨").disabled, true);
+    await click(industryInput());
+    assert.equal(industryOptions().find(item => item.getAttribute("aria-selected") === "true").textContent, labels[index]);
+  }
+  await click(industryOptions()[3]);
+  await click(button("전기공사업 추가"));
+  assert.equal(button("전기공사업 대표 업종으로 지정").getAttribute("aria-pressed"), "false");
+  assert.equal(industryResults(), null);
+  assert.deepEqual(queries, Array(9).fill(""));
+});
+
+test("주력업종 메뉴는 키보드로 선택하고 한글 조합 중에는 검색하지 않으며 늦은 분류 응답을 버린다", async t => {
+  let finish;
+  const queries = [];
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => {
+      queries.push(keyword);
+      if (!keyword) return new Promise(resolve => { finish = resolve; });
+      return [{ name: "정보통신공사업", code: "1004", categoryCodes: ["ELECTRIC_COMM_FIRE"] }];
+    },
+  }));
+  const input = industryInput();
+  await act(async () => input.focus());
+  await industryKey("Escape");
+  assert.equal(input.getAttribute("aria-expanded"), "false");
+  await click(input);
+  await act(async () => input.blur());
+  assert.equal(industryOptions().length, 0);
+  await act(async () => input.focus());
+  await industryKey("ArrowDown");
+  assert.equal(document.getElementById(input.getAttribute("aria-activedescendant")).textContent, "종합");
+  await industryKey("Enter");
+  await industryKey("Enter", { repeat: true });
+  assert.equal(industryOptions().length, 0);
+  assert.match(document.body.textContent, /검색 중/);
+  await inputValue(input, " 통신 ");
+  await industryKey("Enter", { isComposing: true });
+  assert.deepEqual(queries, [""]);
+  await industryKey("Enter");
+  assert.deepEqual(queries, ["", "통신"]);
+  await act(async () => finish([{ name: "토목공사업", code: "1001", categoryCodes: ["GENERAL_CONSTRUCTION"] }]));
+  assert.match(industryResults().textContent, /정보통신공사업/);
+  assert.doesNotMatch(industryResults().textContent, /토목공사업/);
+});
+
+test("주력업종 검색 중에는 Enter 중복 입력을 무시하고 완료 후 새로 누르면 다시 검색한다", async t => {
+  const queries = [];
+  let finish;
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => {
+      queries.push(keyword);
+      if (queries.length === 1) await new Promise(resolve => { finish = resolve; });
+      return [{ name: "건축공사업", code: "1001", categoryCodes: ["GENERAL_CONSTRUCTION"] }];
+    },
+  }));
+  await inputValue(industryInput(), "건축");
+  await industryKey("Enter");
+  assert.ok((await industryKey("Enter")).defaultPrevented);
+  assert.deepEqual(queries, ["건축"]);
+  await act(async () => finish());
+  assert.match(industryResults().textContent, /건축공사업/);
+  assert.ok((await industryKey("Enter", { repeat: true })).defaultPrevented);
+  assert.deepEqual(queries, ["건축"]);
+  await industryKey("Enter");
+  assert.deepEqual(queries, ["건축", "건축"]);
+});
+
+test("주력업종 검색 실패 뒤 재시도하고 비어 있는 분류에서 다른 분류를 고를 수 있다", async t => {
+  let attempts = 0;
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async () => {
+      if (!attempts++) throw new Error("조회 실패");
+      return [{ name: "토목공사업", code: "1001", categoryCodes: ["GENERAL_CONSTRUCTION"] }];
+    },
+  }));
+  await click(industryInput());
+  await click(industryOptions()[2]);
+  assert.match(document.body.textContent, /업종을 검색하지 못했어요/);
+  await click(button("다시 시도"));
+  assert.match(industryResults().textContent, /검색 결과가 없어요/);
+  await click(industryInput());
+  await click(industryOptions()[1]);
+  assert.match(industryResults().textContent, /토목공사업/);
+  assert.doesNotMatch(document.body.textContent, /업종을 검색하지 못했어요/);
+});
+
+test("주력업종 검색의 공백을 지우면 입력칸에 초점이 돌아와도 검색어는 비어 있다", async t => {
+  const queries = [];
+  await mounted(t, React.createElement(Screen, {
+    data: data(), view: "edit", onSearchIndustries: async keyword => { queries.push(keyword); return []; },
+  }));
+  const input = industryInput();
+  await act(async () => input.focus());
+  await inputValue(input, " ");
+  const clear = button("검색어 지우기");
+  await act(async () => clear.focus());
+  await click(clear);
+  assert.equal(input.value, "");
+  assert.equal(document.activeElement, input);
+  assert.equal(input.getAttribute("aria-expanded"), "true");
+  assert.equal(industryOptions()[0].getAttribute("aria-selected"), "true");
+  assert.deepEqual(queries, []);
 });

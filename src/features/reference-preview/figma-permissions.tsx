@@ -3,25 +3,25 @@ import { useState } from "react";
 import { TeamPermissionGroup, TeamRoleChoices, teamRoleChoiceClass } from "@/features/team-preview/team-permission-presentation";
 export type FigmaRole = "VIEWER" | "AGENT" | "ADMIN";
 // Figma's presentation checklist. These keys are not backend permission codes.
-const permissionGroups = [
+export const permissionGroups = [
   { title: "회사 정보 권한", items: [
-    ["회사 정보 조회", "선택한 역할의 기본 권한, 회사 기본 정보와 인증 상태를 조회해요."],
-    ["회사 정보 수정", "우리 회사의 기본 정보를 직접 수정할 수 있어요."],
-    ["회사 정보 최신화 요청", "외부 기관에서 최신 회사 정보를 다시 가져오도록 요청할 수 있어요."],
-    ["수집된 변경사항 반영 ∙ 거절", "새로 가져온 회사 정보를 확인하고 반영하거나 거절할 수 있어요."],
-    ["회사 인증 서류 제출 ∙ 교체", "회사 인증에 필요한 서류를 제출하거나 교체할 수 있어요."],
-    ["회사 통합 요청", "중복 등록된 회사 정보를 하나로 통합하도록 요청할 수 있어요."],
-    ["회사 통합 승인 ∙ 거절", "다른 회사에서 보낸 통합요청을 승인하거나 거절할 수 있어요."],
-    ["이의제기 제출", "회사 인증이나 소유권에 대해 이의를 제기할 수 있어요."],
+    ["회사 정보 조회", "선택한 역할의 기본 권한,\n회사 기본 정보와 인증 상태를 조회해요."],
+    ["회사 정보 수정", "우리 회사의 기본 정보를\n직접 수정할 수 있어요."],
+    ["회사 정보 최신화 요청", "외부 기관에서 최신 회사 정보를\n다시 가져오도록 요청할 수 있어요."],
+    ["수집된 변경사항 반영 ∙ 거절", "새로 가져온 회사 정보를 확인하고\n반영하거나 거절할 수 있어요."],
+    ["회사 인증 서류 제출 ∙ 교체", "회사 인증에 필요한 서류를\n제출하거나 교체할 수 있어요."],
+    ["회사 통합 요청", "중복 등록된 회사 정보를 하나로\n통합하도록 요청할 수 있어요."],
+    ["회사 통합 승인 ∙ 거절", "다른 회사에서 보낸 통합요청을\n승인하거나 거절할 수 있어요."],
+    ["이의제기 제출", "회사 인증이나 소유권에 대해\n이의를 제기할 수 있어요."],
   ] },
   { title: "팀원 관리 권한", items: [
-    ["팀원 목록 조회", "우리 회사 팀원 목록과 초대 상태를 조회할 수 있어요."],
+    ["팀원 목록 조회", "우리 회사 팀원 목록과 초대 상태를\n조회할 수 있어요."],
     ["팀원 초대", "우리 회사에 새 팀원을 초대할 수 있어요."],
-    ["팀원신청 승인 ∙ 거절", "우리 회사로 들어온 팀원 신청을 승인하거나 거절할 수 있어요."],
-    ["팀원정보 편집", "팀원의 직급이나 회사 내부 정보를 수정할 수 있어요."],
+    ["팀원신청 승인 ∙ 거절", "우리 회사로 들어온 팀원 신청을\n승인하거나 거절할 수 있어요."],
+    ["팀원정보 편집", "팀원의 직급이나 회사 내부 정보를\n수정할 수 있어요."],
     ["팀원 권한 변경", "팀원에게 부여된 권한을 변경할 수 있어요."],
-    ["팀원 내보내기", "팀원을 회사 소속에서 제외하거나 내보낼 수 있어요."],
-    ["직급생성 ∙ 이름변경 ∙ 삭제", "우리 회사에서 사용할 직급 목록을 관리할 수 있어요."],
+    ["팀원 내보내기", "팀원을 회사 소속에서 제외하거나\n내보낼 수 있어요."],
+    ["직급생성 ∙ 이름변경 ∙ 삭제", "우리 회사에서 사용할 직급  목록을 관리할 수 있어요."],
   ] },
 ];
 export function FigmaPermissions({ role, onRole, expanded = false, disabled = false, changed = false, groupTitles, roleLabel, summaryLabel, syncSummaryOnExpand = false, groupGap = 8, onChange }: { role: FigmaRole; onRole: (value: FigmaRole) => void; expanded?: boolean; disabled?: boolean; changed?: boolean; groupTitles?: readonly [string, string]; roleLabel?: string; summaryLabel?: string; syncSummaryOnExpand?: boolean; groupGap?: number; onChange?: () => void }) {

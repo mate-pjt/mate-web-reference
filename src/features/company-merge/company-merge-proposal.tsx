@@ -5,6 +5,11 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CompanyMergeCaseResponse } from "@/data/company-merge/api-types";
 
+export function visibleCompanyMergeProposal(mergeCase: CompanyMergeCaseResponse) {
+  const status = mergeCase.proposalRound?.status;
+  return status === "SUPERSEDED" || status === "WITHDRAWN" ? null : mergeCase.proposal;
+}
+
 export function CompanyMergeProposal({ mergeCase, source, operation, onPropose, onRespond }: {
   readonly mergeCase: CompanyMergeCaseResponse;
   readonly source: boolean;
@@ -18,7 +23,7 @@ export function CompanyMergeProposal({ mergeCase, source, operation, onPropose, 
   const pending = mergeCase.status === "REVIEW_PENDING" && !isCompanyMergeReviewOpen(mergeCase);
   const canRespond = pending && mergeCase.actions.canRespondToProposal === true && !busy;
   const canPropose = pending && mergeCase.actions.canPropose === true && !busy;
-  const proposal = mergeCase.proposal;
+  const proposal = visibleCompanyMergeProposal(mergeCase);
   const response = mergeCase.proposalResponse;
   if (!proposal && (source || mergeCase.actions.canPropose == null || !pending)) return null;
 

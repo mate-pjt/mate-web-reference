@@ -139,8 +139,13 @@ export function clearCompanyDocumentReview(storage: SessionStorage, accountId: n
   isolatedStorage(storage).removeItem(reviewKey(accountId));
 }
 
-export function clearCompanyDocumentBrowserState(storage: SessionStorage): void {
-  isolatedStorage(storage).removeItem(STORAGE_KEY);
+export function clearCompanyDocumentBrowserState(storage: SessionStorage, ownerAccountId?: number): void {
+  const target = isolatedStorage(storage);
+  if (ownerAccountId !== undefined) {
+    const state = target.getItem(STORAGE_KEY);
+    if (!state || JSON.parse(state)?.ownerAccountId !== ownerAccountId) return;
+  }
+  target.removeItem(STORAGE_KEY);
   notifyBrowserStateChanged(storage);
 }
 

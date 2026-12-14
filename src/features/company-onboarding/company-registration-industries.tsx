@@ -17,9 +17,10 @@ import "./company-registration-industries.css";
 // 등록 요청에서 허용하는 보유 업종 수
 const industryLimit = 100;
 
-export function CompanyRegistrationIndustries({ accessToken, companyName, draft, onBack, onChange, onConfirm }: {
+export function CompanyRegistrationIndustries({ accessToken, companyName, currentCompany, draft, onBack, onChange, onConfirm }: {
   accessToken: string;
   companyName: string;
+  currentCompany: { requirePrimaryChoice: boolean; capabilityCode?: string } | null;
   draft: RegistrationIndustries;
   onBack: () => void;
   onChange: (next: RegistrationIndustries) => void;
@@ -66,24 +67,35 @@ export function CompanyRegistrationIndustries({ accessToken, companyName, draft,
 
   function remove(code: string) {
     const remaining = items.filter(item => item.code !== code);
+    const replacement = currentCompany?.requirePrimaryChoice ? null : remaining[0]?.code ?? null;
     change({
       items: remaining,
-      primaryIndustryCode: code === primaryIndustryCode ? remaining[0]?.code ?? null : primaryIndustryCode,
-    }, "삭제했어요!");
+      primaryIndustryCode: code === primaryIndustryCode ? replacement : primaryIndustryCode,
+    }, currentCompany ? "이번 인증에서 제외했어요!" : "삭제했어요!");
   }
 
   async function confirm() {
     if (!valid || checking) return;
-    if (industryTarget(primary)) return onConfirm(draft);
-    // 이전 서류 응답에는 업종 코드만 있다. 시평액 입력 전에 같은 코드의 실제 식별자를 확인한다.
+    // 주력을 바꿔도 조회한 실적은 원래 업종에 저장한다. 코드만 있는 업종은 먼저 식별자를 확인한다.
+    const missing = items.filter(item =>
+      (item === primary || item.code === currentCompany?.capabilityCode) && !industryTarget(item));
+    if (!missing.length) return onConfirm(draft);
     setChecking(true);
     setError("");
     setUndo(null);
     try {
-      const result = await searchIndustries(accessToken, primary.code);
-      const match = industryTarget(result.items.find(item => item.code === primary.code));
-      if (match) onConfirm({ ...draft, items: items.map(item => item === primary ? { ...item, ...match } : item) });
-      else setError("주력 업종의 식별정보를 확인하지 못했어요. 다시 선택해 주세요.");
+      let confirmed = items;
+      for (const industry of missing) {
+        const result = await searchIndustries(accessToken, industry.code);
+        const match = industryTarget(result.items.find(item => item.code === industry.code));
+        if (!match) {
+          const label = industry === primary ? "주력 업종" : "실적 업종";
+          setError(label + "의 식별정보를 확인하지 못했어요. 다시 선택해 주세요.");
+          return;
+        }
+        confirmed = confirmed.map(item => item === industry ? { ...item, ...match } : item);
+      }
+      onConfirm({ ...draft, items: confirmed });
     } catch {
       setError("업종을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
@@ -123,7 +135,7 @@ export function CompanyRegistrationIndustries({ accessToken, companyName, draft,
                     <span className="industry-description">{item.imported ? "나라장터에서 불러왔어요" : "직접 추가한 업종"}</span></span>
                   <span className={`shrink-0 rounded-md px-2 py-1 text-sm font-semibold leading-5 ${selected ? "bg-[#f6faff] text-primary-400" : "bg-grayscale-50 text-grayscale-800"}`}>{selected ? "주력" : "보유"} 업종</span>
                 </button>
-                <button type="button" aria-label={item.name + " 삭제"} className="shrink-0 text-grayscale-600 hover:text-grayscale-800" onClick={() => remove(item.code)}><CloseIcon className="size-6" /></button>
+                <button type="button" aria-label={item.name + (currentCompany ? " 이번 인증에서 제외" : " 삭제")} className="shrink-0 text-grayscale-600 hover:text-grayscale-800" onClick={() => remove(item.code)}><CloseIcon className="size-6" /></button>
               </li>;
             })}
           </ul>
@@ -138,10 +150,11 @@ export function CompanyRegistrationIndustries({ accessToken, companyName, draft,
     {searching && createPortal(<IndustrySearch catalog={catalog} onRetry={openSearch} selected={items} onClose={() => setSearching(false)} onAdd={item => {
       setSearching(false);
       if (!full && !items.some(entry => entry.code === item.code)) {
-        change({ items: [...items, item], primaryIndustryCode: primaryIndustryCode ?? item.code }, "보유 업종으로 추가했어요!");
+        const nextPrimary = primaryIndustryCode ?? (currentCompany?.requirePrimaryChoice ? null : item.code);
+        change({ items: [...items, item], primaryIndustryCode: nextPrimary }, "보유 업종으로 추가했어요!");
       }
     }} />, document.body)}
-    {undo && !searching && createPortal(<FigmaToast className="w-max min-w-[min(266px,95vw)] max-w-[95vw] bg-[#212529]! max-sm:bottom-28! max-sm:text-sm">{undo.message}
+    {undo && !searching && createPortal(<FigmaToast className="z-[71]! w-max min-w-[min(266px,95vw)] max-w-[95vw] bg-[#212529]! max-sm:bottom-28! max-sm:text-sm">{undo.message}
       <button type="button" className="ml-2 flex h-[38px] shrink-0 items-center gap-1 px-[9px] text-base font-semibold text-[#bfd8fc]" onClick={() => { onChange(undo.previous); setUndo(null); setError(""); }}>되돌리기<RightArrowIcon className="size-4" /></button>
     </FigmaToast>, document.body)}
   </div>;

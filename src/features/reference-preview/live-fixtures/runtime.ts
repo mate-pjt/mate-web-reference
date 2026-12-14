@@ -22,7 +22,9 @@ function initialAuthentication(scenario: string): AuthenticationResponse | null 
 export function createLiveFixtureRuntime(scenario: string) {
   let authentication = initialAuthentication(scenario);
   const company = createCompanyFixtureHandler(scenario, () => authentication?.account.id);
-  const handlers = [createNotificationFixtureHandler(scenario), createAccountFixtureHandler(scenario), company, createBidsFixtureHandler(scenario, () => authentication?.companyContext != null)];
+  const account = createAccountFixtureHandler(scenario, () =>
+    Boolean(authentication?.companyContext && company.requiresManagerTransfer(authentication.account.id)));
+  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidsFixtureHandler(scenario, () => authentication?.companyContext != null)];
   const handler: LiveFixtureHandler = async (url, init) => {
     for (const handle of handlers) {
       const response = await handle(url, init);

@@ -182,7 +182,14 @@ export function BidDetailView({
               ]} /></div>
               {detail.agencies.demandAgency.name && detail.agencies.demandAgency.name !== detail.agencies.noticeAgency.name ? <p className="mt-4 text-sm text-grayscale-600">수요기관 · {detail.agencies.demandAgency.name}</p> : null}
             </BidDetailCard>
-            <BidDetailCard title="자격사항"><div className="rounded-xl bg-grayscale-50 p-4 text-sm font-medium leading-5 text-grayscale-600">세부 자격사항은 원본 공고에서 확인해 주세요.{detail.header.noticeUrl ? <a className="mt-4 block text-center text-primary-400" href={detail.header.noticeUrl} target="_blank" rel="noreferrer">원본 공고 확인하기</a> : null}</div></BidDetailCard>
+            {detail.header.status === "MODIFIED" && (
+              <BidDetailCard title="자격사항" className="group-has-[[data-bid-results=true]]/detail:hidden">
+                <div className="rounded-xl bg-grayscale-50 p-4 text-sm font-medium leading-5 text-grayscale-600">
+                  세부 자격사항은 원본 공고에서 확인해 주세요.
+                  {detail.header.noticeUrl ? <a className="mt-4 block text-center text-primary-400" href={detail.header.noticeUrl} target="_blank" rel="noreferrer">원본 공고 확인하기</a> : null}
+                </div>
+              </BidDetailCard>
+            )}
 
             {supplementaryContent ?? <BidDetailSections
               bidNoticeId={detail.id}
