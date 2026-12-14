@@ -40,13 +40,14 @@ function companyInformation(result: Result): CompanyInformationView {
   };
 }
 
-export function BusinessNumberResult({ result, busy, onBack, onAction }: {
+export function BusinessNumberResult({ result, busy, onBack, onAction, documentBox = false }: {
+  documentBox?: boolean;
   result: Result;
   busy: boolean;
   onBack: () => void;
   onAction: () => void;
 }) {
-  const my = useSearchParams().get("entry") === "my";
+  const my = useSearchParams().get("entry") === "my" && !documentBox;
   const closed = result.state === "closed";
   const title = closed
     ? <>폐업한 사업자로 조회돼요.<br />다른 사업자번호로 찾아볼까요?</>

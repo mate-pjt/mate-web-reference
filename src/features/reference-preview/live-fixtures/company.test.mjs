@@ -142,6 +142,19 @@ test("번호 조회와 복원 시 입력한 번호를 유지하고 업종과 등
   assert.equal(registered.verificationStatus, "UNVERIFIED");
   assert.equal(registered.openingDate, null);
 });
+test("번호와 서류 등록 미리보기에서 시평액 없는 면허 답변은 기존 평가를 바꾸지 않는다", async () => {
+  for (const [scenario, registration, representativeLicense] of [
+    ["onboarding-number-result", "unverified-company-registrations", false],
+    ["onboarding-document", "company-registrations", true],
+  ]) {
+    const handler = createCompanyFixtureHandler(scenario);
+    const assessments = "/api/v1/companies/77/construction-capability-assessments";
+    const before = await payload(await request(handler, assessments));
+    await payload(await request(handler, `/api/v1/${registration}`, "POST", { manualProfile: { representativeLicense } }));
+    assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).registrationRepresentativeLicense, representativeLicense);
+    assert.deepEqual(await payload(await request(handler, assessments)), before);
+  }
+});
 test("미리보기에서도 이전 연결 ID로 새 연결을 지울 수 없다", async () => {
   const handler = createCompanyFixtureHandler("onboarding-number-result");
   const base = "/api/v1/account-business-connections";
@@ -198,16 +211,19 @@ test("document replacement candidate retains the old current until completion an
   }
 });
 
-test("document delete failure preserves the record; retry removes it without inventing company de-verification", async () => {
+test("인증 근거 서류 삭제 실패는 상태를 보존하고 재시도 성공 때만 미인증으로 변경한다", async () => {
   const handler = createCompanyFixtureHandler("document-delete-error"), base = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+  const profile = await payload(await request(handler, "/api/v1/companies/77"));
   assert.equal((await request(handler, base, "DELETE")).status, 500);
-  assert.equal((await request(handler, base)).status, 200);
-  assert.equal((await request(handler, base, "DELETE")).status, 200);
+  assert.equal((await payload(await request(handler, base))).verificationEvidence, true);
+  assert.deepEqual(await payload(await request(handler, "/api/v1/companies/77")), profile);
+  assert.equal((await payload(await request(handler, base, "DELETE"))).verificationRevoked, true);
+  assert.equal((await payload(await request(handler, base, "DELETE"))).verificationRevoked, false);
   assert.equal((await request(handler, base)).status, 404);
   assert.equal((await request(handler, `${base}/versions`)).status, 404);
   const list = await payload(await request(handler, "/api/v1/companies/77/documents?page=0&size=20"));
   assert.equal(list.totalElements, 0);
-  assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "VERIFIED");
+  assert.deepEqual(await payload(await request(handler, "/api/v1/companies/77")), { ...profile, verificationStatus: "UNVERIFIED" });
   assert.equal((await request(createCompanyFixtureHandler("document-detail"), base)).status, 200);
 });
 
@@ -248,6 +264,17 @@ test("onboarding upload fixtures distinguish scanning, verification and confirma
       const proposal = await payload(await request(handler, `/api/v1/company-registration-proposals/${current.proposalId}`));
       assert.equal(proposal.companyName, current.extractedFields.companyName);
       assert.deepEqual(proposal.publicInformationComparison, { source: "NARA_COMPANY", companyNameDiffers: false, businessAddressDiffers: false });
+      assert.equal(current.verificationEvidence, false);
+      const registration = await payload(await request(handler, "/api/v1/company-registrations", "POST", {
+        proposalId: proposal.proposalId, revision: proposal.revision, documentId: session.documentId, versionId: session.versionId,
+        primaryIndustryCode: proposal.primaryIndustry.code, representative: true, preferredBidNoticeAmountRange: "ANY",
+      }));
+      assert.equal(registration.verificationStatus, "VERIFIED");
+      const registered = await payload(await request(handler, base));
+      assert.equal(registered.status, "VERIFIED");
+      assert.equal(registered.verificationEvidence, true);
+      assert.equal((await payload(await request(handler, base, "DELETE"))).verificationRevoked, true);
+      assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "UNVERIFIED");
     }
   }
 });
@@ -355,5 +382,145 @@ test("공고 알림 미리보기는 서울 기준 새해에도 기본·변경 �
       assert.equal(amount.beforeValue.assessmentYear, year);
       assert.equal(amount.afterValue.assessmentYear, year);
     }
+  }
+});
+
+test("통합 신청 미리보기에서 철회하고 재신청하면 새 회차를 열고 같은 명령에는 현재 상태를 돌려준다", async () => {
+  const handler = createCompanyFixtureHandler("merge-request");
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const first = await payload(await request(handler, path + "/request", "POST", { expectedRevision: 1, message: " 확인 " }));
+  assert.equal(first.requestRound.status, "ACTIVE");
+  assert.equal(first.requestMessage, "확인");
+  assert.equal(first.actions.canWithdrawRequest, true);
+  const round = path + "/request-rounds/" + first.requestRound.roundId;
+  const withdraw = { expectedRevision: first.revision };
+  assert.equal((await request(handler, round.replace("companies/77", "companies/88") + "/withdrawals", "POST", withdraw)).status, 404);
+  assert.equal((await request(handler, path + "/request-rounds/999/withdrawals", "POST", withdraw)).ok, false);
+  const withdrawn = await payload(await request(handler, round + "/withdrawals", "POST", withdraw));
+  assert.equal(withdrawn.requestRound.status, "WITHDRAWN");
+  assert.equal(withdrawn.reviewOpening, null);
+  assert.equal(withdrawn.reviewRequested, false);
+  assert.equal(withdrawn.actions.canRequest, false);
+  assert.equal(withdrawn.actions.canResendRequest, true);
+  assert.equal((await request(handler, path + "/request", "POST", { expectedRevision: withdrawn.revision })).ok, false);
+  const resend = { expectedRevision: withdrawn.revision, commandId: crypto.randomUUID(), message: "다시" };
+  assert.equal((await request(handler, round + "/resends", "POST", { ...resend, commandId: "bad" })).status, 400);
+  const sent = await payload(await request(handler, round + "/resends", "POST", resend));
+  assert.notEqual(sent.requestRound.roundId, first.requestRound.roundId);
+  assert.equal(sent.requestMessage, "다시");
+  assert.equal(sent.actions.canResendRequest, false);
+  assert.equal(sent.actions.canWithdrawRequest, true);
+  assert.deepEqual(await payload(await request(handler, round + "/resends", "POST", resend)), sent);
+  assert.equal((await request(handler, round + "/resends", "POST", { ...resend, message: "변경" })).status, 409);
+  assert.deepEqual(await payload(await request(handler, path)), sent);
+});
+
+test("통합 문의 미리보기에서 같은 문의를 재시도해도 신청 회차와 기한은 그대로이고 다른 내용에 같은 키를 쓸 수 없다", async () => {
+  const handler = createCompanyFixtureHandler("merge-source");
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const previous = await payload(await request(handler, path));
+  const inquiry = { expectedRevision: previous.revision, idempotencyKey: crypto.randomUUID(), message: "신청 확인" };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await payload(await request(handler, path + "/inquiries", "POST", inquiry)), previous);
+  }
+  assert.equal((await request(handler, path + "/inquiries", "POST", { ...inquiry, message: "다른 문의" })).status, 409);
+  assert.deepEqual(await payload(await request(handler, path)), previous);
+});
+
+test("팀원 권한 변경 뒤 다시 연 목록과 상세가 같은 역할과 연락처를 보여 준다", async () => {
+  const handler = createCompanyFixtureHandler("default");
+  const base = "/api/v1/companies/77/members";
+  const before = await payload(await request(handler, base + "/13"));
+  assert.equal(before.role, "VIEWER");
+  const permissions = await payload(await request(handler, "/api/v1/company-permission-definitions"));
+  const permissionCodes = permissions.presets.find(preset => preset.role === "AGENT").permissionCodes;
+  const changed = await request(handler, "/api/v1/company-memberships/13/permissions", "PATCH", {
+    expectedVersion: before.version, permissionCodes,
+  });
+  assert.equal(changed.status, 200);
+  const detail = await payload(await request(handler, base + "/13"));
+  const list = await payload(await request(handler, base));
+  const row = list.content.find(item => item.membershipId === 13);
+  assert.equal(row.role, "AGENT");
+  assert.equal(row.mobilePhone, "01000000000");
+  assert.deepEqual(row, detail);
+});
+
+test("서류함 최초 첨부는 판독 전이나 회사 확인만으로 인증하지 않고, 같은 파일 재시도 시 판독 결과만 갱신한다", async () => {
+  for (const [scenario, expected] of [
+    ["documents-empty", "COMPANY_CONFIRMATION_REQUIRED"],
+    ["document-entry-unreadable", "REUPLOAD_REQUIRED"],
+    ["document-entry-retry", "OCR_FAILED"],
+    ["document-entry-expired", "OCR_FAILED"],
+  ]) {
+    const handler = createCompanyFixtureHandler(scenario);
+    const list = async () => (await payload(await request(handler, "/api/v1/companies/77/documents"))).content;
+    assert.deepEqual(await list(), []);
+    const session = await payload(await request(handler, "/api/v1/company-documents", "POST", {
+      documentType: "BUSINESS_REGISTRATION", originalFilename: "certificate.pdf",
+      contentType: "application/pdf", sizeBytes: 123, sha256: "b".repeat(64),
+    }));
+    const base = "/api/v1/company-documents/" + session.documentId;
+    const version = base + "/versions/" + session.versionId;
+    await request(handler, session.upload.url, "PUT");
+    await request(handler, version + "/upload-completions", "POST", {});
+    assert.equal((await payload(await request(handler, base))).status, "OCR_PROCESSING");
+    const scan = await payload(await request(handler, base));
+    assert.equal(scan.status, expected);
+    if (scenario === "document-entry-retry") {
+      assert.ok(scan.canRetry);
+      await request(handler, version + "/ocr-attempts", "POST", {});
+      const restored = await payload(await request(handler, base));
+      assert.equal(restored.status, "COMPANY_CONFIRMATION_REQUIRED");
+      assert.equal(restored.versionId, session.versionId);
+    }
+    if (scenario === "document-entry-expired") assert.ok(Date.parse(scan.retryExpiresAt) < Date.now());
+    assert.deepEqual(await list(), []);
+  }
+});
+
+test("기존 소속이 있는 서류함 미리보기는 직접 신청해도 거절한다", async () => {
+  const response = await request(createCompanyFixtureHandler("document-entry-verified"), "/api/v1/company-membership-requests", "POST", { companyId: 77, representative: true });
+  assert.deepEqual([response.status, (await response.json()).code], [409, "CM004"]);
+});
+
+test("인증 근거 외의 서류와 미인증 회사의 서류 삭제는 회사 정보를 바꾸지 않는다", async () => {
+  for (const state of ["document-unrelated", "document-unverified"]) {
+    const handler = createCompanyFixtureHandler(state);
+    const path = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+    const profile = await payload(await request(handler, "/api/v1/companies/77"));
+    assert.equal((await payload(await request(handler, path))).verificationEvidence, false);
+    assert.equal((await payload(await request(handler, path, "DELETE"))).verificationRevoked, false);
+    assert.deepEqual(await payload(await request(handler, "/api/v1/companies/77")), profile);
+  }
+});
+
+test("통합 검토와 인증 충돌 중에는 서류와 회사 인증이 그대로 남는다", async () => {
+  for (const [state, code] of [["document-delete-locked", "COMPANY_MERGE_COMPANY_CHANGE_LOCKED"], ["document-delete-conflict", "C007"]]) {
+    const handler = createCompanyFixtureHandler(state);
+    const path = `/api/v1/company-documents/${companyFixtureIds.documentId}`;
+    const response = await request(handler, path, "DELETE");
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, code);
+    assert.equal((await payload(await request(handler, path))).verificationEvidence, true);
+    assert.equal((await payload(await request(handler, "/api/v1/companies/77"))).verificationStatus, "VERIFIED");
+  }
+});
+
+test("인증 근거를 지운 후 미인증 회사의 주소만 저장하면 기존 개업일을 보존한다", async () => {
+  const handler = createCompanyFixtureHandler("document-detail");
+  const company = "/api/v1/companies/77";
+  const document = "/api/v1/company-documents/" + companyFixtureIds.documentId;
+  const initial = await payload(await request(handler, company));
+  assert.equal(initial.openingDate, "2009-02-03");
+  assert.equal((await payload(await request(handler, document, "DELETE"))).verificationRevoked, true);
+  const address = { ...initial.address, detailAddress: "새 사무실 201호" };
+  const saved = await payload(await request(handler, company + "/basic-information", "PUT", {
+    address, openingDate: null, industryCodes: [initial.primaryIndustry.code], primaryIndustryCode: initial.primaryIndustry.code,
+  }));
+  for (const profile of [saved, await payload(await request(handler, company))]) {
+    assert.equal(profile.verificationStatus, "UNVERIFIED");
+    assert.deepEqual(profile.address, address);
+    assert.equal(profile.openingDate, initial.openingDate);
   }
 });

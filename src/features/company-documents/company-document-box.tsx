@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "@/components/ui/fixture-link";
-import { FigmaToast } from "@/components/ui/figma-page";
-import { ReferenceDialog } from "@/components/ui/reference-dialog";
+import { DocumentEntry } from "./document-entry";
+import { DocumentEntrySuccess } from "./document-entry-dialog";
+import { DocumentDeletionToast } from "./document-deletion-feedback";
+import { takeDeletionNotice } from "./document-deletion";
 import { DocumentGallery } from "./document-gallery";
 import { DocumentReplacementToast, useDocumentReplacementToast } from "./document-upload-dialog";
 import { useEffect, useState } from "react";
@@ -23,9 +24,20 @@ const PAGE_SIZE = 20;
 
 type LoadStatus = "loading" | "ready" | "forbidden" | "error";
 
-export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
-  const { accessToken, companyId } = useCompanyTeamSession();
-  const [uploadInfo, setUploadInfo] = useState(false);
+export function CompanyDocumentBox() {
+  const { accessToken, accountId, companyId, hasPermission } = useCompanyTeamSession();
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const message = takeDeletionNotice(accountId, companyId);
+    if (message) queueMicrotask(() => setNotice(message));
+  }, [accountId, companyId]);
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(""), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+  const [entry, setEntry] = useState<"open" | "registered" | null>(null);
+  const canUpload = hasPermission("COMPANY_VERIFICATION_DOCUMENT_MANAGE");
   const [page, setPage] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [refreshingIds, setRefreshingIds] = useState<string[]>([]);
@@ -65,10 +77,15 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
 
   return (
     <div className="w-full [--grayscale-900:#343a40] [--grayscale-800:#495057] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
-      {deleted && <FigmaToast>서류가 삭제되었어요!</FigmaToast>}
+      {notice && <DocumentDeletionToast message={notice} />}
       {uploaded && <DocumentReplacementToast />}
       <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">서류함</h1>
-      {uploadInfo ? <ReferenceDialog title="서류 업로드 안내" onClose={() => setUploadInfo(false)}><p>새 서류를 회사 서류함에 추가하는 기능은 준비 중이에요. 기존 서류는 상세 화면에서 교체할 수 있어요.</p><p className="mt-3 text-sm">사업자등록증명으로 회사를 인증하려면 <Link className="text-primary-400 underline" href="/auth/company/register/document?entry=my">회사 인증 서류 제출</Link>에서 진행해 주세요.</p></ReferenceDialog> : null}
+      {entry === "registered" && <DocumentEntrySuccess onClose={() => setEntry(null)} />}
+      {entry === "open" && canUpload && <DocumentEntry onClose={action => {
+        setEntry(action === "registered" ? "registered" : null);
+        if (action !== "close") setStatus("loading");
+        setReloadKey(current => current + 1);
+      }} />}
       {status === "loading" && !refreshing ? <StatePanel label="회사 서류를 불러오고 있어요." loading /> : null}
       {status === "forbidden" ? (
         <StatePanel label="회사 서류를 관리할 권한이 없어요. 회사 관리자에게 권한을 요청해 주세요." />
@@ -79,7 +96,9 @@ export function CompanyDocumentBox({ deleted = false }: { deleted?: boolean }) {
         </StatePanel>
       ) : null}
       {status === "ready" && result?.content.length === 0 ? (
-        <DocumentGallery documents={[]} onUpload={() => setUploadInfo(true)} />
+        canUpload
+          ? <DocumentGallery documents={[]} onUpload={() => setEntry("open")} />
+          : <StatePanel label="서류를 등록하려면 회사 관리자에게 권한을 요청해 주세요." />
       ) : null}
       {(status === "ready" || refreshing) && result && result.content.length > 0 ? (
         <section aria-label="회사 서류 목록">

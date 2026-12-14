@@ -47,3 +47,17 @@ export function CompanyRegistrationStep({ title, children, actions, onBack, back
     <div data-registration-actions className="mt-[30px] [[data-company-entry=my]_&]:mt-0 [&_button]:rounded-2xl! [&_button]:text-lg [&_button]:font-bold [&_button]:leading-[25px]">{actions}</div>
   </div>;
 }
+
+export function SignupAttachmentStep({ title, back, children, actions }: {
+  title: ReactNode;
+  back: ReactNode;
+  children: ReactNode;
+  actions: ReactNode;
+}) {
+  return <div data-signup-attachment>
+    <div data-onboarding-step-back className="mb-2.5 flex h-6 justify-end">{back}</div>
+    <h2 data-onboarding-step-title className="text-xl font-bold leading-7 text-[#343a40]">{title}</h2>
+    <div className="mt-6">{children}</div>
+    <div className="mt-12 [&_button]:rounded-2xl! [&_button]:text-lg [&_button]:font-bold [&_button]:leading-[25px]">{actions}</div>
+  </div>;
+}

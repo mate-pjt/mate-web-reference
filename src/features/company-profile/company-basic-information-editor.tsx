@@ -169,9 +169,31 @@ function showSelectedOption(event: React.MouseEvent<HTMLDivElement>) {
   });
 }
 
+// 인증 서류를 지워도 기존 개업일은 남고 재인증 후에만 변경할 수 있다.
+function UnverifiedOpeningDate({ draft }: { readonly draft: BasicInformationDraft }) {
+  const { openingYear, openingMonth, openingDay } = draft;
+  if (!openingYear || !openingMonth || !openingDay) {
+    return <p className="flex min-h-12 items-center rounded-lg border border-grayscale-200 bg-white px-3 py-2 break-keep text-sm text-grayscale-600">
+      사업자 인증을 마친 뒤 개업일을 입력할 수 있어요.
+    </p>;
+  }
+
+  return <details className="group/opening-date">
+    <summary aria-label={`개업일 ${openingYear}년 ${openingMonth}월 상세 보기`} className="grid cursor-pointer list-none grid-cols-2 gap-2 rounded-lg [&::-webkit-details-marker]:hidden">
+      {[`${openingYear}년`, `${openingMonth}월`].map(label =>
+        <span key={label} className="flex h-12 items-center justify-between rounded-lg border border-grayscale-200 bg-white px-[9px] text-base font-medium leading-[22px] text-grayscale-700">
+          <span className="pt-px">{label}</span>
+          <DownArrowIcon aria-hidden focusable="false" className="size-4 shrink-0 text-grayscale-600 group-open/opening-date:rotate-180" />
+        </span>
+      )}
+    </summary>
+    <p className="mt-2 break-keep text-sm text-grayscale-600">{openingYear}년 {openingMonth}월 {openingDay}일 (사업자 인증 후 수정 가능)</p>
+  </details>;
+}
+
 function OpeningDatePicker({ draft, onChange, preview }: EditorProps & { preview: boolean }) {
   const [showDay, setShowDay] = useState(!draft.openingDay);
-  if (!preview && draft.verificationStatus === "UNVERIFIED") return <EditorField label="개업일"><p className={`${fieldClass} flex items-center text-grayscale-600`}>사업자 인증을 마친 뒤 개업일을 입력할 수 있어요.</p></EditorField>;
+  if (!preview && draft.verificationStatus === "UNVERIFIED") return <EditorField label="개업일"><UnverifiedOpeningDate draft={draft} /></EditorField>;
   const clearable = !preview && draft.verificationStatus !== "VERIFIED";
   const thisYear = new Date().getFullYear();
   const years = Array.from({ length: thisYear - 1900 + 1 }, (_, i) => String(thisYear - i));

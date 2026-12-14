@@ -1,6 +1,7 @@
 "use client";
 
-import { moneyLabel } from "@/data/company-profile/money";
+import { formatCompanyDate } from "@/data/shared/company-date";
+import { moneyLabel, wholeKrw } from "@/data/company-profile/money";
 export { amountInputLabel, moneyLabel } from "@/data/company-profile/money";
 import Image from "@/components/ui/figma-image";
 import Link from "@/components/ui/fixture-link";
@@ -19,7 +20,7 @@ import { basicInformationChanged, basicInformationDraft, openingDateLabel, type 
 import { CompanyBasicInformationEditor, editorFieldClass, EditorCard, EditorField, EditorHint, type IndustrySearch } from "./company-basic-information-editor";
 import { CompanyDataStatusBadge } from "./company-data-status-badge";
 import { dataStatusBadge } from "@/data/company-profile/data-status";
-import type { CapabilityWrite, CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyProfileDataStatus, CompanyProfileDataStatusesResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
+import type { CapabilityField, CapabilityWrite, CompanyBasicProfileResponse, CompanyConstructionCapabilityAssessmentsResponse, CompanyProfileDataStatus, CompanyProfileDataStatusesResponse, CompanyPublicCertificationsResponse, PreferredBidNoticeAmountRange, ProfileProposal, ProfileProposalValue } from "@/data/company-profile/api-types";
 
 export type ProfilePresentation = { photo: string | null; industries: string[]; address: string; year: string; month: string };
 export type ProfileScreenData = {
@@ -62,16 +63,17 @@ export function profileDraft(data: ProfileScreenData, preview = false): ProfileD
     preference: data.preference,
   };
 }
-export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onAssessmentsChanged, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onPhoto, onUploadPhoto, tallMetrics = false, presentationLabels = {}, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
+export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onAssessmentsChanged, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onUploadPhoto, tallMetrics = false, presentationLabels = {}, editConfirmationOpen: controlledEditOpen, onEditConfirmationOpenChange, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
   onAssessmentsChanged?: (change?: AssessmentChange) => Promise<boolean>;
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
   presentationLabels?: { refreshBanner?: string; refresh?: string; preferredAmount?: string; certificationTitles?: Record<string, string> };
   canEdit?: boolean; canRefresh?: boolean; canReview?: boolean; message?: string;
-  banner?: "refresh" | "verify"; onEditRequest?: () => void; onPhoto?: (photo: string) => void;
+  banner?: "refresh" | "verify"; onEditRequest?: () => void;
   /** 편집 화면에서 고른 프로필 사진을 서버에 올리고, 사진 옆에 보여 줄 결과 문장을 돌려준다. */
   onUploadPhoto?: (file: File) => Promise<string>;
   onSave?: SaveProfile; onRefresh?: () => Promise<void>; onSearchIndustries?: IndustrySearch;
-  onDecide?: (proposal: ProfileProposal, selected: string[], decision: "ACCEPT" | "REJECT") => Promise<void>;
+  onDecide?: DecisionHandler;
+  editConfirmationOpen?: boolean; onEditConfirmationOpenChange?: (open: boolean) => void;
   updatesOpen?: boolean; onUpdatesOpenChange?: (open: boolean) => void;
   onDecisionsComplete?: (decision: "ACCEPT" | "REJECT") => void;
   /** 회사 정보 관리 화면에서만 넘긴다. 없으면 상태 배지를 그리지 않는다. */
@@ -81,9 +83,15 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
   const [localUpdatesOpen, setLocalUpdatesOpen] = useState(false);
   const updatesOpen = controlledUpdatesOpen ?? localUpdatesOpen;
   const setUpdatesOpen = onUpdatesOpenChange ?? setLocalUpdatesOpen;
-  const [editConfirmationOpen, setEditConfirmationOpen] = useState(false);
+  const [localEditOpen, setLocalEditOpen] = useState(false);
+  const editConfirmationOpen = controlledEditOpen ?? localEditOpen;
+  const setEditConfirmationOpen = onEditConfirmationOpenChange ?? setLocalEditOpen;
   const prefix = preview ? "/preview" : "";
   const basic = data.basic;
+  const unverifiedDashboard = view === "dashboard" && basic.verificationStatus === "UNVERIFIED";
+  const certificateHint = banner === "verify"
+    ? "최근 30일 이내에 발급한 사업자등록증명서가 필요해요. 사업자등록증은 사용할 수 없어요."
+    : undefined;
   const refreshLabel = presentationLabels.refresh ?? (
     editConfirmationOpen && basic.verificationStatus === "UNVERIFIED" ? "최신정보 불러오기" : "최신 정보 불러오기"
   );
@@ -99,16 +107,16 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     : basic.openingDate;
   return <div>
     {view === "dashboard" ? <div className="mb-8 [&_h1]:leading-[45px] [&_header>p]:leading-[25px]"><FigmaPageHeading title={<>{basic.companyName} 사장님!<br />메이트에 오신 것을 환영해요!</>} description="우리 회사에 딱! 맞는 공고와 실시간 알림을 받아보세요." /></div> : <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>}
-    {banner && <Link href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white max-sm:grid max-sm:grid-cols-[32px_minmax(0,1fr)] max-sm:gap-y-1 max-sm:px-4">
+    {banner && <Link title={certificateHint} aria-description={certificateHint} href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white max-sm:grid max-sm:grid-cols-[32px_minmax(0,1fr)] max-sm:gap-y-1 max-sm:px-4">
       <Image loading="eager" src={`/icon/24dp/${banner === "verify" ? "documents" : "important"}.svg`} width={32} height={32} alt="" />
       <span>{banner === "verify"
-        ? "사업자등록증을 첨부하여 인증받으면, 우리 회사 맞춤 입찰공고를 실시간으로 받을 수 있어요!"
+        ? "사업자등록증명서를 첨부하여 인증받으면, 우리 회사 맞춤 입찰공고를 실시간으로 받을 수 있어요!"
         : presentationLabels.refreshBanner ?? "해가 바뀌어 새로워진 우리 회사 정보를 가장 최신 정보로 업데이트해 보세요!"}</span>
       <span className="ml-auto flex h-[38px] shrink-0 items-center gap-1 px-4 text-base font-semibold leading-[22px] text-[#bfd8fc] max-sm:col-span-2">{banner === "verify" ? "첨부하러가기" : "최신 정보 불러오기"}<RightArrowIcon className="size-4" /></span>
     </Link>}
     <div className={`flex flex-wrap items-center justify-between gap-5 ${view === "dashboard" ? "px-2" : ""}`}>
 
-      <CompanyIdentity profile={basic} photo={data.presentation?.photo ?? basic.profilePhotoUrl} detail={view === "detail"} onPhoto={onPhoto} showEditHint={!preview && !onPhoto && canEdit} />
+      <CompanyIdentity profile={basic} photo={data.presentation?.photo ?? basic.profilePhotoUrl} detail={view === "detail"} />
       <div className="flex flex-wrap gap-2">
         {view === "dashboard" ? <><Link href={`${prefix}/my/documents`} className="rounded-lg bg-primary-100 px-4 py-2 text-base font-semibold leading-[22px] text-primary-400">서류함</Link><Link href={`${prefix}/my/company`} className="rounded-lg bg-primary-400 px-4 py-2 text-base font-semibold leading-[22px] text-white">회사 정보 관리</Link></> : <>
           {canEdit ? <button disabled={busy} className="h-12 rounded-xl bg-primary-100 px-[18px] text-base font-semibold text-primary-400 disabled:opacity-50" onClick={() => onEditRequest ? onEditRequest() : setEditConfirmationOpen(true)}>직접 편집</button> : null}
@@ -135,13 +143,13 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
         const status = data.certifications?.items.find(item => item.type === type)?.status;
         return <Metric key={type}
           icon={type === "SOCIAL_ENTERPRISE" ? "figma/society" : type === "WOMEN_OWNED" ? "figma/women" : "figma/obstacle"}
-          title={presentationLabels.certificationTitles?.[type] ?? label}
+          title={unverifiedDashboard ? label : presentationLabels.certificationTitles?.[type] ?? label}
           value={status === "YES" ? "해당" : status === "NO" ? "해당 없음" : "미확인"} />;
       })}
     </div>
     </div>
     {view === "detail" && assessments.length > 1 ? <section className="mt-8"><h2 className="mb-4 font-semibold">업종별 시공능력평가액</h2><div className="divide-y divide-grayscale-100 rounded-xl bg-grayscale-50 px-6">{data.capabilities?.industries.map(i => i.assessments.map(a => <div key={a.assessmentId} className="flex justify-between gap-4 py-4 text-sm"><span>{i.industryName} · {a.assessmentSubjectName}</span><strong>{moneyLabel(a.amountKrw)}</strong></div>))}</div></section> : null}
-    {updatesOpen && canReview ? <ProfileUpdates proposals={pending} busy={busy} onClose={() => setUpdatesOpen(false)} onDecide={onDecide} onComplete={onDecisionsComplete} /> : null}
+    {updatesOpen && canReview ? <ProfileUpdates proposals={pending} multipleAssessments={assessments.length > 1} busy={busy} onClose={() => setUpdatesOpen(false)} onDecide={onDecide} onComplete={onDecisionsComplete} /> : null}
     {editConfirmationOpen && canEdit ? <CompanyProfileEditDialog onClose={() => setEditConfirmationOpen(false)} onConfirm={() => { setEditConfirmationOpen(false); router.push(`${prefix}/my/company/edit`); }} /> : null}
   </div>;
 }
@@ -149,9 +157,14 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
 function CompanyAvatar({ verified, photo }: { verified: boolean; photo?: string | null }) {
   return <div className={`grid size-20 shrink-0 place-items-center rounded-full ${verified ? "bg-grayscale-50" : "bg-grayscale-300"}`}>{photo ? <div role="img" aria-label="회사 프로필" className="size-20 rounded-full bg-cover bg-center" style={{ backgroundImage: `url("${photo}")` }} /> : <Image unoptimized loading="eager" src={verified ? "/icon/24dp/ceo.svg" : "/icon/figma/company-unverified.png"} width={verified ? 60 : 80} height={verified ? 60 : 80} alt="회사 프로필" />}</div>;
 }
-function CompanyIdentity({ profile, photo, detail = false, onPhoto, showEditHint }: { profile: CompanyBasicProfileResponse; showEditHint?: boolean; photo?: string | null; detail?: boolean; onPhoto?: (photo: string) => void }) {
+function CompanyIdentity({ profile, photo, detail = false, onPhoto }: { profile: CompanyBasicProfileResponse; photo?: string | null; detail?: boolean; onPhoto?: (photo: string) => void; }) {
   const verified = profile.verificationStatus === "VERIFIED";
-  return <div className={`flex items-center ${detail ? "gap-6" : "gap-5"}`}><CompanyAvatar verified={verified} photo={photo} /><div><div className={`flex gap-2 ${detail ? "items-center" : "flex-col items-start"}`}><h2 className="text-2xl font-bold leading-[34px] text-grayscale-900">{profile.companyName}</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold leading-5 ${verified ? "bg-[#eeffeb] text-[#24c304]" : "bg-grayscale-50 text-grayscale-800"}`}>{verified ? "인증" : "인증필요"}</span></div>{detail && <div className="mt-2 flex items-center gap-2">{onPhoto ? <label className="flex h-8 w-32 cursor-pointer items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium text-grayscale-800">프로필 사진 업로드<input aria-label="회사 프로필 사진" type="file" accept="image/png,image/jpeg" className="sr-only" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (!file || !["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024) return; const reader = new FileReader(); reader.onload = () => onPhoto?.(String(reader.result)); reader.readAsDataURL(file); }} /></label> : <button type="button" disabled title="이 화면에서는 사진을 바꿀 수 없어요." className="flex h-8 w-32 items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium text-grayscale-500">프로필 사진 업로드</button>}<span className="text-sm font-medium text-grayscale-500">{showEditHint ? "프로필 사진은 직접 편집에서 바꿀 수 있어요." : "JPG, PNG 파일 (최대 5MB)"}</span></div>}</div></div>;
+  return <div className={`flex items-center ${detail ? "gap-6" : "gap-5"}`}><CompanyAvatar verified={verified} photo={photo} /><div><div className={`flex gap-2 ${detail ? "items-center" : "flex-col items-start"}`}><h2 className="text-2xl font-bold leading-[34px] text-grayscale-900">{profile.companyName}</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold leading-5 ${verified ? "bg-[#eeffeb] text-[#24c304]" : "bg-grayscale-50 text-grayscale-800"}`}>{verified ? "인증" : "인증필요"}</span></div>
+    {detail && (onPhoto ? <div className="mt-2 flex items-center gap-2">
+      <label className="flex h-8 w-32 items-center justify-center rounded-md border border-grayscale-200 text-sm font-medium cursor-pointer text-grayscale-800">프로필 사진 업로드<input aria-label="회사 프로필 사진" type="file" accept="image/png,image/jpeg" className="sr-only" onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (!file || !["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024) return; const reader = new FileReader(); reader.onload = () => onPhoto?.(String(reader.result)); reader.readAsDataURL(file); }} /></label>
+      <span className="text-sm font-medium text-grayscale-500">JPG, PNG 파일 (최대 5MB)</span>
+    </div> : <p className="mt-2 text-sm font-medium leading-5 text-grayscale-600">최근 업데이트 {formatCompanyDate(profile.updatedAt).replaceAll("-", ".")}</p>)}
+  </div></div>;
 }
 function Info({ label, value }: { label: string; value: string | null | undefined }) {
   return <div><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 text-base font-semibold leading-[22px] text-[#343a40]">{value || "아직 등록되지 않았어요"}</dd></div>;
@@ -391,27 +404,99 @@ export function BooleanChoice({ label, value, onChange }: { label: string; value
   return <fieldset><legend className="mb-4 text-base font-bold leading-[22px]">{label}</legend><div className="grid grid-cols-2 gap-2">{[true, false].map(v => <button type="button" key={String(v)} aria-pressed={v === value} className={`h-12 rounded-xl border bg-white px-3 text-base font-semibold leading-[22px] ${value === v ? "border-primary-400 text-primary-400" : "border-grayscale-200"}`} onClick={() => onChange(v)}>{v ? "네, 있어요!" : "아니오, 없어요!"}</button>)}</div>{value === null ? <p className="mt-2 text-xs text-grayscale-500">아직 확인되지 않았어요</p> : null}</fieldset>;
 }
 
-function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete }: { proposals: readonly ProfileProposal[]; busy: boolean; onClose: () => void; onDecide?: (proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT") => Promise<void>; onComplete?: (decision: "ACCEPT" | "REJECT") => void }) {
-  const [selected, setSelected] = useState<string[]>([]);
+type ProposalItem = ProfileProposal["items"][number];
+type DecisionHandler = (proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT", fields: ReadonlyMap<string, CapabilityField>) => Promise<void>;
+type UpdateRow = {
+  title: string;
+  comparisons: { label: string; before: string; after: string }[];
+  field?: CapabilityField;
+};
+
+export function capabilityDifferences({ beforeValue, afterValue }: ProposalItem) {
+  return {
+    amountChanged: String(beforeValue?.amountKrw) !== String(afterValue?.amountKrw),
+    licenseChanged: beforeValue?.representativeLicense !== afterValue?.representativeLicense,
+  };
+}
+
+function updateRows(item: ProposalItem, showSubject: boolean): UpdateRow[] {
+  const { beforeValue: before, afterValue: after, target } = item;
+  const subject = target.assessmentSubjectName ?? target.industryName;
+  if (item.fieldType === "PUBLIC_CERTIFICATION") {
+    const certification = (value: ProfileProposalValue | null) => {
+      if (!value) return "정보 없음";
+      if (value.status === "NO") return target.type === "DISABLED_OWNED" ? "해당없어요" : "해당 없어요";
+      return value.status === "YES" ? "해당" : "미확인";
+    };
+    return [{ title: certificationLabels[target.type ?? ""] ?? "회사 정보", comparisons: [{ label: "", before: certification(before), after: certification(after) }] }];
+  }
+  if (item.fieldType === "CAPABILITY_AMOUNT" && before && after && before.assessmentYear === after.assessmentYear) {
+    const { amountChanged, licenseChanged } = capabilityDifferences(item);
+    const split = item.canSelectCapabilityFields === true && amountChanged && licenseChanged;
+    // 구버전 서버가 두 값을 한꺼번에 저장할 때는 선택도 하나만 제공한다.
+    if (split || amountChanged !== licenseChanged) {
+      const rows: UpdateRow[] = [];
+      const prefix = showSubject && subject ? `${subject} · ` : "";
+      if (amountChanged) {
+        const title = after.assessmentYear ? `${String(after.assessmentYear).slice(-2)}년 시공능력평가액` : "시공능력평가액";
+        const [oldAmount, newAmount] = [proposalValue(before), proposalValue(after)];
+        // 억 단위 반올림으로 차이가 사라지는 경우 원 단위로 비교한다.
+        const amount = (label: string, value: ProfileProposalValue) => {
+          if (oldAmount !== newAmount || value.amountKrw === undefined) return label;
+          const krw = wholeKrw(value.amountKrw);
+          return krw === null ? label : `${krw.toLocaleString("ko-KR")}원`;
+        };
+        rows.push({
+          title: !after.assessmentYear && subject && !showSubject ? subject : prefix + title,
+          field: split ? "AMOUNT_KRW" : undefined,
+          comparisons: [{ label: "", before: amount(oldAmount, before), after: amount(newAmount, after) }],
+        });
+      }
+      if (licenseChanged) {
+        const license = (value: ProfileProposalValue) => value.representativeLicense == null ? "미확인" : value.representativeLicense ? "보유" : "미보유";
+        rows.push({ title: prefix + "대표면허", field: split ? "REPRESENTATIVE_LICENSE" : undefined, comparisons: [{ label: "", before: license(before), after: license(after) }] });
+      }
+      return rows;
+    }
+  }
+  return [{ title: subject ?? "회사 정보", comparisons: proposalComparisons(before, after) }];
+}
+
+export function ProfileUpdates({ proposals, multipleAssessments = false, busy, onClose, onDecide, onComplete, initiallySelected = false }: {
+  proposals: readonly ProfileProposal[]; multipleAssessments?: boolean; busy: boolean; onClose: () => void; onDecide?: DecisionHandler;
+  onComplete?: (decision: "ACCEPT" | "REJECT") => void; initiallySelected?: boolean;
+}) {
+  const pending = proposals.flatMap(proposal => proposal.items.filter(item => item.status === "PENDING").map(item => ({ proposal, item })));
+  const showSubject = multipleAssessments || pending.filter(({ item }) => item.fieldType === "CAPABILITY_AMOUNT").length > 1;
+  const rows = pending.flatMap(({ proposal, item }) => updateRows(item, showSubject).map(row => ({
+    ...row, proposal, item, key: JSON.stringify([proposal.proposalId, item.itemId, item.version, row.field]),
+  })));
+  const [selected, setSelected] = useState<string[]>(() => initiallySelected && rows.length ? [rows[0].key] : []);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const lock = useRef(false);
-  const rows = proposals.flatMap(proposal => proposal.items.filter(item => item.status === "PENDING").map(item => ({
-    proposal, item, key: JSON.stringify([proposal.proposalId, item.itemId, item.version]),
-  })));
-  // A refreshed version requires fresh consent; a transient failure keeps the selection.
-  const activeSelection = rows.filter(row => selected.includes(row.key));
+  // 같은 제안도 버전이 바뀌면 다시 선택한다. 다른 제안 사이에는 항목 번호가 겹칠 수 있다.
+  const batches = proposals.map(proposal => {
+    const selectedRows = rows.filter(row => row.proposal === proposal && selected.includes(row.key));
+    const ids = new Set<string>();
+    const fields = new Map<string, CapabilityField>();
+    for (const { item, field } of selectedRows) {
+      if (ids.has(item.itemId)) fields.delete(item.itemId);
+      else if (field) fields.set(item.itemId, field);
+      ids.add(item.itemId);
+    }
+    return { proposal, selectedRows, ids: [...ids], fields };
+  }).filter(batch => batch.ids.length);
+  const canReject = batches.length > 0 && batches.every(batch => batch.fields.size === 0);
   const disabled = busy || submitting;
   const close = () => { if (!disabled && !lock.current) onClose(); };
   async function decide(decision: "ACCEPT" | "REJECT") {
-    if (disabled || lock.current || !onDecide || !activeSelection.length) return;
+    if (disabled || lock.current || !onDecide || !batches.length || (decision === "REJECT" && !canReject)) return;
     lock.current = true; setSubmitting(true); setError("");
     try {
-      for (const proposal of proposals) {
-        const selectedRows = activeSelection.filter(row => row.proposal.proposalId === proposal.proposalId);
-        if (!selectedRows.length) continue;
-        await onDecide(proposal, selectedRows.map(row => row.item.itemId), decision);
-        // Do not submit an acknowledged proposal again if a later proposal fails.
+      for (const { proposal, selectedRows, ids, fields } of batches) {
+        await onDecide(proposal, ids, decision, fields);
+        // 뒤의 제안이 실패해도 이미 저장된 제안을 다시 보내지 않는다.
         setSelected(current => current.filter(key => !selectedRows.some(row => row.key === key)));
       }
       onComplete?.(decision);
@@ -421,14 +506,32 @@ function ProfileUpdates({ proposals, busy, onClose, onDecide, onComplete }: { pr
         ? cause.message : "변경사항을 적용하지 못했어요. 선택한 항목을 유지했으니 다시 시도해 주세요.");
     } finally { lock.current = false; setSubmitting(false); }
   }
-  return <ReferenceDialog variant="form" backdropOpacity={0.4} title={"업데이트할\n항목을 선택해 주세요!"} onClose={close} footer={<><button type="button" disabled={disabled} className="bg-grayscale-50 text-grayscale-600" onClick={close}>닫기</button><ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !activeSelection.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton></>}>
-    <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">{rows.map(({ item, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-900">
-      <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => { setError(""); setSelected(current => e.target.checked ? [...current, key] : current.filter(value => value !== key)); }} />
-      <span aria-hidden className="grid size-6 shrink-0 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-primary-400"><span className={`grid size-5 place-items-center rounded-full ${selected.includes(key) ? "bg-primary-400 text-white" : "bg-grayscale-100 text-grayscale-300"}`}><CheckIcon className="size-3.5" /></span></span>
-      <strong className="min-w-0">{item.target.assessmentSubjectName ?? item.target.industryName ?? (certificationLabels[item.target.type ?? ""] ? `${certificationLabels[item.target.type!]} 인증여부` : "회사 정보")}</strong>
-      <span className="ml-auto flex min-w-0 flex-col gap-1 font-medium text-grayscale-800">{proposalComparisons(item.beforeValue, item.afterValue).map(comparison => <span key={comparison.label} className="flex flex-wrap items-center gap-1"><span>{comparison.label ? `${comparison.label} ` : ""}{comparison.before}</span><RightArrowIcon className="size-4 shrink-0" /><span className="font-bold text-primary-400">{comparison.after}</span></span>)}</span>
-    </label>)}</div>
-    {!rows.length && <p className="py-8 text-center">회사 정보가 모두 최신이에요.</p>}{activeSelection.length > 0 && <button type="button" disabled={disabled || !onDecide} className="mt-3 text-sm text-grayscale-600 underline" onClick={() => void decide("REJECT")}>선택 정보 유지</button>}{error && <p role="alert" className="mt-4 text-danger">{error}</p>}
+  return <ReferenceDialog variant="form" backdropOpacity={0.4} title={"업데이트할\n항목을 선택해 주세요!"} onClose={close}
+    panelClassName="rounded-[20px]! inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700" titleClassName="text-grayscale-800!"
+    footerGap={canReject ? 0 : 48}
+    footer={<>
+      <button type="button" disabled={disabled} className="bg-grayscale-50 text-grayscale-600" onClick={close}>닫기</button>
+      <ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !batches.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton>
+    </>}>
+    <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">
+      {rows.map(({ title, comparisons, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-800 shadow-[0_0_24px_#f1f3f5]">
+        <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => {
+          const checked = e.target.checked;
+          setError("");
+          setSelected(current => checked ? [...current, key] : current.filter(value => value !== key));
+        }} />
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-primary-400"><span className={`grid size-5 place-items-center rounded-full text-white ${selected.includes(key) ? "bg-primary-400" : "bg-grayscale-100"}`}><CheckIcon className="size-3.5 stroke-current stroke-1" /></span></span>
+        <strong className="min-w-0">{title}</strong>
+        <span className="ml-auto flex min-w-0 flex-col gap-1 font-medium text-grayscale-700">
+          {comparisons.map(comparison => <span key={comparison.label} className="flex flex-wrap items-center gap-1">
+            <span>{comparison.label ? `${comparison.label} ` : ""}{comparison.before}</span><RightArrowIcon className="size-4 shrink-0" /><span className="font-bold text-primary-400">{comparison.after}</span>
+          </span>)}
+        </span>
+      </label>)}
+      {!rows.length && <p className="py-8 text-center">회사 정보가 모두 최신이에요.</p>}
+    </div>
+    {canReject && <button type="button" disabled={disabled || !onDecide} className="h-12 text-sm text-grayscale-600 underline" onClick={() => void decide("REJECT")}>선택 정보 유지</button>}
+    {error && <p role="alert" className="mt-4 text-danger">{error}</p>}
   </ReferenceDialog>;
 }
 

@@ -213,3 +213,49 @@ test("각 번호를 발급하고 10분이 지나면 사진 전송과 확정을 �
   assert.equal(member.profileImageUrl, saved);
   assert.equal(await resolveObjectURL(saved).text(), "abc");
 });
+
+test("통합 요청을 보낸 미리보기 계정이 바뀌거나 로그아웃하면 기존 요청을 철회하지 못한다", async () => {
+  const session = runtime.createLiveFixtureRuntime("merge-request");
+  const owner = session.readAuthentication();
+  const path = "/api/v1/companies/77/merge-cases/3";
+  const { data } = await (await request(session, "POST", path + "/request", { expectedRevision: 1 })).json();
+  const withdraw = path + "/request-rounds/" + data.requestRound.roundId + "/withdrawals";
+  session.acceptAuthentication({ ...owner, account: { ...owner.account, id: 60 } });
+  assert.equal((await request(session, "POST", withdraw, { expectedRevision: data.revision })).status, 403);
+  session.logout();
+  assert.equal((await request(session, "POST", withdraw, { expectedRevision: data.revision })).status, 401);
+  session.acceptAuthentication(owner);
+  assert.deepEqual((await (await request(session, "GET", path)).json()).data, data);
+});
+
+test("소속 회사의 마지막 관리자는 팀원에게 관리자 권한을 넘겨야 탈퇴할 수 있다", async () => {
+  const session = runtime.createLiveFixtureRuntime("default");
+  const withdraw = () => request(session, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" });
+  const denied = await withdraw();
+  assert.equal(denied.status, 409);
+  assert.equal((await denied.json()).code, "CM006");
+  const permissions = await (await request(session, "GET", "/api/v1/company-permission-definitions")).json();
+  const admin = permissions.data.presets.find(p => p.role === "ADMIN");
+  const updated = await request(session, "PATCH", "/api/v1/company-memberships/13/permissions", {
+    expectedVersion: 1, permissionCodes: admin.permissionCodes,
+  });
+  assert.equal(updated.status, 200);
+  assert.equal((await withdraw()).status, 200);
+  const solo = runtime.createLiveFixtureRuntime("unregistered");
+  assert.equal((await request(solo, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" })).status, 200);
+});
+
+test("초대 수락으로 일반 팀원이 되면 팀 목록과 본인 권한 및 탈퇴 판단에도 같은 역할을 적용한다", async () => {
+  const session = runtime.createLiveFixtureRuntime("onboarding-invitation");
+  const accepted = await (await request(session, "POST", "/api/v1/company-membership-invitations/acceptance", {})).json();
+  assert.equal(session.readAuthentication().companyContext.role, "VIEWER");
+  const members = await (await request(session, "GET", "/api/v1/companies/77/members")).json();
+  const member = members.data.content.find(item => item.accountId === 42);
+  assert.equal(member.role, "VIEWER");
+  assert.equal(member.capabilities.canSelfDemote, false);
+  assert.ok(members.data.content.every(item => !item.capabilities.canChangePermissions && !item.capabilities.canRemove));
+  assert.deepEqual(member.permissions, accepted.data.permissions);
+  const own = await (await request(session, "GET", "/api/v1/companies/77/memberships/me")).json();
+  assert.deepEqual(own.data.permissionCodes, accepted.data.permissions);
+  assert.equal((await request(session, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" })).status, 200);
+});

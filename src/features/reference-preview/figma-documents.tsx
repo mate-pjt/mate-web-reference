@@ -6,11 +6,17 @@ import { useEffect, useRef, useState } from "react";
 import { DocumentHistory } from "@/features/company-documents/document-history";
 import { DocumentReplacementToast, documentReplacedMessage, ReplaceConfirmation } from "@/features/company-documents/document-upload-dialog";
 import { FilePreview } from "@/components/ui/file-preview";
+import { revokedMessage } from "@/features/company-documents/document-deletion";
+import { DocumentDeletionDialog, DocumentDeletionToast } from "@/features/company-documents/document-deletion-feedback";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { FigmaToast } from "@/components/ui/figma-page";
 import { OnboardingButton, CompanySummary, BackButton } from "./figma-onboarding-ui";
+import { FigmaPerformance, previewSummary, applyPreviewPerformance } from "./figma-performance";
 import { useReferencePreview } from "./preview-provider";
-import { RegistrationUpload, RegistrationPerformance, RegistrationManual, RegistrationFinal } from "./figma-company-steps";
+import { RegistrationUpload } from "./figma-company-steps";
+import { CompanyRegistrationOptions } from "@/features/company-onboarding/company-registration-options";
+import type { CompanyRegistrationSelection } from "@/data/company-onboarding/api-types";
+import { previewDocumentOptions } from "./figma-registration-options";
 
 type DocumentModal = "upload" | "replace" | "error" | "load-error" | "loading" | "company" | "performance" | "manual" | "final" | "delete" | "complete" | null;
 function initialModal(id: string): DocumentModal {
@@ -21,28 +27,28 @@ function initialModal(id: string): DocumentModal {
   if (id === "3135:79553") return "load-error";
   if (["3135:75963", "3135:75711", "3135:82426"].includes(id)) return "loading";
   if (["3135:75991", "3135:82974"].includes(id)) return "company";
-  if (id === "3135:78459") return "performance";
-  if (["3135:80670", "3135:81589"].includes(id)) return "manual";
-  if (["3135:79000", "3135:82035"].includes(id)) return "final";
+  if (["3135:78459", "3135:80670", "4052:70146", "4052:67406"].includes(id)) return "performance";
+  if (["4052:69367", "4052:69649", "4052:69881", "3135:81589", "3135:82035", "4052:67081"].includes(id)) return "manual";
+  if (id === "3135:79000") return "final";
   if (id === "3135:76377") return "delete";
   return null;
 }
 export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string }) {
   const { setProfile } = useReferencePreview();
-  const [manual, setManual] = useState(["3135:80670", "3135:81589"].includes(frameId));
+  const [performance, setPerformance] = useState(() => previewSummary(frameId));
   const [exists, setExists] = useState(!["3135:75612", "3135:80545", "3135:75651", "3135:75671", "3135:75691", "3135:79553", "3135:75711"].includes(frameId));
   const [detail, setDetail] = useState(["3135:75782", "3135:83161", "3135:76061", "3135:76219", "3135:82426", "3135:76377"].includes(frameId));
-  const [modal, setModal] = useState<DocumentModal>(initialModal(frameId));
+  const initial = initialModal(frameId);
+  // 예전 사원 시안 번호를 실적 입력 단계에서 재사용하면 직급과 금액을 미리 선택하지 않는다.
+  const preset = previewDocumentOptions(initial === null || initial === "final" ? frameId : undefined);
+  const [modal, setModal] = useState<DocumentModal>(initial ?? (preset.step ? "final" : null));
   const [replacing, setReplacing] = useState(["3135:75757", "3135:76061", "3135:75938", "3135:76219", "3135:75963", "3135:82426", "3135:82974"].includes(frameId));
   const [filename, setFilename] = useState(frameId === "3135:75691" ? "사업자등록증_파인엠이에스_2024.pdf" : frameId === "3135:75711" ? "사업자등록증명서_파인엠이에스_2024.pdf" : "");
   const [savedName, setSavedName] = useState("사업자등록증명서_파인엠이에스_2024.pdf");
   const [url, setUrl] = useState("");
-  const [toast, setToast] = useState(frameId === "3135:80545" ? "서류가 삭제되어 미인증 상태로 바뀌었어요!" : ["3135:83161", "3135:83447"].includes(frameId) ? documentReplacedMessage : "");
-  const [amount, setAmount] = useState(frameId === "3135:80670" ? "" : "3470000000");
-  const [certifications, setCertifications] = useState([false, false, false, false]);
-  const [employee, setEmployee] = useState(frameId === "3135:82035");
-  const [position, setPosition] = useState("사원");
-  const [preference, setPreference] = useState(1);
+  const [toast, setToast] = useState(frameId === "3135:80545" ? revokedMessage : ["3135:83161", "3135:83447"].includes(frameId) ? documentReplacedMessage : "");
+  const [options, setOptions] = useState(preset.draft);
+  const [optionsStep, setOptionsStep] = useState(preset.step);
   const [zoom, setZoom] = useState(100);
   const pendingFile = useRef<File | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,13 +80,11 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
     try { link.click(); } finally { link.remove(); }
   }
   const close = () => { pendingFile.current = null; setModal(null); };
-  function finishRegistration() {
-    setProfile(current => ({ ...current,
+  function finishRegistration(selection: CompanyRegistrationSelection) {
+    setProfile(current => applyPreviewPerformance({ ...current,
       basic: { ...current.basic, verificationStatus: "VERIFIED" },
-      preference: (["BELOW_100_MILLION", "FROM_100_MILLION_TO_500_MILLION", "FROM_500_MILLION_TO_1_BILLION", "FROM_1_BILLION_TO_5_BILLION", "AT_LEAST_5_BILLION", "ANY"] as const)[preference],
-      capabilities: manual && current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(industry => ({ ...industry, assessments: industry.assessments.map(assessment => assessment.assessmentId === current.capabilities?.representativeAssessmentId ? { ...assessment, amountKrw: Number(amount), representativeLicense: certifications[0] } : assessment) })) } : current.capabilities,
-      certifications: manual && current.certifications ? { items: current.certifications.items.map(certification => ({ ...certification, status: certifications[certification.type === "WOMEN_OWNED" ? 1 : certification.type === "DISABLED_OWNED" ? 2 : 3] ? "YES" : "NO" })) } : current.certifications,
-    }));
+      preference: selection.preferredBidNoticeAmountRange,
+    }, performance));
     setExists(true);
     saveFile();
     setModal("complete");
@@ -95,13 +99,33 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
     {modal === "loading" && <div role="status" className="fixed inset-0 z-[70] grid place-items-center bg-black/30 text-white"><div className={`text-center ${replacing && !detail ? "translate-y-2" : ""}`}><Image unoptimized loading="eager" src="/icon/figma/search-company.png" width={replacing && !detail ? 80 : 120} height={replacing && !detail ? 80 : 120} alt="" className="mx-auto" /><p className={`mt-4 text-xl font-bold leading-7 ${replacing && !detail ? "w-[286px] text-center" : ""}`}>{(!replacing || detail) ? "사업자등록증명서 텍스트 스캔 중..." : "파인엠이에스 회사 정보 확인 중..."}</p></div></div>}
     {modal === "replace" && <ReplaceConfirmation verified onClose={close} onConfirm={() => { setToast(""); setFilename(""); setModal("upload"); }} />}
     {(modal === "error" || modal === "load-error") && <ReferenceDialog variant="notice" icon="warning" title={modal === "error" ? "올릴 수 없는 파일 형식이에요!" : "파일의 정보를 불러오지 못했어요!"} onClose={close} footer={<><OnboardingButton secondary onClick={close}>닫기</OnboardingButton><OnboardingButton onClick={() => { setFilename(""); setModal("upload"); }}>다시 업로드하기</OnboardingButton></>}>{modal === "load-error" ? <>서류 확인이 어려워 정보를 불러오지 못했어요.<br />정확한 사업자등록증명서 파일을 다시 첨부해주세요.</> : <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요!</>}</ReferenceDialog>}
-    {modal === "delete" && <ReferenceDialog variant="notice" icon="warning" title="올리신 서류를 지울까요?" onClose={close} footer={<><OnboardingButton secondary onClick={() => { setExists(false); setDetail(false); setProfile(current => ({ ...current, basic: { ...current.basic, verificationStatus: "UNVERIFIED" } })); close(); setToast("서류가 삭제되어 미인증 상태로 바뀌었어요!"); }}>지우기</OnboardingButton><OnboardingButton onClick={close}>유지하기</OnboardingButton></>}>서류를 지워도 입력한 정보는 유지되지만,<br />미인증 상태로 바뀌어요!</ReferenceDialog>}
+    {modal === "delete" && <DocumentDeletionDialog verificationEvidence onClose={close} onRemove={() => {
+      setExists(false);
+      setDetail(false);
+      setProfile(current => ({ ...current, basic: { ...current.basic, verificationStatus: "UNVERIFIED" } }));
+      close();
+      setToast(revokedMessage);
+    }} />}
     {modal === "complete" && <ReferenceDialog variant="notice" icon="check_circle" title="회사 등록이 완료되었어요!" titleClassName="text-2xl! leading-[34px]!" onClose={close} footer={<OnboardingButton onClick={close}>확인</OnboardingButton>}>서류 첨부와 함께 회사 등록이<br />한 번에 완료되었어요.</ReferenceDialog>}
     {modal === "company" && <ReferenceDialog variant="flow" title={"(주)파인엠이에스\n회사가 맞나요?"} leading={<BackButton onClick={() => setModal("upload")} />} panelClassName="pr-6! [--grayscale-900:#343a40] [&>button]:sr-only [&>button:focus-visible]:not-sr-only" titleClassName="-mt-0.5" footerGap={128} onClose={close} footer={<><OnboardingButton secondary onClick={() => setModal("upload")}>다시 업로드하기</OnboardingButton><OnboardingButton onClick={confirmCompany}>다음</OnboardingButton></>}><CompanySummary /></ReferenceDialog>}
-    {modal === "performance" && <ReferenceDialog variant="flow" title={"불러온 회사 정보와 실적이\n모두 맞나요?"} leading={<BackButton onClick={() => setModal("company")} />} onClose={close} footer={<><OnboardingButton secondary onClick={() => { setManual(true); setModal("manual"); }}>직접 수정하기</OnboardingButton><OnboardingButton onClick={() => setModal("final")}>다음</OnboardingButton></>}><RegistrationPerformance /></ReferenceDialog>}
-    {modal === "manual" && <ReferenceDialog variant="flow" title={`${frameId === "3135:80670" ? "실적 정보를 불러오지 못했어요." : "실적 정보가 다른 부분이 있나요?"}\n최근 실적을 직접 ${frameId === "3135:80670" ? "입력해 주세요!" : "입력해주세요!"}`} leading={<BackButton onClick={() => setModal("performance")} />} onClose={close} footer={<OnboardingButton disabled={!Number(amount)} onClick={() => setModal("final")}>다음</OnboardingButton>}><RegistrationManual amount={amount} onAmount={setAmount} amountLabel={!amount ? "원" : amount === "3470000000" ? "34억 7천만 원" : undefined} certifications={certifications} onCertification={(i, value) => setCertifications(v => v.map((c, j) => i === j ? value : c))} /></ReferenceDialog>}
-    {modal === "final" && <ReferenceDialog variant="flow" title={"몇 가지만 확인할까요?\n이제 마지막이에요!"} leading={<BackButton onClick={() => setModal("performance")} />} onClose={close} footer={<OnboardingButton disabled={employee && !position.trim()} onClick={finishRegistration}>회사 등록하기</OnboardingButton>}><RegistrationFinal employee={employee} onEmployee={setEmployee} position={position} onPosition={setPosition} preference={preference} onPreference={setPreference} /></ReferenceDialog>}
-    {toast === documentReplacedMessage ? <DocumentReplacementToast /> : toast && <FigmaToast>{toast}</FigmaToast>}
+    {(modal === "performance" || modal === "manual") && <ReferenceDialog variant="flow" title="실적 정보" titleClassName="sr-only" onClose={close}
+      panelClassName="[&>button]:hidden [&>div]:mt-0!">
+      <div data-company-entry="documents">
+        <FigmaPerformance frameId={frameId} manual={modal === "manual"} draft={performance}
+          onBack={() => setModal(modal === "manual" ? "performance" : "company")}
+          onEdit={() => setModal("manual")} onSave={draft => { setPerformance(draft); setModal("performance"); }}
+          onNext={() => setModal("final")} onRetry={() => setModal("upload")} />
+      </div>
+    </ReferenceDialog>}
+    {modal === "final" && <ReferenceDialog variant="flow" title="직급과 희망 입찰공고 금액" titleClassName="sr-only" onClose={close}
+      panelClassName="pr-6! [&>button]:hidden [&>div]:mt-0!">
+      <div data-company-entry="documents">
+        <CompanyRegistrationOptions draft={options} onDraftChange={setOptions} initialStep={optionsStep}
+          hasManualPerformance={Boolean(performance) || preset.manual}
+          onBack={step => { setOptionsStep(step); setModal("performance"); }} onSubmit={finishRegistration} submitting={false} />
+      </div>
+    </ReferenceDialog>}
+    {toast === documentReplacedMessage ? <DocumentReplacementToast /> : toast === revokedMessage ? <DocumentDeletionToast message={toast} /> : toast && <FigmaToast>{toast}</FigmaToast>}
   </div></div>;
 }
 function SmallButton({ primary, blue, gray = false, children, onClick }: { primary?: boolean; blue?: boolean; gray?: boolean; children: React.ReactNode; onClick: () => void }) { return <button className={`h-[38px] rounded-lg px-4 text-base font-semibold leading-[22px] ${primary ? "bg-primary-400 text-white" : blue ? "bg-primary-50 text-primary-400" : `text-grayscale-800 ${gray ? "bg-grayscale-50" : "bg-white ring-1 ring-inset ring-grayscale-200"}`}`} onClick={onClick}>{children}</button>; }

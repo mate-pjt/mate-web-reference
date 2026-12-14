@@ -25,7 +25,7 @@ import { CompanyRegistrationConflictChoiceStep } from "./company-registration-co
 import { CompanyInformationConfirmation } from "./company-information-confirmation";
 import { CompanyPrimaryIndustrySelection } from "./company-primary-industry-selection";
 import { CompanyPublicProfileConfirmation } from "./company-public-profile-confirmation";
-import { CompanyRegistrationOptions, CurrentCompanyAmount, type CompanyRegistrationOptionsDraft } from "./company-registration-options";
+import { CompanyRegistrationOptions, CurrentCompanyAmount, type CompanyRegistrationOptionsDraft, type RoleStep } from "./company-registration-options";
 import { CompanyRegistrationStep } from "./company-registration-step";
 import { Button } from "@/components/ui/button";
 
@@ -46,8 +46,14 @@ export type CompanyRegistrationSubmission = DocumentRegistrationChoice & {
   readonly manualPerformance?: RegistrationManualProfile;
 };
 
-type PrimaryIndustrySelection = { readonly accessToken: string; readonly multiple: true } | {
+type PrimaryIndustrySelection = {
+  readonly accessToken: string;
+  readonly multiple: true;
+  readonly rejectedIndustryCodes?: readonly string[];
+  readonly required?: boolean;
+} | {
   readonly multiple?: false;
+  readonly rejectedIndustryCodes?: readonly string[];
   readonly accessToken: string;
   readonly onSelect: (industry: IndustrySearchItemResponse) => void;
   readonly selected: IndustrySearchItemResponse | null;
@@ -57,6 +63,7 @@ type PrimaryIndustrySelection = { readonly accessToken: string; readonly multipl
 export function CompanyRegistrationFlow({
   allowManualProfile = false,
   fromBusinessNumber = false,
+  onDocumentBoxBack,
   initialResolvedIndustry,
   browseHref = "/bids",
   basicInformationSourceLabel,
@@ -68,6 +75,7 @@ export function CompanyRegistrationFlow({
   alternativeHref,
   alternativeLabel,
   onRestart,
+  onRetryPerformance,
   onSubmit,
   primaryIndustrySelection,
   profile,
@@ -78,6 +86,7 @@ export function CompanyRegistrationFlow({
 }: {
   readonly allowManualProfile?: boolean;
   readonly fromBusinessNumber?: boolean;
+  readonly onDocumentBoxBack?: () => void;
   readonly initialResolvedIndustry?: RegistrationManualProfile["resolvedIndustry"];
   readonly browseHref?: string;
   readonly basicInformationSourceLabel?: string;
@@ -89,6 +98,7 @@ export function CompanyRegistrationFlow({
   readonly alternativeHref: string;
   readonly alternativeLabel: string;
   readonly onRestart: () => void;
+  readonly onRetryPerformance?: () => void;
   readonly onSubmit: (selection: CompanyRegistrationSubmission) => void;
   readonly primaryIndustrySelection?: PrimaryIndustrySelection;
   readonly profile: CompanyRegistrationProfileResponse;
@@ -105,8 +115,15 @@ export function CompanyRegistrationFlow({
   const [conflictChoice, setConflictChoice] = useState<CompanyRegistrationConflictChoice | null>(null);
   const [manualProfile, setManualProfile] = useState<CompanyManualProfile | null>(null);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
+  const [roleStep, setRoleStep] = useState<RoleStep>();
   const [optionsDraft, setOptionsDraft] = useState<CompanyRegistrationOptionsDraft>({ representative: null, positionName: "", preferredRange: null });
-  const [industries, setIndustries] = useState(() => registrationIndustries(profile, initialResolvedIndustry));
+  const importedCode = profile.primaryIndustry?.code ?? initialResolvedIndustry?.code;
+  const currentCompany = conflict?.reuseMode === "VERIFY_CURRENT_COMPANY" ? {
+    requirePrimaryChoice: primaryIndustrySelection?.required === true && !importedCode,
+    capabilityCode: profile.capability.amountKrw !== null ? importedCode : undefined,
+  } : null;
+  const [industries, setIndustries] = useState(() =>
+    registrationIndustries(profile, initialResolvedIndustry, currentCompany?.requirePrimaryChoice));
   const singleSelection = primaryIndustrySelection?.multiple ? undefined : primaryIndustrySelection;
   const afterBasic = primaryIndustrySelection?.multiple ? "INDUSTRIES" : "PUBLIC_PROFILE";
   const primary = industries.items.find(item => item.code === industries.primaryIndustryCode);
@@ -151,6 +168,7 @@ export function CompanyRegistrationFlow({
         accessToken={primaryIndustrySelection.accessToken}
         companyName={manualProfile?.companyName ?? profile.companyName ?? ""}
         draft={industries}
+        currentCompany={currentCompany}
         onChange={setIndustries}
         onBack={() => setStep("BASIC")}
         onConfirm={confirmed => {
@@ -162,26 +180,47 @@ export function CompanyRegistrationFlow({
     );
   }
 
-  // 삭제한 업종의 조회 실적을 새 주력 업종의 실적으로 보여 주거나 저장하지 않는다.
-  const importedCode = profile.primaryIndustry?.code ?? initialResolvedIndustry?.code;
-  const removed = primaryIndustrySelection?.multiple && importedCode && !industries.items.some(item => item.code === importedCode);
-  const performanceProfile: CompanyRegistrationProfileResponse = removed ? {
-    ...profile, primaryIndustry: primary ?? null,
-    capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
-  } : profile;
+  // 조회 실적은 원래 업종에 저장하고, 조회 업종을 알 수 없으면 직접 선택한 주력에 새로 입력한다.
+  const imported = industries.items.find(item => item.code === importedCode);
+  const target = primaryIndustrySelection?.multiple
+    ? (profile.capability.amountKrw !== null && imported ? imported : primary)
+    : initialResolvedIndustry ?? undefined;
+  const changedIndustry = primaryIndustrySelection?.multiple && target?.code !== importedCode;
+  // 업종을 특정할 수 없는 조회액은 확인 화면에만 표시하고 새 업종의 입력값으로 옮기지 않는다.
+  const showUnassignedAmount = changedIndustry && step === "PUBLIC_PROFILE" && !importedCode && profile.capability.amountKrw !== null;
+  // 회사 인증만 수정한 빈 초안보다 다시 추가된 업종의 조회 실적을 우선한다.
+  const resetEmptyDraft = primaryIndustrySelection?.multiple
+    && manualPerformance?.amountKrw === ""
+    && manualPerformance.primaryIndustryCode !== target?.code;
+  const performanceDraft = resetEmptyDraft ? null : manualPerformance;
+  const performanceProfile: CompanyRegistrationProfileResponse = {
+    ...profile,
+    ...(changedIndustry && !showUnassignedAmount ? {
+      primaryIndustry: target ?? null,
+      primaryIndustrySource: null,
+      capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
+    } : {}),
+    certifications: manualPerformance && !performanceDraft
+      ? Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => {
+          const edited = manualPerformance.certifications[type as keyof typeof manualPerformance.certifications];
+          return [type, edited === undefined ? fact : {
+            status: edited === null ? "UNKNOWN" : edited ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null,
+          }];
+        })) as CompanyRegistrationProfileResponse["certifications"]
+      : profile.certifications,
+  };
 
   if (step === "MANUAL_PERFORMANCE") {
-    const fresh = primaryIndustrySelection?.multiple && performanceProfile.capability.amountKrw === null;
     return <ManualPerformanceEntry
-      profile={fresh && primary ? { ...performanceProfile, primaryIndustry: primary } : performanceProfile}
-      initial={manualPerformance}
+      lookupFailed={Boolean(onRetryPerformance)}
+      profile={performanceProfile}
+      initial={performanceDraft}
       onBack={() => setStep("PUBLIC_PROFILE")}
       onConfirm={draft => {
-        const target = fresh ? industryTarget(primary) : industryTarget(initialResolvedIndustry ?? undefined);
-        const resolved = draft.resolvedIndustry ?? (draft.primaryIndustryCode && draft.primaryIndustryCode !== target?.code ? null : target);
+        const resolved = draft.resolvedIndustry ?? (draft.primaryIndustryCode && draft.primaryIndustryCode !== target?.code ? null : industryTarget(target));
         const next = { ...draft, primaryIndustryCode: draft.primaryIndustryCode ?? resolved?.code ?? null, resolvedIndustry: resolved };
         setManualPerformance(next);
-        setStep(nextStepAfterProfile(next));
+        setStep("PUBLIC_PROFILE");
       }}
     />;
   }
@@ -191,10 +230,13 @@ export function CompanyRegistrationFlow({
       <CompanyPublicProfileConfirmation
         browseHref={browseHref}
         description={publicProfileDescription}
+        onRetry={onRetryPerformance}
+        fromBusinessNumber={fromBusinessNumber}
         onEdit={() => setStep("MANUAL_PERFORMANCE")}
         onBack={() => setStep(primaryIndustrySelection?.multiple ? "INDUSTRIES" : "BASIC")}
         onConfirm={() => setStep(nextStepAfterProfile())}
-        profile={manualPerformance ? { ...performanceProfile, capability: manualPerformance.amountKrw === "" ? performanceProfile.capability : { ...performanceProfile.capability, amountKrw: manualPerformance.amountKrw, assessmentYear: manualPerformance.assessmentYear, representativeLicenseStatus: manualPerformance.representativeLicense === null ? "UNKNOWN" : manualPerformance.representativeLicense ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null }, certifications: Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => [type, type in manualPerformance.certifications ? { ...fact, status: manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] === null ? "UNKNOWN" : manualPerformance.certifications[type as keyof typeof manualPerformance.certifications] ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null } : fact])) as CompanyRegistrationProfileResponse["certifications"] } : performanceProfile}
+        profile={performanceProfile}
+        draft={performanceDraft}
         showCompanyInformation={separatePublicInformation}
       />
     );
@@ -204,7 +246,7 @@ export function CompanyRegistrationFlow({
     return (
       <CompanyPrimaryIndustrySelection
         accessToken={singleSelection.accessToken}
-        onBack={() => setStep(manualPerformance ? "MANUAL_PERFORMANCE" : "PUBLIC_PROFILE")}
+        onBack={() => setStep("PUBLIC_PROFILE")}
         onConfirm={(industry) => {
           singleSelection.onSelect(industry);
           setStep(nextStepAfterIndustry());
@@ -229,6 +271,10 @@ export function CompanyRegistrationFlow({
   }
 
   if (step === "OPTIONS") {
+    const rejected = primaryIndustrySelection?.rejectedIndustryCodes;
+    const selectionChanged = rejected && (primaryIndustrySelection.multiple
+      ? rejected.length !== industries.items.length || industries.items.some(item => !rejected.includes(item.code))
+      : primaryIndustrySelection.selected && !rejected.includes(primaryIndustrySelection.selected.code));
     const selected = singleSelection?.selected;
     const submit = (selection: DocumentRegistrationChoice) => onSubmit({
       ...selection,
@@ -238,7 +284,10 @@ export function CompanyRegistrationFlow({
       } : {}),
       ...(manualProfile ? { manualProfile } : {}),
       ...(manualPerformance ? {
-        manualPerformance: profile.capability.amountKrw !== null ? manualPerformance : {
+        // 조회 업종을 복원하면 확인 화면처럼 다른 업종의 답변을 제외하고 회사 인증만 보낸다.
+        manualPerformance: !performanceDraft ? {
+          ...manualPerformance, assessmentYear: null, representativeLicense: null, primaryIndustryCode: null, resolvedIndustry: null,
+        } : profile.capability.amountKrw !== null ? performanceDraft : {
           ...manualPerformance,
           primaryIndustryCode: selected?.code ?? manualPerformance.primaryIndustryCode,
           resolvedIndustry: selected && Number.isSafeInteger(selected.industryId) && selected.industryId > 0
@@ -258,17 +307,23 @@ export function CompanyRegistrationFlow({
           conflictChoice,
           preferredBidNoticeAmountRange,
         })}
-        error={error}
+        error={selectionChanged ? null : error}
         submitting={submitting}
       />;
     }
     return (
       <CompanyRegistrationOptions
         draft={optionsDraft}
+        initialStep={roleStep}
+        fromBusinessNumber={fromBusinessNumber}
+        hasManualPerformance={manualPerformance !== null}
         onDraftChange={setOptionsDraft}
         browseHref={browseHref}
-        error={error}
-        onBack={() => setStep(conflictRequired ? "CONFLICT" : needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
+        error={selectionChanged ? null : error}
+        onBack={role => {
+          setRoleStep(role);
+          setStep(conflictRequired ? "CONFLICT" : needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE");
+        }}
         onSubmit={(selection) => submit({
           ...selection,
           ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
@@ -297,12 +352,18 @@ export function CompanyRegistrationFlow({
   const title = !registrationAvailable
     ? "회사명을 확인하지 못했어요"
     : <>{profile.companyName}<br />회사가 맞나요?</>;
+  const next = <Button className="h-16 w-full rounded-2xl" disabled={submitting} onClick={() => setStep(afterBasic)} size="lg">다음</Button>;
   const confirmation = (
     <CompanyRegistrationStep
-      onBack={onRestart}
+      onBack={onDocumentBoxBack ?? onRestart}
       disabled={submitting}
       title={title}
-      actions={registrationAvailable ? <Button className="h-16 w-full rounded-2xl" disabled={submitting} onClick={() => setStep(afterBasic)} size="lg">다음</Button> : null}
+      actions={!registrationAvailable ? null : onDocumentBoxBack ? (
+        <div className="grid grid-cols-2 gap-2 [&>button]:pt-0 [&>button]:pb-px">
+          <Button className="h-16 rounded-2xl" variant="gray" disabled={submitting} onClick={onRestart} size="lg">다시 업로드하기</Button>
+          {next}
+        </div>
+      ) : next}
     >
       <CompanyInformationConfirmation
         fromBusinessNumber={numberConfirmation}
