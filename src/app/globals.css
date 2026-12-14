@@ -377,13 +377,3 @@ html::-webkit-scrollbar { display: none; }
 /* Keep the Figma checkbox appearance when the permission is read-only. */
 .figma-permission-checkbox { appearance: none; border: 1px solid #e1e5ea; border-radius: 4px; background: white; }
 .figma-permission-checkbox:checked { border-color: #3182f6; background: #3182f6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='m5 10 3.5 3.5L15 7' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat; }
-
-.figma-bid-reference-highlight thead { color: rgb(255 128 0 / 30%); }
-.figma-bid-reference-highlight tbody tr:first-child td:is(:nth-child(1),:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(9)),
-.figma-bid-reference-highlight tbody tr:nth-child(2) td:is(:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(8),:nth-child(9),:nth-child(10)),
-.figma-bid-reference-highlight tbody tr:nth-child(3) td:first-child { color: rgb(255 128 0 / 30%); }
-.figma-bid-reference-highlight tbody tr:first-child td:is(:nth-child(1),:nth-child(2)) a,
-.figma-bid-reference-highlight tbody tr:nth-child(2) td:is(:nth-child(2),:nth-child(10)) a,
-.figma-bid-reference-highlight tbody tr:nth-child(3) td:first-child a { color: inherit; }
-
-.figma-bid-reference-highlight nav[aria-label="페이지네이션"] :is(button:not(:has(svg)),span) { color: rgb(255 128 0 / 30%); }

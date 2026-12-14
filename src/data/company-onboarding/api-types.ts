@@ -66,6 +66,7 @@ export type CompanyDocumentProcessingResponse = {
   readonly retryExpiresAt: string | null;
   readonly proposalId: string | null;
   readonly updatedAt: string;
+  readonly proposedTelephoneNumber?: string | null;
   readonly extractedFields: BusinessRegistrationExtractedFields | null;
   readonly current: boolean;
 };
@@ -176,6 +177,21 @@ export type CompanyRegistrationSelection = {
   readonly positionName?: string;
 };
 
+export type DocumentRegistrationChoice =
+  | (CompanyRegistrationSelection & {
+      readonly verifyCurrentCompanyId?: never;
+      readonly conflictChoice?: CompanyRegistrationConflictChoice;
+      readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
+    })
+  | {
+      readonly verifyCurrentCompanyId: number;
+      readonly conflictChoice: "REUSE_EXISTING";
+      readonly preferredBidNoticeAmountRange: PreferredBidNoticeAmountRange;
+      readonly representative?: never;
+      readonly positionName?: never;
+      readonly businessNumberCorrectionChoice?: never;
+    };
+
 export type CurrentCompanyRegistrationRequest = {
   readonly proposalId: string;
   readonly documentId: string;
@@ -184,12 +200,12 @@ export type CurrentCompanyRegistrationRequest = {
   readonly telephoneNumber?: string;
   readonly primaryIndustryCode: string;
   readonly industryCodes?: readonly string[];
-  readonly conflictChoice?: CompanyRegistrationConflictChoice;
-  readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
-} & CompanyRegistrationSelection;
+} & DocumentRegistrationChoice;
 
 export type UnverifiedCompanyRegistrationRequest = {
+  readonly primaryIndustryCode?: string;
+  readonly industryCodes?: readonly string[];
   readonly connectionId: string;
   readonly manualProfile?: CompanyRegistrationManualProfileRequest;
 } & CompanyRegistrationSelection;

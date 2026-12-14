@@ -4,26 +4,27 @@ import { useSearchParams } from "next/navigation";
 import { Button, ButtonLink } from "@/components/ui/button";
 import Image from "@/components/ui/figma-image";
 import type { CompanyMembershipCompanySummaryResponse } from "@/data/company-membership/api-types";
-import type { AccountBusinessConnectionResponse } from "@/data/company-onboarding/api-types";
+import type { AccountBusinessConnectionResponse, BusinessRegistrationExtractedFields } from "@/data/company-onboarding/api-types";
 import { maskRepresentative } from "./business-number-lookup";
 import { CompanyInformationConfirmation, type CompanyInformationView } from "./company-information-confirmation";
 import { CompanyRegistrationStep } from "./company-registration-step";
 
 type Result =
   | { state: "closed"; connection: AccountBusinessConnectionResponse }
-  | { state: "verified"; company: CompanyMembershipCompanySummaryResponse };
+  | { state: "verified"; company: CompanyMembershipCompanySummaryResponse; document?: BusinessRegistrationExtractedFields; telephone?: string | null };
 
 function companyInformation(result: Result): CompanyInformationView {
   if (result.state === "verified") {
-    const company = result.company;
+    const { company, document } = result;
+    const name = document?.representativeName?.trim();
     return {
-      companyName: company.companyName,
+      companyName: company.companyName || document?.companyName?.trim() || "-",
       businessNumber: company.businessNumber,
-      representativeName: company.maskedRepresentativeName?.trim() || "-",
+      representativeName: company.maskedRepresentativeName?.trim() || (name ? maskRepresentative(name) : "-"),
       primaryIndustryName: company.primaryIndustryName?.trim() || "-",
-      address: company.baseAddress?.trim() || "-",
-      telephoneNumber: "-",
-      openingDate: null,
+      address: company.baseAddress?.trim() || document?.businessAddress?.trim() || "-",
+      telephoneNumber: result.telephone?.trim() || "-",
+      openingDate: document?.openingDate ?? null,
     };
   }
   const { companyProfile: profile, primaryIndustry } = result.connection;
