@@ -567,6 +567,42 @@ test("saved industry names and short date labels retain the original codes and I
   } finally { await act(async () => root.unmount()); }
 });
 
+test("업종명이 뒤늦게 표시돼 기간 버튼이 줄을 옮겨도 열린 날짜 창은 화면 안에 남는다", async t => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const industries = Promise.withResolvers();
+  let width = 390;
+  t.mock.getter(dom.window.Element.prototype, "clientWidth", () => width);
+  t.mock.getter(HTMLElement.prototype, "offsetWidth", () => Math.min(380, width - 16));
+  try {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter: { ...props().filter, industryCodes: ["4991"] },
+      industrySearch: () => industries.promise,
+    })));
+    const trigger = button("기간");
+    const measure = t.mock.method(trigger.parentElement, "getBoundingClientRect", () => ({
+      left: optionalButton("업종 4991") ? 251 : 134,
+    }));
+    await click(trigger);
+    const panel = trigger.nextElementSibling;
+    assert.equal(panel.style.maxWidth, "374px");
+    assert.equal(panel.style.left, "-243px");
+
+    await act(async () => industries.resolve([{ code: "4991", name: "금속창호ㆍ지붕건축물조립공사업" }]));
+    assert.ok(button("금속창호ㆍ지붕건축물조립공사업"));
+    assert.equal(panel.style.left, "-126px");
+    width = 768;
+    window.dispatchEvent(new window.Event("resize"));
+    assert.equal(panel.style.maxWidth, "752px");
+    assert.equal(panel.style.left, "0px");
+
+    await click(trigger);
+    const measured = measure.mock.callCount();
+    window.dispatchEvent(new window.Event("resize"));
+    assert.equal(measure.mock.callCount(), measured);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("unavailable industry metadata keeps the selected code and exact inclusive amount bound", async () => {
   resetDom();
   const root = createRoot(document.getElementById("root"));
