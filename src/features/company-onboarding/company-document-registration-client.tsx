@@ -9,7 +9,13 @@ import { PendingAwareBackLink } from "./pending-aware-back-link";
 import { CloseIcon } from "@/components/icons";
 
 import { Button, ButtonLink } from "@/components/ui/button";
+import { BusinessNumberResult } from "./business-number-result";
+import { CompanyMembershipApplicationClient, availabilityMessage } from "./company-membership-application-client";
+import { verifiedCompanyContext } from "./verified-company-context";
+import type { CompanyMembershipApplicationContextResponse } from "@/data/company-membership/api-types";
+import type { CompanyMembershipApplicationDraft } from "@/data/company-membership/application-form-state";
 import type {
+  BusinessRegistrationExtractedFields,
   CompanyDocumentProcessingResponse,
   CompanyRegistrationProposalResponse,
   IndustrySearchItemResponse,
@@ -28,11 +34,15 @@ import {
 } from "@/data/company-onboarding/client";
 import {
   clearCompanyDocumentBrowserState,
+  clearCompanyDocumentReview,
   digestCompanyDocumentMetadata,
   loadCompanyDocumentBrowserState,
+  loadCompanyDocumentReviewId,
+  rememberCompanyDocumentForReview,
   shouldClearCompanyDocumentStateAfterReadError,
   type CompanyDocumentBrowserState,
 } from "@/data/company-onboarding/document-session";
+import { industryTarget } from "@/data/company-onboarding/registration-industries";
 import { resolvePendingDocumentRecoveryUi } from "@/data/company-onboarding/document-recovery-ui";
 import { companyRegistrationFlowKey } from "@/data/company-onboarding/company-business-number-correction-state";
 import {
@@ -43,6 +53,7 @@ import { resolveCompanyDocumentUploadPlan } from "@/data/company-onboarding/docu
 import {
   getPublicInformationComparisonNotice,
   isCompanyDocumentPollingStatus,
+  normalizeBusinessNumber,
   resolveCompanyDocumentFailureRecovery,
   requiresCompanyDocumentReupload,
 } from "@/data/company-onboarding/status";
@@ -59,15 +70,29 @@ import { getCompanyRegistrationErrorMessage } from "./company-registration-error
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
+function isFailedDocument({ status }: CompanyDocumentProcessingResponse) {
+  return requiresCompanyDocumentReupload(status) || status === "VERIFICATION_FAILED";
+}
+
 type Phase =
   | "select"
   | "uploading"
   | "processing"
   | "confirmation"
   | "already-verified"
+  | "review-replacement"
   | "error"
   | "complete";
 type Recovery = "upload" | "status" | null;
+
+function confirmedPrimaryIndustry(proposal: CompanyRegistrationProposalResponse) {
+  const { companyProfile, conflict, primaryIndustry } = proposal;
+  if (conflict?.reuseMode !== "VERIFY_CURRENT_COMPANY" || proposal.businessNumberCorrection
+    || proposal.primaryIndustrySelectionRequired !== false
+    || !primaryIndustry?.code.trim() || primaryIndustry.code !== companyProfile.primaryIndustry?.code) return null;
+  const matches = companyProfile.registeredIndustries?.filter(item => item.code === primaryIndustry.code);
+  return matches?.length === 1 ? industryTarget(matches[0]) : null;
+}
 
 export function CompanyDocumentRegistrationAccess() {
   return (
@@ -95,12 +120,14 @@ export function CompanyDocumentRegistrationClient({
 }) {
   const myPage = useSearchParams().get("entry") === "my";
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const restoredAccountRef = useRef<number | null>(null);
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<"type" | "size" | null>(null);
   const [phase, setPhase] = useState<Phase>("select");
   const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
   const [proposal, setProposal] = useState<CompanyRegistrationProposalResponse | null>(null);
+  const [reviewDocumentId, setReviewDocumentId] = useState<string | null>(null);
   const [browserState, setBrowserState] = useState<CompanyDocumentBrowserState | null>(null);
   const [uploadInterrupted, setUploadInterrupted] = useState(false);
   const [recovery, setRecovery] = useState<Recovery>(null);
@@ -111,7 +138,46 @@ export function CompanyDocumentRegistrationClient({
   const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registering, setRegistering] = useState(false);
+  // 통합 제안은 별도 인증 회사를 생성한다. 현재 회사 인증과 번호 정정만 기존 보유 업종을 유지한다.
+  const preserveIndustries = proposal?.businessNumberCorrection?.decisionRequired ||
+    (proposal?.conflict?.decisionRequired && proposal.conflict.reuseMode !== "PROPOSE_MERGE" &&
+      !proposal.conflict.allowedChoices.includes("CREATE_NEW_VERIFIED"));
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
+
+  const reviewReplacement = useCallback(async (documentId: string) => {
+    setBrowserState(null);
+    setReviewDocumentId(documentId);
+    setProcessing(null);
+    setFile(null);
+    setPhase("processing");
+    try {
+      const current = await getCompanyDocumentProcessing(accessToken, documentId);
+      if (current.documentId === documentId && current.current) {
+        if (isFailedDocument(current)) {
+          setProcessing(current);
+          setRecovery(null);
+          setError(`${current.versionNumber}번째 서류입니다. ${failureMessage(current)}`);
+          setPhase("error");
+          return;
+        }
+        if (current.status !== "UPLOAD_READY" && isCompanyDocumentPollingStatus(current.status)) {
+          setProcessing(current);
+          return;
+        }
+        if (current.status === "COMPANY_CONFIRMATION_REQUIRED" && current.extractedFields?.businessNumber) {
+          setProcessing(current);
+        }
+      }
+    } catch (caught) {
+      if (caught instanceof CompanyOnboardingApiError && (caught.status === 403 || caught.status === 404)) {
+        clearCompanyDocumentReview(window.sessionStorage, accountId);
+        setReviewDocumentId(null);
+        setPhase("select");
+        return;
+      }
+    }
+    setPhase("review-replacement");
+  }, [accessToken, accountId]);
 
   const loadProcessing = useCallback(async (documentId: string) => {
     const next = await getCompanyDocumentProcessing(accessToken, documentId);
@@ -139,8 +205,8 @@ export function CompanyDocumentRegistrationClient({
           caught instanceof CompanyOnboardingApiError &&
           caught.code === "COMPANY_ALREADY_VERIFIED"
         ) {
-          clearCompanyDocumentBrowserState(window.sessionStorage);
-          setBrowserState(null);
+          rememberCompanyDocumentForReview(window.sessionStorage, accountId, documentId);
+          setProposal(null);
           setPhase("already-verified");
           return;
         }
@@ -163,7 +229,7 @@ export function CompanyDocumentRegistrationClient({
       setPhase("complete");
       return;
     }
-    if (requiresCompanyDocumentReupload(next.status) || next.status === "VERIFICATION_FAILED") {
+    if (isFailedDocument(next)) {
       setPhase("error");
       return;
     }
@@ -173,15 +239,22 @@ export function CompanyDocumentRegistrationClient({
       return;
     }
     setPhase("processing");
-  }, [accessToken]);
+  }, [accessToken, accountId]);
 
   useEffect(() => {
     const restored = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
-    if (!restored) return;
     let active = true;
     void Promise.resolve()
       .then(async () => {
         if (!active) return;
+        // 로그인 갱신이 작성 중인 신청서와 선택 파일을 지우지 않도록 서류 재확인은 첫 진입에만 복원한다.
+        if (!restored && restoredAccountRef.current === accountId) return;
+        restoredAccountRef.current = accountId;
+        if (!restored) {
+          const documentId = loadCompanyDocumentReviewId(window.sessionStorage, accountId);
+          if (documentId) await reviewReplacement(documentId);
+          return;
+        }
         setBrowserState(restored);
         if (restored.state === "PENDING") {
           setUploadInterrupted(true);
@@ -196,7 +269,7 @@ export function CompanyDocumentRegistrationClient({
         if (!active) return;
         if (
           caught instanceof CompanyOnboardingApiError &&
-          shouldClearCompanyDocumentStateAfterReadError(restored, caught.status)
+          restored && shouldClearCompanyDocumentStateAfterReadError(restored, caught.status)
         ) {
           clearCompanyDocumentBrowserState(window.sessionStorage);
           setBrowserState(null);
@@ -210,20 +283,23 @@ export function CompanyDocumentRegistrationClient({
     return () => {
       active = false;
     };
-  }, [accountId, loadProcessing]);
+  }, [accountId, loadProcessing, reviewReplacement]);
+
+  // 같은 파일 재시도 도중 다른 탭이 판본을 바꿀 수 있어 매번 현재 서류를 다시 확인한다.
+  const refreshProcessing = reviewDocumentId ? reviewReplacement : loadProcessing;
 
   useEffect(() => {
     if (phase !== "processing" || !processing || !isCompanyDocumentPollingStatus(processing.status)) return;
 
     const timer = window.setTimeout(() => {
-      void loadProcessing(processing.documentId).catch(() => {
+      void refreshProcessing(processing.documentId).catch(() => {
         setError("처리 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.");
         setRecovery("status");
         setPhase("error");
       });
     }, 1_000);
     return () => window.clearTimeout(timer);
-  }, [loadProcessing, phase, processing]);
+  }, [refreshProcessing, phase, processing]);
 
   function chooseFile(nextFile: File | null) {
     setError(null);
@@ -255,6 +331,7 @@ export function CompanyDocumentRegistrationClient({
     setNotice(null);
     setRecovery(null);
     let uploadSessionCreated = false;
+    let uploadKey: string | null = null;
     let uploadedDocumentId: string | null = null;
     try {
       const metadata = {
@@ -268,11 +345,13 @@ export function CompanyDocumentRegistrationClient({
       const uploadPlan = resolveCompanyDocumentUploadPlan({
         browserState,
         processing,
+        reviewedReplacement: processing?.current && processing.documentId === reviewDocumentId ? processing : null,
         uploadInterrupted,
         ownerAccountId: accountId,
         newIdempotencyKey: crypto.randomUUID(),
         metadataDigest,
       });
+      uploadKey = uploadPlan.idempotencyKey;
       const { created } = await openCompanyDocumentUploadSession({
         accessToken,
         metadata,
@@ -281,12 +360,21 @@ export function CompanyDocumentRegistrationClient({
         storage: window.sessionStorage,
       });
       uploadSessionCreated = true;
+      setReviewDocumentId(null);
       uploadedDocumentId = created.documentId;
       await uploadCompanyDocumentObject(created.upload, file);
       await completeCompanyDocumentUpload(accessToken, created.documentId, created.versionId);
       setUploadInterrupted(false);
     } catch (caught) {
       const storedState = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
+      // 판본 충돌은 서버가 교체 요청을 거절한 경우다. 응답 유실만 같은 요청으로 복구한다.
+      if (!uploadSessionCreated && caught instanceof CompanyOnboardingApiError &&
+        caught.status === 409 && caught.code === "COMPANY_DOCUMENT_VERSION_CONFLICT" &&
+        storedState?.state === "PENDING" && storedState.kind === "REPLACEMENT" && storedState.idempotencyKey === uploadKey) {
+        rememberCompanyDocumentForReview(window.sessionStorage, accountId, storedState.documentId);
+        await reviewReplacement(storedState.documentId);
+        return;
+      }
       const recoverable = uploadSessionCreated || uploadInterrupted || storedState?.state === "PENDING";
       setError(caught instanceof CompanyDocumentMetadataMismatchError
         ? "이전 요청을 복구하려면 그때 선택한 것과 같은 파일을 올려 주세요."
@@ -327,7 +415,7 @@ export function CompanyDocumentRegistrationClient({
           processing.versionId,
         );
       }
-      await loadProcessing(processing.documentId);
+      await refreshProcessing(processing.documentId);
     } catch {
       setError("재시도를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -362,7 +450,7 @@ export function CompanyDocumentRegistrationClient({
       preferredBidNoticeAmountRange,
       representative,
     } = selection;
-    const primaryIndustryCode = selectedPrimaryIndustry?.code
+    const primaryIndustryCode = selection.primaryIndustryCode ?? selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
     if (!primaryIndustryCode) {
@@ -380,6 +468,7 @@ export function CompanyDocumentRegistrationClient({
         revision: proposal.revision,
         telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
+        ...(selection.industryCodes && !preserveIndustries ? { industryCodes: selection.industryCodes } : {}),
         preferredBidNoticeAmountRange,
         representative,
         ...(positionName ? { positionName } : {}),
@@ -408,8 +497,9 @@ export function CompanyDocumentRegistrationClient({
         caught instanceof CompanyOnboardingApiError &&
         caught.code === "COMPANY_ALREADY_VERIFIED"
       ) {
-        clearCompanyDocumentBrowserState(window.sessionStorage);
-        setBrowserState(null);
+        if (browserState?.state === "RESOLVED") {
+          rememberCompanyDocumentForReview(window.sessionStorage, accountId, browserState.documentId);
+        }
         setPhase("already-verified");
         return;
       }
@@ -443,7 +533,7 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setRecovery(null);
     try {
-      await loadProcessing(documentId);
+      await refreshProcessing(documentId);
     } catch {
       setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -451,17 +541,40 @@ export function CompanyDocumentRegistrationClient({
     }
   }
 
-  if (phase === "already-verified") {
+  if (phase === "review-replacement" && reviewDocumentId) {
+    const fields = processing?.extractedFields;
     return (
       <StatePanel
-        title="이미 Mate에 인증된 회사예요"
-        description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
+        title="현재 서류를 확인해 주세요"
+        description={fields
+          ? `${fields.companyName} · 사업자번호 ${fields.businessNumber} · ${processing.versionNumber}번째 서류입니다. 이 서류를 새 파일로 교체할까요?`
+          : "현재 서류를 확인할 수 없어요. 잠시 후 다시 확인해 주세요."}
       >
-        <ButtonLink href="/auth/company/find" size="lg">
-          기존 회사에 소속 신청하기
-        </ButtonLink>
+        {fields
+          ? <Button onClick={prepareReupload} size="lg">이 서류 교체하기</Button>
+          : <Button onClick={() => void reviewReplacement(reviewDocumentId)} size="lg">상태 다시 확인</Button>}
+        <ButtonLink href="/auth/company/find" size="lg" variant="secondary">회사 찾기</ButtonLink>
       </StatePanel>
     );
+  }
+
+  if (phase === "already-verified") {
+    const document = processing?.extractedFields;
+    if (processing?.current && document?.businessNumber && browserState?.state === "RESOLVED" &&
+      browserState.documentId === processing.documentId && browserState.versionId === processing.versionId &&
+      (!proposal || (proposal.documentId === processing.documentId && proposal.versionId === processing.versionId &&
+        normalizeBusinessNumber(proposal.businessNumber) === normalizeBusinessNumber(document.businessNumber)))) {
+      return <VerifiedDocumentResult
+        key={processing.versionId}
+        accessToken={accessToken}
+        document={document}
+        telephone={proposal?.telephoneNumber?.trim() || proposal?.companyProfile.telephoneNumber?.trim() || processing.proposedTelephoneNumber || null}
+        onBack={prepareReupload}
+      />;
+    }
+    return <VerifiedCompanyFallback onBack={() => {
+      if (browserState?.state === "RESOLVED") void reviewReplacement(browserState.documentId);
+    }} />;
   }
 
   if (phase === "confirmation" && proposal) {
@@ -475,15 +588,16 @@ export function CompanyDocumentRegistrationClient({
         description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
         differenceNotice={getPublicInformationComparisonNotice(proposal.publicInformationComparison)}
         error={registrationError}
+        initialResolvedIndustry={preserveIndustries && !selectedPrimaryIndustry ? confirmedPrimaryIndustry(proposal) : null}
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{
+        primaryIndustrySelection={preserveIndustries ? {
           accessToken,
           onSelect: setSelectedPrimaryIndustry,
           selected: selectedPrimaryIndustry,
           required: proposal.primaryIndustrySelectionRequired,
-        }}
+        } : { accessToken, multiple: true }}
         profile={{
           ...proposal.companyProfile,
           companyName: proposal.companyName,
@@ -583,7 +697,9 @@ export function CompanyDocumentRegistrationClient({
               <Button onClick={() => void retryCurrent()} size="lg">같은 파일로 다시 확인</Button>
             ) : (
               <>
-                <Button onClick={prepareReupload} size="lg" variant="secondary">재업로드</Button>
+                <Button onClick={prepareReupload} size="lg" variant="secondary">
+                  {reviewDocumentId ? "이 서류 교체하기" : "재업로드"}
+                </Button>
                 <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
                   사업자번호로 미인증 등록
                 </ButtonLink>
@@ -644,6 +760,64 @@ function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function VerifiedDocumentResult({ accessToken, document, telephone, onBack }: {
+  accessToken: string;
+  document: BusinessRegistrationExtractedFields;
+  telephone: string | null;
+  onBack: () => void;
+}) {
+  const [context, setContext] = useState<CompanyMembershipApplicationContextResponse | null | "failed">();
+  const [applying, setApplying] = useState(false);
+  const [draft, setDraft] = useState<CompanyMembershipApplicationDraft>();
+
+  useEffect(() => {
+    if (context !== undefined) return;
+    let active = true;
+    void verifiedCompanyContext(accessToken, document.businessNumber)
+      .then(result => { if (active) setContext(result); })
+      .catch(() => { if (active) setContext("failed"); });
+    return () => { active = false; };
+  }, [accessToken, document.businessNumber, context]);
+
+  if (context === undefined) return <StatePanel title="회사 정보 확인 중..." description="잠시만 기다려 주세요." loading />;
+  if (context === "failed") return (
+    <StatePanel title="회사 정보를 확인하지 못했어요" description="잠시 후 다시 시도해 주세요.">
+      <Button onClick={() => setContext(undefined)} size="lg">다시 시도</Button>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
+  if (!context) return <VerifiedCompanyFallback onBack={onBack} />;
+  if (context.availability !== "AVAILABLE") return (
+    <StatePanel title="지금은 소속을 신청할 수 없어요" description={availabilityMessage(context.availability)}>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
+  if (applying) return <CompanyMembershipApplicationClient
+    accessToken={accessToken}
+    initialApplication={{
+      context,
+      draft,
+      replaceWithStatus: true,
+      onBack: selection => { setDraft(selection); setApplying(false); },
+    }}
+  />;
+  return <BusinessNumberResult
+    result={{ state: "verified", company: context.company, document, telephone }}
+    busy={false}
+    onBack={onBack}
+    onAction={() => setApplying(true)}
+  />;
+}
+
+function VerifiedCompanyFallback({ onBack }: { onBack: () => void }) {
+  return (
+    <StatePanel title="이미 Mate에 인증된 회사예요" description="회사 이름이나 사업자번호로 신청할 회사를 확인해 주세요.">
+      <ButtonLink href="/auth/company/find" size="lg">회사 찾기</ButtonLink>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
 }
 
 function StatePanel({
