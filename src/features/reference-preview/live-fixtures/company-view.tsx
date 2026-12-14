@@ -18,7 +18,7 @@ import { CurrentCompanyMergeCaseAccess } from "@/features/company-merge/current-
 import { CompanyMergeCaseAccess } from "@/features/company-merge/company-merge-case-client";
 import { CompanyOnboardingStart } from "@/features/company-onboarding/company-onboarding-start";
 import { CompanyOnboardingShell } from "@/features/company-onboarding/company-onboarding-shell";
-import { CompanyOptionCard } from "@/features/company-onboarding/company-option-card";
+import { CompanyRegistrationMethods } from "@/features/company-onboarding/company-option-card";
 import { BusinessNumberRegistrationAccess } from "@/features/company-onboarding/business-number-registration-client";
 import { CompanyDocumentRegistrationAccess } from "@/features/company-onboarding/company-document-registration-client";
 import { PendingDocumentRouteGuard } from "@/features/company-onboarding/pending-document-route-guard-client";
@@ -45,7 +45,7 @@ export function LiveCompanyFixtureView({ screen, scenario }: { screen: string; s
   if (path === "/my/company-merge") return <TeamPreviewLayout current="merge"><CurrentCompanyMergeCaseAccess /></TeamPreviewLayout>;
   if (/^\/my\/company-merge\/\d+$/.test(path)) return <TeamPreviewLayout current="merge" returnTo={path}><CompanyMergeCaseAccess caseId={Number(path.split("/").at(-1))} companyId={Number(route.searchParams.get("companyId") ?? companyFixtureIds.companyId)} /></TeamPreviewLayout>;
   if (path === "/auth/company") return <CompanyOnboardingStart />;
-  if (path === "/auth/company/register") return <PendingDocumentRouteGuard><CompanyOnboardingShell backHref="/auth/company" title={"우리 회사를\n어떤 방법으로 등록할까요?"}><div className="grid grid-cols-2 gap-4"><CompanyOptionCard description={"사업자등록증명을 확인하고\n인증 회사로 등록해요!"} href="/auth/company/register/document" iconSrc="/icon/figma/documents.png" recommended title="사업자등록증명서로 등록하기" /><CompanyOptionCard description={"회사 정보를 먼저 확인한 뒤,\n미인증 회사로 등록해요!"} href="/auth/company/register/business-number" iconSrc="/icon/figma/company-number.png" title="사업자등록번호로 조회하기" /></div></CompanyOnboardingShell></PendingDocumentRouteGuard>;
+  if (path === "/auth/company/register") return <PendingDocumentRouteGuard><CompanyOnboardingShell backHref="/auth/company" title={"우리 회사를\n어떤 방법으로 등록할까요?"}><CompanyRegistrationMethods /></CompanyOnboardingShell></PendingDocumentRouteGuard>;
   if (path === "/auth/company/register/document") return <CompanyOnboardingShell backHref="/auth/company/register" hideBackWhenDocumentPending title={"사업자등록증명서 한 장만 올리면\n회사 정보와 실적까지 한 번에 채워줘요!"}><CompanyDocumentRegistrationAccess /></CompanyOnboardingShell>;
   if (path === "/auth/company/register/business-number") return <PendingDocumentRouteGuard><CompanyOnboardingShell backHref="/auth/company/register" title={"우리 회사를\n사업자등록번호로 조회 해볼까요?"}><BusinessNumberRegistrationAccess /></CompanyOnboardingShell></PendingDocumentRouteGuard>;
   if (path === "/auth/company/find") return <CompanyOnboardingShell backHref="/auth/company" title={"이미 등록된 회사가 있다면\n소속 신청해 볼까요?"}><CompanyMembershipApplicationAccess /></CompanyOnboardingShell>;

@@ -60,7 +60,8 @@ export type PublicContractMethod =
   | "GENERAL"
   | "LIMITED"
   | "NOMINATION"
-  | "PRIVATE";
+  | "PRIVATE"
+  | "NEGOTIATED";
 
 export type PublicBidListQuery = {
   readonly view: PublicBidListView;

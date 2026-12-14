@@ -1,11 +1,13 @@
 import Image from "@/components/ui/figma-image";
 import Link from "@/components/ui/fixture-link";
 
+export const notificationPopoverClass = "absolute left-4 top-full z-40 flex h-[711px] max-h-[calc(100dvh-100%-16px)] w-[480px] max-w-[calc(100vw-32px)] flex-col overflow-y-auto rounded-2xl bg-white p-4 shadow-[0_0_12px_#f1f3f5] ring-1 ring-inset ring-grayscale-200 sm:left-8 lg:left-auto lg:right-0 lg:top-[54px] lg:max-h-[calc(100dvh-100px)] lg:p-6";
+
 export function NotificationPopoverEmpty({ signedOut, loginHref }: {
   signedOut: boolean;
   loginHref: string;
 }) {
-  return <div className="flex h-full items-center justify-center text-center">
+  return <div className="flex min-h-full items-center justify-center text-center">
     <div className={`relative flex w-full max-w-[369px] flex-col items-center ${signedOut ? "left-[0.5px]" : "-left-[0.5px]"}`}>
       <Image src={signedOut ? "/icon/24dp/lock.svg" : "/icon/figma/notification-empty.png"} width={80} height={80} alt="" />
       <h3 className="mt-4 w-full whitespace-pre-line text-lg font-bold leading-[25px] text-grayscale-900">

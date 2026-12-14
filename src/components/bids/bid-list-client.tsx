@@ -172,7 +172,7 @@ export function BidListClient({
           </p>
         </div>
 
-        <div className={`mt-4 ${searchActive ? "opacity-40" : ""} ${matched ? "invisible" : ""}`}>
+        <div className={`mt-4 min-h-[38px] ${searchActive ? "opacity-40" : ""} ${matched ? "invisible" : ""}`}>
           <BidFilterToolbar
             canImportCompany={canShowCompanyFilterImport(state) && importedFilter !== JSON.stringify(filter)}
             disabled={interaction.inputDisabled}
@@ -207,8 +207,10 @@ export function BidListClient({
           </div>
         )}
 
-        <div className={`mt-8 flex flex-wrap items-center justify-end gap-2 ${matched ? "invisible" : ""}`}>
+        <div className={`mt-[30px] flex flex-wrap items-center justify-end gap-2 ${matched ? "invisible" : ""}`}>
           <BidListSearch
+            query={state.effectiveQuery}
+            items={state.listStatus === "ready" ? state.listResult.items : []}
             onActiveChange={setSearchActive}
             initialValue={state.urlState.keyword ?? ""}
             key={state.urlState.keyword ?? ""}
@@ -261,6 +263,7 @@ export function BidListClient({
           ) : state.listResult.items.length > 0 ? (
             <BidListTable
               bids={state.listResult.items}
+              plainFirstRow={state.listView === "RESULT" && (searchActive || Boolean(state.listUrlState.keyword))}
               listHref={listHref}
               onPageChange={(page) => void updateUrl({ page })}
               onReset={() => void resetFilter(true)}

@@ -79,7 +79,24 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
     >
       <ServiceVersionInfo preview={preview} />
     </ReferenceDialog> : null}
-    {modal === "logout" ? <ReferenceDialog variant="notice" offsetY={2} title="정말 로그아웃하시겠어요?" onClose={() => setModal(null)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => { if (preview) { window.location.href = "/preview/home"; return; } void logout().then(() => { router.push("/"); }).catch(() => setError("로그아웃에 실패했어요. 다시 시도해 주세요.")); }}>로그아웃하기</button><ActionButton onClick={() => setModal(null)}>취소</ActionButton></>}>안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요!{error ? <p role="alert" className="mt-3 text-danger">{error}</p> : null}</ReferenceDialog> : null}
+    {modal === "logout" ? <ReferenceDialog
+      variant="notice"
+      title="정말 로그아웃할까요?"
+      titleClassName="text-[#343a40]!"
+      panelClassName="rounded-[20px]! inset-ring inset-ring-grayscale-200 [&>button]:text-grayscale-700 [&>div:last-child]:gap-2"
+      footerGap={48}
+      onClose={() => setModal(null)}
+      footer={<>
+        <button type="button" className="bg-grayscale-50 text-grayscale-600" onClick={() => {
+          if (preview) { window.location.href = "/preview/home"; return; }
+          void logout().then(() => router.push("/")).catch(() => setError("로그아웃에 실패했어요. 다시 시도해 주세요."));
+        }}>로그아웃하기</button>
+        <ActionButton onClick={() => setModal(null)}>취소</ActionButton>
+      </>}
+    >
+      안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요.
+      {error ? <p role="alert" className="mt-3 text-danger">{error}</p> : null}
+    </ReferenceDialog> : null}
     {preview && (modal === "withdraw" || modal === "agreed" || modal === "confirmed") && (
       <WithdrawalConfirmPopup
         dialog
