@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { CheckIcon, SearchIcon } from "@/components/icons";
 import { IndustryChip } from "@/components/ui/chip";
@@ -235,6 +235,11 @@ function SelectedIndustries({ codes, labels, onRemove, searchOpen }: Pick<Props,
     setTip(undefined);
   }
 
+  useLayoutEffect(() => {
+    if (!container.current?.contains(hovered.current)) hovered.current = null;
+    updateTip();
+  }, [codes]);
+
   return (
     <div ref={container} className="relative mt-4">
       <div className="flex max-h-[136px] flex-wrap gap-2 overflow-y-auto" onScroll={updateTip}>
@@ -245,11 +250,7 @@ function SelectedIndustries({ codes, labels, onRemove, searchOpen }: Pick<Props,
               key={code}
               className="max-w-full [&>span]:translate-y-px [&>span]:truncate"
               removeLabel={name + " 삭제"}
-              onRemove={() => {
-                hovered.current = null;
-                setTip(undefined);
-                onRemove(code);
-              }}
+              onRemove={() => onRemove(code)}
               onFocus={updateTip}
               onBlur={updateTip}
               onMouseEnter={event => { hovered.current = event.currentTarget; updateTip(); }}
