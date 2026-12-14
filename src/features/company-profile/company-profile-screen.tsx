@@ -149,6 +149,12 @@ function Metric({ icon, title, value, tall = false, amount = false, status }: { 
   return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}<CompanyDataStatusBadge status={status} className="ml-1" /></div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">{eokValue ? <span className="inline-flex gap-0.5"><span>{eokValue[1]}</span><span>{eokValue[2]}</span></span> : value}</p></div>;
 }
 
+function sameAssessment(value: CapabilityWrite, other: CapabilityWrite, reloaded = false) {
+  // 입력 중에는 원문을 유지한다. 재조회할 때만 앞의 0을 빼되 빈칸과 0은 구분한다.
+  const amount = (text: string) => reloaded ? text.replace(/^0+(?=\d)/, "") : text;
+  return amount(value.amountKrw) === amount(other.amountKrw) && value.assessmentYear === other.assessmentYear && value.representativeLicense === other.representativeLicense;
+}
+
 function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto, onAssessmentsChanged }: {
   data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onAssessmentsChanged?: (deletedId?: string) => Promise<boolean>;
   onSave?: SaveProfile; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
@@ -158,12 +164,15 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const initial = preview && data.presentation ? { ...form, openingYear: data.presentation.year, openingMonth: data.presentation.month } : form;
   const basic = editedBasic?.source === data.basic ? editedBasic.input : { ...initial, ...editedBasic?.changes };
   function setBasic(next: BasicInformationDraft) {
-    const changes = Object.entries(next).filter(([key, value]) => key === "industries"
-      ? next.industries.length !== initial.industries.length || next.industries.some((item, i) => item.code !== initial.industries[i].code)
-      : key === "baseAddress" || key === "detailAddress" || key === "zipCode"
-        ? next[key].trim() !== initial[key].trim()
+    // 서버가 업종을 코드순으로 돌려줘도 목록이 같으면 서버 순서를 쓰고 대표 업종은 따로 비교한다.
+    const codes = new Set(initial.industries.map(item => item.code));
+    const sameIndustries = codes.size === next.industries.length && next.industries.every(item => codes.has(item.code));
+    const input = sameIndustries ? { ...next, industries: initial.industries } : next;
+    const changes = Object.entries(input).filter(([key, value]) =>
+      key === "baseAddress" || key === "detailAddress" || key === "zipCode"
+        ? input[key].trim() !== initial[key].trim()
         : value !== initial[key as keyof BasicInformationDraft]);
-    setEditedBasic({ source: data.basic, input: next, changes: Object.fromEntries(changes) });
+    setEditedBasic({ source: data.basic, input, changes: Object.fromEntries(changes) });
   }
   const [contact, setContact] = useState<{ source: CompanyBasicProfileResponse; input: string }>();
   const [edits, setEdits] = useState<ProfileEdits>({ assessments: {} });
@@ -173,13 +182,27 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   const verified = data.basic.verificationStatus === "VERIFIED";
   const [lastCertifications, setLastCertifications] = useState(data.certifications);
   if (data.certifications && data.certifications !== lastCertifications) setLastCertifications(data.certifications);
+  const [lastCapabilities, setLastCapabilities] = useState(data.capabilities);
+  const assessmentsReloaded = data.capabilities !== lastCapabilities;
+  if (assessmentsReloaded) setLastCapabilities(data.capabilities);
   const original = profileDraft({ ...data, certifications: data.certifications ?? lastCertifications });
-  // 조회에 성공한 목록에서 사라진 실적은 같은 번호로 다시 나타나도 이전 편집값을 적용하지 않는다.
-  const removed = Object.keys(edits.assessments).filter(id => data.capabilities && !original.assessments[id]);
-  if (removed.length || (edits.firstAssessment && Object.keys(original.assessments).length)) {
-    const assessments = { ...edits.assessments };
-    for (const id of removed) delete assessments[id];
-    setEdits({ ...edits, assessments, firstAssessment: undefined });
+  // 저장 응답이 끊겨도 재조회로 확인된 항목은 다음 조회에서 다른 창의 변경을 덮지 않는다.
+  if (!preview && editedBasic && editedBasic.source !== data.basic) setBasic(basic);
+  if (!preview && contact && contact.source !== data.basic && contact.input.trim() === original.telephoneNumber.trim()) setContact(undefined);
+  const finishedAssessments = Object.keys(edits.assessments).filter(id => data.capabilities &&
+    (!original.assessments[id] || (!preview && sameAssessment(edits.assessments[id].value, original.assessments[id], assessmentsReloaded))));
+  const registered = edits.firstAssessment && Object.keys(original.assessments).length > 0;
+  // 기업 유형을 읽지 못했을 때 보여 주는 이전 목록은 저장 확인에 쓰지 않는다.
+  const confirmedTypes = Object.keys(edits.certifications ?? {}).filter(type =>
+    !preview && data.certifications && edits.certifications?.[type] === original.certifications[type]);
+  const confirmedPreference = !preview && edits.preference && edits.preference === original.preference;
+  if (finishedAssessments.length || registered || confirmedTypes.length || confirmedPreference) {
+    const next = { ...edits, assessments: { ...edits.assessments }, certifications: { ...edits.certifications } };
+    for (const id of finishedAssessments) delete next.assessments[id];
+    for (const type of confirmedTypes) delete next.certifications[type];
+    if (registered) delete next.firstAssessment;
+    if (confirmedPreference) delete next.preference;
+    setEdits(next);
   }
   // 직접 수정한 항목만 재조회 결과에 덮어쓴다. 실적은 편집을 시작한 버전에 묶는다.
   const contactChanged = contact && contact.input.trim() !== (contact.source.telephoneNumber ?? "").trim();
@@ -209,7 +232,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
   function changeAssessment(id: string, version: number, value: CapabilityWrite) {
     const changes = { ...edits.assessments };
     const before = changes[id]?.original ?? original.assessments[id];
-    if (value.amountKrw === before.amountKrw && value.assessmentYear === before.assessmentYear && value.representativeLicense === before.representativeLicense) {
+    if (sameAssessment(value, before)) {
       delete changes[id];
     } else {
       changes[id] = { original: before, value, version: changes[id]?.version ?? version };
