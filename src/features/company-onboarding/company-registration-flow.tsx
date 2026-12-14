@@ -11,7 +11,7 @@ import type {
   CompanyRegistrationConflictChoice,
   CompanyRegistrationConflictResponse,
   CompanyRegistrationProfileResponse,
-  CompanyRegistrationSelection,
+  DocumentRegistrationChoice,
   IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
 import { industryTarget, registrationIndustries, retainIndustryPerformance } from "@/data/company-onboarding/registration-industries";
@@ -25,7 +25,7 @@ import { CompanyRegistrationConflictChoiceStep } from "./company-registration-co
 import { CompanyInformationConfirmation } from "./company-information-confirmation";
 import { CompanyPrimaryIndustrySelection } from "./company-primary-industry-selection";
 import { CompanyPublicProfileConfirmation } from "./company-public-profile-confirmation";
-import { CompanyRegistrationOptions, type CompanyRegistrationOptionsDraft } from "./company-registration-options";
+import { CompanyRegistrationOptions, CurrentCompanyAmount, type CompanyRegistrationOptionsDraft } from "./company-registration-options";
 import { CompanyRegistrationStep } from "./company-registration-step";
 import { Button } from "@/components/ui/button";
 
@@ -39,11 +39,9 @@ type RegistrationStep =
   | "CONFLICT"
   | "OPTIONS";
 
-export type CompanyRegistrationSubmission = CompanyRegistrationSelection & {
+export type CompanyRegistrationSubmission = DocumentRegistrationChoice & {
   readonly primaryIndustryCode?: string;
   readonly industryCodes?: readonly string[];
-  readonly businessNumberCorrectionChoice?: CompanyRegistrationBusinessNumberCorrectionChoice;
-  readonly conflictChoice?: CompanyRegistrationConflictChoice;
   readonly manualProfile?: CompanyManualProfile;
   readonly manualPerformance?: RegistrationManualProfile;
 };
@@ -231,6 +229,39 @@ export function CompanyRegistrationFlow({
   }
 
   if (step === "OPTIONS") {
+    const selected = singleSelection?.selected;
+    const submit = (selection: DocumentRegistrationChoice) => onSubmit({
+      ...selection,
+      ...(primaryIndustrySelection?.multiple && primary ? {
+        primaryIndustryCode: primary.code,
+        industryCodes: industries.items.map(item => item.code),
+      } : {}),
+      ...(manualProfile ? { manualProfile } : {}),
+      ...(manualPerformance ? {
+        manualPerformance: profile.capability.amountKrw !== null ? manualPerformance : {
+          ...manualPerformance,
+          primaryIndustryCode: selected?.code ?? manualPerformance.primaryIndustryCode,
+          resolvedIndustry: selected && Number.isSafeInteger(selected.industryId) && selected.industryId > 0
+            ? { industryId: selected.industryId, code: selected.code, name: selected.name }
+            : manualPerformance.resolvedIndustry,
+        },
+      } : {}),
+    });
+
+    if (conflictRequired && conflict.reuseMode === "VERIFY_CURRENT_COMPANY" && conflictChoice === "REUSE_EXISTING") {
+      return <CurrentCompanyAmount
+        selected={optionsDraft.preferredRange}
+        onSelect={preferredRange => setOptionsDraft({ ...optionsDraft, preferredRange })}
+        onBack={() => setStep("CONFLICT")}
+        onSubmit={preferredBidNoticeAmountRange => submit({
+          verifyCurrentCompanyId: conflict.existingCompanyId,
+          conflictChoice,
+          preferredBidNoticeAmountRange,
+        })}
+        error={error}
+        submitting={submitting}
+      />;
+    }
     return (
       <CompanyRegistrationOptions
         draft={optionsDraft}
@@ -238,18 +269,10 @@ export function CompanyRegistrationFlow({
         browseHref={browseHref}
         error={error}
         onBack={() => setStep(conflictRequired ? "CONFLICT" : needsIndustrySelection() ? "PRIMARY_INDUSTRY" : "PUBLIC_PROFILE")}
-        onSubmit={(selection) => onSubmit({
+        onSubmit={(selection) => submit({
           ...selection,
-          ...(primaryIndustrySelection?.multiple && primary ? {
-            primaryIndustryCode: primary.code,
-            industryCodes: industries.items.map(item => item.code),
-          } : {}),
           ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
           ...(conflictChoice ? { conflictChoice } : {}),
-          ...(manualProfile ? { manualProfile } : {}),
-          ...(manualPerformance ? { manualPerformance: singleSelection?.selected && profile.capability.amountKrw === null
-            ? { ...manualPerformance, primaryIndustryCode: singleSelection.selected.code, resolvedIndustry: industryTarget(singleSelection.selected) }
-            : manualPerformance } : {}),
         })}
         submitting={submitting}
       />
