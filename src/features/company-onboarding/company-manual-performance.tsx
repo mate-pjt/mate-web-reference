@@ -153,7 +153,13 @@ export function ManualPerformanceEntry({ profile, initial, initialStep = "amount
   </form>;
 }
 
-export function RegistrationManualSave({ companyId, draft, children, hideSavedNotice = false }: { hideSavedNotice?: boolean; companyId: number; draft: RegistrationManualProfile | null; children?: React.ReactNode }) {
+export function RegistrationManualSave({ companyId, draft, children, hideSavedNotice = false, renderStage }: {
+  hideSavedNotice?: boolean;
+  companyId: number;
+  draft: RegistrationManualProfile | null;
+  children?: React.ReactNode;
+  renderStage?: (content: React.ReactNode, saving: boolean) => React.ReactNode;
+}) {
   const { authentication } = useAuthSession();
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<"saving" | "saved" | "error">("saving");
@@ -170,6 +176,8 @@ export function RegistrationManualSave({ companyId, draft, children, hideSavedNo
     const timer = setTimeout(() => { void saveRegistrationManualProfile(currentToken, companyId, draft).then(() => { if (active) setStatus("saved"); }).catch(e => { if (active) { setStatus("error"); setError(e instanceof Error && !e.message.startsWith("COMPANY_PROFILE_HTTP") ? e.message : "직접 입력한 실적·인증 정보를 저장하지 못했어요."); } }); }, 0);
     return () => { active = false; clearTimeout(timer); };
   }, [companyId, draft, tokenReady, attempt]);
-  if (!draft) return children ?? null;
-  return <><div role="status" className={hideSavedNotice && status === "saved" ? "sr-only" : "my-5 rounded-xl bg-primary-100 p-4 text-left text-sm"}><p>{status === "saved" ? "직접 입력한 실적·인증 정보도 저장했어요." : !token ? "로그인 상태를 확인한 뒤 입력 정보 저장을 재시도해 주세요." : status === "saving" ? "회사 등록은 완료됐어요. 직접 입력한 실적·인증 정보를 저장하고 있어요." : `회사 등록은 완료됐어요. ${error}`}</p>{status === "error" ? <div className="mt-3 flex flex-wrap items-center gap-3"><ActionButton tone="secondary" onClick={() => { setStatus("saving"); setAttempt(v => v + 1); }}>입력 정보 저장 재시도</ActionButton><Link href="/my/company/edit" className="text-primary-500 underline">회사 정보에서 확인</Link></div> : null}</div>{status === "error" && <p className="mb-3 text-sm">입력한 평가액: {draft.amountKrw === "" ? "미입력" : moneyLabel(draft.amountKrw)}. 저장되지 않은 항목을 확인하고 다시 시도해 주세요.</p>}{status === "saved" ? children : null}</>;
+  if (!draft) return renderStage ? renderStage(children, false) : children ?? null;
+  const notice = <><div role="status" className={hideSavedNotice && status === "saved" ? "sr-only" : "my-5 rounded-xl bg-primary-100 p-4 text-left text-sm"}><p>{status === "saved" ? "직접 입력한 실적·인증 정보도 저장했어요." : !token ? "로그인 상태를 확인한 뒤 입력 정보 저장을 재시도해 주세요." : status === "saving" ? "회사 등록은 완료됐어요. 직접 입력한 실적·인증 정보를 저장하고 있어요." : `회사 등록은 완료됐어요. ${error}`}</p>{status === "error" ? <div className="mt-3 flex flex-wrap items-center gap-3"><ActionButton tone="secondary" onClick={() => { setStatus("saving"); setAttempt(v => v + 1); }}>입력 정보 저장 재시도</ActionButton><Link href="/my/company/edit" className="text-primary-500 underline">회사 정보에서 확인</Link></div> : null}</div>{status === "error" && <p className="mb-3 text-sm">입력한 평가액: {draft.amountKrw === "" ? "미입력" : moneyLabel(draft.amountKrw)}. 저장되지 않은 항목을 확인하고 다시 시도해 주세요.</p>}</>;
+  const content = status === "saved" ? <>{notice}{children}</> : notice;
+  return renderStage ? renderStage(content, status === "saving" && tokenReady) : content;
 }

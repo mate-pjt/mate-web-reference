@@ -53,6 +53,7 @@ export function CompanyMembershipApplicationClient({
   readonly initialApplication?: {
     readonly context: CompanyMembershipApplicationContextResponse;
     readonly draft?: Draft;
+    readonly onBusyChange?: (busy: boolean) => void;
     readonly onBack: (draft: Draft) => void;
     readonly replaceWithStatus?: boolean;
   };
@@ -141,6 +142,7 @@ export function CompanyMembershipApplicationClient({
     if (actionRef.current) return;
     actionRef.current = true;
     setBusy(true);
+    initialApplication?.onBusyChange?.(true);
     setError(null);
     try {
       await action();
@@ -149,6 +151,7 @@ export function CompanyMembershipApplicationClient({
     } finally {
       actionRef.current = false;
       setBusy(false);
+      initialApplication?.onBusyChange?.(false);
     }
   }
 

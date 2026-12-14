@@ -12,10 +12,12 @@ export function PendingAwareBackLink({
   hiddenWhenDocumentPending,
   asClose = false,
   href,
+  onBack,
 }: {
   readonly hiddenWhenDocumentPending: boolean;
   readonly asClose?: boolean;
   readonly href: string;
+  readonly onBack?: () => void;
 }) {
   const { authentication, status } = useAuthSession();
   const [checked, setChecked] = useState<{
@@ -55,11 +57,12 @@ export function PendingAwareBackLink({
   );
   if (hidden) return null;
   if (asClose) {
+    if (onBack) return <button type="button" aria-label="서류 첨부 닫기" className="size-6 text-grayscale-700" onClick={onBack}><CloseIcon className="size-6" /></button>;
     return <Link href={href} aria-label="서류 첨부 닫기" className="size-6 text-grayscale-700"><CloseIcon className="size-6" /></Link>;
   }
-  return (
-    <Link className="flex h-[22px] items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600 hover:text-grayscale-800" href={href}>
-      <StrokeLeftArrowIcon aria-hidden className="size-4" />뒤로가기
-    </Link>
-  );
+  const className = "flex h-[22px] items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600 hover:text-grayscale-800";
+  const label = <><StrokeLeftArrowIcon aria-hidden className="size-4" />뒤로가기</>;
+  return onBack
+    ? <button type="button" className={className} onClick={onBack}>{label}</button>
+    : <Link className={className} href={href}>{label}</Link>;
 }
