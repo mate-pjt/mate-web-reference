@@ -18,6 +18,7 @@ let BidFilterToolbar;
 const virtualModules = {
   "@/components/icons": `
     import React from "react";
+    export function CalendarIcon() { return null; }
     export function DownArrowIcon() { return React.createElement("span", null, "⌄"); }
     export function CheckIcon() { return null; }
     export function CloseIcon() { return null; }
@@ -41,7 +42,6 @@ const virtualModules = {
     }
   `,
   "@/components/ui/figma-image": 'import React from "react";export default function Image(props){return React.createElement("img",props);}',
-  "@/components/ui/date-field": 'import React from "react";export function DateField({label,value,onChange}){return React.createElement("input",{type:"date","aria-label":label,value,onInput:e=>onChange(e.target.value)});}',
   "@/data/bids/browser-reader": `
     export async function searchBidIndustries() { return []; }
     export async function loadBidIndustryCategories() { return [{code:"BUILD",name:"건설",displayMode:"VISIBLE",sortOrder:1,industryCount:2}]; }
@@ -114,6 +114,7 @@ test("RESULT final-award range applies separately from the saved personal filter
     })));
     await click(button("낙찰금액"));
     await click(button("~ 1억 원 미만"));
+    assert.match(button("저장").className, /font-semibold/);
     await click(button("저장"));
     assert.deepEqual(calls, [[null, 99_999_999]]);
   } finally { await act(async () => root.unmount()); }
@@ -413,6 +414,44 @@ test("unchanged filters cannot save and reverting a selection disables save agai
   } finally { await act(async () => root.unmount()); }
 });
 
+for (const [view, title] of [["ALL", "기간"], ["RESULT", "개찰일"]]) {
+  test(`${title} 팝업은 선택한 기간만 테두리 없이 강조하고 날짜와 제목은 진한 회색으로 표시한다`, async () => {
+    resetDom();
+    const root = createRoot(document.getElementById("root"));
+    try {
+      await act(async () => root.render(React.createElement(BidFilterToolbar, { ...props(), view })));
+      await click(button(title));
+      assert.equal(button("저장").disabled, true);
+      assert.match(button("저장").className, /font-semibold/);
+      if (view === "ALL") {
+        await click(button("참가마감"));
+        assert.match(button("참가마감").className, /text-grayscale-700/);
+        assert.match(button("참가마감").className, /shadow-\[0_0_20px_#00000014\]/);
+        assert.match(button("입찰개시일").className, /text-grayscale-600/);
+      }
+      await click(button("1개월"));
+      assert.equal(button("저장").disabled, false);
+      assert.match(button("저장").className, view === "RESULT" ? /font-medium/ : /font-semibold/);
+      const selected = button("1개월");
+      assert.match(selected.className, /border-transparent/);
+      assert.match(selected.className, /bg-primary-100/);
+      assert.match(selected.className, /text-primary-400/);
+      assert.match(button("3개월").className, /border-grayscale-200/);
+      assert.match(button("3개월").className, /bg-white/);
+      for (const label of ["기간 시작일", "기간 종료일"]) {
+        const input = document.querySelector(`[aria-label="${label}"]`);
+        assert.ok(input.closest(".text-grayscale-700"));
+      }
+      const heading = document.querySelector("h2");
+      assert.equal(heading.textContent, title);
+      assert.match(heading.className, /translate-y-px/);
+      assert.match(heading.className, /font-bold/);
+      assert.match(heading.className, /text-grayscale-700/);
+      assert.ok(heading.closest('[class~="shadow-[0_0_24px_#f1f3f5]"]'));
+    } finally { await act(async () => root.unmount()); }
+  });
+}
+
 test("date and amount presets save the displayed default or explicitly selected basis", async () => {
   resetDom();
   const saved = [];
@@ -422,13 +461,13 @@ test("date and amount presets save the displayed default or explicitly selected 
       ...props(), onSave: async draft => { saved.push(draft); return true; },
     })));
     await click(button("기간")); await click(button("1개월"));
-    assert.match(button("1개월").className, /border-primary-300/);
+    assert.equal(button("1개월").getAttribute("aria-pressed"), "true");
     const endDate = document.querySelector('[aria-label="기간 종료일"]');
     await act(async () => {
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(endDate, "2099-01-01");
       endDate.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
     });
-    assert.doesNotMatch(button("1개월").className, /border-primary-300/);
+    assert.equal(button("1개월").getAttribute("aria-pressed"), "false");
     await click(button("1개월")); await click(button("저장"));
     assert.equal(saved[0].dateType, "BID_BEGIN");
     assert.ok(saved[0].dateFrom < saved[0].dateTo);
