@@ -6,12 +6,12 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 let dom;
+let createRoot;
 let vite;
 let BidFilterToolbar;
 
@@ -20,19 +20,12 @@ const virtualModules = {
     import React from "react";
     export function DownArrowIcon() { return React.createElement("span", null, "⌄"); }
     export function CheckIcon() { return null; }
+    export function CloseIcon() { return null; }
     export function InfoIcon() { return null; }
     export function ResetIcon() { return null; }
+    export function SearchIcon() { return null; }
   `,
-  "@/components/ui/input": `
-    import React from "react";
-    export function SearchInput({ onValueChange, placeholder, value }) {
-      return React.createElement("input", {
-        onInput: (event) => onValueChange?.(event.currentTarget.value),
-        placeholder,
-        value,
-      });
-    }
-  `,
+  "next/image": 'export default function Image(){return null;}',
   "@/components/ui/select": `
     import React from "react";
     export function Select({ placeholder, options = [], onValueChange }) {
@@ -43,7 +36,11 @@ const virtualModules = {
   "@/components/ui/date-field": 'import React from "react";export function DateField({label,value,onChange}){return React.createElement("input",{type:"date","aria-label":label,value,onInput:e=>onChange(e.target.value)});}',
   "@/data/bids/browser-reader": `
     export async function searchBidIndustries() { return []; }
-    export async function loadBidIndustryCategories() { return [{code:"BUILD",name:"건설",displayMode:"VISIBLE",sortOrder:1,industryCount:2}]; }
+    export let categoryRequests = 0;
+    export async function loadBidIndustryCategories() {
+      categoryRequests++;
+      return [{code:"BUILD",name:"건설",displayMode:"VISIBLE",sortOrder:1,industryCount:2}];
+    }
   `,
   "@/data/bids/api-client": `
     export class BidApiError extends Error {}
@@ -63,6 +60,8 @@ before(async () => {
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true, writable: true },
   });
 
+  // 금액 입력의 변경 이벤트를 감지하려면 DOM을 설정한 뒤 React를 연결한다.
+  ({ createRoot } = await import("react-dom/client"));
   vite = await createServer({
     root: PROJECT_ROOT,
     appType: "custom",
@@ -341,20 +340,314 @@ async function click(target) {
   });
 }
 
-test("industry category selection fetches actual category options even without a keyword", async () => {
+const industryInput = () => document.querySelector('input[aria-label="업종 검색"]');
+const industryOption = name => [...document.querySelectorAll('[role="option"]')].find(item => item.textContent === name);
+const waitForSearch = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+
+async function enterIndustry(value) {
+  await act(async () => {
+    const input = industryInput();
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+}
+
+async function industryPopup(t, industrySearch, onSave = async () => true) {
   resetDom();
-  const calls = [];
   const root = createRoot(document.getElementById("root"));
-  try {
-    await act(async () => root.render(React.createElement(BidFilterToolbar, { ...props(), industrySearch: async (...args) => { calls.push(args); return [{ code: "001", name: "실제 업종" }]; } })));
-    await click(button("업종"));
-    const select = document.querySelector('[aria-label="업종 대분류"]');
-    assert.match(select.textContent, /건설/);
-    await act(async () => { select.value = "BUILD"; select.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-    assert.equal(calls.at(-1)[0], ""); assert.equal(calls.at(-1)[2], "BUILD");
-    assert.match(document.body.textContent, /실제 업종/);
-  } finally { await act(async () => root.unmount()); }
+  t.after(async () => { await act(async () => root.unmount()); });
+  await act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...props(), industrySearch, onSave,
+  })));
+  await click(button("업종"));
+  assert.ok(industryInput());
+}
+
+async function pressIndustryKey(key) {
+  await act(async () => {
+    document.activeElement.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+}
+
+test("검색어 지우기와 대분류 다시 선택 버튼에서 Escape를 눌러도 저장 전 업종을 유지한다", async t => {
+  await industryPopup(t, async () => [{ code: "4991", name: "금속창호" }]);
+  await enterIndustry("금속");
+  await waitForSearch();
+  await click(industryOption("금속창호"));
+  await act(async () => industryInput().focus());
+  await enterIndustry("창호");
+  await act(async () => document.querySelector('[aria-label="검색어 지우기"]').focus());
+  await pressIndustryKey("Escape");
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+  assert.equal(industryInput().value, "창호");
+  await enterIndustry("");
+  await click(industryOption("건설"));
+  await act(async () => button("건설 · 대분류 다시 선택").focus());
+  await pressIndustryKey("Escape");
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+  assert.ok(document.activeElement === industryInput());
+  await pressIndustryKey("Escape");
+  assert.equal(industryInput(), null);
+});
+
+test("대분류 다시 선택 후 방향키와 Enter로 전체 업종을 바로 고른다", async t => {
+  await industryPopup(t, async () => []);
+  await act(async () => industryInput().focus());
+  await click(industryOption("건설"));
+  const reset = button("건설 · 대분류 다시 선택");
+  await act(async () => reset.focus());
+  await click(reset);
+  assert.ok(document.activeElement === industryInput());
+  await pressIndustryKey("ArrowDown");
+  await pressIndustryKey("Enter");
+  assert.ok(button("전체 · 대분류 다시 선택"));
+});
+
+test("업종 검색 재시도 후 입력란에서 방향키와 Enter로 결과를 고른다", async t => {
+  let failed = false;
+  await industryPopup(t, async () => {
+    if (!failed) { failed = true; throw new Error("조회 실패"); }
+    return [{ code: "4991", name: "금속창호" }];
+  });
+  await act(async () => industryInput().focus());
+  await enterIndustry("금속");
+  await waitForSearch();
+  const retry = button("다시 시도");
+  await act(async () => retry.focus());
+  await click(retry);
+  await waitForSearch();
+  assert.ok(document.activeElement === industryInput());
+  await pressIndustryKey("ArrowDown");
+  await pressIndustryKey("Enter");
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+});
+
+test("대분류만 골라도 해당 업종을 조회하고 창을 다시 열면 분류 선택이 초기화된다", async t => {
+  const calls = [];
+  await industryPopup(t, async (query, _signal, category) => {
+    calls.push([query, category]);
+    return [{ code: "001", name: "실제 업종" }];
+  });
+  await act(async () => industryInput().focus());
+  assert.ok(industryOption("건설"));
+  await click(industryOption("건설"));
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["", "BUILD"]);
+  assert.ok(industryOption("실제 업종"));
+  assert.equal(button("저장").disabled, true);
+  await click(button("업종"));
+  await click(button("업종"));
+  await enterIndustry("실제");
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["실제", undefined]);
+});
+
+test("검색어를 다 지워도 선택한 대분류의 업종을 조회하고 직접 분류를 다시 고를 수 있다", async t => {
+  const calls = [];
+  await industryPopup(t, async (query, _signal, category) => {
+    calls.push([query, category]);
+    return [{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }].filter(item => item.name.includes(query));
+  });
+  await act(async () => industryInput().focus());
+  await click(industryOption("건설"));
+  await enterIndustry("금");
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["금", "BUILD"]);
+  assert.equal(industryOption("조경"), undefined);
+  await enterIndustry("");
+  await waitForSearch();
+  assert.deepEqual(calls.at(-1), ["", "BUILD"]);
+  assert.ok(industryOption("조경"));
+  await click(button("건설 · 대분류 다시 선택"));
+  assert.equal(industryOption("조경"), undefined);
+  await click(industryOption("건설"));
+  await waitForSearch();
+  await click(industryOption("조경"));
+  await act(async () => industryInput().focus());
+  assert.ok(industryOption("건설"));
+});
+
+async function focusLongIndustry(t) {
+  const name = "금속창호ㆍ지붕건축물조립공사업";
+  const options = [{ code: "4991", name }, { code: "9602", name: "전기" }];
+  await industryPopup(t, async query => options.filter(item => item.name.includes(query)));
+  for (const item of options) {
+    await enterIndustry(item.name);
+    await waitForSearch();
+    await click(industryOption(item.name));
+  }
+  const remove = document.querySelector(`[aria-label="${name} 삭제"]`);
+  const chip = remove.parentElement;
+  const list = chip.parentElement;
+  const text = chip.querySelector("span");
+  Object.defineProperties(text, { scrollWidth: { value: 216 }, clientWidth: { value: 140 } });
+  list.parentElement.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 332, 136);
+  chip.getBoundingClientRect = () => new dom.window.DOMRect(0, 108, 332, 28);
+  await act(async () => remove.focus());
+  const tooltip = () => document.querySelector('[role="tooltip"]')?.textContent;
+  assert.equal(tooltip(), name);
+  const other = document.querySelector('[aria-label="전기 삭제"]');
+  return { name, chip, list, remove, other, tooltip };
+}
+
+test("긴 업종에 초점이 있으면 마우스가 떠나도 전체 이름이 보인다", async t => {
+  const { name, chip, remove, tooltip } = await focusLongIndustry(t);
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })));
+  assert.equal(tooltip(), name);
+  await act(async () => remove.blur());
+  assert.equal(tooltip(), undefined);
+});
+
+test("긴 업종에 초점을 둔 채 짧은 업종으로 마우스를 옮겨도 전체 이름이 보인다", async t => {
+  const { name, chip, other, tooltip } = await focusLongIndustry(t);
+  const shortChip = other.parentElement;
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: shortChip })));
+  await act(async () => shortChip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), name);
+});
+
+test("검색 결과가 열려 있을 때는 긴 업종을 가리켜도 말풍선이 목록을 가리지 않는다", async t => {
+  const { name, chip, tooltip } = await focusLongIndustry(t);
+  await act(async () => industryInput().focus());
+  await enterIndustry("전기");
+  await waitForSearch();
+  assert.ok(industryOption("전기"));
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), undefined);
+  await pressIndustryKey("Escape");
+  assert.equal(tooltip(), name);
+});
+
+test("긴 업종을 삭제하면 스크롤과 검색 조건은 유지하고 삭제한 이름의 말풍선은 지운다", async t => {
+  const { name, chip, list, remove, tooltip } = await focusLongIndustry(t);
+  await act(async () => industryInput().focus());
+  await click(industryOption("건설"));
+  await enterIndustry("전기");
+  await pressIndustryKey("Escape");
+  list.scrollTop = 108;
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), name);
+  await click(remove);
+  assert.equal(tooltip(), undefined);
+  assert.equal(industryInput().value, "전기");
+  const remaining = document.querySelector('[aria-label="전기 삭제"]');
+  assert.equal(remaining.parentElement.parentElement.scrollTop, 108);
+  await act(async () => remaining.focus());
+  assert.equal(tooltip(), undefined);
+  await click(industryInput());
+  assert.ok(button("건설 · 대분류 다시 선택"));
+  await click(button("초기화"));
+  assert.equal(industryInput().value, "");
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  await click(industryInput());
+  assert.ok(industryOption("건설"));
+});
+
+test("긴 업종을 가리키는 동안 다른 업종에서 초점이 벗어나도 전체 이름이 보인다", async t => {
+  const { name, chip, other, tooltip } = await focusLongIndustry(t);
+  await act(async () => other.focus());
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), name);
+  await act(async () => button("저장").focus());
+  assert.equal(tooltip(), name);
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+  assert.equal(tooltip(), undefined);
+});
+
+test("마우스로 긴 업종을 가리킨 채 초점이 있는 다른 업종을 삭제해도 전체 이름이 보인다", async t => {
+  const { name, chip, other, tooltip } = await focusLongIndustry(t);
+  await act(async () => other.focus());
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+  assert.equal(tooltip(), name);
+  await click(document.activeElement);
+  assert.equal(document.querySelector('[aria-label="전기 삭제"]'), null);
+  assert.equal(tooltip(), name);
+  await act(async () => chip.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+  assert.equal(tooltip(), undefined);
+});
+
+test("스크롤할 때 초점이 있는 긴 업종이 보이는 동안에만 전체 이름을 표시한다", async t => {
+  const { name, chip, list, tooltip } = await focusLongIndustry(t);
+  const scroll = () => act(async () => list.dispatchEvent(new dom.window.Event("scroll")));
+  const tipStyle = () => document.querySelector('[role="tooltip"]').style;
+  await scroll();
+  assert.equal(tooltip(), name);
+  assert.equal(tipStyle().bottom, "32px");
+  assert.equal(tipStyle().top, "");
+  for (const y of [-28, 136]) {
+    chip.getBoundingClientRect = () => new dom.window.DOMRect(0, y, 332, 28);
+    await scroll();
+    assert.equal(tooltip(), undefined);
+    chip.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 332, 28);
+    await scroll();
+    assert.equal(tooltip(), name);
+    assert.equal(tipStyle().top, "32px");
+    assert.equal(tipStyle().bottom, "");
+  }
+});
+
+test("업종 선택은 검색어와 목록만 닫고 중복 없이 남은 업종의 코드만 저장한다", async t => {
+  const reader = await vite.ssrLoadModule("@/data/bids/browser-reader");
+  const beforeOpen = reader.categoryRequests;
+  const saved = [];
+  const options = [{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }];
+  await industryPopup(t, async query => options.filter(item => item.name.includes(query)),
+    async filter => { saved.push(filter); return false; });
+  for (const [index, name] of ["금속창호", "조경", "금속창호"].entries()) {
+    await enterIndustry(name);
+    await waitForSearch();
+    if (index === 0) assert.equal(button("저장").disabled, true);
+    await click(industryOption(name));
+    assert.equal(industryInput().value, "");
+    assert.equal(document.querySelector('[role="listbox"]'), null);
+  }
+  assert.equal(document.querySelectorAll('[aria-label="금속창호 삭제"]').length, 1);
+  await click(document.querySelector('[aria-label="조경 삭제"]'));
+  assert.equal(reader.categoryRequests - beforeOpen, 1, "업종을 추가하거나 삭제해도 대분류는 처음 열 때만 조회한다");
+  await click(button("저장"));
+  assert.deepEqual(saved, [{ ...props().filter, industryCodes: ["4991"] }]);
+  assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
+  await click(button("초기화"));
+  assert.equal(document.querySelector('[aria-label="금속창호 삭제"]'), null);
+  assert.equal(button("저장").disabled, true);
+});
+
+test("검색어가 바뀌면 직전 결과를 고를 수 없고 늦게 끝난 검색은 새 결과를 바꾸지 않는다", async t => {
+  let rejectPrevious;
+  await industryPopup(t, query => {
+    if (query === "소방") return new Promise((_, reject) => { rejectPrevious = reject; });
+    return Promise.resolve([{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }].filter(item => item.name.includes(query)));
+  });
+  await enterIndustry("금속");
+  await waitForSearch();
+  assert.ok(industryOption("금속창호"));
+  await enterIndustry("소방");
+  assert.equal(industryOption("금속창호"), undefined);
+  await waitForSearch();
+  await enterIndustry("조경");
+  await waitForSearch();
+  await act(async () => { rejectPrevious(new Error("늦은 오류")); });
+  assert.ok(industryOption("조경"));
+  assert.equal(optionalButton("다시 시도"), undefined);
+  await act(async () => industryInput().dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  assert.equal(document.querySelector('[role="listbox"]'), null);
+  assert.ok(industryInput());
+});
+
+test("업종 조회 실패 후 다시 시도하고 검색 결과가 없으면 빈 상태를 알린다", async t => {
+  let failed = false;
+  await industryPopup(t, async query => {
+    if (!failed && query) { failed = true; throw new Error("조회 실패"); }
+    return [];
+  });
+  await enterIndustry("찾는 업종");
+  await waitForSearch();
+  await click(button("다시 시도"));
+  await waitForSearch();
+  assert.match(document.body.textContent, /검색 결과가 없어요/);
+  assert.equal(button("저장").disabled, true);
 });
 
 test("saved industry names and short date labels retain the original codes and ISO dates when saving", async () => {
