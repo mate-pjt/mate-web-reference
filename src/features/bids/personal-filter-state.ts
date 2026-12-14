@@ -1,3 +1,4 @@
+import { contractMethods as supportedContractMethods, contractMethodsForView } from "../../data/bids/contract-methods.ts";
 import type {
   ExplicitPersonalBidNoticeFilter,
   PersonalBidNoticeFilterField,
@@ -11,7 +12,7 @@ import { serializePublicBidListQuery } from "../../data/bids/query.ts";
 
 const views = new Set(["ALL", "CLOSING_SOON", "RESULT"]);
 const bidTypes = new Set(["CONSTRUCTION", "SERVICE", "GOODS"]);
-const contractMethods = new Set(["GENERAL", "LIMITED", "NOMINATION", "PRIVATE"]);
+const contractMethods = new Set<string>(supportedContractMethods);
 const dateTypes = new Set(["BID_BEGIN", "PARTICIPATION_DEADLINE", "BID_CLOSE"]);
 const amountTypes = new Set(["BASE_PRICE", "ESTIMATED_PRICE"]);
 const jointContracts = new Set(["ALL", "REQUIRED", "AVAILABLE"]);
@@ -127,11 +128,11 @@ export function buildPublicBidListQuery(
     bidTypes: filter.bidTypes,
     regionCodes: filter.regionCodes,
     industryCodes: filter.industryCodes,
-    contractMethods: filter.contractMethods,
+    contractMethods: contractMethodsForView(url.view, filter.contractMethods),
     dateType: appliesDateFilter ? filter.dateType ?? undefined : undefined,
     dateFrom: url.view === "CLOSING_SOON" ? undefined : filter.dateFrom ?? undefined,
     dateTo: url.view === "CLOSING_SOON" ? undefined : filter.dateTo ?? undefined,
-    amountType: filter.amountType ?? undefined,
+    amountType: filter.amountMin === null && filter.amountMax === null ? undefined : filter.amountType ?? undefined,
     amountMin: filter.amountMin ?? undefined,
     amountMax: filter.amountMax ?? undefined,
     successfulBidAmountMin: url.view === "RESULT" ? url.successfulBidAmountMin : undefined,
@@ -160,7 +161,10 @@ export function serializePublicBidListUrlState(
   if (url.size !== 10) params.set("size", String(url.size));
 
   for (const field of url.explicitFilter.fields) {
-    appendExplicitFilter(params, field, url.explicitFilter.filter[field]);
+    const value = field === "contractMethods"
+      ? contractMethodsForView(url.view, url.explicitFilter.filter.contractMethods)
+      : url.explicitFilter.filter[field];
+    appendExplicitFilter(params, field, value);
   }
   return params;
 }

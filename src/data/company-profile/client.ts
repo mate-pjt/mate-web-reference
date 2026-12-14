@@ -2,7 +2,7 @@ import { authenticatedFetch } from "../auth/authenticated-fetch.ts";
 import { readLosslessJson } from "../shared/lossless-json.ts";
 import type { CommonResponse } from "@/data/auth/api-types";
 import type {
-  CapabilityAssessment, CapabilityWrite, PublicCertification, ProfileProposal, PreferredBidNoticeAmountRange,
+  CapabilityAssessment, CapabilityField, CapabilityWrite, PublicCertification, ProfileProposal, PreferredBidNoticeAmountRange,
   CompanyBasicInformationUpdateRequest,
   CompanyBasicProfileResponse,
   CompanyBidNoticePreferenceResponse,
@@ -197,7 +197,7 @@ export function updateCompanyBidPreference(accessToken: string, companyId: numbe
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferredBidNoticeAmountRange }),
   });
 }
-export function decideCompanyProfileProposal(accessToken: string, companyId: number, proposalId: string, items: readonly { itemId: string; expectedVersion: number; decision: "ACCEPT" | "REJECT" }[]): Promise<{ proposal: ProfileProposal; conflictReason: string | null }> {
+export function decideCompanyProfileProposal(accessToken: string, companyId: number, proposalId: string, items: readonly { itemId: string; expectedVersion: number; decision: "ACCEPT" | "REJECT"; acceptedCapabilityField?: CapabilityField }[]): Promise<{ proposal: ProfileProposal; conflictReason: string | null }> {
   return request(accessToken, `/api/v1/companies/${companyId}/profile-change-proposals/${proposalId}/decisions`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }),
   });

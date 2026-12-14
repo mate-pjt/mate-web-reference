@@ -59,7 +59,7 @@ export function BidDetailView({
   ]);
 
   return (
-    <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 pb-20 pt-[30px]" id="bid-detail-top">
+    <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 pb-20 pt-[30px] max-sm:[&:has(aside_[role=status])>button]:invisible" id="bid-detail-top">
       <BidDetailMoneyMode>
         <nav aria-label="현재 위치" className="mb-4 flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-600">
           <Link className="hover:text-primary-500" href={returnTo}>입찰공고</Link>
@@ -106,8 +106,8 @@ export function BidDetailView({
               </div>
             </section>
 
-            {!preview ? <BidDetailCorrectionRounds bidNoticeId={detail.id} returnTo={returnTo} /> : null}
             {!preview ? <BidDetailResults bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
+            {!preview ? <BidDetailCorrectionRounds bidNoticeId={detail.id} returnTo={returnTo} /> : null}
             <BidDetailCard title="기본정보">
               <BidDetailInfoGrid
                 items={[
@@ -182,7 +182,14 @@ export function BidDetailView({
               ]} /></div>
               {detail.agencies.demandAgency.name && detail.agencies.demandAgency.name !== detail.agencies.noticeAgency.name ? <p className="mt-4 text-sm text-grayscale-600">수요기관 · {detail.agencies.demandAgency.name}</p> : null}
             </BidDetailCard>
-            <BidDetailCard title="자격사항"><div className="rounded-xl bg-grayscale-50 p-4 text-sm font-medium leading-5 text-grayscale-600">세부 자격사항은 원본 공고에서 확인해 주세요.{detail.header.noticeUrl ? <a className="mt-4 block text-center text-primary-400" href={detail.header.noticeUrl} target="_blank" rel="noreferrer">원본 공고 확인하기</a> : null}</div></BidDetailCard>
+            {detail.header.status === "MODIFIED" && (
+              <BidDetailCard title="자격사항" className="group-has-[[data-bid-results=true]]/detail:hidden">
+                <div className="rounded-xl bg-grayscale-50 p-4 text-sm font-medium leading-5 text-grayscale-600">
+                  세부 자격사항은 원본 공고에서 확인해 주세요.
+                  {detail.header.noticeUrl ? <a className="mt-4 block text-center text-primary-400" href={detail.header.noticeUrl} target="_blank" rel="noreferrer">원본 공고 확인하기</a> : null}
+                </div>
+              </BidDetailCard>
+            )}
 
             {supplementaryContent ?? <BidDetailSections
               bidNoticeId={detail.id}

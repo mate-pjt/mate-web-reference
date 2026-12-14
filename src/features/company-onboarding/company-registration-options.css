@@ -1,0 +1,86 @@
+[data-registration-options] {
+  --grayscale-900: #343a40;
+}
+
+[data-initial-team]:active {
+  background-color: var(--grayscale-900);
+  color: white;
+}
+
+[data-company-entry="signup"]:has([data-registration-options]) > header span,
+header:has(+ * [data-registration-options]) a:has(img[alt="Mate"]) span {
+  color: #343a40;
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options] [data-registration-scroll] {
+  min-height: 434px;
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options] [data-onboarding-step-title] {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options] [data-registration-actions] {
+  margin-top: 48px;
+}
+
+[data-company-entry="documents"] [data-registration-options] [data-onboarding-step-back] {
+  translate: none;
+}
+
+[role="dialog"]:has([data-company-entry="documents"] [data-registration-options]):not(:has([data-preference-hint="document-representative"])) {
+  translate: 0 0.5px;
+}
+
+[data-company-entry="documents"] [data-registration-options="team"] fieldset:has(input:placeholder-shown),
+[data-company-entry="documents"] [data-preference-hint=""],
+[data-company-entry="signup"] [data-preference-hint] {
+  margin-right: -2px;
+}
+
+[data-company-entry="signup"]:not([data-figma-screen]) [data-preference-hint="document-representative"],
+[data-figma-screen="4000:68009"] [data-preference-hint] {
+  margin-right: 0;
+  translate: 0 -0.5px;
+}
+
+[data-company-entry="signup"] section:has([data-registration-options]) {
+  padding-right: 24px;
+  box-shadow: inset 0 0 0 1px #e9ecef, 0 0 40px #3182f60a;
+}
+
+@media (min-height: 800px) {
+  [data-company-entry="signup"] section:has([data-registration-options]) {
+    translate: 0 -27.5px;
+  }
+
+  [data-company-entry="signup"]:not([data-figma-screen]) section:has([data-preference-hint="document-representative"]),
+  [data-company-entry="signup"] section:has([data-initial-team="number"]:active),
+  :is([data-figma-screen="4000:68009"], [data-figma-screen="4026:68993"]) section:has([data-registration-options]) {
+    translate: 0 -28px;
+  }
+}
+
+:is([data-company-entry="signup"], [data-company-entry="documents"]) [data-registration-options]:not([data-registration-options="amount"]) [data-registration-scroll] > div {
+  position: relative;
+  top: -0.5px;
+}
+
+@media (min-width: 768px) {
+  [data-company-entry="my"] [data-registration-scroll]:has([data-initial-team]:active),
+  [data-company-entry="my"] [data-registration-options="team"] [data-registration-scroll] {
+    translate: 16px 0;
+  }
+
+  /* 카드가 오른쪽으로 옮겨져도 왼쪽 끝을 누른 자리에서 클릭을 마칠 수 있게 한다. */
+  [data-company-entry="my"] [data-initial-team]:active {
+    position: relative;
+  }
+
+  [data-company-entry="my"] [data-initial-team]:active::before {
+    content: "";
+    position: absolute;
+    inset: 0 100% 0 -16px;
+  }
+}

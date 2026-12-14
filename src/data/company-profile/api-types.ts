@@ -18,6 +18,8 @@ export type CompanyBasicProfileResponse = {
   readonly establishedYear: number | null;
   /** 사업자 개업일(yyyy-MM-dd). 모르면 null. */
   readonly openingDate?: string | null;
+  /** 등록 중 시평액 없이 답한 대표 면허 여부. 답하지 않았으면 null. */
+  readonly registrationRepresentativeLicense?: boolean | null;
   /** 프로필 사진을 보여 줄 10분짜리 URL. 사진이 없으면 null. 만료되면 다시 조회한다. */
   readonly profilePhotoUrl?: string | null;
   readonly primaryIndustry: CompanyPrimaryIndustry | null;
@@ -125,6 +127,7 @@ export type CompanyProfileProposalPageResponse = {
       readonly target: { readonly industryName?: string; readonly assessmentSubjectName?: string; readonly type?: string };
       readonly beforeValue: ProfileProposalValue | null;
       readonly afterValue: ProfileProposalValue | null;
+      readonly canSelectCapabilityFields?: boolean;
       readonly fieldType: "CAPABILITY_AMOUNT" | "PUBLIC_CERTIFICATION" | "INDUSTRY";
       readonly status: "PENDING" | "ACCEPTED" | "REJECTED" | "SUPERSEDED" | "INVALIDATED";
     }[];
@@ -134,6 +137,8 @@ export type CompanyProfileProposalPageResponse = {
   readonly totalElements: number;
   readonly totalPages: number;
 };
+
+export type CapabilityField = "AMOUNT_KRW" | "REPRESENTATIVE_LICENSE";
 
 export type ProfileProposalValue = {
   readonly amountKrw?: number | string;

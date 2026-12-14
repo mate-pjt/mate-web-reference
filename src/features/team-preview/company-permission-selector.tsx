@@ -32,6 +32,7 @@ export function CompanyPermissionSelector({
   roleLabel = "부여할 역할",
   expanded = false,
   expandedGroupSpacing = false,
+  viewingPermissions = false,
   readOnlyMessageHidden = false,
   allSelectedSummary = "모두 선택했어요!",
 }: {
@@ -48,6 +49,7 @@ export function CompanyPermissionSelector({
   readonly roleLabel?: string;
   readonly expanded?: boolean;
   readonly expandedGroupSpacing?: boolean;
+  readonly viewingPermissions?: boolean;
   readonly readOnlyMessageHidden?: boolean;
   readonly allSelectedSummary?: string;
   /** Member editing supports every backend-valid subset, unlike invitation preset minimums. */
@@ -101,7 +103,10 @@ export function CompanyPermissionSelector({
       <div className={`mt-4 flex flex-col gap-2 ${expandedGroupSpacing ? "has-[[aria-expanded=true]]:gap-6" : ""}`}>
         {permissionPresentationGroups(definitions.categories).map((category) => {
           const selectedCount = category.permissions.filter(permission => minimumCodes.has(permission.code) || normalizedExtra.has(permission.code)).length;
-          return <TeamPermissionGroup key={category.code} title={category.name} expanded={expanded} summary={selectedCount === category.permissions.length && selectedCount > 0 ? allSelectedSummary : `${selectedCount}개의 권한을 선택했어요!`}>
+          const summary = viewingPermissions
+            ? `${selectedCount}개의 권한이 있어요!`
+            : selectedCount === category.permissions.length && selectedCount > 0 ? allSelectedSummary : `${selectedCount}개의 권한을 선택했어요!`;
+          return <TeamPermissionGroup key={category.code} title={category.name} expanded={expanded} summary={summary}>
               {category.permissions.map((permission) => {
                 const minimum = minimumCodes.has(permission.code);
                 const checked = minimum || normalizedExtra.has(permission.code);

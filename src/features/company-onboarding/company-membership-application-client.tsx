@@ -54,6 +54,7 @@ export function CompanyMembershipApplicationClient({
     readonly context: CompanyMembershipApplicationContextResponse;
     readonly draft?: Draft;
     readonly onBack: (draft: Draft) => void;
+    readonly replaceWithStatus?: boolean;
   };
 }) {
   const router = useRouter();
@@ -166,6 +167,7 @@ export function CompanyMembershipApplicationClient({
       const request = await createCompanyMembershipRequest(accessToken, command);
       setScreen({ step: "status", accessToken, request, account: screen.context });
       if (my) showToast("관리자에게 소속 신청을 보냈어요!", { duration: 5000 });
+      if (initialApplication?.replaceWithStatus) router.replace(my ? "/auth/company/find?entry=my" : "/auth/company/find");
     }, "소속을 신청하지 못했어요.");
   }
 

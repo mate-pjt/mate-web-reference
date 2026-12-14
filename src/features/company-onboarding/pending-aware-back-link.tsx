@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "@/components/ui/fixture-link";
-import { StrokeLeftArrowIcon } from "@/components/icons";
+import { CloseIcon, StrokeLeftArrowIcon } from "@/components/icons";
 
 import { hasAccountOwnedPendingCompanyDocument } from "@/data/company-onboarding/pending-document-route-guard";
 import { COMPANY_DOCUMENT_BROWSER_STATE_CHANGED_EVENT } from "@/data/company-onboarding/document-session";
@@ -10,9 +10,11 @@ import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 
 export function PendingAwareBackLink({
   hiddenWhenDocumentPending,
+  asClose = false,
   href,
 }: {
   readonly hiddenWhenDocumentPending: boolean;
+  readonly asClose?: boolean;
   readonly href: string;
 }) {
   const { authentication, status } = useAuthSession();
@@ -52,6 +54,9 @@ export function PendingAwareBackLink({
     ))
   );
   if (hidden) return null;
+  if (asClose) {
+    return <Link href={href} aria-label="서류 첨부 닫기" className="size-6 text-grayscale-700"><CloseIcon className="size-6" /></Link>;
+  }
   return (
     <Link className="flex h-[22px] items-center gap-2 text-base font-medium leading-[22px] text-grayscale-600 hover:text-grayscale-800" href={href}>
       <StrokeLeftArrowIcon aria-hidden className="size-4" />뒤로가기

@@ -19,6 +19,20 @@ async function errorCode(response: Response): Promise<string | undefined> {
   try { return (await response.clone().json()).code; } catch { return undefined; }
 }
 
+// 요청 하나의 대기만 취소한다. 다른 화면도 같은 갱신 응답을 기다릴 수 있다.
+async function waitForRefresh(promise: Promise<AuthenticationResponse>, signal?: AbortSignal | null) {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  const aborted = Promise.withResolvers<never>();
+  const cancel = () => aborted.reject(signal.reason);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await Promise.race([promise, aborted.promise]);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 /** Cookie refresh is shared; a request can only be replayed within its original account lifetime. */
 export function createAuthenticatedFetchSession() {
   let configured = false;
@@ -42,7 +56,7 @@ export function createAuthenticatedFetchSession() {
     if (next) tokens.add(next.accessToken);
   }
 
-  async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  async function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit, purpose?: "withdrawal"): Promise<Response> {
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     const authorization = headers.get("Authorization");
     // Public requests and server rendering do not own a browser session.
@@ -52,6 +66,11 @@ export function createAuthenticatedFetchSession() {
     const scope = generation;
     const accountId = authentication.account.id;
     const belongsToRequest = () => generation === scope && authentication?.account.id === accountId;
+    // 세션이 먼저 만료돼도 본인 탈퇴의 완료(200)와 결과 미확인(5xx)을 구분한다. 새 로그인 뒤에는 둘 다 버린다.
+    const canReceive = (reply: Response) => belongsToRequest() || (
+      purpose === "withdrawal" && !authentication && generation === scope + 1 &&
+      (reply.status === 200 || reply.status >= 500)
+    );
     const original = input instanceof Request ? input.clone() : input;
     const send = (token: string) => {
       init?.signal?.throwIfAborted();
@@ -60,7 +79,7 @@ export function createAuthenticatedFetchSession() {
     };
     const sentToken = authentication.accessToken;
     const response = await send(sentToken);
-    if (!belongsToRequest()) return unauthorized();
+    if (!canReceive(response)) return unauthorized();
     if (response.status === 403) {
       const code = await errorCode(response);
       if (!belongsToRequest()) return unauthorized();
@@ -85,16 +104,17 @@ export function createAuthenticatedFetchSession() {
           pending = { generation: scope, promise };
           void promise.finally(() => { if (pending?.promise === promise) pending = null; }).catch(() => {});
         }
-        const refreshed = await pending!.promise;
+        const refreshed = await waitForRefresh(pending!.promise, init?.signal);
         if (refreshed.account.id !== accountId) return unauthorized();
       }
     } catch {
+      init?.signal?.throwIfAborted();
       return response;
     }
     if (!belongsToRequest() || !authentication || authentication.accessToken === sentToken) return unauthorized();
     const retried = await send(authentication.accessToken);
     recoveredResponses.add(retried);
-    if (!belongsToRequest()) return unauthorized();
+    if (!canReceive(retried)) return unauthorized();
     if (retried.status === 401 || retried.status === 403) {
       const retryCode = await errorCode(retried);
       if (belongsToRequest() && ["ACCESS_TOKEN_INVALID", "SESSION_INVALID", "SESSION_REPLACED", "AUTHENTICATION_ACCOUNT_NOT_ACTIVE"].includes(retryCode ?? "")) expire?.();
@@ -107,10 +127,10 @@ export function createAuthenticatedFetchSession() {
 
 const browserSession = createAuthenticatedFetchSession();
 export const setAuthenticatedFetchSession = browserSession.setSession;
-export function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export function authenticatedFetch(input: RequestInfo | URL, init?: RequestInit, purpose?: "withdrawal"): Promise<Response> {
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
   if (typeof window !== "undefined" && isLiveFixturePath(window.location.pathname)) return liveFixtureFetch(input, init);
   // Late fixture callbacks must not send a synthetic credential outside the fixture route.
   if (headers.get("Authorization") === `Bearer ${LIVE_FIXTURE_TOKEN}`) return Promise.resolve(unauthorized("FIXTURE_CONTEXT_CLOSED"));
-  return browserSession.authenticatedFetch(input, init);
+  return browserSession.authenticatedFetch(input, init, purpose);
 }

@@ -1,14 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Image from "@/components/ui/figma-image";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
-import { CompanyRegistrationStep } from "./company-registration-step";
+import { CompanyDocumentProgress, CompanyRegistrationStep, SignupAttachmentStep, documentUploadCopy } from "./company-registration-step";
 import { PendingAwareBackLink } from "./pending-aware-back-link";
 import { CloseIcon } from "@/components/icons";
 
 import { Button, ButtonLink } from "@/components/ui/button";
+import { BusinessNumberResult } from "./business-number-result";
+import { CompanyMembershipApplicationClient, availabilityMessage } from "./company-membership-application-client";
+import { verifiedCompanyContext } from "./verified-company-context";
+import type { CompanyMembershipApplicationContextResponse } from "@/data/company-membership/api-types";
+import type { CompanyMembershipApplicationDraft } from "@/data/company-membership/application-form-state";
 import type {
+  BusinessRegistrationExtractedFields,
   CompanyDocumentProcessingResponse,
   CompanyRegistrationProposalResponse,
   IndustrySearchItemResponse,
@@ -27,11 +34,15 @@ import {
 } from "@/data/company-onboarding/client";
 import {
   clearCompanyDocumentBrowserState,
+  clearCompanyDocumentReview,
   digestCompanyDocumentMetadata,
   loadCompanyDocumentBrowserState,
+  loadCompanyDocumentReviewId,
+  rememberCompanyDocumentForReview,
   shouldClearCompanyDocumentStateAfterReadError,
   type CompanyDocumentBrowserState,
 } from "@/data/company-onboarding/document-session";
+import { industryTarget } from "@/data/company-onboarding/registration-industries";
 import { resolvePendingDocumentRecoveryUi } from "@/data/company-onboarding/document-recovery-ui";
 import { companyRegistrationFlowKey } from "@/data/company-onboarding/company-business-number-correction-state";
 import {
@@ -42,6 +53,7 @@ import { resolveCompanyDocumentUploadPlan } from "@/data/company-onboarding/docu
 import {
   getPublicInformationComparisonNotice,
   isCompanyDocumentPollingStatus,
+  normalizeBusinessNumber,
   resolveCompanyDocumentFailureRecovery,
   requiresCompanyDocumentReupload,
 } from "@/data/company-onboarding/status";
@@ -53,10 +65,14 @@ import {
 import { CompanyRegistrationComplete } from "./company-registration-complete";
 import { RegistrationManualSave } from "./company-manual-performance";
 import { registersIntoExistingCompany, splitRegistrationManualProfile, type RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
-import { getCompanyRegistrationErrorMessage } from "./company-registration-error-message";
+import { getCompanyRegistrationErrorMessage, isRegistrationIndustryLimitError } from "./company-registration-error-message";
 
 const ALLOWED_CONTENT_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+function isFailedDocument({ status }: CompanyDocumentProcessingResponse) {
+  return requiresCompanyDocumentReupload(status) || status === "VERIFICATION_FAILED";
+}
 
 type Phase =
   | "select"
@@ -64,9 +80,19 @@ type Phase =
   | "processing"
   | "confirmation"
   | "already-verified"
+  | "review-replacement"
   | "error"
   | "complete";
 type Recovery = "upload" | "status" | null;
+
+function confirmedPrimaryIndustry(proposal: CompanyRegistrationProposalResponse) {
+  const { companyProfile, conflict, primaryIndustry } = proposal;
+  if (conflict?.reuseMode !== "VERIFY_CURRENT_COMPANY" || proposal.businessNumberCorrection
+    || proposal.primaryIndustrySelectionRequired !== false
+    || !primaryIndustry?.code.trim() || primaryIndustry.code !== companyProfile.primaryIndustry?.code) return null;
+  const matches = companyProfile.registeredIndustries?.filter(item => item.code === primaryIndustry.code);
+  return matches?.length === 1 ? industryTarget(matches[0]) : null;
+}
 
 export function CompanyDocumentRegistrationAccess() {
   return (
@@ -92,24 +118,73 @@ export function CompanyDocumentRegistrationClient({
   readonly accountId: number;
   readonly refreshAuthentication: () => Promise<unknown>;
 }) {
+  const myPage = useSearchParams().get("entry") === "my";
+  const signup = !myPage;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const restoredAccountRef = useRef<number | null>(null);
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<"type" | "size" | null>(null);
   const [phase, setPhase] = useState<Phase>("select");
   const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
   const [proposal, setProposal] = useState<CompanyRegistrationProposalResponse | null>(null);
+  const [reviewDocumentId, setReviewDocumentId] = useState<string | null>(null);
   const [browserState, setBrowserState] = useState<CompanyDocumentBrowserState | null>(null);
   const [uploadInterrupted, setUploadInterrupted] = useState(false);
   const [recovery, setRecovery] = useState<Recovery>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [manualPerformance, setManualPerformance] = useState<RegistrationManualProfile | null>(null);
-  const [registrationError, setRegistrationError] = useState<string | null>(null);
+  const [registrationError, setRegistrationError] = useState<{
+    message: string;
+    rejectedIndustryCodes?: readonly string[];
+  } | null>(null);
   const [registrationResult, setRegistrationResult] = useState<VerifiedCompanyRegistrationResponse | null>(null);
   const [selectedPrimaryIndustry, setSelectedPrimaryIndustry] = useState<IndustrySearchItemResponse | null>(null);
   const [registering, setRegistering] = useState(false);
+  const selectCurrentIndustries = proposal?.conflict?.reuseMode === "VERIFY_CURRENT_COMPANY"
+    && proposal.conflict.currentCompanyIndustrySelectionAllowed === true
+    && !proposal.businessNumberCorrection;
+  // 통합 제안은 별도 인증 회사를 생성한다. 현재 회사 인증과 번호 정정만 기존 보유 업종을 유지한다.
+  const preserveIndustries = proposal?.businessNumberCorrection?.decisionRequired ||
+    (proposal?.conflict?.decisionRequired && proposal.conflict.reuseMode !== "PROPOSE_MERGE" &&
+      !proposal.conflict.allowedChoices.includes("CREATE_NEW_VERIFIED"));
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
+
+  const reviewReplacement = useCallback(async (documentId: string) => {
+    setBrowserState(null);
+    setReviewDocumentId(documentId);
+    setProcessing(null);
+    setFile(null);
+    setPhase("processing");
+    try {
+      const current = await getCompanyDocumentProcessing(accessToken, documentId);
+      if (current.documentId === documentId && current.current) {
+        if (isFailedDocument(current)) {
+          setProcessing(current);
+          setRecovery(null);
+          setError(`${current.versionNumber}번째 서류입니다. ${failureMessage(current)}`);
+          setPhase("error");
+          return;
+        }
+        if (current.status !== "UPLOAD_READY" && isCompanyDocumentPollingStatus(current.status)) {
+          setProcessing(current);
+          return;
+        }
+        if (current.status === "COMPANY_CONFIRMATION_REQUIRED" && current.extractedFields?.businessNumber) {
+          setProcessing(current);
+        }
+      }
+    } catch (caught) {
+      if (caught instanceof CompanyOnboardingApiError && (caught.status === 403 || caught.status === 404)) {
+        clearCompanyDocumentReview(window.sessionStorage, accountId);
+        setReviewDocumentId(null);
+        setPhase("select");
+        return;
+      }
+    }
+    setPhase("review-replacement");
+  }, [accessToken, accountId]);
 
   const loadProcessing = useCallback(async (documentId: string) => {
     const next = await getCompanyDocumentProcessing(accessToken, documentId);
@@ -137,8 +212,8 @@ export function CompanyDocumentRegistrationClient({
           caught instanceof CompanyOnboardingApiError &&
           caught.code === "COMPANY_ALREADY_VERIFIED"
         ) {
-          clearCompanyDocumentBrowserState(window.sessionStorage);
-          setBrowserState(null);
+          rememberCompanyDocumentForReview(window.sessionStorage, accountId, documentId);
+          setProposal(null);
           setPhase("already-verified");
           return;
         }
@@ -161,7 +236,7 @@ export function CompanyDocumentRegistrationClient({
       setPhase("complete");
       return;
     }
-    if (requiresCompanyDocumentReupload(next.status) || next.status === "VERIFICATION_FAILED") {
+    if (isFailedDocument(next)) {
       setPhase("error");
       return;
     }
@@ -171,15 +246,22 @@ export function CompanyDocumentRegistrationClient({
       return;
     }
     setPhase("processing");
-  }, [accessToken]);
+  }, [accessToken, accountId]);
 
   useEffect(() => {
     const restored = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
-    if (!restored) return;
     let active = true;
     void Promise.resolve()
       .then(async () => {
         if (!active) return;
+        // 로그인 갱신이 작성 중인 신청서와 선택 파일을 지우지 않도록 서류 재확인은 첫 진입에만 복원한다.
+        if (!restored && restoredAccountRef.current === accountId) return;
+        restoredAccountRef.current = accountId;
+        if (!restored) {
+          const documentId = loadCompanyDocumentReviewId(window.sessionStorage, accountId);
+          if (documentId) await reviewReplacement(documentId);
+          return;
+        }
         setBrowserState(restored);
         if (restored.state === "PENDING") {
           setUploadInterrupted(true);
@@ -194,7 +276,7 @@ export function CompanyDocumentRegistrationClient({
         if (!active) return;
         if (
           caught instanceof CompanyOnboardingApiError &&
-          shouldClearCompanyDocumentStateAfterReadError(restored, caught.status)
+          restored && shouldClearCompanyDocumentStateAfterReadError(restored, caught.status)
         ) {
           clearCompanyDocumentBrowserState(window.sessionStorage);
           setBrowserState(null);
@@ -208,20 +290,23 @@ export function CompanyDocumentRegistrationClient({
     return () => {
       active = false;
     };
-  }, [accountId, loadProcessing]);
+  }, [accountId, loadProcessing, reviewReplacement]);
+
+  // 같은 파일 재시도 도중 다른 탭이 판본을 바꿀 수 있어 매번 현재 서류를 다시 확인한다.
+  const refreshProcessing = reviewDocumentId ? reviewReplacement : loadProcessing;
 
   useEffect(() => {
     if (phase !== "processing" || !processing || !isCompanyDocumentPollingStatus(processing.status)) return;
 
     const timer = window.setTimeout(() => {
-      void loadProcessing(processing.documentId).catch(() => {
+      void refreshProcessing(processing.documentId).catch(() => {
         setError("처리 상태를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.");
         setRecovery("status");
         setPhase("error");
       });
     }, 1_000);
     return () => window.clearTimeout(timer);
-  }, [loadProcessing, phase, processing]);
+  }, [refreshProcessing, phase, processing]);
 
   function chooseFile(nextFile: File | null) {
     setError(null);
@@ -253,6 +338,7 @@ export function CompanyDocumentRegistrationClient({
     setNotice(null);
     setRecovery(null);
     let uploadSessionCreated = false;
+    let uploadKey: string | null = null;
     let uploadedDocumentId: string | null = null;
     try {
       const metadata = {
@@ -266,11 +352,13 @@ export function CompanyDocumentRegistrationClient({
       const uploadPlan = resolveCompanyDocumentUploadPlan({
         browserState,
         processing,
+        reviewedReplacement: processing?.current && processing.documentId === reviewDocumentId ? processing : null,
         uploadInterrupted,
         ownerAccountId: accountId,
         newIdempotencyKey: crypto.randomUUID(),
         metadataDigest,
       });
+      uploadKey = uploadPlan.idempotencyKey;
       const { created } = await openCompanyDocumentUploadSession({
         accessToken,
         metadata,
@@ -279,12 +367,21 @@ export function CompanyDocumentRegistrationClient({
         storage: window.sessionStorage,
       });
       uploadSessionCreated = true;
+      setReviewDocumentId(null);
       uploadedDocumentId = created.documentId;
       await uploadCompanyDocumentObject(created.upload, file);
       await completeCompanyDocumentUpload(accessToken, created.documentId, created.versionId);
       setUploadInterrupted(false);
     } catch (caught) {
       const storedState = loadCompanyDocumentBrowserState(window.sessionStorage, accountId);
+      // 판본 충돌은 서버가 교체 요청을 거절한 경우다. 응답 유실만 같은 요청으로 복구한다.
+      if (!uploadSessionCreated && caught instanceof CompanyOnboardingApiError &&
+        caught.status === 409 && caught.code === "COMPANY_DOCUMENT_VERSION_CONFLICT" &&
+        storedState?.state === "PENDING" && storedState.kind === "REPLACEMENT" && storedState.idempotencyKey === uploadKey) {
+        rememberCompanyDocumentForReview(window.sessionStorage, accountId, storedState.documentId);
+        await reviewReplacement(storedState.documentId);
+        return;
+      }
       const recoverable = uploadSessionCreated || uploadInterrupted || storedState?.state === "PENDING";
       setError(caught instanceof CompanyDocumentMetadataMismatchError
         ? "이전 요청을 복구하려면 그때 선택한 것과 같은 파일을 올려 주세요."
@@ -325,7 +422,7 @@ export function CompanyDocumentRegistrationClient({
           processing.versionId,
         );
       }
-      await loadProcessing(processing.documentId);
+      await refreshProcessing(processing.documentId);
     } catch {
       setError("재시도를 시작하지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -350,21 +447,22 @@ export function CompanyDocumentRegistrationClient({
 
   async function registerCompany(selection: CompanyRegistrationSubmission) {
     if (!proposal || registering) return;
-    // 조회가 비어 직접 입력한 값은 등록 요청에 함께 보내 회사와 한 번에 저장한다. 조회 값을 고친 것과 기존 회사로 등록하는 선택(충돌·번호 정정)은 등록 뒤 따로 저장한다.
+    // 금액 없이 답한 면허는 충돌·번호 정정 때도 등록 요청으로 보내고, 기존 평가·인증 수정은 등록 뒤 따로 저장한다.
     const { manualProfile, afterRegistration } = splitRegistrationManualProfile(selection.manualPerformance ?? null, proposal.companyProfile, { existingCompany: registersIntoExistingCompany(selection) });
     setManualPerformance(afterRegistration);
-    const {
-      businessNumberCorrectionChoice,
-      conflictChoice,
-      positionName,
-      preferredBidNoticeAmountRange,
-      representative,
-    } = selection;
-    const primaryIndustryCode = selectedPrimaryIndustry?.code
+    const registrationChoice = selection.verifyCurrentCompanyId !== undefined
+      ? { verifyCurrentCompanyId: selection.verifyCurrentCompanyId, conflictChoice: selection.conflictChoice }
+      : {
+          representative: selection.representative,
+          ...(selection.positionName ? { positionName: selection.positionName } : {}),
+          ...(selection.businessNumberCorrectionChoice ? { businessNumberCorrectionChoice: selection.businessNumberCorrectionChoice } : {}),
+          ...(selection.conflictChoice ? { conflictChoice: selection.conflictChoice } : {}),
+        };
+    const primaryIndustryCode = selection.primaryIndustryCode ?? selectedPrimaryIndustry?.code
       ?? proposal.primaryIndustry?.code
       ?? proposal.companyProfile.primaryIndustry?.code;
     if (!primaryIndustryCode) {
-      setRegistrationError("주력 업종을 확인해야 인증 회사를 등록할 수 있어요.");
+      setRegistrationError({ message: "주력 업종을 확인해야 인증 회사를 등록할 수 있어요." });
       return;
     }
 
@@ -378,11 +476,9 @@ export function CompanyDocumentRegistrationClient({
         revision: proposal.revision,
         telephoneNumber: proposal.telephoneNumber ?? proposal.companyProfile.telephoneNumber ?? undefined,
         primaryIndustryCode,
-        preferredBidNoticeAmountRange,
-        representative,
-        ...(positionName ? { positionName } : {}),
-        ...(businessNumberCorrectionChoice ? { businessNumberCorrectionChoice } : {}),
-        ...(conflictChoice ? { conflictChoice } : {}),
+        ...(selection.industryCodes && (!preserveIndustries || selectCurrentIndustries) ? { industryCodes: selection.industryCodes } : {}),
+        preferredBidNoticeAmountRange: selection.preferredBidNoticeAmountRange,
+        ...registrationChoice,
         ...(manualProfile ? { manualProfile } : {}),
       };
       const payload = JSON.stringify(request);
@@ -406,12 +502,16 @@ export function CompanyDocumentRegistrationClient({
         caught instanceof CompanyOnboardingApiError &&
         caught.code === "COMPANY_ALREADY_VERIFIED"
       ) {
-        clearCompanyDocumentBrowserState(window.sessionStorage);
-        setBrowserState(null);
+        if (browserState?.state === "RESOLVED") {
+          rememberCompanyDocumentForReview(window.sessionStorage, accountId, browserState.documentId);
+        }
         setPhase("already-verified");
         return;
       }
-      setRegistrationError(getCompanyRegistrationErrorMessage(caught));
+      setRegistrationError({
+        message: getCompanyRegistrationErrorMessage(caught, selectCurrentIndustries ? "multiple" : selectedPrimaryIndustry ? "primary" : "fixed"),
+        rejectedIndustryCodes: isRegistrationIndustryLimitError(caught) ? selection.industryCodes ?? [primaryIndustryCode] : undefined,
+      });
     } finally {
       setRegistering(false);
     }
@@ -441,7 +541,7 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setRecovery(null);
     try {
-      await loadProcessing(documentId);
+      await refreshProcessing(documentId);
     } catch {
       setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -449,17 +549,40 @@ export function CompanyDocumentRegistrationClient({
     }
   }
 
-  if (phase === "already-verified") {
+  if (phase === "review-replacement" && reviewDocumentId) {
+    const fields = processing?.extractedFields;
     return (
       <StatePanel
-        title="이미 Mate에 인증된 회사예요"
-        description="새 회사를 다시 등록하지 않고 기존 회사에 소속을 신청해 주세요."
+        title="현재 서류를 확인해 주세요"
+        description={fields
+          ? `${fields.companyName} · 사업자번호 ${fields.businessNumber} · ${processing.versionNumber}번째 서류입니다. 이 서류를 새 파일로 교체할까요?`
+          : "현재 서류를 확인할 수 없어요. 잠시 후 다시 확인해 주세요."}
       >
-        <ButtonLink href="/auth/company/find" size="lg">
-          기존 회사에 소속 신청하기
-        </ButtonLink>
+        {fields
+          ? <Button onClick={prepareReupload} size="lg">이 서류 교체하기</Button>
+          : <Button onClick={() => void reviewReplacement(reviewDocumentId)} size="lg">상태 다시 확인</Button>}
+        <ButtonLink href="/auth/company/find" size="lg" variant="secondary">회사 찾기</ButtonLink>
       </StatePanel>
     );
+  }
+
+  if (phase === "already-verified") {
+    const document = processing?.extractedFields;
+    if (processing?.current && document?.businessNumber && browserState?.state === "RESOLVED" &&
+      browserState.documentId === processing.documentId && browserState.versionId === processing.versionId &&
+      (!proposal || (proposal.documentId === processing.documentId && proposal.versionId === processing.versionId &&
+        normalizeBusinessNumber(proposal.businessNumber) === normalizeBusinessNumber(document.businessNumber)))) {
+      return <VerifiedDocumentResult
+        key={processing.versionId}
+        accessToken={accessToken}
+        document={document}
+        telephone={proposal?.telephoneNumber?.trim() || proposal?.companyProfile.telephoneNumber?.trim() || processing.proposedTelephoneNumber || null}
+        onBack={prepareReupload}
+      />;
+    }
+    return <VerifiedCompanyFallback onBack={() => {
+      if (browserState?.state === "RESOLVED") void reviewReplacement(browserState.documentId);
+    }} />;
   }
 
   if (phase === "confirmation" && proposal) {
@@ -472,16 +595,24 @@ export function CompanyDocumentRegistrationClient({
         conflict={proposal.conflict}
         description="회사명과 사업장 주소를 포함해 사업자등록증명과 사업자 진위 확인을 통과한 정보입니다."
         differenceNotice={getPublicInformationComparisonNotice(proposal.publicInformationComparison)}
-        error={registrationError}
+        error={registrationError?.message}
+        initialResolvedIndustry={preserveIndustries && !selectedPrimaryIndustry ? confirmedPrimaryIndustry(proposal) : null}
         key={companyRegistrationFlowKey(proposal)}
         onRestart={prepareReupload}
+        onRetryPerformance={proposal.performanceLookupFailed === true ? prepareReupload : undefined}
         onSubmit={(selection) => void registerCompany(selection)}
-        primaryIndustrySelection={{
+        primaryIndustrySelection={selectCurrentIndustries ? {
+          accessToken,
+          multiple: true,
+          rejectedIndustryCodes: registrationError?.rejectedIndustryCodes,
+          required: proposal.primaryIndustrySelectionRequired,
+        } : preserveIndustries ? {
           accessToken,
           onSelect: setSelectedPrimaryIndustry,
+          rejectedIndustryCodes: registrationError?.rejectedIndustryCodes,
           selected: selectedPrimaryIndustry,
           required: proposal.primaryIndustrySelectionRequired,
-        }}
+        } : { accessToken, multiple: true }}
         profile={{
           ...proposal.companyProfile,
           companyName: proposal.companyName,
@@ -541,11 +672,10 @@ export function CompanyDocumentRegistrationClient({
   if (phase === "processing" || phase === "uploading") {
     const scanning = ["OCR_PENDING", "OCR_PROCESSING", "OCR_RETRY_WAIT"].includes(processing?.status ?? "");
     const companyName = processing?.extractedFields?.companyName?.trim();
-    const title = phase === "uploading" ? "사업자등록증명서 업로드 중..." : scanning ? "사업자등록증명서 텍스트 스캔 중..." : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
-    return <div data-document-processing className="-translate-y-5 text-center" role="status">
-      <Image src="/icon/figma/search-company.png" unoptimized width={80} height={80} alt="" className="mx-auto" />
-      <h2 className="mt-4 text-xl font-bold leading-7 text-grayscale-900">{title}</h2>
-    </div>;
+    return <CompanyDocumentProgress
+      phase={phase === "uploading" ? "uploading" : scanning ? "scanning" : "checking"}
+      companyName={companyName}
+    />;
   }
 
   if (phase === "error") {
@@ -582,7 +712,9 @@ export function CompanyDocumentRegistrationClient({
               <Button onClick={() => void retryCurrent()} size="lg">같은 파일로 다시 확인</Button>
             ) : (
               <>
-                <Button onClick={prepareReupload} size="lg" variant="secondary">재업로드</Button>
+                <Button onClick={prepareReupload} size="lg" variant="secondary">
+                  {reviewDocumentId ? "이 서류 교체하기" : "재업로드"}
+                </Button>
                 <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
                   사업자번호로 미인증 등록
                 </ButtonLink>
@@ -597,14 +729,16 @@ export function CompanyDocumentRegistrationClient({
     );
   }
 
+  const copy = documentUploadCopy({ myPage, attached: Boolean(file), invalid: Boolean(fileError) });
+  const AttachmentStep = signup ? SignupAttachmentStep : CompanyRegistrationStep;
   return (
-    <><CompanyRegistrationStep bodyHeight={620}
-      back={<PendingAwareBackLink hiddenWhenDocumentPending href="/auth/company/register" />}
-      title={<>사업자등록증명서 한 장만 올리면<br />회사 정보와 실적까지 한 번에 채워줘요!</>}
-      actions={<Button className="h-16 w-full rounded-2xl" disabled={!file} onClick={() => void startUpload()} size="lg">{pendingRecoveryUi ? pendingRecoveryUi.primaryLabel : "정보 불러오기"}</Button>}
+    <><AttachmentStep bodyHeight={620}
+      back={<PendingAwareBackLink asClose={signup} hiddenWhenDocumentPending href="/auth/company/register" />}
+      title={<span className={myPage ? "text-[#343a40]" : ""}>사업자등록증명서 한 장만 올리면<br />회사 정보와 실적까지 한 번에 채워줘요!</span>}
+      actions={<Button className="h-16 w-full rounded-2xl [[data-company-entry=my]_&]:disabled:bg-grayscale-50 [[data-company-entry=my]_&]:disabled:text-grayscale-600" disabled={!file} onClick={() => void startUpload()} size="lg">{pendingRecoveryUi ? pendingRecoveryUi.primaryLabel : "정보 불러오기"}</Button>}
     >
       <div className="flex min-h-[62px] items-center gap-1 rounded-xl bg-primary-50 px-5 py-5 text-base font-semibold leading-[22px] text-primary-400">
-        <Image unoptimized src="/icon/24dp/exclamation.svg" width={20} height={20} alt="" />최근 30일 이내에 정부24에서 발급받은 사업자등록증명서를 올려주세요!
+        <Image unoptimized src="/icon/24dp/exclamation.svg" width={20} height={20} alt="" />{signup ? "최근 30일 이내에 정부24에서 발급받은 사업자등록증명서를 올려주세요." : copy.hint}
       </div>
       {notice ? <p className="mt-4 rounded-xl bg-grayscale-50 p-4 type-body-8 text-grayscale-700">{notice}</p> : null}
       {pendingRecoveryUi ? (
@@ -617,7 +751,7 @@ export function CompanyDocumentRegistrationClient({
       ) : null}
 
       <div className="mt-2 flex h-[290px] w-full flex-col rounded-2xl border border-dashed border-grayscale-200 bg-grayscale-50 p-[23px]" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); chooseFile(event.dataTransfer.files.item(0)); }}>
-        {file ? <><div className="flex min-h-[74px] shrink-0 items-center gap-5 rounded-lg bg-white p-4"><span className="h-10 w-10 shrink-0 rounded-lg bg-[#bfd8fc] [[data-company-entry=my]_&]:self-start" /><div className="min-w-0 max-w-[277px] flex-1 [[data-company-entry=my]_&]:max-w-[249px]"><p className="break-words text-base font-semibold leading-[22px] text-grayscale-900">{file.name}</p><p className="text-sm font-medium leading-5 text-grayscale-600">{(file.size / 1024 / 1024).toFixed(1)}MB</p></div><button type="button" aria-label="첨부 파일 삭제" className="ml-auto size-6 shrink-0" onClick={() => { chooseFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}><CloseIcon className="size-6" /></button></div><div className="flex flex-1 translate-y-2.5 flex-col justify-center text-center"><Image unoptimized src="/icon/24dp/check_circle.svg" width={36} height={36} alt="" className="mx-auto" /><p className="mt-1 text-base font-bold leading-[22px] text-grayscale-800">서류 확인 준비 완료!<br />이제 회사 정보를 불러올게요.</p></div></> : <div className="flex h-full flex-col items-center justify-center"><p className="text-center text-base font-bold leading-[22px] text-grayscale-800">파일을 여기에 끌어다 놓거나<br />클릭하여 선택해주세요!</p><p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">PDF, JPG, PNG 파일만 업로드 가능 (최대 10MB)</p><button type="button" onClick={() => fileInputRef.current?.click()} className="mt-6 h-[38px] w-[92px] rounded-lg bg-primary-400 px-4 text-base font-semibold leading-[22px] text-white">파일 선택</button></div>}
+        {file ? <><div className="flex min-h-[74px] shrink-0 items-center gap-5 rounded-lg bg-white p-4"><span className="h-10 w-10 shrink-0 rounded-lg bg-[#bfd8fc] [[data-company-entry=my]_&]:self-start" /><div className="min-w-0 max-w-[277px] flex-1 [[data-company-entry=my]_&]:max-w-[249px]"><p className="break-words text-base font-semibold leading-[22px] text-grayscale-900 [[data-company-entry=my]_&]:text-[#343a40]">{file.name}</p><p className="text-sm font-medium leading-5 text-grayscale-600">{(file.size / 1024 / 1024).toFixed(1)}MB</p></div><button type="button" aria-label="첨부 파일 삭제" className="ml-auto size-6 shrink-0" onClick={() => { chooseFile(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}><CloseIcon className="size-6" /></button></div><div className="flex flex-1 translate-y-2.5 flex-col justify-center text-center"><Image unoptimized src="/icon/24dp/check_circle.svg" width={36} height={36} alt="" className="mx-auto" /><p className="mt-1 text-base font-bold leading-[22px] text-grayscale-800 [[data-company-entry=my]_&]:text-grayscale-700">서류 확인 준비 완료!<br />이제 회사 정보를 불러올게요.</p></div></> : <div className="flex h-full flex-col items-center justify-center"><p className="text-center text-base font-bold leading-[22px] text-grayscale-800 [[data-company-entry=my]_&]:text-grayscale-700">{signup ? <>파일을 여기에 드롭하거나<br />클릭하여 선택해 주세요!</> : <>파일을 여기에 끌어다 놓거나<br />{copy.select}</>}</p><p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">PDF, JPG, PNG 파일만 업로드 가능 (최대 10MB)</p><button type="button" onClick={() => fileInputRef.current?.click()} className="mt-6 h-[38px] w-[92px] rounded-lg bg-primary-400 px-4 text-base font-semibold leading-[22px] text-white">파일 선택</button></div>}
       </div>
       <input
         aria-label="사업자등록증명서 파일"
@@ -629,10 +763,10 @@ export function CompanyDocumentRegistrationClient({
       />
       {error ? <p className="mt-3 type-body-8 text-danger" role="alert">{error}</p> : null}
 
-      <div className="mt-2 rounded-2xl bg-[#f8f9fa] p-6"><p className="flex items-center gap-1 text-sm font-semibold leading-5 text-grayscale-800"><Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />확인해주세요!</p><ul className="mt-4 space-y-4">{[["최근에 발급받은 서류인가요?", "정보가 바뀌었다면 최신본이 필요해요!"], ["서류의 모든 면이 다 보이나요?", "귀퉁이가 잘리면 승인이 어려워요."], ["글자가 흐릿하지 않고 선명한가요?", "글자가 흐리면 확인이 어려워요."], ["가급적 스캔한 PDF 파일을 추천드려요.", "다른 확장명은 업로드가 되지않을 수 있어요!"]].map(([title, text]) => <li key={title} className="relative pl-5 before:absolute before:left-[4.667px] before:top-[4.667px] before:size-[6.667px] before:rounded-full before:bg-primary-400"><p className="text-sm font-medium leading-5 text-grayscale-800">{title}</p><p className="text-xs font-medium leading-[17px] text-grayscale-600">- {text}</p></li>)}</ul></div>
-    </CompanyRegistrationStep>
-    {fileError && <ReferenceDialog variant="notice" icon="warning" title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"} onClose={() => setFileError(null)} footer={<Button className="rounded-2xl!" onClick={() => setFileError(null)}>확인</Button>}>
-      {fileError === "type" ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요!</> : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
+      <div className={`${signup ? "mt-4" : "mt-2"} rounded-2xl bg-[#f8f9fa] p-6 [[data-company-entry=my]_&_p.text-grayscale-800]:text-grayscale-700`}><p className="flex items-center gap-1 text-sm font-semibold leading-5 text-grayscale-800"><Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />확인해주세요!</p><ul className="mt-4 space-y-4">{[["최근에 발급받은 서류인가요?", "정보가 바뀌었다면 최신본이 필요해요!"], ["서류의 모든 면이 다 보이나요?", "귀퉁이가 잘리면 승인이 어려워요."], ["글자가 흐릿하지 않고 선명한가요?", "글자가 흐리면 확인이 어려워요."], ["가급적 스캔한 PDF 파일을 추천드려요.", "다른 확장명은 업로드가 되지않을 수 있어요!"]].map(([title, text]) => <li key={title} className="relative pl-5 before:absolute before:left-[4.667px] before:top-[4.667px] before:size-[6.667px] before:rounded-full before:bg-primary-400"><p className="text-sm font-medium leading-5 text-grayscale-800">{title}</p><p className="text-xs font-medium leading-[17px] text-grayscale-600">- {text}</p></li>)}</ul></div>
+    </AttachmentStep>
+    {fileError && <ReferenceDialog variant="notice" icon="warning" footerGap={48} titleClassName={myPage ? "text-[#343a40]!" : ""} title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"} onClose={() => setFileError(null)} footer={<Button className="rounded-2xl!" onClick={() => setFileError(null)}>확인</Button>}>
+      {fileError === "type" ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요.</> : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
     </ReferenceDialog>}
     </>
   );
@@ -642,6 +776,64 @@ function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function VerifiedDocumentResult({ accessToken, document, telephone, onBack }: {
+  accessToken: string;
+  document: BusinessRegistrationExtractedFields;
+  telephone: string | null;
+  onBack: () => void;
+}) {
+  const [context, setContext] = useState<CompanyMembershipApplicationContextResponse | null | "failed">();
+  const [applying, setApplying] = useState(false);
+  const [draft, setDraft] = useState<CompanyMembershipApplicationDraft>();
+
+  useEffect(() => {
+    if (context !== undefined) return;
+    let active = true;
+    void verifiedCompanyContext(accessToken, document.businessNumber)
+      .then(result => { if (active) setContext(result); })
+      .catch(() => { if (active) setContext("failed"); });
+    return () => { active = false; };
+  }, [accessToken, document.businessNumber, context]);
+
+  if (context === undefined) return <StatePanel title="회사 정보 확인 중..." description="잠시만 기다려 주세요." loading />;
+  if (context === "failed") return (
+    <StatePanel title="회사 정보를 확인하지 못했어요" description="잠시 후 다시 시도해 주세요.">
+      <Button onClick={() => setContext(undefined)} size="lg">다시 시도</Button>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
+  if (!context) return <VerifiedCompanyFallback onBack={onBack} />;
+  if (context.availability !== "AVAILABLE") return (
+    <StatePanel title="지금은 소속을 신청할 수 없어요" description={availabilityMessage(context.availability)}>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
+  if (applying) return <CompanyMembershipApplicationClient
+    accessToken={accessToken}
+    initialApplication={{
+      context,
+      draft,
+      replaceWithStatus: true,
+      onBack: selection => { setDraft(selection); setApplying(false); },
+    }}
+  />;
+  return <BusinessNumberResult
+    result={{ state: "verified", company: context.company, document, telephone }}
+    busy={false}
+    onBack={onBack}
+    onAction={() => setApplying(true)}
+  />;
+}
+
+function VerifiedCompanyFallback({ onBack }: { onBack: () => void }) {
+  return (
+    <StatePanel title="이미 Mate에 인증된 회사예요" description="회사 이름이나 사업자번호로 신청할 회사를 확인해 주세요.">
+      <ButtonLink href="/auth/company/find" size="lg">회사 찾기</ButtonLink>
+      <Button onClick={onBack} size="lg" variant="secondary">파일 다시 선택</Button>
+    </StatePanel>
+  );
 }
 
 function StatePanel({

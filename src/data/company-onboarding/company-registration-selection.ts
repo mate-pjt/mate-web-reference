@@ -15,6 +15,15 @@ export const preferredBidNoticeAmountOptions: readonly {
   { value: "ANY", label: "상관없어요" },
 ];
 
+/** 대표자 직급은 서버가 자동으로 지정하므로 팀원 직급으로 쓸 수 없다. */
+export function positionNameError(value: string): string | null {
+  const name = value.trim();
+  if (!name) return "직급을 입력해 주세요.";
+  if (name === "대표자") return "대표자는 위에서 대표자예요를 선택해 주세요.";
+  if (name.length > 30 || /\p{Cc}/u.test(name)) return "직급은 제어 문자 없이 30자 이하로 입력해 주세요.";
+  return null;
+}
+
 export function buildCompanyRegistrationSelection({
   positionName,
   preferredBidNoticeAmountRange,
@@ -29,11 +38,10 @@ export function buildCompanyRegistrationSelection({
     return { preferredBidNoticeAmountRange, representative: true };
   }
 
-  const normalizedPositionName = positionName.trim();
-  if (!normalizedPositionName) return null;
+  if (positionNameError(positionName)) return null;
   return {
     preferredBidNoticeAmountRange,
     representative: false,
-    positionName: normalizedPositionName,
+    positionName: positionName.trim(),
   };
 }
