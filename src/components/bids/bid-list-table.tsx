@@ -112,7 +112,7 @@ export function BidListTable({
           <tbody className="text-grayscale-700 type-body-6">
             {rows.map((row, index) => (
               <tr
-                className={`h-20 [&>td:first-child]:rounded-l-[8px] [&>td:last-child]:rounded-r-[8px] ${index % 2 === 0 && !(plainFirstRow && index === 0) ? "[&>td]:bg-grayscale-50" : "[&>td]:bg-white"}`}
+                className={`h-20 leading-5 [&>td:first-child]:rounded-l-[8px] [&>td:last-child]:rounded-r-[8px] ${index % 2 === 0 && !(plainFirstRow && index === 0) ? "[&>td]:bg-grayscale-50" : "[&>td]:bg-white"}`}
                 key={row.rowKey}
               >
                 <Cell align="center">
@@ -153,7 +153,7 @@ export function BidListTable({
         </table>
       </div>
 
-      {showPagination && <div className="mt-[30px] flex justify-center">
+      {showPagination && <div className="mt-[30px] flex justify-center [&_[aria-current=page]]:text-grayscale-700">
         <Pagination onPageChange={onPageChange} page={page} totalPages={totalPages} />
       </div>}
     </>

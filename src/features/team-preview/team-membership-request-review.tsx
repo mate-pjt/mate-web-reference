@@ -26,7 +26,7 @@ type ReviewDependencies = {
 };
 
 type ReviewPresentation = { readonly presentation?: "page" | "dialog"; readonly onClose?: () => void; readonly onProcessed?: (status: "APPROVED" | "REJECTED") => void };
-export function TeamMembershipRequestReviewConnected({ requestId, ...presentation }: { readonly requestId: number } & ReviewPresentation) {
+export function TeamMembershipRequestReviewConnected({ requestId, onProcessed, ...presentation }: { readonly requestId: number } & ReviewPresentation) {
   const session = useCompanyTeamSession();
   return (
     <TeamMembershipRequestReview
@@ -36,6 +36,10 @@ export function TeamMembershipRequestReviewConnected({ requestId, ...presentatio
       key={`${session.accountId}:${session.companyId}:${requestId}`}
       requestId={requestId}
       {...presentation}
+      onProcessed={status => {
+        if (status === "APPROVED") session.refreshMemberCount();
+        onProcessed?.(status);
+      }}
     />
   );
 }
@@ -136,7 +140,7 @@ export function TeamMembershipRequestReview({
     }
   }
 
-  const wrapState = (children: React.ReactNode) => presentation === "dialog" ? <ReferenceDialog variant="form" wide title={"팀원으로 함께할지\n결정해주세요!"} onClose={() => onClose?.()}>{children}</ReferenceDialog> : children;
+  const wrapState = (children: React.ReactNode) => presentation === "dialog" ? <ReferenceDialog variant="form" wide title={"팀원으로 함께할지\n결정해 주세요!"} onClose={() => onClose?.()}>{children}</ReferenceDialog> : children;
   if (loadedScope !== scope) return wrapState(<StatePanel label="소속 신청 상세를 불러오고 있어요." loading />);
   if (loadError) {
     return wrapState(
@@ -156,12 +160,7 @@ export function TeamMembershipRequestReview({
     );
   }
 
-  const summary = <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-2xl bg-grayscale-50 p-4">
-    <Information label="이름" value={request.accountName ?? "이름 미제공"} /><Information label="Google확인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
-    <Information label="신청유형" value={request.requestedRepresentative ? "대표자" : "팀원"} /><Information label="신청직급" value={request.requestedRepresentative ? "대표자 자동 적용" : request.requestedPositionName ?? request.proposedPositionName ?? "미입력"} />
-    <Information label="메시지" value={request.message ?? "메시지 없음"} /><Information label="신청일" value={formatDateTime(request.createdAt)} />
-  </dl>;
-  if (presentation === "dialog") return <TeamMembershipRequestReviewForm definitions={dependencies.definitions} key={`${request.requestId}:${request.version}`} onApprove={command => void approve(command)} onReject={command => void reject(command)} operation={operation} positions={dependencies.positions} request={request} presentation="dialog" onClose={onClose} summary={summary} operationError={operationError} />;
+  if (presentation === "dialog") return <TeamMembershipRequestReviewForm definitions={dependencies.definitions} key={`${request.requestId}:${request.version}`} onApprove={command => void approve(command)} onReject={command => void reject(command)} operation={operation} positions={dependencies.positions} request={request} presentation="dialog" onClose={onClose} summary={<MembershipReviewSummary request={request} />} operationError={operationError} />;
 
   return (
     <div>
@@ -233,6 +232,14 @@ function reviewOperationErrorMessage(error: unknown): string {
   if (error.code === "CR007") return "대표자 승인 권한이 없습니다.";
   if (error.status === 409) return "신청 상태가 다른 곳에서 변경되었습니다. 목록에서 최신 상태를 확인해 주세요.";
   return error.message;
+}
+
+export function MembershipReviewSummary({ request }: { request: CompanyMembershipRequestReviewResponse }) {
+  return <dl className="grid grid-cols-2 gap-4 [&_dt]:text-grayscale-600 [&_dd]:text-[#343a40] rounded-2xl bg-grayscale-50 p-4">
+    <Information label="이름" value={request.accountName ?? "이름 미제공"} /><Information label="Google확인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
+    <Information label="신청유형" value={request.requestedRepresentative ? "대표자" : "팀원"} /><Information label="신청직급" value={request.requestedRepresentative ? "대표자 자동 적용" : request.requestedPositionName ?? request.proposedPositionName ?? "미입력"} />
+    <Information label="메시지" value={request.message ?? "메시지 없음"} /><Information label="신청일" value={formatDateTime(request.createdAt)} />
+  </dl>;
 }
 
 function Information({ className = "", label, value }: { readonly className?: string; readonly label: string; readonly value: string }) {

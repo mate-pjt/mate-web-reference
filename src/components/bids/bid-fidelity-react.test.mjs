@@ -14,6 +14,12 @@ const bidRow = noticeName => ({ noticeName, noticeNumber: "R26B0001", noticeAgen
 const choices = label => [...document.querySelectorAll(`[aria-label="${label}"] button`)].map(node => node.textContent);
 const mocks = {
   "@/data/bids/browser-reader": "export const loadPublicBidList=(...args)=>globalThis.__loadBidKeywords(...args);",
+  "next/navigation": "export const usePathname=()=>window.location.pathname, useSearchParams=()=>new URLSearchParams(window.location.search);",
+  "@/components/ui/fixture-link": 'export default "a";',
+  "@/features/auth/session/auth-session-provider": 'export const useAuthSession=()=>({status:"authenticated"});',
+  "@/features/notifications/notification-realtime-provider": "export const useNotificationRealtime=()=>({unreadCount:0});",
+  "./alarms/notification-bell": "export function NotificationBell(){return null;}",
+  "./alarms/preview-notification-bell": "export function PreviewNotificationBell(){return null;}",
   "@/components/icons": "export function LimitIcon(){return null;}",
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({unoptimized,...props}){return React.createElement("img",props);}',
   "@/components/ui/input": 'import React from "react"; export function SearchInput({onValueChange,onClear,...props}){return React.createElement("div",null,React.createElement("input",{...props,onInput:e=>onValueChange(e.target.value)}),React.createElement("button",{type:"button",onClick:onClear},"지우기"));}',
@@ -44,6 +50,29 @@ after(async () => { await vite?.close(); dom?.window.close(); });
 async function mount(component, props) { const host=document.createElement("div");document.body.replaceChildren(host);const root=createRoot(host);await act(async()=>root.render(React.createElement(component,props)));return root; }
 async function event(element, name) { await act(async()=>element.dispatchEvent(new dom.window.Event(name,{bubbles:true,cancelable:true}))); }
 const button = name => [...document.querySelectorAll("button")].find(node => node.textContent===name);
+
+test("미인증 공고 상세에서 공사는 일반 인사말을, 용역과 물품은 회사명을 표시한다", async () => {
+  const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
+  const { framePath } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
+  const original = window.location.href;
+  try {
+    for (const [frameId, greeting] of [
+      ["2181:10878", "반가운 사장님"],
+      ["2196:16865", "(주)파인엠이에스님"],
+      ["2196:21375", "(주)파인엠이에스님"],
+    ]) {
+      window.history.replaceState(null, "", framePath(frameId));
+      const root = await mount(SiteHeader, {});
+      try {
+        assert.equal(document.querySelector('header a[href="/preview/my"]')?.textContent, greeting, frameId);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  } finally {
+    window.history.replaceState(null, "", original);
+  }
+});
 
 test("live search recalls only actually submitted terms and clear restores the unsearched list", async () => {
   sessionStorage.clear(); const queries=[], active=[];

@@ -1,7 +1,7 @@
 "use client";
 import { BidMoneyAmount } from "./bid-detail-money";
 import { BidCollectionStatus, collectionStatusText } from "./bid-collection-status";
-import { BidResultPanel } from "./bid-result-panel";
+import { BidResultPanel, firstPlaceWinner } from "./bid-result-panel";
 import { FileDownloadLink } from "@/components/ui/file-download-link";
 import { FilePreview } from "@/components/ui/file-preview";
 import { BidOfficePreview } from "./bid-office-preview";
@@ -311,17 +311,21 @@ function AttachmentCard({ bidNoticeId, resource }: { readonly bidNoticeId: numbe
 }
 
 function ResultCard({ resource }: { readonly resource: Resource<BidResultSectionApiResponse> }) {
+  const data = resource.data;
+  const singleAward = data?.results.length === 1 &&
+    data.completeness === "RESULTS_AVAILABLE" && data.classificationStates.length <= 1 &&
+    data.results[0].rbidNo === "000" && firstPlaceWinner(data.results[0]) !== null;
   return (
-    <BidDetailCard title="개찰·낙찰 결과">
+    <BidDetailCard title={singleAward ? "낙찰결과" : "개찰·낙찰 결과"}>
       <SectionBoundary resource={resource}>
         {(data) => data.results.length === 0 ? (
           <BidDetailState label={emptySectionLabel(data.sectionCollectionState, data.noticeLevelState?.resultStatus === "NOT_PUBLISHED" ? "개찰 결과가 아직 발표되지 않았어요." : "공개된 결과가 없어요.")} />
         ) : (
           <div className="space-y-4">
-            <p className="text-sm text-grayscale-600">{({ NOT_EVALUATED: "개찰 결과 확인 전", NOT_PUBLISHED: "개찰 결과 미발표", RESULTS_AVAILABLE: "공개된 개찰 결과" } as Record<string, string>)[data.completeness] ?? "개찰 결과 확인 중"}</p>
-            {data.classificationStates?.length ? <ul className="flex flex-wrap gap-2 text-xs text-grayscale-600">{data.classificationStates.map(state => <li className="rounded bg-grayscale-50 px-2 py-1" key={state.bidClsfcNo}>분류 {state.bidClsfcNo} · {state.completeness === "RESULTS_AVAILABLE" ? "결과 있음" : state.completeness === "NOT_PUBLISHED" ? "미발표" : "확인 전"}</li>)}</ul> : null}
+            {!singleAward && <p className="text-sm text-grayscale-600">{({ NOT_EVALUATED: "개찰 결과 확인 전", NOT_PUBLISHED: "개찰 결과 미발표", RESULTS_AVAILABLE: "공개된 개찰 결과" } as Record<string, string>)[data.completeness] ?? "개찰 결과 확인 중"}</p>}
+            {data.classificationStates?.length && (!singleAward || data.classificationStates[0].completeness !== "RESULTS_AVAILABLE") ? <ul className="flex flex-wrap gap-2 text-xs text-grayscale-600">{data.classificationStates.map(state => <li className="rounded bg-grayscale-50 px-2 py-1" key={state.bidClsfcNo}>분류 {state.bidClsfcNo} · {state.completeness === "RESULTS_AVAILABLE" ? "결과 있음" : state.completeness === "NOT_PUBLISHED" ? "미발표" : "확인 전"}</li>)}</ul> : null}
             {data.results.map((result) => (
-              <BidResultPanel key={result.bidResultId} bidNoticeId={data.bidNoticeId} result={result} />
+              <BidResultPanel key={result.bidResultId} bidNoticeId={data.bidNoticeId} result={result} singleAward={singleAward} />
             ))}
           </div>
         )}
