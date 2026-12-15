@@ -2726,6 +2726,22 @@ async function openRegistrationUpdates(t, includeRoof) {
   await click(button("최신 정보 불러오기"));
 }
 
+test("등록 미리보기의 금액·면허·평가연도가 모두 같을 때만 평가 변경 제안을 제외한다", async () => {
+  const { readReferenceProfile, readReferenceProfileUpdates } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
+  const profile = readReferenceProfile();
+  const assessment = profile.capabilities.industries[0].assessments[0];
+  const same = { amountKrw: "3890000000", representativeLicense: true, assessmentYear: 2025 };
+  for (const [change, expected] of [
+    [{}, false], [{ amountKrw: 3890000000 }, false],
+    [{ amountKrw: "185000000" }, true], [{ representativeLicense: false }, true], [{ assessmentYear: 2024 }, true],
+  ]) {
+    Object.assign(assessment, same, change);
+    const items = readReferenceProfileUpdates(profile)[0].items;
+    assert.equal(items.some(item => item.fieldType === "CAPABILITY_AMOUNT"), expected);
+    assert.equal(items.filter(item => item.fieldType === "PUBLIC_CERTIFICATION").length, 2);
+  }
+});
+
 test("등록 미리보기에서 지붕판금 실적이 없으면 최신 정보에 회사 인증만 제안한다", async t => {
   await openRegistrationUpdates(t, false);
   assert.deepEqual(changes().map(row => row.querySelector("strong").textContent), ["여성기업", "장애인기업"]);

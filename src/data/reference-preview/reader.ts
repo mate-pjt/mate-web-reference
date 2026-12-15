@@ -32,12 +32,18 @@ export function previewUpdateAssessment(capabilities: ProfileScreenData["capabil
 
 export function readReferenceProfileUpdates({ capabilities, certifications }: ProfileScreenData): ProfileScreenData["proposals"] {
   const assessment = previewUpdateAssessment(capabilities);
+  const afterValue = { amountKrw: 3890000000, representativeLicense: true, assessmentYear: 2025 };
+  const changed = assessment && (
+    String(assessment.amountKrw) !== String(afterValue.amountKrw)
+    || assessment.representativeLicense !== afterValue.representativeLicense
+    || assessment.assessmentYear !== afterValue.assessmentYear
+  );
   return [{ proposalId: "preview-proposal", version: 1, status: "PENDING", detectedAt: "2026-05-24T09:00:00+09:00", items: [
-    ...(assessment ? [{
+    ...(changed ? [{
       itemId: "preview-update", version: 1, fieldType: "CAPABILITY_AMOUNT" as const, status: "PENDING" as const, canSelectCapabilityFields: true,
       target: { assessmentSubjectName: assessment.assessmentSubjectName },
       beforeValue: { amountKrw: assessment.amountKrw, representativeLicense: assessment.representativeLicense, assessmentYear: assessment.assessmentYear },
-      afterValue: { amountKrw: 3890000000, representativeLicense: true, assessmentYear: 2025 },
+      afterValue,
     }] : []),
     ...(certifications?.items ?? []).filter(c => c.type !== "SOCIAL_ENTERPRISE").map(({ type, status }) => ({
       itemId: type, version: 1, fieldType: "PUBLIC_CERTIFICATION" as const, status: "PENDING" as const,

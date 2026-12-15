@@ -59,6 +59,8 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
         const field = capability && fields.get(capability.itemId);
         const differences = capability && capabilityDifferences(capability);
         const changes = {
+          ...(!field && capability?.afterValue?.assessmentYear !== undefined
+            ? { assessmentYear: capability.afterValue.assessmentYear } : {}),
           ...(differences?.amountChanged && field !== "REPRESENTATIVE_LICENSE" && capability?.afterValue?.amountKrw !== undefined
             ? { amountKrw: capability.afterValue.amountKrw } : {}),
           ...(differences?.licenseChanged && field !== "AMOUNT_KRW" && capability?.afterValue?.representativeLicense !== undefined
