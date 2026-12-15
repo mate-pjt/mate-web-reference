@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CheckIcon, ClipIcon, InfoIcon, ShareIcon, ShortcutIcon, DownArrowIcon, RightArrowIcon, CompanyIcon, LimitIcon } from "@/components/icons";
 import { FigmaToast, PageTopButton } from "@/components/ui/figma-page";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
-import { detailFrameState } from "@/data/reference-preview/figma-bid-detail";
+import { detailFrameState, recentBid } from "@/data/reference-preview/figma-bid-detail";
 import qualification from "@/data/reference-preview/figma-bid-qualification.json";
 import { CorrectedBidAmounts, CorrectedBidConditions, CorrectedBidOriginal } from "./figma-corrected-bid-sections";
 import { CorrectionRoundHistory, type CorrectionRound } from "@/components/bids/bid-detail-correction-rounds";
@@ -34,7 +34,26 @@ function TypeBadge({ goods, service, variant = "title" }: { goods: boolean; serv
   return <span className={`inline-flex items-center rounded-md px-2 py-1 ${style} ${goods ? "bg-[#fff7ec] text-[#ea570b]" : service ? "bg-[#eeffeb] text-[#24c304]" : "bg-primary-100 text-primary-400"}`}>{goods ? "물품" : service ? "용역" : "공사"}</span>;
 }
 
-export function FigmaBidDetail({ frameId = "2181:69353" }: { frameId?: string }) {
+const recentPrice = `${recentBid.estimatedPrice / 100_000_000}억`;
+
+// 카드에 없는 공고번호나 첨부파일은 다른 공고의 예시로 채우지 않는다.
+function RecentBidInformation({ compact, onShare }: { compact: boolean; onShare: () => void }) {
+  return <div className="space-y-4">
+    <section className={`${card} flex items-center justify-between gap-4`} aria-label="공고 제목">
+      <h1 className="text-xl font-bold leading-7">{recentBid.name}</h1>
+      <button aria-label="공고 공유하기" onClick={onShare}><ShareIcon className="size-6" /></button>
+    </section>
+    <Section label="기본정보">
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Field label="발주기관">{recentBid.agency}</Field>
+        <Field label="입찰마감">{recentBid.deadline}</Field>
+        <Field label="추정가격" blue>{compact ? recentPrice + " 원" : recentBid.estimatedPrice.toLocaleString("ko-KR") + "원"}</Field>
+      </dl>
+    </Section>
+  </div>;
+}
+
+export function FigmaBidDetail({ frameId = "2181:69353", recent = false }: { frameId?: string; recent?: boolean }) {
   const initial = detailFrameState(frameId);
   const [compactMoney, setCompactMoney] = useState(initial.compactMoney);
   const [moneyUnit, setMoneyUnit] = useState(["2210:20332", "2210:20628", "2210:20928", "2196:21087", "2196:21375", "2196:21663", "2191:11467", "2192:69778"].includes(frameId) ? false : frameId === "2196:17153" ? true : initial.compactMoney);
@@ -64,6 +83,7 @@ export function FigmaBidDetail({ frameId = "2181:69353" }: { frameId?: string })
     <div className={`relative mx-auto max-w-[1180px] ${frameId === "2220:20052" ? "translate-x-[5px] -translate-y-[3px]" : ""}`}>
       <div className={`w-full ${initial.result ? "" : "xl:w-[792px]"} ${initial.offsetMain ? "xl:-translate-x-1 xl:-translate-y-0.5" : ""}`}>
         <div className="mb-4 flex h-6 items-center justify-between text-base font-medium leading-[22px]"><div className="flex items-center gap-1"><Link href="/preview/bids" className="text-grayscale-600">입찰공고</Link><RightArrowIcon className="size-4 text-grayscale-600" />{frameId === "2196:21663" && <span className="font-bold text-grayscale-800">공고상세</span>}<span className="font-bold text-grayscale-800">입찰공고 상세</span></div><div className="flex h-6 w-[118px] rounded bg-grayscale-100 p-0.5 text-sm leading-5">{[false, true].map(won => <button key={String(won)} aria-pressed={moneyUnit === won} className={`flex-1 rounded-sm ${moneyUnit === won ? "bg-white text-grayscale-800" : "text-grayscale-600"}`} onClick={() => { setCompactMoney(won); setMoneyUnit(won); }}>{won ? "원" : "숫자"}</button>)}</div></div>
+        {recent ? <RecentBidInformation compact={compactMoney} onShare={share} /> : (
         <div className="space-y-4">
           <section className={`${card} relative h-[148px]`} aria-label="공고 제목"><p className="pr-14 text-sm font-semibold leading-5 text-primary-400">R25BK01252718-000</p><h1 className="mt-2 pr-12 text-xl font-bold leading-7">{noticeName}</h1><div className="mt-4 flex gap-2"><TypeBadge goods={initial.goods} service={initial.service} />{initial.corrected && <span className="rounded-md bg-[#fff7ec] px-2 py-1 text-sm font-semibold leading-5 text-[#e89300]">3차 정정</span>}</div><div className="absolute right-6 top-6 flex gap-2 text-grayscale-600"><a href="https://www.g2b.go.kr" target="_blank" rel="noreferrer" aria-label="나라장터 원문 열기"><ShortcutIcon className="size-6" /></a><button aria-label="공고 공유하기" onClick={share}><ShareIcon className="size-6" /></button></div></section>
           {initial.result && <ResultCard expanded={resultExpanded} onExpand={() => setResultExpanded(!resultExpanded)} />}
@@ -104,20 +124,21 @@ export function FigmaBidDetail({ frameId = "2181:69353" }: { frameId?: string })
           <Section label={initial.correctionNotice ? "같은 업종 최근공고" : "같은업종 최근공고"}>
             <div className="grid grid-cols-3 gap-[10px]">
               {[0, 1, 2].map(i => (
-                <Link key={i} href="/preview/bids/1001" className="rounded-xl bg-grayscale-50 p-4">
+                <Link key={i} href={`/preview/${recentBid.path}`} className="rounded-xl bg-grayscale-50 p-4">
                   <div className={`flex items-start gap-2 ${initial.goods ? "flex-col-reverse" : "flex-col"}`}>
                     <TypeBadge goods={initial.goods} service={initial.service} variant={initial.correctionNotice ? "small" : "recent"} />
-                    <h3 className="text-base font-bold leading-[22px] text-[#343A40]">동해 북평성당 보수공사</h3>
+                    <h3 className="text-base font-bold leading-[22px] text-[#343A40]">{recentBid.name}</h3>
                   </div>
-                  <p className="mt-2.5 flex items-center gap-1 text-sm font-medium leading-5 text-grayscale-600"><CompanyIcon className="size-4" />강원특별자치도 동해시</p>
-                  <p className="mt-1 flex items-center gap-1 text-sm font-medium leading-5 text-grayscale-600"><LimitIcon aria-hidden className="size-4" />{initial.correctionNotice ? "2026-06-04" : "2026.06.04"}</p>
-                  <p className="mt-4 text-sm font-medium leading-5"><span className="mr-1 text-grayscale-600">추정가격</span><span className="font-semibold text-grayscale-700">1.2억원</span></p>
+                  <p className="mt-2.5 flex items-center gap-1 text-sm font-medium leading-5 text-grayscale-600"><CompanyIcon className="size-4" />{recentBid.agency}</p>
+                  <p className="mt-1 flex items-center gap-1 text-sm font-medium leading-5 text-grayscale-600"><LimitIcon aria-hidden className="size-4" />{initial.correctionNotice ? recentBid.deadline.replaceAll(".", "-") : recentBid.deadline}</p>
+                  <p className="mt-4 text-sm font-medium leading-5"><span className="mr-1 text-grayscale-600">추정가격</span><span className="font-semibold text-grayscale-700">{recentPrice}원</span></p>
                 </Link>
               ))}
             </div>
           </Section>
           <Section label={initial.correctionNotice ? "데이터 수집 안내" : "데이터 수집안내"}><dl className="grid grid-cols-3 gap-4"><Field label="기준일">2026.05.28</Field><Field label="수집일">2026.05.28 19:24</Field><Field label="참조번호">원본공고</Field></dl></Section>
         </div>
+        )}
       </div>
       {!initial.result && <aside className={`${card} mt-4 w-full xl:absolute xl:right-0 xl:top-10 xl:mt-0 xl:w-[372px]`} aria-label="공고 알림"><BidAlertPrompt signedOut={initial.signedOut} active={active} countdown={<BidDeadlineCountdown seconds={3 * 86400 + 17 * 3600 + 5 * 60 + 43} />}>{initial.signedOut ? <Link href="/preview/auth/signup" className="mt-[10px] flex h-16 items-center justify-center rounded-2xl bg-primary-400 text-lg font-bold leading-[25px] text-white">로그인하고 알림 받기</Link> : <button onClick={editAlert} className={`mt-[10px] flex h-16 w-full items-center justify-center gap-2 rounded-2xl text-lg font-bold leading-[25px] ${active ? "bg-primary-100 text-primary-400" : "bg-primary-400 text-white"}`}>{active ? <><CheckIcon className="size-6" />알림 받는 중</> : "입찰공고 알림 받기"}</button>}</BidAlertPrompt></aside>}
     </div>
