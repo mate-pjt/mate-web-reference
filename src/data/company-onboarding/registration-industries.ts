@@ -44,3 +44,46 @@ export function retainIndustryPerformance(draft: RegistrationManualProfile | nul
   if (keepTarget) return draft;
   return { ...draft, amountKrw: "", assessmentYear: null, representativeLicense: null, primaryIndustryCode: null, resolvedIndustry: null };
 }
+
+export function registrationPerformance(
+  profile: CompanyRegistrationProfileResponse,
+  manualPerformance: RegistrationManualProfile | null,
+  { industries, initialResolvedIndustry, showUnassignedAmount }: {
+    industries?: RegistrationIndustries;
+    initialResolvedIndustry?: RegistrationManualProfile["resolvedIndustry"];
+    showUnassignedAmount?: boolean;
+  },
+) {
+  if (!industries) {
+    return { primary: undefined, target: initialResolvedIndustry ?? undefined, performanceProfile: profile, performanceDraft: manualPerformance };
+  }
+  const importedCode = profile.primaryIndustry?.code ?? initialResolvedIndustry?.code;
+  const primary = industries.items.find(item => item.code === industries.primaryIndustryCode);
+  // 조회 실적은 원래 업종에 저장하고, 조회 업종을 알 수 없으면 직접 선택한 주력에 새로 입력한다.
+  const imported = industries.items.find(item => item.code === importedCode);
+  const target = profile.capability.amountKrw !== null && imported ? imported : primary;
+  const changedIndustry = target?.code !== importedCode;
+  // 업종을 특정할 수 없는 조회액은 확인 화면에만 표시하고 새 업종의 입력값으로 옮기지 않는다.
+  const keepUnassignedAmount = showUnassignedAmount && !importedCode && profile.capability.amountKrw !== null;
+  // 회사 인증만 수정한 빈 초안보다 다시 추가된 업종의 조회 실적을 우선한다.
+  const resetEmptyDraft = manualPerformance?.amountKrw === ""
+    && manualPerformance.primaryIndustryCode !== target?.code;
+  const performanceDraft = resetEmptyDraft ? null : manualPerformance;
+  const performanceProfile: CompanyRegistrationProfileResponse = {
+    ...profile,
+    ...(changedIndustry && !keepUnassignedAmount ? {
+      primaryIndustry: target ?? null,
+      primaryIndustrySource: null,
+      capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
+    } : {}),
+    certifications: manualPerformance && !performanceDraft
+      ? Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => {
+          const edited = manualPerformance.certifications[type as keyof typeof manualPerformance.certifications];
+          return [type, edited === undefined ? fact : {
+            status: edited === null ? "UNKNOWN" : edited ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null,
+          }];
+        })) as CompanyRegistrationProfileResponse["certifications"]
+      : profile.certifications,
+  };
+  return { primary, target, performanceProfile, performanceDraft };
+}

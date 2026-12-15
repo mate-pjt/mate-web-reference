@@ -675,6 +675,30 @@ test("미리보기에서 거절 뒤 다시 검토하면 기존 사원의 직급�
   });
 });
 
+test("통합 검토 시안에서 팀원은 직급을 선택하고 대표자에게만 관리자 권한 자동 적용 안내를 표시한다", async () => {
+  await preview("3072:57004", async () => {
+    const notice = /대표자는 대표자 직급과 관리자 전체 권한이 자동으로 적용돼요/;
+    const position = () => document.querySelector('select[aria-label="통합 팀원 직급"]');
+    const checkTeamMember = () => {
+      assert.equal(button("팀원").getAttribute("aria-pressed"), "true");
+      assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent, notice);
+      assert.equal(position().value, "");
+      assert.equal(position().selectedOptions[0].textContent, "함께할 팀원의 직급을 선택해 주세요.");
+      assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
+      assert.equal(button("승인하기").disabled, true);
+      assert.equal(button("거절하기").disabled, true);
+    };
+    checkTeamMember();
+    await click(button("대표자"));
+    assert.match(document.querySelector('[role="dialog"]').textContent, notice);
+    assert.equal(position(), null);
+    assert.equal(button("관리자").getAttribute("aria-pressed"), "true");
+    assert.equal(button("승인하기").disabled, false);
+    await click(button("팀원"));
+    checkTeamMember();
+  });
+});
+
 test("기존 대표자는 검토 전과 거절 후 모두 명시적으로 소속 형태를 선택해야 승인할 수 있다", async () => {
   await preview("3052:55919", async () => {
     const edit = () => click(document.querySelector("tbody tr button"));

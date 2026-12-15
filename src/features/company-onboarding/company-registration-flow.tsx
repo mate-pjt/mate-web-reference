@@ -14,7 +14,8 @@ import type {
   DocumentRegistrationChoice,
   IndustrySearchItemResponse,
 } from "@/data/company-onboarding/api-types";
-import { industryTarget, registrationIndustries, retainIndustryPerformance } from "@/data/company-onboarding/registration-industries";
+import { searchIndustries } from "@/data/company-onboarding/client";
+import { industryTarget, registrationIndustries, registrationPerformance, retainIndustryPerformance } from "@/data/company-onboarding/registration-industries";
 import { CompanyRegistrationIndustries } from "./company-registration-industries";
 import { CompanyBusinessNumberCorrectionStep } from "./company-business-number-correction-step";
 import {
@@ -126,7 +127,6 @@ export function CompanyRegistrationFlow({
     registrationIndustries(profile, initialResolvedIndustry, currentCompany?.requirePrimaryChoice));
   const singleSelection = primaryIndustrySelection?.multiple ? undefined : primaryIndustrySelection;
   const afterBasic = primaryIndustrySelection?.multiple ? "INDUSTRIES" : "PUBLIC_PROFILE";
-  const primary = industries.items.find(item => item.code === industries.primaryIndustryCode);
   const registrationAvailable = Boolean(profile.companyName?.trim());
   const manualProfileRequired = allowManualProfile && !registrationAvailable;
   // 번호 정정과 같은 번호 회사 충돌은 서로 다른 흐름이므로 한 등록에서 함께 묻지 않는다.
@@ -165,7 +165,7 @@ export function CompanyRegistrationFlow({
   if (step === "INDUSTRIES" && primaryIndustrySelection?.multiple) {
     return (
       <CompanyRegistrationIndustries
-        accessToken={primaryIndustrySelection.accessToken}
+        onSearchIndustries={async keyword => (await searchIndustries(primaryIndustrySelection.accessToken, keyword)).items}
         companyName={manualProfile?.companyName ?? profile.companyName ?? ""}
         draft={industries}
         currentCompany={currentCompany}
@@ -180,35 +180,11 @@ export function CompanyRegistrationFlow({
     );
   }
 
-  // 조회 실적은 원래 업종에 저장하고, 조회 업종을 알 수 없으면 직접 선택한 주력에 새로 입력한다.
-  const imported = industries.items.find(item => item.code === importedCode);
-  const target = primaryIndustrySelection?.multiple
-    ? (profile.capability.amountKrw !== null && imported ? imported : primary)
-    : initialResolvedIndustry ?? undefined;
-  const changedIndustry = primaryIndustrySelection?.multiple && target?.code !== importedCode;
-  // 업종을 특정할 수 없는 조회액은 확인 화면에만 표시하고 새 업종의 입력값으로 옮기지 않는다.
-  const showUnassignedAmount = changedIndustry && step === "PUBLIC_PROFILE" && !importedCode && profile.capability.amountKrw !== null;
-  // 회사 인증만 수정한 빈 초안보다 다시 추가된 업종의 조회 실적을 우선한다.
-  const resetEmptyDraft = primaryIndustrySelection?.multiple
-    && manualPerformance?.amountKrw === ""
-    && manualPerformance.primaryIndustryCode !== target?.code;
-  const performanceDraft = resetEmptyDraft ? null : manualPerformance;
-  const performanceProfile: CompanyRegistrationProfileResponse = {
-    ...profile,
-    ...(changedIndustry && !showUnassignedAmount ? {
-      primaryIndustry: target ?? null,
-      primaryIndustrySource: null,
-      capability: { amountKrw: null, assessmentYear: null, representativeLicenseStatus: "UNKNOWN", source: null, sourceSnapshotDate: null },
-    } : {}),
-    certifications: manualPerformance && !performanceDraft
-      ? Object.fromEntries(Object.entries(profile.certifications).map(([type, fact]) => {
-          const edited = manualPerformance.certifications[type as keyof typeof manualPerformance.certifications];
-          return [type, edited === undefined ? fact : {
-            status: edited === null ? "UNKNOWN" : edited ? "YES" : "NO", source: "USER_INPUT", sourceSnapshotDate: null,
-          }];
-        })) as CompanyRegistrationProfileResponse["certifications"]
-      : profile.certifications,
-  };
+  const { primary, target, performanceProfile, performanceDraft } = registrationPerformance(profile, manualPerformance, {
+    industries: primaryIndustrySelection?.multiple ? industries : undefined,
+    initialResolvedIndustry,
+    showUnassignedAmount: step === "PUBLIC_PROFILE",
+  });
 
   if (step === "MANUAL_PERFORMANCE") {
     return <ManualPerformanceEntry

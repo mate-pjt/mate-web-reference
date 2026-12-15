@@ -71,6 +71,8 @@ const industryCatalog = [
   { code: "TEST-IND-05", name: "조경식재·시설물공사업", industryId: 12 },
   { code: "TEST-IND-06", name: "상·하수도설비공사업", industryId: 13 },
 ];
+export { industryCatalog as previewIndustryCatalog };
+
 const registrationProfile: CompanyRegistrationProfileResponse = {
   registeredIndustries: industryCatalog.slice(0, 3),
   businessNumber: basicProfile.businessNumber, businessNumberSource: "USER_INPUT", companyName: basicProfile.companyName,

@@ -3,6 +3,8 @@ import Image from "@/components/ui/figma-image";
 import { CloseIcon } from "@/components/icons";
 import Link from "@/components/ui/fixture-link";
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { retainIndustryPerformance, type RegistrationIndustries } from "@/data/company-onboarding/registration-industries";
+import { CompanyRegistrationIndustries } from "@/features/company-onboarding/company-registration-industries";
 import { BusinessNumberLookup } from "@/features/company-onboarding/business-number-lookup";
 import { OnboardingStepBack } from "@/features/company-onboarding/onboarding-step-back";
 import { SignupAttachmentStep } from "@/features/company-onboarding/company-registration-step";
@@ -24,7 +26,9 @@ import { FigmaBidList } from "./figma-bid-list";
 import { InvitationDetails, InvitationResult } from "@/features/company-onboarding/company-invitation-acceptance";
 import { useReferencePreview } from "./preview-provider";
 import { FigmaMembership } from "./figma-membership";
+import { previewIndustryCatalog } from "./live-fixtures/company";
 
+const emptyIndustries: RegistrationIndustries = { items: [], primaryIndustryCode: null };
 const previewCompany = { companyName: "(주)파인엠이에스", representativeName: "김용찬", baseAddress: "대전광역시 대덕구" };
 const cancellation = "성공적으로  소속 신청을 취소했어요!";
 const submitted = "관리자에게 소속 신청을 보냈어요!";
@@ -43,12 +47,14 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [selected, setSelected] = useState(initial.selectedChoice);
   const [membership, setMembership] = useState(initial.membership ?? "empty");
   const preset = previewOptions(frameId);
+  const [industries, setIndustries] = useState(emptyIndustries);
   const [performance, setPerformance] = useState(() => previewSummary(preset.performanceFrame));
   const [options, setOptions] = useState(preset.draft);
   const [optionsStep, setOptionsStep] = useState(preset.step);
   const [number, setNumber] = useState<string>(initial.number);
   const [confirmedNumber, setConfirmedNumber] = useState<string>();
   const [registrationMethod, setRegistrationMethod] = useState(initial.registrationMethod);
+  const withIndustries = initial.step === "industries" && registrationMethod === "number";
   const [numberError, setNumberError] = useState(initial.numberError);
   const [file, setFile] = useState(initial.attached ? { name: signup ? "사업자등록증_파인엠이에스_2024.pdf" : "사업자등록증명서_파인엠이에스_2024.pdf", size: "2.4MB" } : null);
   const [fileError, setFileError] = useState<"preview" | "type" | "size" | null>(
@@ -71,16 +77,20 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     return () => clearTimeout(timer);
   }, [step]);
   const go = (next: PreviewStep) => {
-    if (next === "number" || next === "upload") { setRegistrationMethod(next); setPerformance(null); }
+    if (next === "number" || next === "upload") {
+      setRegistrationMethod(next);
+      setIndustries(emptyIndustries);
+      setPerformance(null);
+    }
     setSelected(-1);
     if (next === "membership") setMembership(step === "company" ? "confirm" : "empty");
     setStep(next);
   };
   const finish = () => {
-    setProfile(current => ({ ...applyPreviewPerformance(current, performance), preference: options.preferredRange }));
+    setProfile(current => ({ ...applyPreviewPerformance(current, performance, withIndustries ? industries : undefined), preference: options.preferredRange }));
     go("complete");
   };
-  const back = () => { const previous: Partial<Record<PreviewStep, PreviewStep>> = { signup: "login", start: signup ? "signup" : "empty", method: "start", upload: "method", number: "method", company: registrationMethod, performance: "company", manual: "performance", final: "performance", invitation: "signup" }; go(previous[step] ?? "start"); };
+  const back = () => { const previous: Partial<Record<PreviewStep, PreviewStep>> = { signup: "login", start: signup ? "signup" : "empty", method: "start", upload: "method", number: "method", company: registrationMethod, industries: "company", performance: withIndustries ? "industries" : "company", manual: "performance", final: "performance", invitation: "signup" }; go(previous[step] ?? "start"); };
   const login = step === "login";
   const header = signup && initial.step !== "bids" && (
     <header className={`figma-auth-background flex h-14 items-center justify-between pl-[68px] ${login ? "pr-[67px]" : "pr-[60px]"}`}>
@@ -143,7 +153,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     setConfirmedNumber(formatted);
     if (step === "number") go("company");
   }
-  if (step === "number" && !initial.manualLookup) {
+  if (step === "industries" || (step === "number" && !initial.manualLookup)) {
     const digits = number.replace(/\D/g, "");
     const state = digits.length !== 10 ? "input" : numberError ? "missing" : "found";
     function changeNumber(next: string) {
@@ -156,9 +166,19 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
         className={signup ? "figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center p-4" : "mx-auto w-full max-w-[594px] px-4 pb-10 sm:px-0"}>
         <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-grayscale-200)] [&_[data-onboarding-step-title]]:text-xl/7"
           : "[&_[data-onboarding-step-title]]:text-2xl/[34px]"}>
-          <OnboardingStepBack onBack={back} />
-          <BusinessNumberLookup digits={digits} state={state} profile={state === "found" ? previewCompany : null}
-            error={null} busy={false} onChange={changeNumber} onClear={() => changeNumber("")} onNext={confirmNumber} />
+          {step === "industries" ? <CompanyRegistrationIndustries
+            companyName={previewCompany.companyName} currentCompany={null} draft={industries}
+            onSearchIndustries={async () => previewIndustryCatalog} onChange={setIndustries} onBack={back}
+            onConfirm={confirmed => {
+              setIndustries(confirmed);
+              setPerformance(retainIndustryPerformance(performance, confirmed));
+              go("performance");
+            }}
+          /> : <>
+            <OnboardingStepBack onBack={back} />
+            <BusinessNumberLookup digits={digits} state={state} profile={state === "found" ? previewCompany : null}
+              error={null} busy={false} onChange={changeNumber} onClear={() => changeNumber("")} onNext={confirmNumber} />
+          </>}
         </section>
       </div>
     </div>;
@@ -174,13 +194,14 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
       <CompanySummary businessNumber={registrationMethod === "number" ? confirmedNumber : undefined} />
       {verified && <div className="mt-2"><OnboardingHint blue icon="check_circle">{signup ? "서류 검증이 끝난 회사예요. 소속을 신청해 주세요." : "서류 검증이 완료된 회사로 소속 신청이 필요해요."}</OnboardingHint></div>}
     </>;
-    footer = verified ? <><OnboardingButton secondary onClick={() => setToast("문의 내용을 확인할 수 있는 도움말로 이동해 주세요.")}>메이트 문의하기</OnboardingButton><OnboardingButton onClick={() => go("membership")}>소속 신청하기</OnboardingButton></> : <OnboardingButton onClick={() => go("performance")}>다음</OnboardingButton>;
+    footer = verified ? <><OnboardingButton secondary onClick={() => setToast("문의 내용을 확인할 수 있는 도움말로 이동해 주세요.")}>메이트 문의하기</OnboardingButton><OnboardingButton onClick={() => go("membership")}>소속 신청하기</OnboardingButton></> : <OnboardingButton onClick={() => go(withIndustries ? "industries" : "performance")}>다음</OnboardingButton>;
   }
   if (step === "performance" || step === "manual") {
     return <>{header}<div data-figma-screen={frameId} data-figma-onboarding={signup ? "auth" : "company"} data-company-entry={signup ? "signup" : "my"}
       className={signup ? "figma-auth-background flex min-h-[calc(100dvh-56px)] items-center justify-center p-4" : "mx-auto w-full max-w-[594px] px-4 pt-[142px] sm:px-0"}>
       <section className={signup ? "w-full max-w-[640px] rounded-[20px] bg-white p-6" : ""}>
         <FigmaPerformance frameId={frameId} manual={step === "manual"} draft={performance} onBack={back}
+          industries={withIndustries ? industries : undefined}
           onEdit={() => go("manual")} onSave={draft => { setPerformance(draft); go("performance"); }}
           fromBusinessNumber={registrationMethod === "number"} onNext={() => go("final")} onRetry={() => go(registrationMethod)} />
       </section>
