@@ -9,7 +9,6 @@ import { FigmaToast } from "@/components/ui/figma-page";
 import Link from "@/components/ui/fixture-link";
 import { SearchInput } from "@/components/ui/input";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
-import { searchIndustries } from "@/data/company-onboarding/client";
 import { industryTarget, type RegistrationIndustries, type RegistrationIndustry } from "@/data/company-onboarding/registration-industries";
 import { CompanyRegistrationStep } from "./company-registration-step";
 import "./company-registration-industries.css";
@@ -17,8 +16,8 @@ import "./company-registration-industries.css";
 // 등록 요청에서 허용하는 보유 업종 수
 const industryLimit = 100;
 
-export function CompanyRegistrationIndustries({ accessToken, companyName, currentCompany, draft, onBack, onChange, onConfirm }: {
-  accessToken: string;
+export function CompanyRegistrationIndustries({ onSearchIndustries, companyName, currentCompany, draft, onBack, onChange, onConfirm }: {
+  onSearchIndustries: (keyword: string) => Promise<readonly RegistrationIndustry[]>;
   companyName: string;
   currentCompany: { requirePrimaryChoice: boolean; capabilityCode?: string } | null;
   draft: RegistrationIndustries;
@@ -52,8 +51,7 @@ export function CompanyRegistrationIndustries({ accessToken, companyName, curren
     if (catalog && catalog !== "failed") return;
     setCatalog("loading");
     try {
-      const result = await searchIndustries(accessToken, "");
-      setCatalog(result.items);
+      setCatalog(await onSearchIndustries(""));
     } catch {
       setCatalog("failed");
     }
@@ -86,8 +84,8 @@ export function CompanyRegistrationIndustries({ accessToken, companyName, curren
     try {
       let confirmed = items;
       for (const industry of missing) {
-        const result = await searchIndustries(accessToken, industry.code);
-        const match = industryTarget(result.items.find(item => item.code === industry.code));
+        const matches = await onSearchIndustries(industry.code);
+        const match = industryTarget(matches.find(item => item.code === industry.code));
         if (!match) {
           const label = industry === primary ? "주력 업종" : "실적 업종";
           setError(label + "의 식별정보를 확인하지 못했어요. 다시 선택해 주세요.");

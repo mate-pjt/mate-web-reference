@@ -752,9 +752,46 @@ test("번호 가입 업종 시안은 빈 목록에서 다음을 막고 추가를
   assert.equal(businessButton(industry + " 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
   await click("뒤로가기");
   assert.match(document.body.textContent, /회사가 맞나요/);
-  await click("뒤로가기");
-  assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+  await click("다음");
+  assert.equal(businessButton(industry + " 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("뒤로가기", "뒤로가기");
+  assert.equal(document.querySelector('input[aria-label="사업자등록번호"]').value, "305-81-78663");
   assert.equal(document.querySelector('input[type="file"]'), null);
+});
+
+test("번호 가입 업종 시안은 조회 업종이 없으면 평가액과 대표면허를 비우고 원래 업종을 추가하면 조회값을 표시한다", async t => {
+  const render = await mountOnboardingPreview(t);
+  await render("3141:52919");
+  await click("업종을 직접 추가해 주세요.", "실내건축공사업 추가", "다음");
+  assert.match(document.body.textContent, /실적이 맞나요/);
+  assert.match(document.body.textContent, /시공능력평가액-/);
+  assert.match(document.body.textContent, /대표면허-/);
+  assert.doesNotMatch(document.body.textContent, /25년 시공능력평가액|다시 올리기/);
+  await click("직접 입력하기");
+  assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "");
+  await click("뒤로가기", "뒤로가기", "업종 추가하기", "지붕판금·건축물조립 추가", "다음");
+  assert.match(document.body.textContent, /25년 시공능력평가액34\.7억 원/);
+  assert.match(document.body.textContent, /대표면허미보유/);
+});
+
+test("번호 가입 업종 시안은 다시 들어오면 수기 실적을 유지하고 입력한 업종을 지우면 회사 인증만 유지한다", async t => {
+  const render = await mountOnboardingPreview(t);
+  await render("3141:52919");
+  await click("업종을 직접 추가해 주세요.", "실내건축공사업 추가", "다음", "직접 입력하기");
+  await enterNumber("185000000");
+  await finishManualPerformance({ license: true, women: true });
+  await click("뒤로가기", "뒤로가기", "다음");
+  assert.match(document.body.textContent, /1\.85억 원/);
+  assert.match(document.body.textContent, /대표면허보유/);
+  await click("뒤로가기", "실내건축공사업 삭제", "업종을 직접 추가해 주세요.", "철근콘크리트공사업 추가", "다음");
+  assert.match(document.body.textContent, /시공능력평가액-/);
+  assert.match(document.body.textContent, /대표면허-/);
+  await click("직접 입력하기");
+  assert.equal(document.querySelector('input[aria-label="시공능력평가액"]').value, "");
+  await click("잘 모르겠어요!", "다음");
+  assert.equal(businessButton("네, 있어요").getAttribute("aria-pressed"), "false");
+  await click("아니요, 없어요", "다음");
+  assert.equal(businessButton("여성기업").getAttribute("aria-pressed"), "true");
 });
 
 for (const frameId of ["3141:54519", "3141:54963", "3141:55492", "3141:55594", "3141:55269"]) {

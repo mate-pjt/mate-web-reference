@@ -683,6 +683,7 @@ test("통합 검토 시안에서 팀원은 직급을 선택하고 대표자에�
       assert.equal(button("팀원").getAttribute("aria-pressed"), "true");
       assert.doesNotMatch(document.querySelector('[role="dialog"]').textContent, notice);
       assert.equal(position().value, "");
+      assert.equal(position().selectedOptions[0].textContent, "함께할 팀원의 직급을 선택해 주세요.");
       assert.equal(button("뷰어").getAttribute("aria-pressed"), "true");
       assert.equal(button("승인하기").disabled, true);
       assert.equal(button("거절하기").disabled, true);

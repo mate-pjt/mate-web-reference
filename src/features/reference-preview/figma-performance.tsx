@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { registrationPerformance, type RegistrationIndustries } from "@/data/company-onboarding/registration-industries";
 import type { RegistrationManualProfile } from "@/data/company-profile/registration-manual-profile";
 import type { ProfileScreenData } from "@/features/company-profile/company-profile-screen";
 import { readReferenceRegistration } from "@/data/reference-preview/reader";
@@ -53,9 +54,10 @@ export function applyPreviewPerformance(current: ProfileScreenData, draft: Regis
   };
 }
 
-export function FigmaPerformance({ frameId, manual, draft, onSave, onEdit, onBack, onNext, onRetry, fromBusinessNumber = false }: {
+export function FigmaPerformance({ frameId, manual, industries, draft: manualPerformance, onSave, onEdit, onBack, onNext, onRetry, fromBusinessNumber = false }: {
   frameId: string;
   manual: boolean;
+  industries?: RegistrationIndustries;
   draft: RegistrationManualProfile | null;
   onSave: (value: RegistrationManualProfile) => void;
   onEdit: () => void;
@@ -67,8 +69,9 @@ export function FigmaPerformance({ frameId, manual, draft, onSave, onEdit, onBac
   const [firstStep, setFirstStep] = useState<"amount" | "license" | "certifications">(() =>
     ["4051:81951", "4051:83564", "3140:123469", "4001:69269", "4051:75551", "4052:69649", "3135:82035"].includes(frameId) ? "license"
       : certificationFrames.includes(frameId) ? "certifications" : "amount");
-  const profile = previewProfile(frameId);
-  const lookupFailed = profile.capability.source === null;
+  const original = previewProfile(frameId);
+  const lookupFailed = original.capability.source === null;
+  const { performanceProfile: profile, performanceDraft: draft } = registrationPerformance(original, manualPerformance, { industries });
   if (manual) {
     const initial = draft ?? (lookupFailed && firstStep !== "amount" ? { ...manualExample, certifications: { WOMEN_OWNED: null, DISABLED_OWNED: null, SOCIAL_ENTERPRISE: null } } : null);
     const source = firstStep === "amount" || lookupFailed ? profile : { ...profile, capability: { ...profile.capability, representativeLicenseStatus: "YES" as const } };

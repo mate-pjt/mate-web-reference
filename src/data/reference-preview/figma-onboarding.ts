@@ -1,6 +1,6 @@
 import { findFigmaFrame } from "./figma-coverage";
 
-export type OnboardingStep = "login" | "signup" | "empty" | "start" | "method" | "upload" | "loading" | "scanning" | "checking" | "number" | "company" | "performance" | "manual" | "final" | "complete" | "membership" | "wrong-account" | "invitation" | "accepted" | "bids";
+export type OnboardingStep = "login" | "signup" | "empty" | "start" | "method" | "upload" | "loading" | "scanning" | "checking" | "number" | "company" | "industries" | "performance" | "manual" | "final" | "complete" | "membership" | "wrong-account" | "invitation" | "accepted" | "bids";
 const numberFrames = {
   empty: ["3162:52075", "3141:52692"],
   partial: ["4051:84756", "3141:52750"],
@@ -40,7 +40,8 @@ const groups: [OnboardingStep, string[]][] = [
   ["loading", ["3162:51531", "3162:51537", "3140:123030", "3140:123075"]],
   ["number", Object.values(numberFrames).flat()],
   ["company", ["3162:51543", "3162:52131", "3173:51667", "3162:55352", "3140:123143", "3175:51961", "3141:52871", "3175:52148"]],
-  ["performance", ["3162:51592", "4051:82693", "4051:83848", "4051:76929", "3140:123224", "4061:66588", "3141:54055", "4000:68418", "4001:69347", "3141:52919", "3988:75756", "4061:66748", "4051:75331", "4051:75412"]],
+  ["industries", ["3141:52919"]],
+  ["performance", ["3162:51592", "4051:82693", "4051:83848", "4051:76929", "3140:123224", "4061:66588", "3141:54055", "4000:68418", "4001:69347", "3988:75756", "4061:66748", "4051:75331", "4051:75412"]],
   ["manual", [
     "3162:51679", "3162:51750", "3162:51821", "3162:52001", "3141:54519", "3141:54963",
     "4051:81686", "4051:83345", "4051:83151", "4051:81951", "4051:83564", "4051:82129", "4051:83702",
@@ -60,7 +61,7 @@ export function onboardingState(id: string) {
   const step = groups.find(([, ids]) => ids.includes(id))?.[0] ?? "start";
   // 번호 입력으로 시작하는 조회 불가 시안은 이름이 14.3으로 시작한다.
   const registrationMethod: "number" | "upload" = step === "number" || name.startsWith("13.3.") || name.startsWith("3.2.") ? "number" : "upload";
-  const numberResult = ["3162:52131", "3173:51667", "3141:52871", "3175:52148"].includes(id);
+  const numberResult = step === "industries" || ["3162:52131", "3173:51667", "3141:52871", "3175:52148"].includes(id);
   const number = numberFrames.partial.includes(id) ? "305-81" : id === "3162:52111" ? "305-81-786"
     : numberResult || (step === "number" && !numberFrames.empty.includes(id)) ? "305-81-78663" : "";
   return {
