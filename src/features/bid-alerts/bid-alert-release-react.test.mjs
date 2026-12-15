@@ -216,15 +216,14 @@ const yearEnd = "2026-12-31T23:59:59.999+09:00";
 const newYear = "2027-01-01T00:00:00+09:00";
 const julyEnd = "2026-07-31T23:59:59.999+09:00";
 for (const [name, years, review, text, options = {}] of [
-  ["7월 말에는 갱신을 안내하지 않는다", [2025], false, undefined, { now: julyEnd }],
-  ["7월 말에는 검토할 제안을 안내한다", [2025], true, pending, { now: julyEnd }],
-  ["서울 기준 8월 1일 0시부터 지난 연도 실적의 갱신을 안내한다", [2024, 2025], false, refresh],
-  ["8월에는 갱신 안내가 제안보다 우선한다", [2025], true, refresh],
-  ["미인증 회사도 지난 연도 실적 갱신을 안내한다", [2025], false, refresh, { status: "UNVERIFIED" }],
+  ["7월에도 모든 업종의 실적이 이전 연도라면 갱신을 안내한다", [2024, 2025], false, refresh, { now: julyEnd }],
+  ["7월에도 갱신 안내가 검토할 제안보다 우선한다", [2025], true, refresh, { now: julyEnd }],
+  ["미인증 회사에는 지난 연도 실적 갱신을 안내하지 않는다", [2025], false, undefined, { status: "UNVERIFIED" }],
+  ["미인증 회사에 검토할 제안이 있으면 제안을 안내한다", [2025], true, pending, { status: "UNVERIFIED" }],
   ["인증 상태를 알 수 없으면 갱신을 안내하지 않는다", [2025], false, undefined, { status: "UNKNOWN" }],
-  ["연말까지 갱신을 안내한다", [2025], false, refresh, { now: yearEnd }],
-  ["연말에 실적을 요청하고 새해에 응답이 오면 검토할 제안을 안내한다", [2025], true, pending, { now: yearEnd, crossYear: true }],
-  ["새해가 되면 갱신 안내를 거둔다", [2025], false, undefined, { now: newYear }],
+  ["연말에도 이전 연도 실적은 갱신을 안내한다", [2025], false, refresh],
+  ["연말에 실적을 요청하고 새해에 응답이 오면 갱신을 먼저 안내한다", [2026], true, refresh, { crossYear: true }],
+  ["서울 기준 1월 1일 0시부터 지난해 실적 갱신을 안내한다", [2026], false, refresh, { now: newYear }],
   ["올해 실적이 있으면 검토할 제안을 안내한다", [2026], true, pending],
   ["올해 실적이 섞여 있으면 갱신을 안내하지 않는다", [2025, 2026], false, undefined],
   ["평가 연도가 누락되면 갱신을 안내하지 않는다", [2025, null], false, undefined],
@@ -234,7 +233,7 @@ for (const [name, years, review, text, options = {}] of [
   ["소속 전에는 회사 안내가 없다", [2025], true, undefined, { noCompany: true }],
 ]) {
   test(`알림 설정 공고에서 ${name}`, async t => {
-    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(options.now ?? "2026-08-01T00:00:00+09:00") });
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(options.now ?? yearEnd) });
     const h = globalThis.__alertTest = fixture([1]);
     if (!options.noCompany) h.session.authentication.companyContext = { companyId: 3, role: "ADMIN" };
     const calls = [];
@@ -253,7 +252,7 @@ for (const [name, years, review, text, options = {}] of [
     assert.equal(banner?.textContent, text ? text + "최신 정보 불러오기" : undefined);
     if (options.noCompany) assert.deepEqual(calls, []);
     if (options.readOnly) assert.deepEqual(calls, ["권한"]);
-    if (options.now === julyEnd || options.now === newYear) assert.deepEqual(calls, ["권한", "제안"]);
+    if (options.now === julyEnd || options.now === newYear) assert.deepEqual(calls.sort(), ["권한", "기본", "실적", "제안"]);
     assert.equal(cards(), 1);
   });
 }
