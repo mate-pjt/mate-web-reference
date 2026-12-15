@@ -520,6 +520,25 @@ function resetDom() {
 }
 
 
+for (const [createdAt, expected] of [
+  ["2026-08-26T14:59:59Z", "2026.08.26"],
+  ["2026-08-26T15:00:00Z", "2026.08.27"],
+]) test(`소속 신청일은 한국 자정을 기준으로 시안처럼 표시한다 (${expected})`, async t => {
+  resetDom();
+  const { CompanyMembershipRequestStatus } = await vite.ssrLoadModule(
+    "/src/features/company-onboarding/company-membership-request-status.tsx",
+  );
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  await act(async () => root.render(React.createElement(CompanyMembershipRequestStatus, {
+    account: null, cancelling: false, error: null, my: true,
+    onCancel: () => {}, onStartAgain: () => {},
+    request: { ...pendingRequest(), createdAt, updatedAt: createdAt },
+  })));
+  const label = [...document.querySelectorAll("dt")].find(node => node.textContent === "신청일");
+  assert.equal(label.nextElementSibling.textContent, expected);
+});
+
 for (const allowed of [true, false]) test(`My-page cancellation ${allowed ? "returns to My after success" : "stays pending on conflict without success toast"}`, async () => {
   resetDom(); dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
   globalThis.__membershipCancelNavigation = []; globalThis.__membershipCancelToasts = [];
