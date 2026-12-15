@@ -260,6 +260,36 @@ test("일반 금액을 초기화해 저장하면 마감에서도 제한이 없�
   } finally { await act(async () => root.unmount()); }
 });
 
+test("공고 유형 안에서 포커스를 옮기면 선택이 유지되고 검색칸으로 나가면 저장 없이 닫힌다", async t => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const search = document.createElement("input");
+  document.body.append(search);
+  t.after(async () => { search.remove(); await act(async () => root.unmount()); });
+  const initial = props();
+  const saves = [];
+  await act(async () => root.render(React.createElement(BidFilterToolbar, {
+    ...initial,
+    filter: { ...initial.filter, bidTypes: ["CONSTRUCTION"] },
+    onSave: async draft => { saves.push(draft); return true; },
+  })));
+  const trigger = button("공사");
+  await click(trigger);
+  const service = button("용역");
+  await act(async () => service.focus());
+  await click(service);
+  assert.equal(service.getAttribute("aria-pressed"), "true");
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await act(async () => search.focus());
+  assert.equal(document.activeElement, search);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(optionalButton("용역"), undefined);
+  assert.deepEqual(saves, []);
+  await click(trigger);
+  assert.equal(button("용역").getAttribute("aria-pressed"), "false");
+  assert.equal(document.querySelector('[aria-pressed="true"]').textContent, "공사");
+});
+
 test("bid types toggle as a multi selection and a failed save keeps its draft open", async () => {
   resetDom();
   const saved = [];

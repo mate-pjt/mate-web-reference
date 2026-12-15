@@ -20,9 +20,8 @@ const mocks = {
   "@/features/notifications/notification-realtime-provider": "export const useNotificationRealtime=()=>({unreadCount:0});",
   "./alarms/notification-bell": "export function NotificationBell(){return null;}",
   "./alarms/preview-notification-bell": "export function PreviewNotificationBell(){return null;}",
-  "@/components/icons": "export function LimitIcon(){return null;}",
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({unoptimized,...props}){return React.createElement("img",props);}',
-  "@/components/ui/input": 'import React from "react"; export function SearchInput({onValueChange,onClear,...props}){return React.createElement("div",null,React.createElement("input",{...props,onInput:e=>onValueChange(e.target.value)}),React.createElement("button",{type:"button",onClick:onClear},"지우기"));}',
+  "@/components/ui/input": 'import React from "react"; export function SearchInput({onValueChange,onClear,showSearchIcon,...props}){return React.createElement("div",null,React.createElement("input",{...props,onInput:e=>onValueChange(e.target.value)}),React.createElement("button",{type:"button",onClick:onClear},"지우기"));}',
   "@/components/ui/reference-dialog": 'import React from "react";export function ReferenceDialog({title,children,footer}){return React.createElement("section",{role:"dialog"},title,children,footer);}',
 };
 before(async () => {
@@ -140,6 +139,62 @@ test("deadline countdown separates days and fixed two-digit clock fields without
   await act(async()=>root.unmount());
 });
 
+for (const [label, initialValue, expected] of [
+  ["최근 검색어", "", ["신축", "공사"]],
+  ["추천 검색어", "실내", ["실내", "실내공사", "실내건축"]],
+]) {
+  test(`입찰공고 검색에서 Esc로 ${label}를 닫고 같은 입력칸을 클릭하면 다시 열린다`, async t => {
+    sessionStorage.setItem("mate-public-bid-search-history", JSON.stringify(["신축", "공사"]));
+    const active = [];
+    const root = await mount(Search, {
+      initialValue, query: searchQuery, items: [bidRow("실내공사 실내건축")],
+      onSearch: assert.fail, onActiveChange: value => active.push(value),
+    });
+    t.after(async () => { await act(async () => root.unmount()); });
+    const input = document.querySelector("input");
+    await act(async () => input.focus());
+    assert.deepEqual(choices(label), expected);
+    await act(async () => input.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    assert.equal(document.activeElement, input);
+    assert.deepEqual(choices(label), []);
+    assert.equal(active.at(-1), false);
+    await act(async () => input.click());
+    assert.equal(input.value, initialValue);
+    assert.deepEqual(choices(label), expected);
+    assert.equal(active.at(-1), true);
+  });
+}
+
+test("입찰공고 검색 폼 안에서는 추천을 유지하고 폼 밖으로 포커스가 이동하면 추천과 흐림을 닫는다", async t => {
+  const active = [], searches = [];
+  const root = await mount(Search, {
+    initialValue: "실내", query: searchQuery, items: [bidRow("실내공사 실내건축")],
+    onSearch: text => searches.push(text), onActiveChange: value => active.push(value),
+  });
+  const input = document.querySelector("input");
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  t.after(async () => { outside.remove(); await act(async () => root.unmount()); });
+  await act(async () => input.focus());
+  await act(async () => button("실내건축").focus());
+  assert.equal(document.activeElement, button("실내건축"));
+  assert.equal(active.at(-1), true);
+  await act(async () => outside.focus());
+  assert.deepEqual(choices("추천 검색어"), []);
+  assert.equal(active.at(-1), false);
+  await act(async () => input.focus());
+  await act(async () => outside.focus());
+  assert.deepEqual(choices("추천 검색어"), []);
+  assert.equal(active.at(-1), false);
+  assert.equal(input.value, "실내");
+  assert.deepEqual(searches, []);
+
+  await act(async () => input.focus());
+  await act(async () => input.blur());
+  await act(async () => button("실내공사").click());
+  assert.deepEqual(searches, ["실내공사"]);
+});
+
 test("입력 중에는 같은 탭과 필터의 실제 단어만 제안하고, 선택할 때만 검색·기록한다", async t => {
   sessionStorage.clear();
   sessionStorage.setItem("mate-public-bid-search-history", JSON.stringify(["신축", "공사"]));
@@ -237,6 +292,46 @@ test("늦은 추천 응답은 바꾼 입력값을 덮지 않고 실패해도 검
   assert.deepEqual(choices("추천 검색어"), ["새 검색"]);
   await event(document.querySelector("form"), "submit");
   assert.deepEqual(searches, ["새 검색"]);
+});
+
+for (const [tab, frameId, dimmed] of [
+  ["전체", "2085:70948", false],
+  ["마감", "2110:12863", true],
+  ["개찰", "3131:58887", true],
+]) {
+  test(`${tab} 검색 결과에서 필터를 열면 선명해지고 닫으면 탭별 진하기로 돌아간다`, async t => {
+    const { FigmaBidList } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-list.tsx");
+    const root = await mount(FigmaBidList, { frameId });
+    t.after(async () => { await act(async () => root.unmount()); });
+    const filter = button("공사");
+    const isDimmed = (element = filter) => Boolean(element.closest(".opacity-40"));
+    assert.equal(isDimmed(), dimmed);
+    await event(filter, "click");
+    assert.equal(isDimmed(document.querySelector('[aria-label="공고 유형 필터"]')), false);
+    await event(filter, "click");
+    assert.equal(isDimmed(), dimmed);
+    const input = document.querySelector('[aria-label="입찰공고 검색"]');
+    input.value = "없는검색어";
+    await event(input, "input");
+    assert.equal(isDimmed(), true);
+    await event(document.querySelector("form"), "submit");
+    assert.equal(isDimmed(), false);
+  });
+}
+
+test("마감 검색 결과에서 필터 안을 이동하면 필터를 유지하고 검색칸에 들어가면 추천만 남긴다", async t => {
+  const { FigmaBidList } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-list.tsx");
+  const root = await mount(FigmaBidList, { frameId: "2110:12863" });
+  t.after(async () => { await act(async () => root.unmount()); });
+  const panel = () => document.querySelector('[aria-label="공고 유형 필터"]');
+  await event(button("공사"), "click");
+  await act(async () => button("용역").focus());
+  assert.ok(panel());
+  const input = document.querySelector('[aria-label="입찰공고 검색"]');
+  await act(async () => input.focus());
+  assert.equal(document.activeElement, input);
+  assert.ok(choices("추천 검색어").includes("실내공사"));
+  assert.equal(panel() !== null, false, "검색 추천과 공고 유형 필터가 겹치지 않아야 한다");
 });
 
 test("새 빈 화면은 마감 공고로 열리고 개찰 검색 결과와 구분된다", async () => {
