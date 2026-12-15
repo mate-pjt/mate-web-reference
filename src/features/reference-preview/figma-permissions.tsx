@@ -24,12 +24,20 @@ export const permissionGroups = [
     ["직급생성 ∙ 이름변경 ∙ 삭제", "우리 회사에서 사용할 직급  목록을 관리할 수 있어요."],
   ] },
 ];
-export function FigmaPermissions({ role, onRole, expanded = false, disabled = false, changed = false, groupTitles, roleLabel, summaryLabel, groupGap = 8, onChange }: { role: FigmaRole; onRole: (value: FigmaRole) => void; expanded?: boolean; disabled?: boolean; changed?: boolean; groupTitles?: readonly [string, string]; roleLabel?: string; summaryLabel?: string; groupGap?: number; onChange?: () => void }) {
+export function FigmaPermissions({ role, onRole, expanded = false, disabled = false, changed = false, groupTitles, roleLabel, summaryLabel, syncSummaryOnExpand = false, groupGap = 8, onChange }: { role: FigmaRole; onRole: (value: FigmaRole) => void; expanded?: boolean; disabled?: boolean; changed?: boolean; groupTitles?: readonly [string, string]; roleLabel?: string; summaryLabel?: string; syncSummaryOnExpand?: boolean; groupGap?: number; onChange?: () => void }) {
   const [selection, setSelection] = useState<Set<string>>(new Set(["0-0", ...(changed ? ["0-1"] : []), "1-0", "1-1", "1-3", "1-5"]));
   const [touched, setTouched] = useState(false);
   const [summaryEdited, setSummaryEdited] = useState(false);
+  function summary(index: number) {
+    if (summaryLabel && !summaryEdited) return summaryLabel;
+    if (role === "ADMIN") return "모두 선택했어요!";
+    const count = touched || (syncSummaryOnExpand && summaryEdited)
+      ? permissionGroups[index].items.filter((_, item) => selection.has(`${index}-${item}`)).length
+      : index === 0 && changed ? 2 : 1;
+    return `${count}개의 권한을 선택했어요!`;
+  }
   return <div><TeamRoleChoices label={roleLabel ?? (disabled ? "부여된 역할" : "부여할 역할")}>{(["VIEWER", "AGENT", "ADMIN"] as const).map((r, i) => <button type="button" key={r} disabled={disabled} aria-pressed={role === r} className={teamRoleChoiceClass(role === r)} onClick={() => { setSummaryEdited(true); onRole(r); onChange?.(); }}>{["뷰어", "대리인", "관리자"][i]}</button>)}</TeamRoleChoices>
-    <div className="mt-4 flex flex-col" style={{ gap: groupGap }}>{permissionGroups.map((group, i) => <TeamPermissionGroup key={group.title} title={groupTitles?.[i] ?? group.title} expanded={expanded} summary={summaryLabel && !summaryEdited ? summaryLabel : role === "ADMIN" ? "모두 선택했어요!" : `${touched ? group.items.filter((_, j) => selection.has(`${i}-${j}`)).length : i === 0 && changed ? 2 : 1}개의 권한을 선택했어요!`}>
+    <div className="mt-4 flex flex-col" style={{ gap: groupGap }}>{permissionGroups.map((group, i) => <TeamPermissionGroup key={group.title} title={groupTitles?.[i] ?? group.title} expanded={expanded} onExpand={syncSummaryOnExpand ? () => setSummaryEdited(true) : undefined} summary={summary(i)}>
       {group.items.map(([label, description], j) => { const key = `${i}-${j}`, checked = role === "ADMIN" || selection.has(key); return <label key={key} className="flex min-h-[78px] items-start gap-3 rounded-lg bg-white p-4"><input type="checkbox" aria-label={label} checked={checked} disabled={disabled || j === 0 || role === "ADMIN"} className="figma-permission-checkbox mt-0.5 size-5 shrink-0 disabled:opacity-40" onChange={e => { setSelection(v => { const n = new Set(v); if (e.target.checked) n.add(key); else n.delete(key); return n; }); setTouched(true); setSummaryEdited(true); onChange?.(); }} /><span className="min-w-0"><strong className="block text-base font-bold leading-[22px]">{label}</strong><span className="mt-1 block text-sm font-medium leading-5 text-grayscale-600">{description}</span></span></label>; })}
     </TeamPermissionGroup>)}</div>
   </div>;
