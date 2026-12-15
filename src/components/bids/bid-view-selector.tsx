@@ -25,16 +25,18 @@ export function BidViewSelector({ onValueChange, value, matched = false, onMatch
 
   useEffect(() => {
     if (!open) return;
-    function close(event: PointerEvent) {
+    function close(event: PointerEvent | FocusEvent) {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
     }
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") setOpen(false);
     }
     document.addEventListener("pointerdown", close);
+    document.addEventListener("focusin", close);
     document.addEventListener("keydown", closeOnEscape);
     return () => {
       document.removeEventListener("pointerdown", close);
+      document.removeEventListener("focusin", close);
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [open]);

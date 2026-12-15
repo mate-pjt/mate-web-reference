@@ -30,6 +30,7 @@ type FilterKey =
 
 type BidFilterToolbarProps = {
   readonly canImportCompany: boolean;
+  readonly dimmed?: boolean;
   readonly disabled: boolean;
   readonly errorMessage?: string;
   readonly filter: PersonalBidNoticeFilterValues;
@@ -96,6 +97,7 @@ function presetDisplay(max: number | null): AmountDisplay {
 
 export function BidFilterToolbar({
   canImportCompany,
+  dimmed,
   disabled,
   errorMessage,
   filter,
@@ -139,18 +141,24 @@ export function BidFilterToolbar({
   }, [committedIndustryCodes, industrySearch]);
   useEffect(() => {
     if (!openFilter) return;
-    function closeOnPointerDown(event: PointerEvent) {
+    function discardDraft() {
+      setValidationError("");
+      setOpenFilter(undefined);
+    }
+    function closeOutside(event: PointerEvent | FocusEvent) {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
-        setOpenFilter(undefined);
+        discardDraft();
       }
     }
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) setOpenFilter(undefined);
+      if (event.key === "Escape" && !event.defaultPrevented) discardDraft();
     }
-    document.addEventListener("pointerdown", closeOnPointerDown);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
     document.addEventListener("keydown", closeOnEscape);
     return () => {
-      document.removeEventListener("pointerdown", closeOnPointerDown);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [openFilter]);
@@ -270,7 +278,7 @@ export function BidFilterToolbar({
 
   return (
     <div ref={rootRef}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={`flex flex-wrap items-center gap-2 ${dimmed && !openFilter ? "opacity-40" : ""}`}>
         {canImportCompany && (
           <button
             className="relative mr-[9px] flex h-9 w-[98px] items-center justify-center gap-1 rounded-lg bg-[#222529] text-base font-semibold leading-[22px] text-white disabled:cursor-not-allowed disabled:opacity-40"
