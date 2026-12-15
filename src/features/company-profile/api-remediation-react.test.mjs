@@ -2710,16 +2710,18 @@ async function mountUpdatePreview(t) {
     React.createElement(PreviewProfile, { frameId: "3135:71126" })));
 }
 
-async function openRegistrationUpdates(t, includeRoof) {
+async function openRegistrationUpdates(t, selection) {
   const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
   const { PreviewProfile } = await vite.ssrLoadModule("/src/features/reference-preview/preview-profile.tsx");
   const { readReferenceProfile } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
   const { applyPreviewPerformance } = await vite.ssrLoadModule("/src/features/reference-preview/figma-performance.tsx");
   const interior = { code: "TEST-IND-02", industryId: 9, name: "실내건축공사업" };
   const roof = { code: "4991", industryId: 8, name: "지붕판금·건축물조립" };
+  const items = selection === "지붕판금" ? [roof] : selection === "두 업종" ? [interior, roof] : [interior];
+  const primaryIndustryCode = items[0].code;
   const initialProfile = applyPreviewPerformance(readReferenceProfile(), {
-    primaryIndustryCode: interior.code, amountKrw: "185000000", assessmentYear: null, representativeLicense: true, certifications: {},
-  }, { items: includeRoof ? [interior, roof] : [interior], primaryIndustryCode: interior.code });
+    primaryIndustryCode, amountKrw: "185000000", assessmentYear: null, representativeLicense: true, certifications: {},
+  }, { items, primaryIndustryCode });
   await mounted(t, React.createElement(PreviewProvider, { initialProfile, initialAlerts: [] },
     React.createElement(PreviewProfile, { view: "detail" })));
   t.mock.method(window, "setTimeout", callback => { callback(); return 0; }, { times: 1 });
@@ -2732,7 +2734,7 @@ test("등록 미리보기의 금액·면허·평가연도가 모두 같을 때�
   const assessment = profile.capabilities.industries[0].assessments[0];
   const same = { amountKrw: "3890000000", representativeLicense: true, assessmentYear: 2025 };
   for (const [change, expected] of [
-    [{}, false], [{ amountKrw: 3890000000 }, false],
+    [{}, false], [{ amountKrw: 3890000000 }, false], [{ amountKrw: "03890000000" }, false],
     [{ amountKrw: "185000000" }, true], [{ representativeLicense: false }, true], [{ assessmentYear: 2024 }, true],
   ]) {
     Object.assign(assessment, same, change);
@@ -2742,8 +2744,17 @@ test("등록 미리보기의 금액·면허·평가연도가 모두 같을 때�
   }
 });
 
+test("등록 미리보기에서 연도 없는 대표 평가를 통째로 갱신하면 제안한 평가연도도 반영한다", async t => {
+  await openRegistrationUpdates(t, "지붕판금");
+  assert.doesNotMatch(document.body.textContent, /25년 시공능력평가액/);
+  const row = changes().find(item => item.textContent.includes("38.9억원"));
+  await click(row.querySelector("input"));
+  await click(button("선택한 정보 업데이트"));
+  assert.match(document.body.textContent, /25년 시공능력평가액38\.9억 원/);
+});
+
 test("등록 미리보기에서 지붕판금 실적이 없으면 최신 정보에 회사 인증만 제안한다", async t => {
-  await openRegistrationUpdates(t, false);
+  await openRegistrationUpdates(t, "실내건축");
   assert.deepEqual(changes().map(row => row.querySelector("strong").textContent), ["여성기업", "장애인기업"]);
   await checkChange(0);
   await click(button("선택한 정보 업데이트"));
@@ -2752,7 +2763,7 @@ test("등록 미리보기에서 지붕판금 실적이 없으면 최신 정보�
 });
 
 test("등록 미리보기의 대표 실적이 실내건축이어도 최신 정보는 지붕판금 평가액만 변경한다", async t => {
-  await openRegistrationUpdates(t, true);
+  await openRegistrationUpdates(t, "두 업종");
   const row = changes().find(item => item.textContent.includes("38.9억원"));
   await click(row.querySelector("input"));
   await click(button("선택한 정보 업데이트"));

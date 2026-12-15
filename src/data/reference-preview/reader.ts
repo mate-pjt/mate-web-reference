@@ -1,3 +1,4 @@
+import { wholeKrw } from "@/data/company-profile/money";
 import type { ProfileScreenData } from "@/features/company-profile/company-profile-screen";
 import type { BidAlert } from "@/data/bid-alerts/client";
 import type { CompanyRegistrationProfileResponse } from "@/data/company-onboarding/api-types";
@@ -33,8 +34,9 @@ export function previewUpdateAssessment(capabilities: ProfileScreenData["capabil
 export function readReferenceProfileUpdates({ capabilities, certifications }: ProfileScreenData): ProfileScreenData["proposals"] {
   const assessment = previewUpdateAssessment(capabilities);
   const afterValue = { amountKrw: 3890000000, representativeLicense: true, assessmentYear: 2025 };
+  const beforeAmount = assessment && wholeKrw(assessment.amountKrw);
   const changed = assessment && (
-    String(assessment.amountKrw) !== String(afterValue.amountKrw)
+    beforeAmount !== wholeKrw(afterValue.amountKrw)
     || assessment.representativeLicense !== afterValue.representativeLicense
     || assessment.assessmentYear !== afterValue.assessmentYear
   );
@@ -42,7 +44,7 @@ export function readReferenceProfileUpdates({ capabilities, certifications }: Pr
     ...(changed ? [{
       itemId: "preview-update", version: 1, fieldType: "CAPABILITY_AMOUNT" as const, status: "PENDING" as const, canSelectCapabilityFields: true,
       target: { assessmentSubjectName: assessment.assessmentSubjectName },
-      beforeValue: { amountKrw: assessment.amountKrw, representativeLicense: assessment.representativeLicense, assessmentYear: assessment.assessmentYear },
+      beforeValue: { amountKrw: beforeAmount?.toString() ?? assessment.amountKrw, representativeLicense: assessment.representativeLicense, assessmentYear: assessment.assessmentYear },
       afterValue,
     }] : []),
     ...(certifications?.items ?? []).filter(c => c.type !== "SOCIAL_ENTERPRISE").map(({ type, status }) => ({
