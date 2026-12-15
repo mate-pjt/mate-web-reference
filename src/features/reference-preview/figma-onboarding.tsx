@@ -47,6 +47,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
   const [options, setOptions] = useState(preset.draft);
   const [optionsStep, setOptionsStep] = useState(preset.step);
   const [number, setNumber] = useState<string>(initial.number);
+  const [confirmedNumber, setConfirmedNumber] = useState<string>();
   const [registrationMethod, setRegistrationMethod] = useState(initial.registrationMethod);
   const [numberError, setNumberError] = useState(initial.numberError);
   const [file, setFile] = useState(initial.attached ? { name: signup ? "사업자등록증_파인엠이에스_2024.pdf" : "사업자등록증명서_파인엠이에스_2024.pdf", size: "2.4MB" } : null);
@@ -133,11 +134,20 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     phase={step === "checking" || initial.loadingSecond ? "checking" : "scanning"}
     companyName="파인엠이에스"
   />;
+  function confirmNumber() {
+    const digits = number.replace(/\D/g, "");
+    setNumberError(digits.length !== 10);
+    if (digits.length !== 10) return;
+    const formatted = digits.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3");
+    setNumber(formatted);
+    setConfirmedNumber(formatted);
+    if (step === "number") go("company");
+  }
   if (step === "number" && !initial.manualLookup) {
     const digits = number.replace(/\D/g, "");
     const state = digits.length !== 10 ? "input" : numberError ? "missing" : "found";
     function changeNumber(next: string) {
-      setNumber(next.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3"));
+      setNumber(next);
       setNumberError(false);
     }
     return <div data-company-entry={signup ? "signup" : "my"}>
@@ -148,20 +158,20 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
           : "[&_[data-onboarding-step-title]]:text-2xl/[34px]"}>
           <OnboardingStepBack onBack={back} />
           <BusinessNumberLookup digits={digits} state={state} profile={state === "found" ? previewCompany : null}
-            error={null} busy={false} onChange={changeNumber} onClear={() => changeNumber("")} onNext={() => go("company")} />
+            error={null} busy={false} onChange={changeNumber} onClear={() => changeNumber("")} onNext={confirmNumber} />
         </section>
       </div>
     </div>;
   }
   if (step === "number") {
     title = signup ? <>우리 회사를<br />사업자등록번호로 조회 해볼까요?</> : <>반가워요 사장님!<br />사업자등록번호로 우리 회사를 찾아보세요.</>;
-    content = <><form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (number.replace(/\D/g, "").length !== 10) setNumberError(true); else go("company"); }}><SearchInput aria-label="사업자등록번호" inputMode="numeric" showSearchIcon={false} variant="default" value={number} onValueChange={value => { setNumber(value.replace(/[^\d-]/g, "").slice(0, 12)); setNumberError(false); }} className={`h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] ${frameId === "3141:52809" ? "[&_input]:text-grayscale-900" : "[&_input]:text-grayscale-800"}`} placeholder={frameId === "3141:52692" ? "사업자등록번호를 10자리를 입력해주세요." : "사업자등록번호 10자리를 입력해주세요."} /><button type="submit" disabled={!number} className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white disabled:bg-[#adcdfb]">조회하기</button></form>{numberError && <p className="mt-2 pl-2 text-sm font-normal text-[#e65555]">{frameId === "3141:52809" ? "올바른 사업자등록번호 10자리를 입력해 주세요!" : "올바른 사업자등록번호 10자리를 입력해주세요!"}</p>}{initial.lookupFailed ? <div className="mt-4 flex items-center gap-4 rounded-2xl bg-grayscale-50 p-6"><Image unoptimized loading="eager" src="/icon/24dp/warning.svg" width={48} height={48} alt="" /><div><strong className="text-lg leading-[25px] text-grayscale-800">회사를 찾을 수 없어요!</strong><p className="mt-1 text-base font-medium leading-[22px] text-grayscale-600">번호가 틀렸거나 신규 사업자라면 검색되지 않을 수 있어요.</p></div></div> : <div className="mt-4 rounded-2xl bg-grayscale-50 p-6"><p className="text-sm font-medium leading-5 text-grayscale-600">예시 사업자등록번호:</p><span className="mt-2 inline-block rounded-lg border border-grayscale-200 bg-white px-3 py-[5px] text-sm font-medium leading-5 text-grayscale-800">123-45-67890</span></div>}</>;
+    content = <><form className="flex gap-2" onSubmit={e => { e.preventDefault(); confirmNumber(); }}><SearchInput aria-label="사업자등록번호" inputMode="numeric" showSearchIcon={false} variant="default" value={number} onValueChange={value => { setNumber(value.replace(/[^\d-]/g, "").slice(0, 12)); setNumberError(false); }} className="h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] [&_input]:text-grayscale-800" placeholder="사업자등록번호 10자리를 입력해주세요." /><button type="submit" disabled={!number} className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white disabled:bg-[#adcdfb]">조회하기</button></form>{numberError && <p className="mt-2 pl-2 text-sm font-normal text-[#e65555]">올바른 사업자등록번호 10자리를 입력해주세요!</p>}{initial.lookupFailed ? <div className="mt-4 flex items-center gap-4 rounded-2xl bg-grayscale-50 p-6"><Image unoptimized loading="eager" src="/icon/24dp/warning.svg" width={48} height={48} alt="" /><div><strong className="text-lg leading-[25px] text-grayscale-800">회사를 찾을 수 없어요!</strong><p className="mt-1 text-base font-medium leading-[22px] text-grayscale-600">번호가 틀렸거나 신규 사업자라면 검색되지 않을 수 있어요.</p></div></div> : <div className="mt-4 rounded-2xl bg-grayscale-50 p-6"><p className="text-sm font-medium leading-5 text-grayscale-600">예시 사업자등록번호:</p><span className="mt-2 inline-block rounded-lg border border-grayscale-200 bg-white px-3 py-[5px] text-sm font-medium leading-5 text-grayscale-800">123-45-67890</span></div>}</>;
   }
   if (step === "company") {
     title = verified ? <>이미 등록된 회사예요!<br />소속 신청을 해볼까요?</> : <>(주)파인엠이에스<br />회사가 맞나요?</>;
     content = <>
-      {registrationMethod === "number" && !signup && <form className="mb-4 flex gap-2" onSubmit={e => { e.preventDefault(); setNumberError(number.replace(/\D/g, "").length !== 10); }}><SearchInput aria-label="사업자등록번호" showSearchIcon={false} variant="default" className={`h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] ${frameId === "3141:52809" ? "[&_input]:text-grayscale-900" : "[&_input]:text-grayscale-800"}`} value={number} onValueChange={setNumber} /><button className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white">조회하기</button></form>}
-      <CompanySummary />
+      {registrationMethod === "number" && !signup && <form className="mb-4 flex gap-2" onSubmit={e => { e.preventDefault(); confirmNumber(); }}><SearchInput aria-label="사업자등록번호" showSearchIcon={false} variant="default" className="h-12! min-w-0 flex-1 bg-white! [&_input]:text-base [&_input]:font-medium [&_input]:leading-[22px] [&_input]:text-grayscale-800" value={number} onValueChange={setNumber} /><button className="h-12 w-[106px] shrink-0 rounded-xl bg-primary-400 text-base font-semibold leading-[22px] text-white">조회하기</button></form>}
+      <CompanySummary businessNumber={registrationMethod === "number" ? confirmedNumber : undefined} />
       {verified && <div className="mt-2"><OnboardingHint blue icon="check_circle">{signup ? "서류 검증이 끝난 회사예요. 소속을 신청해 주세요." : "서류 검증이 완료된 회사로 소속 신청이 필요해요."}</OnboardingHint></div>}
     </>;
     footer = verified ? <><OnboardingButton secondary onClick={() => setToast("문의 내용을 확인할 수 있는 도움말로 이동해 주세요.")}>메이트 문의하기</OnboardingButton><OnboardingButton onClick={() => go("membership")}>소속 신청하기</OnboardingButton></> : <OnboardingButton onClick={() => go("performance")}>다음</OnboardingButton>;
