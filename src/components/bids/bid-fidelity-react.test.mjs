@@ -319,6 +319,35 @@ for (const [tab, frameId, dimmed] of [
   });
 }
 
+test("공고 보기 메뉴 안에서는 열린 상태를 유지하고 검색칸으로 이동하면 탭 변경 없이 닫힌다", async t => {
+  const { BidViewSelector } = await vite.ssrLoadModule("/src/components/bids/bid-view-selector.tsx");
+  const root = await mount(BidViewSelector, { value: "ALL", onValueChange: assert.fail });
+  const search = document.createElement("input");
+  document.body.append(search);
+  t.after(async () => { search.remove(); await act(async () => root.unmount()); });
+  const trigger = button("전체 입찰공고");
+  await event(trigger, "click");
+  await act(async () => button("곧 마감되는 입찰공고").focus());
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await act(async () => search.focus());
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(trigger.textContent, "전체 입찰공고");
+});
+
+test("페이지당 공고 수 메뉴에서 검색칸으로 돌아오면 표시 개수를 바꾸지 않고 검색 추천만 남긴다", async t => {
+  const { FigmaBidList } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-list.tsx");
+  const root = await mount(FigmaBidList, { frameId: "2110:12863" });
+  t.after(async () => { await act(async () => root.unmount()); });
+  const trigger = document.querySelector('[aria-label="페이지당 공고 수"]');
+  await event(trigger, "click");
+  await act(async () => button("20개씩 표시").focus());
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await act(async () => document.querySelector('[aria-label="입찰공고 검색"]').focus());
+  assert.ok(choices("추천 검색어").includes("실내공사"));
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(trigger.textContent, "10개씩 표시");
+});
+
 test("마감 검색 결과에서 필터 안을 이동하면 필터를 유지하고 검색칸에 들어가면 추천만 남긴다", async t => {
   const { FigmaBidList } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-list.tsx");
   const root = await mount(FigmaBidList, { frameId: "2110:12863" });
