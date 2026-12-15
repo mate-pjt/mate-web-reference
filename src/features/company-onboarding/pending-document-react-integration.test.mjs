@@ -661,6 +661,78 @@ async function mountOnboardingPreview(t) {
   )));
 }
 
+for (const [empty, partial, found, missing] of [
+  ["3162:52075", "4051:84756", "4051:84886", "4051:85064"],
+  ["3141:52692", "3141:52750", "3991:66463", "3141:52809"],
+]) {
+  const numberInput = () => {
+    const input = document.querySelector('input[aria-label="사업자등록번호"]');
+    assert.ok(input, "사업자등록번호 입력란");
+    return input;
+  };
+
+  test("번호 조회 미리보기는 빈 번호에 입력 방법을 안내하고 다음을 막는다. " + empty, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(empty);
+    assert.equal(numberInput().value, "");
+    assert.match(document.body.textContent, /숫자 10자리를 입력하면 바로 찾아 드려요/);
+    assert.equal(businessButton("다음").disabled, true);
+  });
+
+  test("번호 조회 미리보기는 직접 입력한 번호를 조회 결과와 회사 확인 화면에 그대로 표시한다. " + empty, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(empty);
+    await enterNumber("1234567890");
+    assert.match(document.body.textContent, /123-45-67890/);
+    assert.doesNotMatch(document.body.textContent, /305-81-78663/);
+    await click("다음");
+    assert.match(document.body.textContent, /회사가 맞나요/);
+    assert.match(document.body.textContent, /123-45-67890/);
+    assert.doesNotMatch(document.body.textContent, /305-81-78663/);
+  });
+
+  test("번호 조회 미리보기는 다섯 자리에서 열 자리로 채우면 바로 결과를 보여준다. " + partial, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(partial);
+    assert.equal(numberInput().value, "305-81");
+    assert.match(document.body.textContent, /5\/10/);
+    assert.equal(businessButton("다음").disabled, true);
+    await enterNumber("3058178663");
+    assert.match(document.body.textContent, /대표 김\*찬/);
+    assert.equal(businessButton("다음").disabled, false);
+    await click("다음");
+    assert.match(document.body.textContent, /회사가 맞나요/);
+    await click("뒤로가기");
+    assert.equal(numberInput().value, "305-81-78663");
+    assert.match(document.body.textContent, /대표 김\*찬/);
+  });
+
+  test("번호 조회 미리보기는 대표자 이름을 가리고 번호를 지우면 결과도 지운다. " + found, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(found);
+    assert.equal(numberInput().value, "305-81-78663");
+    assert.match(document.body.textContent, /대표 김\*찬/);
+    assert.doesNotMatch(document.body.textContent, /김용찬/);
+    assert.equal(businessButton("다음").disabled, false);
+    await click("입력값 지우기");
+    assert.equal(numberInput().value, "");
+    assert.doesNotMatch(document.body.textContent, /대표 김\*찬/);
+    assert.equal(businessButton("다음").disabled, true);
+  });
+
+  test("번호 조회 미리보기는 조회 실패 시 번호를 고칠 수 있고 다음을 막는다. " + missing, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(missing);
+    assert.match(numberInput().value, /^\d{3}-\d{2}-\d{5}$/);
+    assert.match(document.body.textContent, /조회되지 않는 번호예요/);
+    assert.match(document.body.textContent, /회사를 찾을 수 없어요/);
+    assert.equal(businessButton("다음").disabled, true);
+    await enterNumber("30581");
+    assert.equal(numberInput().value, "305-81");
+    assert.doesNotMatch(document.body.textContent, /회사를 찾을 수 없어요/);
+  });
+}
+
 for (const [frameId, steps] of [
   ["3141:52919", 2], ["3141:54519", 3], ["3141:54963", 3],
   ["3141:55492", 3], ["3141:55594", 3], ["3141:55269", 3],
@@ -717,7 +789,7 @@ test("실적 미리보기에서 다시 올리기는 등록한 경로로 돌아�
   assert.ok(document.querySelector('input[type="file"]'));
   await choose("사업자등록번호로 조회하기");
   await enterNumber("3058178663");
-  await click("조회하기", "다음", "다시 올리기");
+  await click("다음", "다음", "다시 올리기");
   assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
   await retryDocument();
   await render("4051:75412");
@@ -2743,8 +2815,7 @@ test("번호 가입 미리보기는 실적 직접 수정 여부에 따라 대표
   const render = await registrationPreview(t);
   await render("3141:52692");
   await enterNumber("3058178663");
-  await click("조회하기");
-  await click("다음");
+  await click("다음", "다음");
   await click("직접 입력하기");
   await enterNumber("120000000");
   await finishManualPerformance();
@@ -2757,8 +2828,7 @@ test("번호 가입 미리보기는 실적 직접 수정 여부에 따라 대표
   await click("뒤로가기");
   await click("뒤로가기");
   await click("뒤로가기");
-  await click("조회하기");
-  await click("다음");
+  await click("다음", "다음");
   await click("직접 입력하기");
   await click("뒤로가기");
   await click("다음");
