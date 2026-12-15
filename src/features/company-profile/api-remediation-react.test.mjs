@@ -132,13 +132,12 @@ test("실적이 여러 건이면 서버에서 지정한 대표 평가만 요약�
  assert.match(document.body.textContent, /대표면허미확인/);
 });
 
-for (const [name, verificationStatus, years, deniedPermission, expected, now = "2026-08-01T00:00:00+09:00"] of [
-  ["1월 1일에 이전 연도 실적 갱신을 안내하지 않는다", "VERIFIED", [2025], null, null, "2026-01-01T00:00:00+09:00"],
-  ["한국 시간 7월 말까지 갱신을 안내하지 않는다", "VERIFIED", [2025], null, null, "2026-07-31T23:59:59.999+09:00"],
-  ["7월 말까지 미인증 회사에 서류 첨부를 안내한다", "UNVERIFIED", [2025], null, "verify", "2026-07-31T23:59:59.999+09:00"],
-  ["한국 시간 8월 1일부터 이전 연도 실적만 있으면 회사 정보 갱신을 안내한다", "VERIFIED", [2024, 2025], null, "refresh"],
-  ["미인증 회사도 갱신 안내가 서류 첨부보다 우선한다", "UNVERIFIED", [2025], null, "refresh"],
-  ["서류 관리 권한이 없어도 갱신할 수 있으면 갱신을 안내한다", "UNVERIFIED", [2025], "COMPANY_VERIFICATION_DOCUMENT_MANAGE", "refresh"],
+for (const [name, verificationStatus, years, deniedPermission, expected, now = "2026-12-31T23:59:59.999+09:00"] of [
+  ["서울 기준 연말까지 올해 실적은 갱신을 안내하지 않는다", "VERIFIED", [2026]],
+  ["서울 기준 1월 1일 0시부터 지난해 실적 갱신을 안내한다", "VERIFIED", [2026], null, "refresh", "2027-01-01T00:00:00+09:00"],
+  ["7월에도 모든 업종의 실적이 이전 연도라면 갱신을 안내한다", "VERIFIED", [2024, 2025], null, "refresh", "2026-07-31T23:59:59.999+09:00"],
+  ["미인증 회사에는 이전 연도 실적이 있어도 서류 첨부를 안내한다", "UNVERIFIED", [2025], null, "verify"],
+  ["서류 관리 권한이 없는 미인증 회사에는 이전 실적이 있어도 둘 다 안내하지 않는다", "UNVERIFIED", [2025], "COMPANY_VERIFICATION_DOCUMENT_MANAGE"],
   ["갱신 권한이 없는 미인증 회사에는 서류 첨부를 안내한다", "UNVERIFIED", [2025], "COMPANY_INFORMATION_REFRESH_REQUEST", "verify"],
   ["실적이 없는 미인증 회사에는 서류 첨부를 안내한다", "UNVERIFIED", [], null, "verify"],
   ["회사 정보 조회 권한이 없으면 둘 다 안내하지 않는다", "UNVERIFIED", [2025], "COMPANY_INFORMATION_VIEW"],
