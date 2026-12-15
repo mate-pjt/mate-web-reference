@@ -3,6 +3,7 @@ import Image from "@/components/ui/figma-image";
 import { AddIcon, MinusIcon, LeftArrowIcon, RightArrowIcon } from "@/components/icons";
 import Link from "@/components/ui/fixture-link";
 import { useEffect, useRef, useState } from "react";
+import { DocumentEntryNotice } from "@/features/company-documents/document-entry-dialog";
 import { DocumentHistory } from "@/features/company-documents/document-history";
 import { DocumentReplacementToast, documentReplacedMessage, ReplaceConfirmation } from "@/features/company-documents/document-upload-dialog";
 import { FilePreview } from "@/components/ui/file-preview";
@@ -98,7 +99,15 @@ export function FigmaDocuments({ frameId = "3135:75734" }: { frameId?: string })
     {modal === "upload" && <ReferenceDialog title="" variant="form" wide panelClassName={replacing ? "rounded-[20px]!" : ""} onClose={close} footer={<><OnboardingButton secondary onClick={close}>닫기</OnboardingButton><OnboardingButton disabled={!filename} onClick={load}>업로드하기</OnboardingButton></>}><RegistrationUpload dialog replacementFrom={replacing ? (detail ? "detail" : "list") : undefined} filename={filename} onRemove={() => { pendingFile.current = null; setFilename(""); }} onFile={f => { if (!["application/pdf", "image/jpeg", "image/png"].includes(f.type) || f.size > 10 * 1024 * 1024) { setModal("error"); return; } pendingFile.current = f; setFilename(f.name); }} /></ReferenceDialog>}
     {modal === "loading" && <div role="status" className="fixed inset-0 z-[70] grid place-items-center bg-black/30 text-white"><div className={`text-center ${replacing && !detail ? "translate-y-2" : ""}`}><Image unoptimized loading="eager" src="/icon/figma/search-company.png" width={replacing && !detail ? 80 : 120} height={replacing && !detail ? 80 : 120} alt="" className="mx-auto" /><p className={`mt-4 text-xl font-bold leading-7 ${replacing && !detail ? "w-[286px] text-center" : ""}`}>{(!replacing || detail) ? "사업자등록증명서 텍스트 스캔 중..." : "파인엠이에스 회사 정보 확인 중..."}</p></div></div>}
     {modal === "replace" && <ReplaceConfirmation verified onClose={close} onConfirm={() => { setToast(""); setFilename(""); setModal("upload"); }} />}
-    {(modal === "error" || modal === "load-error") && <ReferenceDialog variant="notice" icon="warning" title={modal === "error" ? "올릴 수 없는 파일 형식이에요!" : "파일의 정보를 불러오지 못했어요!"} onClose={close} footer={<><OnboardingButton secondary onClick={close}>닫기</OnboardingButton><OnboardingButton onClick={() => { setFilename(""); setModal("upload"); }}>다시 업로드하기</OnboardingButton></>}>{modal === "load-error" ? <>서류 확인이 어려워 정보를 불러오지 못했어요.<br />정확한 사업자등록증명서 파일을 다시 첨부해주세요.</> : <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요!</>}</ReferenceDialog>}
+    {(modal === "error" || modal === "load-error") && <DocumentEntryNotice
+      title="올릴 수 없는 파일 형식이에요!"
+      onClose={close}
+      onPrimary={() => { setFilename(""); setModal("upload"); }}
+    >
+      {modal === "load-error"
+        ? <>서류 확인이 어려워 정보를 불러오지 못했어요.<br />정확한 사업자등록증명서 파일을 다시 첨부해 주세요.</>
+        : <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로&nbsp;<br />변환해서 다시 올려주세요.</>}
+    </DocumentEntryNotice>}
     {modal === "delete" && <DocumentDeletionDialog verificationEvidence onClose={close} onRemove={() => {
       setExists(false);
       setDetail(false);

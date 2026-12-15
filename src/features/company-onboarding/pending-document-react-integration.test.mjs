@@ -2869,6 +2869,23 @@ test("등록 미리보기는 기존 팀원 시안의 초기 직급과 지워진 
   assert.equal(businessButton("과장").getAttribute("aria-pressed"), "true");
 });
 
+for (const [frameId, reason, message] of [
+  ["3135:75671", "파일 형식 오류", /사업자등록증명서 파일을 PDF나 이미지\(JPG, PNG\)로\s*변환해서 다시 올려주세요\./],
+  ["3135:79553", "서류 판독 실패", /서류 확인이 어려워 정보를 불러오지 못했어요\.\s*정확한 사업자등록증명서 파일을 다시 첨부해 주세요\./],
+]) {
+  test(`서류함 미리보기는 ${reason} 안내 후 다시 업로드하면 빈 첨부창을 연다`, async t => {
+    const render = await registrationPreview(t, true);
+    await render(frameId);
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.equal(dialog.querySelector("h2").textContent, "올릴 수 없는 파일 형식이에요!");
+    assert.match(dialog.textContent, message);
+    await click("다시 업로드하기");
+    assert.equal(businessButton("업로드하기").disabled, true);
+    await click("닫기");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  });
+}
+
 test("서류함의 기존 사원 미리보기는 팀원 직급과 희망 금액을 선택한 상태다", async () => {
   const { previewDocumentOptions } = await vite.ssrLoadModule("/src/features/reference-preview/figma-registration-options.ts");
   const { draft, step } = previewDocumentOptions("3135:82035");

@@ -146,7 +146,7 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
       }}
     >
       <span aria-hidden className={`min-w-0 flex-1 truncate ${value ? "" : "text-grayscale-500"}`}>
-        {value ? value.replaceAll("-", ".") : "날짜를 선택해주세요."}
+        {value ? value.replaceAll("-", ".") : "날짜 선택"}
       </span>
       <CalendarIcon aria-hidden className={`shrink-0 text-grayscale-600 ${iconSize === 16 ? "size-4" : "size-5"}`} />
       <input
