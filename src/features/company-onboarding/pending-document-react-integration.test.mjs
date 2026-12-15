@@ -679,6 +679,18 @@ for (const [empty, partial, found, missing] of [
     assert.equal(businessButton("다음").disabled, true);
   });
 
+  test("번호 조회 미리보기는 직접 입력한 번호를 조회 결과와 회사 확인 화면에 그대로 표시한다. " + empty, async t => {
+    const render = await mountOnboardingPreview(t);
+    await render(empty);
+    await enterNumber("1234567890");
+    assert.match(document.body.textContent, /123-45-67890/);
+    assert.doesNotMatch(document.body.textContent, /305-81-78663/);
+    await click("다음");
+    assert.match(document.body.textContent, /회사가 맞나요/);
+    assert.match(document.body.textContent, /123-45-67890/);
+    assert.doesNotMatch(document.body.textContent, /305-81-78663/);
+  });
+
   test("번호 조회 미리보기는 다섯 자리에서 열 자리로 채우면 바로 결과를 보여준다. " + partial, async t => {
     const render = await mountOnboardingPreview(t);
     await render(partial);
