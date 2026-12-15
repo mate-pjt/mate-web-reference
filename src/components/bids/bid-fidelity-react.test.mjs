@@ -352,6 +352,16 @@ for (const [tab, frameId, dimmed] of [
   });
 }
 
+test("공고 날짜가 비어 있으면 날짜 선택을 안내하고 값이 있으면 연월일을 표시한다", async t => {
+  const { BidDateField } = await vite.ssrLoadModule("/src/components/bids/bid-date-field.tsx");
+  const props = { label: "기간 시작일", className: "", iconSize: 16, onChange: () => {} };
+  const root = await mount(BidDateField, { ...props, value: "" });
+  t.after(async () => { await act(async () => root.unmount()); });
+  assert.equal(document.body.textContent, "날짜 선택");
+  await act(async () => root.render(React.createElement(BidDateField, { ...props, value: "2026-05-01" })));
+  assert.equal(document.body.textContent, "2026.05.01");
+});
+
 test("공고 보기 메뉴 안에서는 열린 상태를 유지하고 검색칸으로 이동하면 탭 변경 없이 닫힌다", async t => {
   const { BidViewSelector } = await vite.ssrLoadModule("/src/components/bids/bid-view-selector.tsx");
   const root = await mount(BidViewSelector, { value: "ALL", onValueChange: assert.fail });
