@@ -42,6 +42,7 @@ export interface BidReader {
 export type PublicBidListView = "ALL" | "CLOSING_SOON" | "RESULT";
 
 export type PublicBidListSort =
+  | "noticePublishedAt,desc"
   | "bidCloseAt,asc"
   | "openAt,desc";
 

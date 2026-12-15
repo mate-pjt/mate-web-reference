@@ -8,7 +8,7 @@ import type { BidListQuery, BidReader, PublicBidListQuery } from "./contracts";
 const bidReader: BidReader = mockBidReader;
 
 export async function getHomeBids() {
-  const result = await publicBidHttpReader.getBidList({ view: "ALL", sort: "bidCloseAt,asc", bidTypes: [], regionCodes: [], industryCodes: [], contractMethods: [], regionOnly: false, jointContract: "ALL", page: 1, size: 10 });
+  const result = await publicBidHttpReader.getBidList({ view: "ALL", sort: "noticePublishedAt,desc", bidTypes: [], regionCodes: [], industryCodes: [], contractMethods: [], regionOnly: false, jointContract: "ALL", page: 1, size: 10 });
   return result.items.slice(0, 9);
 }
 

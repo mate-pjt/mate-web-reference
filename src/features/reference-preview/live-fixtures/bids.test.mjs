@@ -22,6 +22,16 @@ async function request(handler, method, pathname, body) {
 }
 const filters = "/api/v1/bid-notice-filters/current";
 
+test("일반 목록 미리보기도 게시일 최신순으로 정렬한 뒤 페이지를 나눈다", async () => {
+  const handler = createBidsFixtureHandler("corrected");
+  const all = (await request(handler, "GET", "/api/v1/bid-notices?view=ALL&size=100")).data.items;
+  const dates = all.map(row => row.noticePublishedAt);
+  assert.ok(new Set(dates).size > 1);
+  assert.deepEqual(dates, [...dates].sort().reverse());
+  const first = (await request(handler, "GET", "/api/v1/bid-notices?view=ALL&size=2")).data.items;
+  assert.deepEqual(first, all.slice(0, 2));
+});
+
 test("RESULT fixture filters first-place company and final award amount without replacing final award fields", async () => {
   const handler = createBidsFixtureHandler("figma");
   const base = "/api/v1/bid-notices?view=RESULT&keyword=%ED%8C%8C%EC%9D%B8%EC%97%A0&successfulBidAmountMin=1010072092000&successfulBidAmountMax=1010072092000";

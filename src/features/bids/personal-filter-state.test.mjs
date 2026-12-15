@@ -241,6 +241,20 @@ test("URL parser rejects unsupported runtime values", () => {
   );
 });
 
+test("일반 목록은 게시일 최신순을 기본으로 사용하고 명시한 마감일순만 API에 전달한다", () => {
+  const initial = readPublicBidListUrlState(new URLSearchParams("bidTypes=CONSTRUCTION"));
+  assert.equal(initial.sort, "noticePublishedAt,desc");
+  const nextPage = serializePublicBidListUrlState({ ...initial, page: 2 });
+  const query = buildPublicBidListQuery(readPublicBidListUrlState(nextPage), null);
+  const params = serializePublicBidListQuery(query);
+  assert.equal(params.get("view"), "ALL");
+  assert.equal(params.has("sort"), false);
+  assert.equal(params.get("page"), "1");
+  assert.equal(params.get("bidTypes"), "CONSTRUCTION");
+  assert.equal(serializePublicBidListQuery({ ...query, sort: "bidCloseAt,asc" }).get("sort"), "bidCloseAt,asc");
+  assert.throws(() => serializePublicBidListQuery({ ...query, view: "CLOSING_SOON" }), /sort/);
+});
+
 test("sort is URL-only, restores allowed values, and rejects a view mismatch", () => {
   const parsed = readPublicBidListUrlState(
     new URLSearchParams("sort=bidCloseAt%2Casc"),

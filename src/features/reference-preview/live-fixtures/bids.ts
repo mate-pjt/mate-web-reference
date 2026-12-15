@@ -105,7 +105,14 @@ function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiRe
   if (params.get("regionOnly") === "true") rows = rows.filter(row => row.participationRegionCount === 1);
   if (params.get("jointContract") && params.get("jointContract") !== "ALL") rows = [];
   const page = Math.max(0, Number(params.get("page")) || 0), size = Math.max(1, Math.min(100, Number(params.get("size")) || 10));
-  rows.sort((a, b) => (params.get("view") === "RESULT" ? (b.openAt ?? "").localeCompare(a.openAt ?? "") : (a.bidCloseAt ?? "").localeCompare(b.bidCloseAt ?? "")) || b.id - a.id);
+  const view = params.get("view") ?? "ALL";
+  rows.sort((a, b) => {
+    if (view === "RESULT") return (b.openAt ?? "").localeCompare(a.openAt ?? "") || b.id - a.id;
+    if (view === "ALL" && params.get("sort") !== "bidCloseAt,asc") {
+      return (b.noticePublishedAt ?? "").localeCompare(a.noticePublishedAt ?? "") || b.id - a.id;
+    }
+    return (a.bidCloseAt ?? "").localeCompare(b.bidCloseAt ?? "") || b.id - a.id;
+  });
   return { items: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), hasNext: (page + 1) * size < rows.length };
 }
 

@@ -215,7 +215,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 ### 화면 route와 실제 Backend API
 
 - `/bids`는 `ALL`, `CLOSING_SOON`, `RESULT` 세 목록을 제공한다. 목록 종류, 검색어, page, size, sort와 사용자가 URL에서 직접 바꾼 필터는 query string에 남아 새로고침·뒤로가기·상세 복귀 때 복원된다.
-- 공개 목록은 `GET /api/v1/bid-notices`를 호출한다. `ALL`과 `CLOSING_SOON`은 `bidCloseAt,asc`, `RESULT`는 `openAt,desc`만 보내 Backend 정렬 계약과 일치시킨다.
+- 공개 목록은 `GET /api/v1/bid-notices`를 호출한다. `ALL`은 기본적으로 `sort`를 생략해 나라장터 공고 게시일 최신순으로 조회한다. 마감일순을 명시한 경우에만 `bidCloseAt,asc`를 보낸다. `CLOSING_SOON`은 `bidCloseAt,asc`, `RESULT`는 `openAt,desc`를 보낸다.
 - 지역 선택지는 `GET /api/v1/regions`, 업종 검색은 `GET /api/v1/industries?keyword=...`를 사용한다. 화면은 이름을 query 값으로 추측하지 않고 Backend code를 그대로 보낸다.
 - 로그인한 사용자의 필터는 `GET/PUT /api/v1/bid-notice-filters/current`, `POST /api/v1/bid-notice-filters/current/reset`, `POST /api/v1/bid-notice-filters/current/import-company`로 조회·저장·초기화·회사 정보 가져오기를 수행한다. 이 네 API만 access token을 사용하며 공개 목록 실패와 분리한다.
 
