@@ -1,6 +1,13 @@
 import { findFigmaFrame } from "./figma-coverage";
 
 export type OnboardingStep = "login" | "signup" | "empty" | "start" | "method" | "upload" | "loading" | "scanning" | "checking" | "number" | "company" | "performance" | "manual" | "final" | "complete" | "membership" | "wrong-account" | "invitation" | "accepted" | "bids";
+const numberFrames = {
+  empty: ["3162:52075", "3141:52692"],
+  partial: ["4051:84756", "3141:52750"],
+  found: ["4051:84886", "3991:66463"],
+  missing: ["4051:85064", "3141:52809"],
+  manual: ["3162:52093", "3162:52111", "3141:53001"],
+};
 const membershipFrames = {
   empty: ["3162:52186", "3140:121705"],
   short: ["4051:89218", "3140:121916"],
@@ -31,7 +38,7 @@ const groups: [OnboardingStep, string[]][] = [
   ["method", ["3162:51308", "3162:51335", "3140:122511", "3140:122589", "3140:123776"]],
   ["upload", ["3162:51362", "3189:116500", "3162:51414", "3140:122667", "3140:122773", "3140:122897"]],
   ["loading", ["3162:51531", "3162:51537", "3140:123030", "3140:123075"]],
-  ["number", ["3162:52075", "3162:52093", "3162:52111", "3141:52692", "3141:52750", "3141:52809", "3141:53001"]],
+  ["number", Object.values(numberFrames).flat()],
   ["company", ["3162:51543", "3162:52131", "3173:51667", "3162:55352", "3140:123143", "3175:51961", "3141:52871", "3175:52148"]],
   ["performance", ["3162:51592", "4051:82693", "4051:83848", "4051:76929", "3140:123224", "4061:66588", "3141:54055", "4000:68418", "4001:69347", "3141:52919", "3988:75756", "4061:66748", "4051:75331", "4051:75412"]],
   ["manual", [
@@ -53,6 +60,9 @@ export function onboardingState(id: string) {
   const step = groups.find(([, ids]) => ids.includes(id))?.[0] ?? "start";
   // 번호 입력으로 시작하는 조회 불가 시안은 이름이 14.3으로 시작한다.
   const registrationMethod: "number" | "upload" = step === "number" || name.startsWith("13.3.") || name.startsWith("3.2.") ? "number" : "upload";
+  const numberResult = ["3162:52131", "3173:51667", "3141:52871", "3175:52148"].includes(id);
+  const number = numberFrames.partial.includes(id) ? "305-81" : id === "3162:52111" ? "305-81-786"
+    : numberResult || (step === "number" && !numberFrames.empty.includes(id)) ? "305-81-78663" : "";
   return {
     registrationMethod,
     step,
@@ -63,10 +73,10 @@ export function onboardingState(id: string) {
     employee: /팀원|아닐경우/.test(name) || ["3162:52284", "3140:122094"].includes(id),
     positionEmpty: /직급지울/.test(name),
     verified: ["3162:55352", "3173:51667", "3175:51961", "3175:52148"].includes(id),
-    numberFilled: ["3162:52093", "3162:52111", "3141:52750", "3141:52809", "3141:53001"].includes(id),
-    numberError: ["3162:52111", "3141:52809"].includes(id),
+    number,
+    manualLookup: numberFrames.manual.includes(id),
+    numberError: numberFrames.missing.includes(id) || id === "3162:52111",
     lookupFailed: id === "3141:53001",
-    numberResult: ["3162:52131", "3173:51667", "3141:52871", "3175:52148"].includes(id),
     membership: membershipSteps.find(step => membershipFrames[step].includes(id)),
     signupPartial: id === "3140:119875",
     signupFilled: ["3140:120573", "3141:56088"].includes(id),
