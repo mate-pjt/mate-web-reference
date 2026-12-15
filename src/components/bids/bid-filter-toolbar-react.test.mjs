@@ -39,12 +39,13 @@ const virtualModules = {
   "@/data/bids/browser-reader": `
     export async function searchBidIndustries() { return []; }
     export let categoryRequests = 0;
+    export const categoryModes = {};
     export async function loadBidIndustryCategories() {
       categoryRequests++;
       return [
         ["GENERAL_CONSTRUCTION", "종합건설", 1],
         ["SPECIALTY_CONSTRUCTION", "전문건설", 11],
-        ["ELECTRIC_COMM_FIRE", "전기/통신/소방", 3],
+        ["ELECTRIC_COMM_FIRE", "전기/통신/소방", 3, categoryModes.ELECTRIC_COMM_FIRE],
         ["MECHANICAL_FACILITY", "기계/설비/가스/승강기", 1],
         ["ENVIRONMENT_WASTE", "환경/폐기물", 3],
         ["FOREST_LANDSCAPE_HERITAGE", "산림/조경/문화재", 2],
@@ -736,6 +737,18 @@ async function pressIndustryKey(key) {
     document.activeElement.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 }
+
+test("전기·통신·소방 묶음이 검색 전용이면 세 분류는 숨기고 검색 결과는 보여 준다", async t => {
+  const { categoryModes } = await vite.ssrLoadModule("@/data/bids/browser-reader");
+  categoryModes.ELECTRIC_COMM_FIRE = "SEARCH_ONLY";
+  t.after(() => { delete categoryModes.ELECTRIC_COMM_FIRE; });
+  await industryPopup(t, async () => [{ code: "0037", name: "전기공사업", categoryCodes: ["ELECTRIC_COMM_FIRE"] }]);
+  await act(async () => industryInput().focus());
+  assert.deepEqual(industryNames(), ["전체", "종합", "전문", "문화재", "기타"]);
+  await enterIndustry("전기");
+  await waitForSearch();
+  assert.deepEqual(industryNames(), ["전기공사업"]);
+});
 
 test("업종 메뉴는 여덟 분류를 보여 주고 묶여 온 업종은 해당 분류 안에서만 이름으로 나눈다", async t => {
   const items = [
