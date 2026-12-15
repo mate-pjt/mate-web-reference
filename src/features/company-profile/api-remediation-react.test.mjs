@@ -2710,6 +2710,42 @@ async function mountUpdatePreview(t) {
     React.createElement(PreviewProfile, { frameId: "3135:71126" })));
 }
 
+async function openRegistrationUpdates(t, includeRoof) {
+  const { PreviewProvider } = await vite.ssrLoadModule("/src/features/reference-preview/preview-provider.tsx");
+  const { PreviewProfile } = await vite.ssrLoadModule("/src/features/reference-preview/preview-profile.tsx");
+  const { readReferenceProfile } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
+  const { applyPreviewPerformance } = await vite.ssrLoadModule("/src/features/reference-preview/figma-performance.tsx");
+  const interior = { code: "TEST-IND-02", industryId: 9, name: "실내건축공사업" };
+  const roof = { code: "4991", industryId: 8, name: "지붕판금·건축물조립" };
+  const initialProfile = applyPreviewPerformance(readReferenceProfile(), {
+    primaryIndustryCode: interior.code, amountKrw: "185000000", assessmentYear: null, representativeLicense: true, certifications: {},
+  }, { items: includeRoof ? [interior, roof] : [interior], primaryIndustryCode: interior.code });
+  await mounted(t, React.createElement(PreviewProvider, { initialProfile, initialAlerts: [] },
+    React.createElement(PreviewProfile, { view: "detail" })));
+  t.mock.method(window, "setTimeout", callback => { callback(); return 0; }, { times: 1 });
+  await click(button("최신 정보 불러오기"));
+}
+
+test("등록 미리보기에서 지붕판금 실적이 없으면 최신 정보에 회사 인증만 제안한다", async t => {
+  await openRegistrationUpdates(t, false);
+  assert.deepEqual(changes().map(row => row.querySelector("strong").textContent), ["여성기업", "장애인기업"]);
+  await checkChange(0);
+  await click(button("선택한 정보 업데이트"));
+  assert.match(document.body.textContent, /시공능력평가액1\.85억 원/);
+  assert.match(document.body.textContent, /대표면허보유/);
+});
+
+test("등록 미리보기의 대표 실적이 실내건축이어도 최신 정보는 지붕판금 평가액만 변경한다", async t => {
+  await openRegistrationUpdates(t, true);
+  const row = changes().find(item => item.textContent.includes("38.9억원"));
+  await click(row.querySelector("input"));
+  await click(button("선택한 정보 업데이트"));
+  assert.match(document.body.textContent, /시공능력평가액1\.85억 원/);
+  assert.match(document.body.textContent, /실내건축공사업 · 실내건축공사업1\.85억 원/);
+  assert.match(document.body.textContent, /지붕판금·건축물조립 · 지붕판금·건축물조립38\.9억 원/);
+  assert.match(row.textContent, /지붕판금·건축물조립/);
+});
+
 test("변경 제안 미리보기에서 여성기업만 수락하면 장애인기업 기존 인증을 유지한다", async t => {
   await mountUpdatePreview(t);
   const certificationValues = () => ["여성기업", "장애인기업", "사회적기업"].map(label =>

@@ -8,7 +8,7 @@ import { findFigmaFrame } from "@/data/reference-preview/figma-coverage";
 import { useState } from "react";
 import { MyPageShell } from "@/components/my-page-shell";
 import { CompanyEditorPage } from "@/features/company-profile/company-editor-page";
-import { readReferenceProfile, readReferenceProfileUpdates } from "@/data/reference-preview/reader";
+import { previewUpdateAssessment, readReferenceProfile, readReferenceProfileUpdates } from "@/data/reference-preview/reader";
 import { capabilityDifferences, CompanyProfileScreen, ProfileUpdates, type ProfileDraft, type ProfileScreenData } from "@/features/company-profile/company-profile-screen";
 import { BidAlertBoardView } from "@/features/bid-alerts/bid-alert-board";
 import type { AlertCategory } from "@/data/bid-alerts/client";
@@ -24,7 +24,7 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
   const banner = name.includes("해가바뀐경우") ? "refresh" : name.includes("첨부하지않은") ? "verify" : undefined;
   const loading = ["3135:68996", "3135:72113"].includes(frameId ?? "");
   const [dialog, setDialog] = useState<"edit" | "updates" | "partial" | "loading" | null>(loading ? "loading" : ["3135:69008", "3135:72134"].includes(frameId ?? "") ? "edit" : updateFrame ? "updates" : frameId === "3135:72125" ? "partial" : null);
-  const [updates, setUpdates] = useState(() => updateFrame ? example.proposals : readReferenceProfileUpdates(profile.certifications));
+  const [updates, setUpdates] = useState(() => updateFrame ? example.proposals : readReferenceProfileUpdates(profile));
   const [message, setMessage] = useState(["3135:69434", "3135:72982"].includes(frameId ?? "") ? "이미 최신 정보로 유지되고 있어요!" : ["3135:70479", "3135:72660"].includes(frameId ?? "") ? "정보가 새롭게 업데이트되었어요!" : frameId === "3135:70640" ? "프로필 사진을 변경했어요!" : "");
   const data = { ...profile, proposals: [], basic: { ...profile.basic, verificationStatus: unverified ? "UNVERIFIED" : profile.basic.verificationStatus } };
   async function save(draft: ProfileDraft) {
@@ -51,6 +51,7 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
     {dialog === "edit" && <CompanyProfileEditDialog onClose={() => setDialog(null)} onConfirm={() => { setDialog(null); setView("edit"); }} />}
     {dialog === "partial" && <CompanyProfilePartialDialog onClose={() => setDialog(null)} onConfirm={() => { setDialog(null); setView("edit"); }} />}
     {dialog === "updates" && <ProfileUpdates proposals={updates} busy={false} onClose={() => setDialog(null)}
+      multipleAssessments={(profile.capabilities?.industries.flatMap(group => group.assessments).length ?? 0) > 1}
       initiallySelected={frameId === "3135:71288" && updates[0].version === 1}
       onDecide={async (proposal, ids, decision, fields) => {
         const selected = proposal.items.filter(item => ids.includes(item.itemId));
@@ -63,15 +64,19 @@ export function PreviewProfile({ view: requestedView = "dashboard", frameId }: {
           ...(differences?.licenseChanged && field !== "AMOUNT_KRW" && capability?.afterValue?.representativeLicense !== undefined
             ? { representativeLicense: capability.afterValue.representativeLicense } : {}),
         };
-        if (decision === "ACCEPT") setProfile(current => ({ ...current,
-          capabilities: capability && current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(i => ({
-            ...i, assessments: i.assessments.map(a => a.assessmentId === current.capabilities?.representativeAssessmentId ? { ...a, ...changes } : a),
-          })) } : current.capabilities,
-          certifications: current.certifications ? { items: current.certifications.items.map(c => {
-            const status = selected.find(item => item.fieldType === "PUBLIC_CERTIFICATION" && item.target.type === c.type)?.afterValue?.status;
-            return status === "YES" || status === "NO" ? { ...c, status } : c;
-          }) } : null,
-        }));
+        if (decision === "ACCEPT") setProfile(current => {
+          const target = capability && previewUpdateAssessment(current.capabilities);
+          return {
+            ...current,
+            capabilities: target && current.capabilities ? { ...current.capabilities, industries: current.capabilities.industries.map(i => ({
+              ...i, assessments: i.assessments.map(a => a === target ? { ...a, ...changes } : a),
+            })) } : current.capabilities,
+            certifications: current.certifications ? { items: current.certifications.items.map(c => {
+              const status = selected.find(item => item.fieldType === "PUBLIC_CERTIFICATION" && item.target.type === c.type)?.afterValue?.status;
+              return status === "YES" || status === "NO" ? { ...c, status } : c;
+            }) } : null,
+          };
+        });
         setUpdates([{ ...proposal, version: proposal.version + 1, items: proposal.items.map(item => {
           if (!ids.includes(item.itemId)) return item;
           if (fields.has(item.itemId)) return { ...item, version: item.version + 1, canSelectCapabilityFields: false, beforeValue: { ...item.beforeValue, ...changes } };

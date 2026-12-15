@@ -43,14 +43,14 @@ function applyRegistrationIndustries(current: ProfileScreenData, industries: Reg
   const license = capability.representativeLicenseStatus;
   // 주력 업종을 바꿔도 평가액은 조회하거나 입력했던 업종에 남는다.
   const groups = industries.items.flatMap(item => {
-    const edited = item.code === performanceDraft?.primaryIndustryCode ? performanceDraft : null;
-    const amountKrw = edited?.amountKrw || (item.code === primaryIndustry?.code ? capability.amountKrw : null);
+    const edited = performanceDraft?.amountKrw && item.code === performanceDraft.primaryIndustryCode ? performanceDraft : null;
+    const amountKrw = edited?.amountKrw ?? (item.code === primaryIndustry?.code ? capability.amountKrw : null);
     if (amountKrw === null || !item.industryId) return [];
     return [{
       industryId: item.industryId, industryCode: item.code, industryName: item.name,
       assessments: [{
         assessmentId: `preview-capability-${item.industryId}`, version: 1, assessmentSubjectName: item.name,
-        amountKrw, assessmentYear: edited?.amountKrw ? edited.assessmentYear : capability.assessmentYear,
+        amountKrw, assessmentYear: edited ? edited.assessmentYear : capability.assessmentYear,
         representativeLicense: edited ? edited.representativeLicense : license === "UNKNOWN" ? null : license === "YES",
       }],
     }];

@@ -2880,6 +2880,19 @@ for (const manual of [true, false]) {
   });
 }
 
+test("등록 미리보기에서 금액 모름으로 답한 면허는 기존 평가와 분리한다", async () => {
+  const { applyPreviewPerformance } = await vite.ssrLoadModule("/src/features/reference-preview/figma-performance.tsx");
+  const { readReferenceProfile } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
+  const industry = { code: "4991", industryId: 8, name: "지붕판금·건축물조립" };
+  const profile = applyPreviewPerformance(readReferenceProfile(), {
+    primaryIndustryCode: industry.code, amountKrw: "", assessmentYear: null, representativeLicense: true, certifications: {},
+  }, { items: [industry], primaryIndustryCode: industry.code });
+  const [assessment] = profile.capabilities.industries[0].assessments;
+  assert.equal(assessment.amountKrw, 3_470_000_000);
+  assert.equal(assessment.representativeLicense, false);
+  assert.equal(profile.basic.registrationRepresentativeLicense, true);
+});
+
 test("등록 미리보기의 주력을 바꿔도 수기 실적은 입력한 업종에 남는다", async () => {
   const { applyPreviewPerformance } = await vite.ssrLoadModule("/src/features/reference-preview/figma-performance.tsx");
   const { readReferenceProfile } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
