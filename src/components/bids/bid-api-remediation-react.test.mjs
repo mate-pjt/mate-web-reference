@@ -10,6 +10,7 @@ import { createServer } from "vite";
 let dom, vite, Board, Sidebar, ResultPanel, OfficePreview, DetailSections, DetailResults, DetailItems, MoneyMode;
 const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const mocks = {
+  "server-only": "export {};",
   "@/lib/fixture-aware-router": 'export function useRouter(){return {push(){},replace(){},refresh(){},back(){}};}',
   "next/image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
@@ -483,6 +484,27 @@ test("공고 상세 시안은 정정 입찰에서만 별도 자격사항을 표�
     } finally {
       await act(async () => root.unmount());
     }
+  }
+});
+
+test("같은 업종 최근공고 카드를 열면 카드에 적힌 공고의 상세가 나온다", async () => {
+  const { FigmaBidDetail } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-detail.tsx");
+  const { default: openPreview } = await vite.ssrLoadModule("/src/app/preview/[...screen]/page.tsx");
+  const root = await mount(FigmaBidDetail, { frameId: "2181:69353" });
+  try {
+    const cards = [...document.querySelectorAll('section[aria-label="같은업종 최근공고"] a')];
+    assert.equal(cards.length, 3);
+    for (const card of cards) {
+      const title = card.querySelector("h3").textContent;
+      assert.equal(title, "동해 북평성당 보수공사");
+      assert.ok(card.pathname.startsWith("/preview/bids/"));
+      const screen = card.pathname.slice("/preview/".length).split("/");
+      const detail = await openPreview({ params: Promise.resolve({ screen }) });
+      await act(async () => root.render(detail));
+      assert.equal(document.querySelector("h1").textContent, title);
+    }
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 
