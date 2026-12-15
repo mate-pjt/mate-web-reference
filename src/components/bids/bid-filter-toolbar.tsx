@@ -141,13 +141,17 @@ export function BidFilterToolbar({
   }, [committedIndustryCodes, industrySearch]);
   useEffect(() => {
     if (!openFilter) return;
+    function discardDraft() {
+      setValidationError("");
+      setOpenFilter(undefined);
+    }
     function closeOutside(event: PointerEvent | FocusEvent) {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
-        setOpenFilter(undefined);
+        discardDraft();
       }
     }
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) setOpenFilter(undefined);
+      if (event.key === "Escape" && !event.defaultPrevented) discardDraft();
     }
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("focusin", closeOutside);
