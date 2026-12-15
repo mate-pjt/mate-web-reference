@@ -36,21 +36,59 @@ export function previewSummary(frameId: string): RegistrationManualProfile | nul
   };
 }
 
-export function applyPreviewPerformance(current: ProfileScreenData, draft: RegistrationManualProfile | null): ProfileScreenData {
-  if (!draft) return current;
-  const capabilities = current.capabilities;
+function applyRegistrationIndustries(current: ProfileScreenData, industries: RegistrationIndustries, draft: RegistrationManualProfile | null): ProfileScreenData {
+  const { primary, performanceProfile, performanceDraft } = registrationPerformance(readReferenceRegistration(), draft, { industries });
+  const primaryIndustries = primary ? [primary, ...industries.items.filter(item => item !== primary)] : industries.items;
+  const { capability, primaryIndustry } = performanceProfile;
+  const license = capability.representativeLicenseStatus;
+  // 주력 업종을 바꿔도 평가액은 조회하거나 입력했던 업종에 남는다.
+  const groups = industries.items.flatMap(item => {
+    const edited = item.code === performanceDraft?.primaryIndustryCode ? performanceDraft : null;
+    const amountKrw = edited?.amountKrw || (item.code === primaryIndustry?.code ? capability.amountKrw : null);
+    if (amountKrw === null || !item.industryId) return [];
+    return [{
+      industryId: item.industryId, industryCode: item.code, industryName: item.name,
+      assessments: [{
+        assessmentId: `preview-capability-${item.industryId}`, version: 1, assessmentSubjectName: item.name,
+        amountKrw, assessmentYear: edited?.amountKrw ? edited.assessmentYear : capability.assessmentYear,
+        representativeLicense: edited ? edited.representativeLicense : license === "UNKNOWN" ? null : license === "YES",
+      }],
+    }];
+  });
+  const representative = groups.find(group => group.industryCode === performanceDraft?.primaryIndustryCode) ?? groups[0];
   return {
     ...current,
+    presentation: current.presentation && { ...current.presentation, industries: primaryIndustries.map(item => item.name) },
+    basic: {
+      ...current.basic, primaryIndustry: primary ?? null, primaryIndustries,
+      registrationRepresentativeLicense: performanceDraft?.amountKrw === "" ? performanceDraft.representativeLicense : null,
+    },
+    capabilities: {
+      asOf: null, industries: groups, unmappedObservationCount: 0, representativeStatus: representative ? "SELECTED" : "NONE",
+      representativeAssessmentId: representative?.assessments[0].assessmentId ?? null,
+    },
+  };
+}
+
+export function applyPreviewPerformance(current: ProfileScreenData, draft: RegistrationManualProfile | null, industries?: RegistrationIndustries): ProfileScreenData {
+  const profile = industries ? applyRegistrationIndustries(current, industries, draft) : current;
+  if (!draft) return profile;
+  const certifications: ProfileScreenData["certifications"] = current.certifications && {
+    items: current.certifications.items.map(item => {
+      const value = draft.certifications[item.type];
+      return value === undefined ? item : { ...item, status: value === null ? "UNKNOWN" : value ? "YES" : "NO" };
+    }),
+  };
+  if (industries) return { ...profile, certifications };
+  const capabilities = current.capabilities;
+  return {
+    ...current, certifications,
     basic: draft.amountKrw === "" ? { ...current.basic, registrationRepresentativeLicense: draft.representativeLicense } : current.basic,
     capabilities: !capabilities || draft.amountKrw === "" ? capabilities : { ...capabilities, industries: capabilities.industries.map(industry => ({
       ...industry, assessments: industry.assessments.map(item => item.assessmentId !== capabilities.representativeAssessmentId ? item : {
         ...item, amountKrw: draft.amountKrw, representativeLicense: draft.representativeLicense,
       }),
     })) },
-    certifications: current.certifications && { items: current.certifications.items.map(item => {
-      const value = draft.certifications[item.type];
-      return value === undefined ? item : { ...item, status: value === null ? "UNKNOWN" : value ? "YES" : "NO" };
-    }) },
   };
 }
 

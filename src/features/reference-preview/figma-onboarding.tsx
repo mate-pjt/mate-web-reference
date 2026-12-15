@@ -87,7 +87,7 @@ export function FigmaOnboarding({ frameId = "3162:51271", signup: signupOverride
     setStep(next);
   };
   const finish = () => {
-    setProfile(current => ({ ...applyPreviewPerformance(current, performance), preference: options.preferredRange }));
+    setProfile(current => ({ ...applyPreviewPerformance(current, performance, withIndustries ? industries : undefined), preference: options.preferredRange }));
     go("complete");
   };
   const back = () => { const previous: Partial<Record<PreviewStep, PreviewStep>> = { signup: "login", start: signup ? "signup" : "empty", method: "start", upload: "method", number: "method", company: registrationMethod, industries: "company", performance: withIndustries ? "industries" : "company", manual: "performance", final: "performance", invitation: "signup" }; go(previous[step] ?? "start"); };

@@ -2844,9 +2844,57 @@ async function registrationPreview(t, documents = false) {
   t.mock.method(window, "scrollTo", () => {});
   window.HTMLElement.prototype.scrollTo = () => {};
   t.after(() => { delete window.HTMLElement.prototype.scrollTo; });
-  return frameId => act(async () => root.render(React.createElement(PreviewProvider, { key: frameId, initialProfile: readReferenceProfile(), initialAlerts: readReferenceAlerts() },
-    React.createElement(Preview, { frameId }))));
+  return (frameId, screen = React.createElement(Preview, { frameId })) => act(async () => root.render(React.createElement(
+    PreviewProvider, { key: frameId, initialProfile: readReferenceProfile(), initialAlerts: readReferenceAlerts() }, screen,
+  )));
 }
+
+for (const manual of [true, false]) {
+  test("번호 가입 업종 시안에서 등록한 업종과 실적을 마이페이지에 표시한다. " + (manual ? "직접 입력" : "조회 업종 삭제"), async t => {
+    const { PreviewProfile } = await vite.ssrLoadModule("/src/features/reference-preview/preview-profile.tsx");
+    const render = await registrationPreview(t);
+    await render("3141:52919");
+    await click("업종을 직접 추가해 주세요.");
+    if (manual) {
+      await click("실내건축공사업 추가", "다음", "직접 입력하기");
+      await enterNumber("185000000");
+      await finishManualPerformance({ license: true, women: true });
+    } else {
+      await click("지붕판금·건축물조립 추가", "다음");
+      assert.match(document.body.textContent, /34\.7억 원/);
+      await click("뒤로가기", "업종 추가하기", "실내건축공사업 추가", "지붕판금·건축물조립 삭제", "다음", "다음");
+    }
+    await finishRegistration();
+    assert.ok(document.querySelector('a[href="/preview/my"]'));
+    await render("3141:52919", React.createElement(PreviewProfile));
+    assert.match(document.body.textContent, /주력업종실내건축공사업/);
+    assert.doesNotMatch(document.body.textContent, /지붕판금|34\.7억 원|25년 시공능력평가액/);
+    if (manual) {
+      assert.match(document.body.textContent, /시공능력평가액1\.85억 원/);
+      assert.match(document.body.textContent, /대표면허보유/);
+      assert.match(document.body.textContent, /여성기업해당(?! 없음)/);
+    } else {
+      assert.match(document.body.textContent, /시공능력평가액확인된 정보가 없어요/);
+      assert.match(document.body.textContent, /대표면허미확인/);
+    }
+  });
+}
+
+test("등록 미리보기의 주력을 바꿔도 수기 실적은 입력한 업종에 남는다", async () => {
+  const { applyPreviewPerformance } = await vite.ssrLoadModule("/src/features/reference-preview/figma-performance.tsx");
+  const { readReferenceProfile } = await vite.ssrLoadModule("/src/data/reference-preview/reader.ts");
+  const interior = { code: "TEST-IND-02", industryId: 9, name: "실내건축공사업" };
+  const concrete = { code: "TEST-IND-03", industryId: 10, name: "철근콘크리트공사업" };
+  const profile = applyPreviewPerformance(readReferenceProfile(), {
+    primaryIndustryCode: interior.code, amountKrw: "185000000", assessmentYear: null, representativeLicense: true, certifications: {},
+  }, { items: [interior, concrete], primaryIndustryCode: concrete.code });
+  assert.equal(profile.basic.primaryIndustry.code, concrete.code);
+  assert.deepEqual(profile.presentation.industries, [concrete.name, interior.name]);
+  const [group] = profile.capabilities.industries;
+  assert.equal(group.industryCode, interior.code);
+  assert.equal(group.assessments[0].assessmentSubjectName, interior.name);
+  assert.equal(group.assessments[0].amountKrw, "185000000");
+});
 
 test("번호 가입에서 실적을 수정한 대표자의 직급과 금액 시안은 실적 화면에서 이어온 경우와 같은 문구를 쓴다", async t => {
   const render = await registrationPreview(t);
