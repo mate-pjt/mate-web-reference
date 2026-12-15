@@ -2876,7 +2876,9 @@ for (const [frameId, reason, message] of [
   test(`서류함 미리보기는 ${reason} 안내 후 다시 업로드하면 빈 첨부창을 연다`, async t => {
     const render = await registrationPreview(t, true);
     await render(frameId);
-    assert.match(document.querySelector('[role="dialog"]').textContent, message);
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.equal(dialog.querySelector("h2").textContent, "올릴 수 없는 파일 형식이에요!");
+    assert.match(dialog.textContent, message);
     await click("다시 업로드하기");
     assert.equal(businessButton("업로드하기").disabled, true);
     await click("닫기");
