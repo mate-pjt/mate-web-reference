@@ -41,7 +41,16 @@ const virtualModules = {
     export let categoryRequests = 0;
     export async function loadBidIndustryCategories() {
       categoryRequests++;
-      return [{code:"BUILD",name:"건설",displayMode:"VISIBLE",sortOrder:1,industryCount:2}];
+      return [
+        ["GENERAL_CONSTRUCTION", "종합건설", 1],
+        ["SPECIALTY_CONSTRUCTION", "전문건설", 11],
+        ["ELECTRIC_COMM_FIRE", "전기/통신/소방", 3],
+        ["MECHANICAL_FACILITY", "기계/설비/가스/승강기", 1],
+        ["ENVIRONMENT_WASTE", "환경/폐기물", 3],
+        ["FOREST_LANDSCAPE_HERITAGE", "산림/조경/문화재", 2],
+        ["MANUFACTURING_SUPPLY", "제조/물품/자재", 1, "SEARCH_ONLY"],
+      ].map(([code, name, industryCount, displayMode = "VISIBLE"], index) =>
+        ({ code, name, displayMode, industryCount, sortOrder: index + 1 }));
     }
   `,
   "@/data/bids/api-client": `
@@ -700,6 +709,7 @@ async function click(target) {
 
 const industryInput = () => document.querySelector('input[aria-label="업종 검색"]');
 const industryOption = name => [...document.querySelectorAll('[role="option"]')].find(item => item.textContent === name);
+const industryNames = () => [...document.querySelectorAll('[role="listbox"] [role="option"]')].map(item => item.textContent);
 const waitForSearch = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
 
 async function enterIndustry(value) {
@@ -727,6 +737,66 @@ async function pressIndustryKey(key) {
   });
 }
 
+test("업종 메뉴는 여덟 분류를 보여 주고 묶여 온 업종은 해당 분류 안에서만 이름으로 나눈다", async t => {
+  const items = [
+    ["9607", "토목건축공사업", "GENERAL_CONSTRUCTION"],
+    ["4991", "금속창호ㆍ지붕건축물조립공사업", "SPECIALTY_CONSTRUCTION"],
+    ["9602", "전기", "ELECTRIC_COMM_FIRE"],
+    ["1004", "정보통신공사업", "ELECTRIC_COMM_FIRE"],
+    ["9603", "소방", "ELECTRIC_COMM_FIRE"],
+    ["1006", "문화재수리업", "FOREST_LANDSCAPE_HERITAGE"],
+    ["1007", "조경업", "FOREST_LANDSCAPE_HERITAGE"],
+    ["1008", "전기설비점검업", "MECHANICAL_FACILITY"],
+  ].map(([code, name, ...categoryCodes]) => ({ code, name, categoryCodes }));
+  await industryPopup(t, async (_query, _signal, category) =>
+    items.filter(item => !category || item.categoryCodes.includes(category)));
+  await act(async () => industryInput().focus());
+  assert.deepEqual(industryNames(), ["전체", "종합", "전문", "전기", "통신", "소방", "문화재", "기타"]);
+  for (const [label, expected] of [
+    ["전체", items.map(item => item.name)],
+    ["종합", ["토목건축공사업"]],
+    ["전문", ["금속창호ㆍ지붕건축물조립공사업"]],
+    ["전기", ["전기"]],
+    ["통신", ["정보통신공사업"]],
+    ["소방", ["소방"]],
+    ["문화재", ["문화재수리업"]],
+    ["기타", ["조경업", "전기설비점검업"]],
+  ]) {
+    await click(industryOption(label));
+    await waitForSearch();
+    assert.deepEqual(industryNames(), expected, label);
+    assert.equal(button("저장").disabled, true);
+    await click(button(`${label} · 대분류 다시 선택`));
+  }
+});
+
+test("직접 검색은 검색 전용 업종과 긴 이름도 응답 순서대로 표시하고 선택한 원래 코드만 저장한다", async t => {
+  const short = "방사성동위원소 사용 업무대행자 ∙ 방사성동위원소 등";
+  const long = short + " 및 방사성폐기물의 수거·처리 및 운반";
+  const items = [
+    { code: "9605", name: short, categoryCodes: ["ENVIRONMENT_WASTE"] },
+    { code: "9601", name: long, categoryCodes: ["ENVIRONMENT_WASTE"] },
+    { code: "0037", name: "전기제품제조업", categoryCodes: ["MANUFACTURING_SUPPLY"] },
+  ];
+  const calls = [];
+  let saved;
+  await industryPopup(t, async (query, _signal, category) => {
+    calls.push([query, category]);
+    return items.filter(item => item.name.includes(query));
+  }, async filter => { saved = filter; return true; });
+  await enterIndustry("방사성");
+  await waitForSearch();
+  assert.deepEqual(industryNames(), [short, long]);
+  await click(industryOption(long));
+  await enterIndustry("전기제품");
+  await waitForSearch();
+  assert.deepEqual(calls, [["방사성", undefined], ["전기제품", undefined]]);
+  assert.deepEqual(industryNames(), ["전기제품제조업"]);
+  await click(industryOption("전기제품제조업"));
+  await click(button("저장"));
+  assert.deepEqual(saved.industryCodes, ["9601", "0037"]);
+});
+
 test("검색어 지우기와 대분류 다시 선택 버튼에서 Escape를 눌러도 저장 전 업종을 유지한다", async t => {
   await industryPopup(t, async () => [{ code: "4991", name: "금속창호" }]);
   await enterIndustry("금속");
@@ -740,8 +810,8 @@ test("검색어 지우기와 대분류 다시 선택 버튼에서 Escape를 눌�
   assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
   assert.equal(industryInput().value, "창호");
   await enterIndustry("");
-  await click(industryOption("건설"));
-  await act(async () => button("건설 · 대분류 다시 선택").focus());
+  await click(industryOption("전문"));
+  await act(async () => button("전문 · 대분류 다시 선택").focus());
   await pressIndustryKey("Escape");
   assert.equal(document.querySelector('[role="listbox"]'), null);
   assert.ok(document.querySelector('[aria-label="금속창호 삭제"]'));
@@ -753,8 +823,8 @@ test("검색어 지우기와 대분류 다시 선택 버튼에서 Escape를 눌�
 test("대분류 다시 선택 후 방향키와 Enter로 전체 업종을 바로 고른다", async t => {
   await industryPopup(t, async () => []);
   await act(async () => industryInput().focus());
-  await click(industryOption("건설"));
-  const reset = button("건설 · 대분류 다시 선택");
+  await click(industryOption("전문"));
+  const reset = button("전문 · 대분류 다시 선택");
   await act(async () => reset.focus());
   await click(reset);
   assert.ok(document.activeElement === industryInput());
@@ -786,13 +856,13 @@ test("대분류만 골라도 해당 업종을 조회하고 창을 다시 열면 
   const calls = [];
   await industryPopup(t, async (query, _signal, category) => {
     calls.push([query, category]);
-    return [{ code: "001", name: "실제 업종" }];
+    return [{ code: "001", name: "실제 업종", categoryCodes: ["SPECIALTY_CONSTRUCTION"] }];
   });
   await act(async () => industryInput().focus());
-  assert.ok(industryOption("건설"));
-  await click(industryOption("건설"));
+  assert.ok(industryOption("전문"));
+  await click(industryOption("전문"));
   await waitForSearch();
-  assert.deepEqual(calls.at(-1), ["", "BUILD"]);
+  assert.deepEqual(calls.at(-1), ["", "SPECIALTY_CONSTRUCTION"]);
   assert.ok(industryOption("실제 업종"));
   assert.equal(button("저장").disabled, true);
   await click(button("업종"));
@@ -806,25 +876,28 @@ test("검색어를 다 지워도 선택한 대분류의 업종을 조회하고 �
   const calls = [];
   await industryPopup(t, async (query, _signal, category) => {
     calls.push([query, category]);
-    return [{ code: "4991", name: "금속창호" }, { code: "4993", name: "조경" }].filter(item => item.name.includes(query));
+    return [
+      { code: "4991", name: "금속창호", categoryCodes: ["SPECIALTY_CONSTRUCTION"] },
+      { code: "4993", name: "조경", categoryCodes: ["SPECIALTY_CONSTRUCTION"] },
+    ].filter(item => item.name.includes(query));
   });
   await act(async () => industryInput().focus());
-  await click(industryOption("건설"));
+  await click(industryOption("전문"));
   await enterIndustry("금");
   await waitForSearch();
-  assert.deepEqual(calls.at(-1), ["금", "BUILD"]);
+  assert.deepEqual(calls.at(-1), ["금", "SPECIALTY_CONSTRUCTION"]);
   assert.equal(industryOption("조경"), undefined);
   await enterIndustry("");
   await waitForSearch();
-  assert.deepEqual(calls.at(-1), ["", "BUILD"]);
+  assert.deepEqual(calls.at(-1), ["", "SPECIALTY_CONSTRUCTION"]);
   assert.ok(industryOption("조경"));
-  await click(button("건설 · 대분류 다시 선택"));
+  await click(button("전문 · 대분류 다시 선택"));
   assert.equal(industryOption("조경"), undefined);
-  await click(industryOption("건설"));
+  await click(industryOption("전문"));
   await waitForSearch();
   await click(industryOption("조경"));
   await act(async () => industryInput().focus());
-  assert.ok(industryOption("건설"));
+  assert.ok(industryOption("전문"));
 });
 
 async function focusLongIndustry(t) {
@@ -881,7 +954,7 @@ test("검색 결과가 열려 있을 때는 긴 업종을 가리켜도 말풍선
 test("긴 업종을 삭제하면 스크롤과 검색 조건은 유지하고 삭제한 이름의 말풍선은 지운다", async t => {
   const { name, chip, list, remove, tooltip } = await focusLongIndustry(t);
   await act(async () => industryInput().focus());
-  await click(industryOption("건설"));
+  await click(industryOption("전문"));
   await enterIndustry("전기");
   await pressIndustryKey("Escape");
   list.scrollTop = 108;
@@ -895,12 +968,12 @@ test("긴 업종을 삭제하면 스크롤과 검색 조건은 유지하고 삭�
   await act(async () => remaining.focus());
   assert.equal(tooltip(), undefined);
   await click(industryInput());
-  assert.ok(button("건설 · 대분류 다시 선택"));
+  assert.ok(button("전문 · 대분류 다시 선택"));
   await click(button("초기화"));
   assert.equal(industryInput().value, "");
   assert.equal(document.querySelector('[role="listbox"]'), null);
   await click(industryInput());
-  assert.ok(industryOption("건설"));
+  assert.ok(industryOption("전문"));
 });
 
 test("긴 업종을 가리키는 동안 다른 업종에서 초점이 벗어나도 전체 이름이 보인다", async t => {
