@@ -31,7 +31,7 @@ import { serializePublicBidListQuery } from "@/data/bids/query";
 
 import { BidFilterToolbar } from "./bid-filter-toolbar";
 import { BidListEmpty } from "./bid-list-empty";
-import { BidListSearch } from "./bid-list-search";
+import { BidListSearch, shouldDimBidFilters } from "./bid-list-search";
 import { publicBidViewCopy } from "./bid-list-presentation";
 import { BidListTable } from "./bid-list-table";
 import { BidViewSelector } from "./bid-view-selector";
@@ -172,9 +172,14 @@ export function BidListClient({
           </p>
         </div>
 
-        <div className={`mt-4 min-h-[38px] ${searchActive ? "opacity-40" : ""} ${matched ? "invisible" : ""}`}>
+        <div className={`mt-4 min-h-[38px] ${matched ? "invisible" : ""}`}>
           <BidFilterToolbar
             canImportCompany={canShowCompanyFilterImport(state) && importedFilter !== JSON.stringify(filter)}
+            dimmed={shouldDimBidFilters({
+              view: state.listView,
+              searchActive,
+              hasSearchResults: Boolean(state.listUrlState.keyword) && state.listResult.items.length > 0,
+            })}
             disabled={interaction.inputDisabled}
             errorMessage={errorMessage}
             filter={filter}
@@ -224,6 +229,7 @@ export function BidListClient({
             className={searchActive ? "opacity-40" : ""}
             align="right"
             ariaLabel="페이지당 공고 수"
+            closeOnFocusOutside
             boxClassName="w-[107px] justify-between"
             disabled={state.listResult.totalCount <= 10}
             menuClassName="w-[132px]"

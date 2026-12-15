@@ -24,6 +24,7 @@ export type SelectProps = Omit<React.HTMLAttributes<HTMLDivElement>, "defaultVal
     menuClassName?: string;
     menuVariant?: SelectMenuVariant;
     ariaLabel?: string;
+    closeOnFocusOutside?: boolean;
 };
 
 export type SelectOption = SelectMenuOption;
@@ -33,6 +34,7 @@ export function Select({
     ariaLabel,
     boxClassName,
     className,
+    closeOnFocusOutside = false,
     defaultValue,
     disabled = false,
     menuClassName,
@@ -58,8 +60,8 @@ export function Select({
             return;
         }
 
-        function handlePointerDown(event: PointerEvent) {
-            if (!rootRef.current?.contains(event.target as Node)) {
+        function closeOutside(event: PointerEvent | FocusEvent) {
+            if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
                 setOpen(false);
             }
         }
@@ -70,14 +72,16 @@ export function Select({
             }
         }
 
-        document.addEventListener("pointerdown", handlePointerDown);
+        document.addEventListener("pointerdown", closeOutside);
+        if (closeOnFocusOutside) document.addEventListener("focusin", closeOutside);
         document.addEventListener("keydown", handleKeyDown);
 
         return () => {
-            document.removeEventListener("pointerdown", handlePointerDown);
+            document.removeEventListener("pointerdown", closeOutside);
+            if (closeOnFocusOutside) document.removeEventListener("focusin", closeOutside);
             document.removeEventListener("keydown", handleKeyDown);
         };
-    }, [open]);
+    }, [closeOnFocusOutside, open]);
 
     return (
         <div
