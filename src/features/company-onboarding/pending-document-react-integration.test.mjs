@@ -733,14 +733,35 @@ for (const [empty, partial, found, missing] of [
   });
 }
 
-for (const [frameId, steps] of [
-  ["3141:52919", 2], ["3141:54519", 3], ["3141:54963", 3],
-  ["3141:55492", 3], ["3141:55594", 3], ["3141:55269", 3],
-]) {
+test("번호 가입 업종 시안은 빈 목록에서 다음을 막고 추가를 되돌리거나 실적 확인 후 선택한 업종으로 돌아온다", async t => {
+  const render = await mountOnboardingPreview(t);
+  await render("3141:52919");
+  assert.match(document.body.textContent, /어떤 업종으로 입찰에 참여하시나요/);
+  assert.equal(businessButton("다음").disabled, true);
+  await click("업종을 직접 추가해 주세요.");
+  const add = document.querySelector('[role="dialog"] button[aria-label$=" 추가"]');
+  assert.ok(add, "추가할 업종");
+  const industry = add.textContent;
+  await click(industry + " 추가", "되돌리기");
+  assert.equal(businessButton("다음").disabled, true);
+  await click("업종을 직접 추가해 주세요.", industry + " 추가");
+  assert.equal(businessButton("다음").disabled, false);
+  await click("다음");
+  assert.match(document.body.textContent, /실적이 맞나요/);
+  await click("뒤로가기");
+  assert.equal(businessButton(industry + " 주력 업종으로 지정").getAttribute("aria-pressed"), "true");
+  await click("뒤로가기");
+  assert.match(document.body.textContent, /회사가 맞나요/);
+  await click("뒤로가기");
+  assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
+  assert.equal(document.querySelector('input[type="file"]'), null);
+});
+
+for (const frameId of ["3141:54519", "3141:54963", "3141:55492", "3141:55594", "3141:55269"]) {
   test("번호 조회 시안에서 회사 정보를 거쳐 번호 입력으로 돌아간다. " + frameId, async t => {
     const render = await mountOnboardingPreview(t);
     await render(frameId);
-    for (let i = 0; i < steps; i++) await click("뒤로가기");
+    await click("뒤로가기", "뒤로가기", "뒤로가기");
     assert.ok(document.querySelector('input[aria-label="사업자등록번호"]'));
     assert.equal(document.querySelector('input[type="file"]'), null);
   });
