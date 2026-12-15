@@ -64,5 +64,9 @@ export function CompanyMembershipRequestStatus({ account, cancelling, error, my,
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(date).replace(/\. /g, ".").replace(/\.$/, "");
+  const parts = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(date);
+  const { year, month, day } = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${year.padStart(4, "0")}.${month}.${day}`;
 }
