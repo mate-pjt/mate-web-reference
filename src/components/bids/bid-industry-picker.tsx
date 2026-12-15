@@ -7,6 +7,7 @@ import { IndustryChip } from "@/components/ui/chip";
 import { SearchInput } from "@/components/ui/input";
 import { loadBidIndustryCategories, type searchBidIndustries } from "@/data/bids/browser-reader";
 import type { BidIndustryOption } from "@/data/bids/contracts";
+import { industryFilters, type IndustryFilter } from "@/lib/industry-filters";
 
 type Option = Pick<BidIndustryOption, "code" | "name">;
 type Props = {
@@ -17,7 +18,7 @@ type Props = {
   readonly onRemove: (code: string) => void;
 };
 
-type Choices = { status: "loading" | "failed" } | { status: "ready"; items: readonly Option[] };
+type Choices<T> = { status: "loading" | "failed" } | { status: "ready"; items: readonly T[] };
 
 export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }: Props) {
   const inputArea = useRef<HTMLDivElement>(null);
@@ -25,9 +26,9 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // 대분류 미선택과 ‘전체’를 선택해 업종 전체를 조회하는 경우를 구분한다.
-  const [category, setCategory] = useState<Option>();
-  const [categories, setCategories] = useState<Choices>({ status: "loading" });
-  const [results, setResults] = useState<Choices>({ status: "loading" });
+  const [category, setCategory] = useState<IndustryFilter>();
+  const [categories, setCategories] = useState<Choices<IndustryFilter>>({ status: "loading" });
+  const [results, setResults] = useState<Choices<Option>>({ status: "loading" });
   const [active, setActive] = useState(-1);
   const [retry, setRetry] = useState(0);
   const showCategories = !query.trim() && !category;
@@ -40,7 +41,8 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
       if (abort.signal.aborted) return;
       setCategories({
         status: "ready",
-        items: [{ code: "", name: "전체" }, ...rows.filter(row => row.displayMode === "VISIBLE")],
+        items: industryFilters.filter(filter => !filter.categoryCode ||
+          rows.some(row => row.displayMode === "VISIBLE" && row.code === filter.categoryCode)),
       });
     }).catch(() => {
       if (!abort.signal.aborted) setCategories({ status: "failed" });
@@ -52,8 +54,8 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
     if (!open || showCategories) return;
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
-      void search(query, abort.signal, category?.code || undefined).then(items => {
-        if (!abort.signal.aborted) setResults({ status: "ready", items });
+      void search(query, abort.signal, category?.categoryCode).then(items => {
+        if (!abort.signal.aborted) setResults({ status: "ready", items: category ? items.filter(category.matches) : items });
       }).catch(() => {
         if (!abort.signal.aborted) setResults({ status: "failed" });
       });
@@ -64,7 +66,7 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
     };
   }, [open, query, category, showCategories, search, retry]);
 
-  function change(value: string, nextCategory?: Option) {
+  function change(value: string, nextCategory?: IndustryFilter) {
     setOpen(true);
     setQuery(value);
     setCategory(nextCategory);
@@ -77,8 +79,8 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
     setActive(-1);
   }
 
-  function choose(item: Option) {
-    if (showCategories) {
+  function choose(item: Option | IndustryFilter) {
+    if ("matches" in item) {
       change("", item);
       return;
     }
@@ -156,7 +158,7 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
                 focusSearch();
                 change("");
               }}>
-                {category.name} · 대분류 다시 선택
+                {category.label} · 대분류 다시 선택
               </button>
             )}
             <div
@@ -168,11 +170,11 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
               onMouseLeave={() => setActive(-1)}
             >
               {items.map((item, index) => {
-                const selected = !showCategories && codes.includes(item.code);
+                const selected = "code" in item && codes.includes(item.code);
                 const highlighted = selected || index === active;
                 return (
                   <button
-                    key={item.code}
+                    key={"code" in item ? item.code : item.label}
                     type="button"
                     role="option"
                     aria-selected={selected}
@@ -182,7 +184,7 @@ export function BidIndustryPicker({ codes, labels, search, onSelect, onRemove }:
                     onClick={() => choose(item)}
                     className={`flex w-full items-start rounded-lg p-2 text-left ${highlighted ? "bg-primary-100 text-primary-400" : ""}`}
                   >
-                    <span className="min-w-0 flex-1 translate-y-px break-words">{item.name}</span>
+                    <span className="min-w-0 flex-1 translate-y-px break-words">{"code" in item ? item.name : item.label}</span>
                     {highlighted && <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0" />}
                   </button>
                 );
