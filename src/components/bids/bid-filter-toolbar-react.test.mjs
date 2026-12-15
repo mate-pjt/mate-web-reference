@@ -406,6 +406,36 @@ test("invalid guest amount range stays open with an explanation before onSave or
   } finally { await act(async () => root.unmount()); }
 });
 
+for (const action of ["검색칸으로 이동", "Escape"]) {
+  test(`금액 오류 후 ${action} 시 저장 없이 필터가 닫히고 목록 안내가 다시 보인다`, async t => {
+    resetDom();
+    const root = createRoot(document.getElementById("root"));
+    const search = document.createElement("input");
+    document.body.append(search);
+    t.after(async () => { search.remove(); await act(async () => root.unmount()); });
+    let saves = 0;
+    const pendingLabel = "공고 목록을 새 조건으로 불러오고 있어요.";
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), pendingLabel, onSave: async () => { saves++; return true; },
+    })));
+    await click(button("금액"));
+    await editAmount("최소 금액", "200");
+    await editAmount("최대 금액", "100");
+    const save = button("저장");
+    await act(async () => save.focus());
+    await click(save);
+    assert.match(document.querySelector('[role="alert"]').textContent, /최소 금액은 최대 금액보다/);
+    await act(async () => {
+      if (action === "Escape") save.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      else search.focus();
+    });
+    assert.equal(optionalButton("저장"), undefined);
+    assert.equal(saves, 0);
+    assert.equal(document.querySelector('[role="alert"]')?.textContent, undefined);
+    assert.equal(document.querySelector('[role="status"]').textContent, pendingLabel);
+  });
+}
+
 test("a rejected save shows retry guidance without an unhandled rejection", async () => {
   resetDom();
   const root = createRoot(document.getElementById("root"));

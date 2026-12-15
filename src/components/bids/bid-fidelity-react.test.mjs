@@ -14,7 +14,7 @@ const bidRow = noticeName => ({ noticeName, noticeNumber: "R26B0001", noticeAgen
 const choices = label => [...document.querySelectorAll(`[aria-label="${label}"] button`)].map(node => node.textContent);
 const mocks = {
   "@/data/bids/browser-reader": "export const loadPublicBidList=(...args)=>globalThis.__loadBidKeywords(...args);",
-  "next/navigation": "export const usePathname=()=>window.location.pathname, useSearchParams=()=>new URLSearchParams(window.location.search);",
+  "next/navigation": "export const usePathname=()=>window.location.pathname, useSearchParams=()=>new URLSearchParams(window.location.search), useRouter=()=>({});",
   "@/components/ui/fixture-link": 'export default "a";',
   "@/features/auth/session/auth-session-provider": 'export const useAuthSession=()=>({status:"authenticated"});',
   "@/features/notifications/notification-realtime-provider": "export const useNotificationRealtime=()=>({unreadCount:0});",
@@ -293,6 +293,39 @@ test("늦은 추천 응답은 바꾼 입력값을 덮지 않고 실패해도 검
   await event(document.querySelector("form"), "submit");
   assert.deepEqual(searches, ["새 검색"]);
 });
+
+for (const [view, count, dimmed] of [
+  ["ALL", 1, false],
+  ["CLOSING_SOON", 1, true],
+  ["RESULT", 1, true],
+  ["CLOSING_SOON", 0, false],
+]) {
+  test(`실제 공고 목록 ${view} 검색 결과 ${count}건의 필터 진하기는 표시 중인 목록을 따른다`, async t => {
+    const { BidListClient } = await vite.ssrLoadModule("/src/components/bids/bid-list-client.tsx");
+    const { readPublicBidListUrlState, buildPublicBidListQuery } = await vite.ssrLoadModule("/src/features/bids/personal-filter-state.ts");
+    const { readFigmaBidRows } = await vite.ssrLoadModule("/src/data/reference-preview/figma-bids.ts");
+    const original = window.location.href;
+    t.after(() => { window.history.replaceState(null, "", original); delete globalThis.__loadBidKeywords; });
+    window.history.replaceState(null, "", `/bids?view=${view}&bidTypes=CONSTRUCTION&keyword=실내`);
+    const initialUrlState = readPublicBidListUrlState(new URLSearchParams(window.location.search));
+    const root = await mount(BidListClient, {
+      initialUrlState, initialQuery: buildPublicBidListQuery(initialUrlState, null),
+      initialResult: { items: readFigmaBidRows(count, true), totalCount: count, totalPages: count, page: 1 },
+      regionError: false, regions: [],
+    });
+    t.after(async () => { await act(async () => root.unmount()); });
+    const isDimmed = () => Boolean(button("공사").closest(".opacity-40"));
+    assert.equal(isDimmed(), dimmed);
+    const request = Promise.withResolvers();
+    globalThis.__loadBidKeywords = () => request.promise;
+    await event(button("지우기"), "click");
+    assert.ok(document.querySelector('[aria-busy="true"]'));
+    const loading = isDimmed();
+    await act(async () => request.reject(new Error("offline")));
+    assert.match(document.body.textContent, /기존 결과는 그대로 유지했어요/);
+    assert.deepEqual([loading, isDimmed()], [dimmed, dimmed]);
+  });
+}
 
 for (const [tab, frameId, dimmed] of [
   ["전체", "2085:70948", false],
