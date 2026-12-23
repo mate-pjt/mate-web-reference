@@ -42,7 +42,7 @@ export function FeedbackPanel({ preview, returnTo }: { preview: boolean; returnT
       className="mt-[50px] flex min-h-24 w-full flex-wrap items-center gap-4 rounded-2xl bg-primary-100 p-6 text-left sm:flex-nowrap">
       <Image loading="eager" src="/icon/24dp/mate.svg" width={48} height={48} alt="" />
       <span className={settings ? "relative top-px flex-1" : "flex-1"}>
-        <strong className={`block text-lg font-bold leading-[25px] ${settings ? "text-grayscale-700" : "text-grayscale-700"}`}>여러분의 의견으로 새로워지는 메이트!</strong>
+        <strong className="block text-lg font-bold leading-[25px] text-grayscale-700">여러분의 의견으로 새로워지는 메이트!</strong>
         <span className={`block text-base font-medium leading-[22px] text-grayscale-600 ${settings ? "relative top-px" : ""}`}>
           이용 중 불편했던 점이나 바라는 점을 알려주시면 빠르게 반영할게요{settings ? "." : "!"}
         </span>

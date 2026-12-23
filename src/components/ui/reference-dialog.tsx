@@ -39,7 +39,7 @@ export function ReferenceDialog({ title, children, onClose, footer, wide = false
       if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last?.focus(); }
       else if (!e.shiftKey && (document.activeElement === last || document.activeElement === ref.current)) { e.preventDefault(); first.focus(); }
     }}>
-      <button aria-label="닫기" type="button" className={variant !== "default" ? "absolute right-6 top-6 grid size-6 place-items-center text-2xl leading-none text-[#495057]" : "absolute right-5 top-4 p-2 text-xl text-grayscale-500"} onClick={onClose}><CloseIcon className="size-6" /></button>
+      <button aria-label="닫기" type="button" className={variant !== "default" ? "absolute right-6 top-6 grid size-6 place-items-center text-2xl leading-none text-grayscale-700" : "absolute right-5 top-4 p-2 text-xl text-grayscale-500"} onClick={onClose}><CloseIcon className="size-6" /></button>
       {variant === "notice" ? <Image loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={80} height={80} alt="" className="mx-auto mb-4" /> : null}
       {leading ? <div className="mb-6 h-6">{leading}</div> : null}
       {title ? <h2 id={titleId} className={`${variant === "notice" ? "whitespace-pre-line text-center text-xl font-bold leading-7 text-grayscale-800" : "whitespace-pre-line pr-8 text-xl font-bold leading-7 text-grayscale-800"} ${titleClassName}`}>{title}</h2> : <span id={titleId} className="sr-only">서류 업로드</span>}

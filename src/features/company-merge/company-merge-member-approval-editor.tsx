@@ -51,7 +51,7 @@ export function CompanyMergeMemberApprovalEditor({
   return (
     <ReferenceDialog
       title={members.length === 1 ? `${source.displayName} 님의\n권한을 설정해 주세요!` : `${source.sourcePositionName} ${members.length}명의\n권한을 설정해 주세요!`}
-      variant="form" wide titleClassName="text-[#343a40]!" panelClassName="" onClose={() => { if (operation === null) onCancel(); }}
+      variant="form" wide titleClassName="text-grayscale-800!" panelClassName="" onClose={() => { if (operation === null) onCancel(); }}
       footer={<>
         <button type="button" className="bg-[#ffebee] text-[#e65555] disabled:opacity-40" disabled={disabled || choosingPosition} onClick={onReject}>거절하기</button>
         <button type="button" className="bg-primary-400 text-white disabled:opacity-40" disabled={disabled || choosingPosition || representative === null || (representative && actions.canAssignRepresentative !== true) || (!representative && position.kind === "NEW" && !position.name.trim())} onClick={submit}>{operation === "member-decision" ? "승인 중..." : "승인하기"}</button>

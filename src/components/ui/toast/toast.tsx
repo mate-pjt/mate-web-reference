@@ -17,7 +17,7 @@ export type ShowToastOptions = {
 
 function ToastContent({ message, icon, backgroundColor }: { message: string; icon: "check" | "celebration"; backgroundColor?: string }) {
   return (
-    <div style={{ backgroundColor }} className="pointer-events-auto mx-auto flex min-h-14 w-fit max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-[#212529] px-4 py-2.5 font-sans text-basic-white">
+    <div style={{ backgroundColor }} className="pointer-events-auto mx-auto flex min-h-14 w-fit max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-grayscale-900 px-4 py-2.5 font-sans text-basic-white">
       <Image
         alt=""
         aria-hidden

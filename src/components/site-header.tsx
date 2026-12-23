@@ -60,7 +60,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
         <div className="flex min-w-0 flex-wrap items-center gap-x-[38.77px] gap-y-2">
           <Link className="flex items-center gap-[10px] px-2 py-[7px]" href={preview ? "/preview/home" : "/"}>
             <Image className="h-6 w-[31.38px]" src="/icon/mate-brand.svg" alt="Mate" width={32} height={24} />
-            <span className="text-[18.46px] font-bold leading-[22.03px] text-[#343a40]">메이트</span>
+            <span className="text-[18.46px] font-bold leading-[22.03px] text-grayscale-800">메이트</span>
           </Link>
           <nav aria-label="주요 메뉴" className="flex flex-wrap items-center">
             {navigationItems.map((item) => {

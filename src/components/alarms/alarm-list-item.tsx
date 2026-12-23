@@ -52,7 +52,7 @@ export function AlarmListItem({ notification, index, onRead, pending, editing = 
         <span className="sr-only">{unread ? "미확인 소식" : "확인한 소식"}</span>
         <span className="flex items-center gap-2">
           <Image alt="" aria-hidden className="size-8 shrink-0" height={32} src={`/icon/24dp/${notificationIcon(notification.type, content.label)}.svg`} width={32} />
-          <span className="text-lg font-bold leading-[25px] text-[#343a40]">{content.label}</span>
+          <span className="text-lg font-bold leading-[25px] text-grayscale-800">{content.label}</span>
           <time className="ml-auto min-w-[86px] shrink-0 text-right text-base font-medium leading-[22px] text-grayscale-600" dateTime={notification.createdAt}>{formatNotificationDate(notification.createdAt)}</time>
           <span aria-hidden className="grid size-4 shrink-0 self-start place-items-center">{!editing && unread ? <i className="size-[6.67px] rounded-full bg-primary-400" /> : null}</span>
         </span>

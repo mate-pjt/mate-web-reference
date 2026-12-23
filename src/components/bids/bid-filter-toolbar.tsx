@@ -281,7 +281,7 @@ export function BidFilterToolbar({
       <div className={`flex flex-wrap items-center gap-2 ${dimmed && !openFilter ? "opacity-40" : ""}`}>
         {canImportCompany && (
           <button
-            className="relative mr-[9px] flex h-9 w-[98px] items-center justify-center gap-1 rounded-lg bg-[#343a40] text-base font-semibold leading-[22px] text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="relative mr-[9px] flex h-9 w-[98px] items-center justify-center gap-1 rounded-lg bg-grayscale-800 text-base font-semibold leading-[22px] text-white disabled:cursor-not-allowed disabled:opacity-40"
             title="회사 정보로 필터 가져오기"
             disabled={disabled}
             onClick={() => void onImportCompany()}
