@@ -55,6 +55,16 @@ test("ambiguous create retains identical key/version/proposal and pending never 
   try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button("직급 저장"));assert.equal(creates,1);assert.equal(document.querySelector("select").disabled,true);await click(button("같은 요청 재시도"));assert.equal(creates,2);const payloads=ctx.calls.filter(c=>c.pathname.endsWith("/2/change-requests")).map(c=>JSON.parse(c.init.body));assert.deepEqual(payloads[0],payloads[1]);assert.equal(payloads[0].expectedMembershipVersion,7);assert.equal(payloads[0].positionId,1);assert.match(document.body.textContent,/대상자의 수락을 기다립니다/);assert.match(document.body.textContent,/현재 직급\s*사원/);}finally{await ctx.dispose();}
 });
 
+test("대기 요청만 조회하지 못해도 변경 요청 목록과 최신 상태 확인을 남긴다", async () => {
+  const ctx = setup(p => p.endsWith("/membership-change-requests") ? failure(500, "C999") : undefined);
+  try {
+    await render(ctx.root, Editor, { memberId: 2 });
+    assert.match(document.body.textContent, /대기 요청 조회 실패/);
+    assert.match(document.body.textContent, /구성원 변경 요청 목록/);
+    assert.ok(button("최신 상태 다시 확인"));
+  } finally { await ctx.dispose(); }
+});
+
 const photoPath = "/api/v1/me/profile-photo";
 const photoSession = {
   uploadId: "eaef02a3-ea2f-4881-b004-ab797614015f",
@@ -185,6 +195,7 @@ for (const photoFirst of [true, false]) {
       if (p === photoPath + "/upload-sessions") return success(photoSession);
       if (p === "/photo") return new Response(null, { status: 200 });
       if (p === photoPath) return save.promise;
+      if (p.startsWith("/api/v1/company-memberships/2/")) return failure(409, "CM001");
     });
     const finishSave = async () => act(async () => { save.resolve(success({ profileImageUrl: newPhoto })); await tick(); });
     const finishReload = async () => act(async () => { reload.resolve(success(after)); await tick(); });
@@ -192,13 +203,16 @@ for (const photoFirst of [true, false]) {
       await render(ctx.root, Editor, { memberId: 2 });
       await choosePhoto(png);
       await waitForPhoto(() => ctx.calls.some(c => c.pathname === photoPath));
-      await click(button("최신 상태 다시 확인"));
+      assert.doesNotMatch(document.body.textContent, /최신 상태 다시 확인|구성원 변경 요청 목록/);
+      await position(9);
+      await click(button("직급 저장"));
       assert.equal(reads, 2);
       assert.equal(fileInput().disabled, true);
       if (photoFirst) { await finishSave(); await finishReload(); }
       else { await finishReload(); await finishSave(); }
       assert.equal(photo(), newPhoto);
       assert.equal(document.querySelector('select[aria-label="직급"]').value, "9");
+      assert.match(document.body.textContent, /구성원 변경 요청 목록/);
       await click(button("최신 상태 다시 확인"));
       assert.equal(photo(), "https://files.example.test/refreshed.png");
     } finally { await ctx.dispose(); }
@@ -307,6 +321,7 @@ test("등록하지 않은 프로필은 빈 표시를 쓰고 본인 조회는 권
     assert.match(document.body.textContent, /생년월일-핸드폰번호-/);
     assert.match(document.body.textContent, /2개의 권한이 있어요!/);
     assert.ok(document.querySelector("select").disabled);
+    assert.equal(button("대리인").classList.contains("opacity-40"), false);
   } finally { await ctx.dispose(); }
 });
 
@@ -319,6 +334,9 @@ test("수정할 수 없는 대표자에게는 권한 전체 선택과 변경 제
     assert.match(document.body.textContent, /모두 선택했어요!/);
     assert.match(document.body.textContent, /대표자는 직급과 모든 권한을 변경할 수 없어요/);
     assert.doesNotMatch(document.body.textContent, /권한 저장하기/);
+    // 바꿀 수 없는 역할은 시안처럼 흐리게 보이고, 지금 역할만 또렷하게 남는다.
+    const dimmed = ["뷰어", "대리인", "관리자"].map(role => [button(role).disabled, button(role).classList.contains("opacity-40")]);
+    assert.deepEqual(dimmed, [[true, true], [true, true], [true, false]]);
   } finally { await ctx.dispose(); }
 });
 
