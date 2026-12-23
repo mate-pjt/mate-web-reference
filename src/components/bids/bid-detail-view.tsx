@@ -100,6 +100,7 @@ export function BidDetailView({
                 {detail.header.status === "MODIFIED" ? (
                   <span className="rounded-md bg-[#fff7ec] px-2 py-1 text-sm font-semibold leading-5 text-[#e89300]" title={detail.header.changeReason ?? undefined}>
                     {correctionBadgeLabel(detail.sourceKey.bidNtceOrd)}
+                    {detail.header.changeReason ? <span className="sr-only"> 변경 사유: {detail.header.changeReason}</span> : null}
                   </span>
                 ) : detail.header.status !== "NORMAL" ? (
                   <span className="rounded-[6px] bg-[#fff4f4] px-2 py-1 text-[#c63f3f] type-body-8">

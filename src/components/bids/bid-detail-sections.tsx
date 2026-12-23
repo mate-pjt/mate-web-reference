@@ -411,8 +411,9 @@ function hasCollectionState(data: unknown): data is { sectionCollectionState: Bi
   return Boolean(data && typeof data === "object" && "sectionCollectionState" in data);
 }
 function BaseAmountsCard({ resource }: { resource: Resource<BidBaseAmountSectionApiResponse> }) {
-  // 시안에 없는 카드라 보여 줄 세부 금액이 있거나 조회에 실패했을 때만 표시한다.
-  if (!resource.error && !resource.data?.items.length) return null;
+  // 시안에 없는 카드라 보여 줄 세부 금액, 수집 안내, 조회 오류가 있을 때만 표시한다.
+  const { data, error } = resource;
+  if (!error && !data?.items.length && !(data && collectionStatusText(data.sectionCollectionState))) return null;
   return <BidDetailCard title="기초금액 세부정보"><SectionBoundary resource={resource}>{data => !data.items.length ? <BidDetailState label={emptySectionLabel(data.sectionCollectionState, "공개된 기초금액 세부정보가 없어요.")} /> : <details><summary className="cursor-pointer text-sm text-primary-500">분류별 금액과 산정 정보 보기 ({data.items.length}개)</summary><div className="mt-4 space-y-5">{data.items.map((item, index) => <section key={item.bidClsfcNo ?? index} className="rounded-xl bg-grayscale-50 p-4"><h3 className="mb-3 font-semibold">{item.bidClsfcNo ? `분류 ${item.bidClsfcNo}` : "공고 금액"}</h3><BidDetailInfoGrid items={[
     { label: "기초금액", value: presentAmountByAvailability(item.baseAmount, item.availability) },
     { label: "평가 기준금액", value: formatAmount(item.evaluationBaseAmount) },

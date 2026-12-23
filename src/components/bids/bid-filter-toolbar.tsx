@@ -900,10 +900,10 @@ function amountLabel(filter: PersonalBidNoticeFilterValues): string {
   const type = amountTypeOptions.find((option) => option.value === filter.amountType)?.label ?? "금액";
   const min = filter.amountMin ?? 0;
   if (filter.amountMax === null) return `${type} ${exactFilterAmount(min)} 이상`;
-  // 구간 선택은 "5억 원 미만"을 499,999,999원으로 저장하므로 고른 구간 이름대로 되돌려 보여 준다.
-  const belowHundredMillion = (filter.amountMax + 1) % 100_000_000 === 0;
-  const max = exactFilterAmount(belowHundredMillion ? filter.amountMax + 1 : filter.amountMax);
-  if (min === 0) return `${type} ${max} ${belowHundredMillion ? "미만" : "이하"}`;
+  // 구간 선택은 "5억 원 미만"을 499,999,999원으로 저장한다. 제공하는 구간과 범위가 같을 때만 "미만"으로 줄여 쓴다.
+  const preset = amountPresetOptions.some(option => (option.min ?? 0) === min && option.max === filter.amountMax);
+  const max = preset ? `${exactFilterAmount(filter.amountMax + 1)} 미만` : exactFilterAmount(filter.amountMax);
+  if (min === 0) return `${type} ${max}${preset ? "" : " 이하"}`;
   return `${type} ${exactFilterAmount(min)} ~ ${max}`;
 }
 
