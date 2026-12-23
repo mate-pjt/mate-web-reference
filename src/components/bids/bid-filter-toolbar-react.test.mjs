@@ -407,7 +407,7 @@ test("invalid guest amount range stays open with an explanation before onSave or
       filter: { ...props().filter, amountType: "BASE_PRICE", amountMin: 200, amountMax: 100 },
       onSave: async () => { saves++; return true; },
     })));
-    await click(button("기초금액 · 200 ~ 100원"));
+    await click(button("기초금액 200원 ~ 100원"));
     assert.equal(button("저장").title, "현재 주소에만 조건을 반영합니다.");
     await click(button("저장"));
     assert.equal(saves, 0);
@@ -1153,6 +1153,24 @@ test("업종명이 뒤늦게 표시돼 기간 버튼이 줄을 옮겨도 열린 
   } finally { await act(async () => root.unmount()); }
 });
 
+test("금액 구간을 고르면 필터 버튼에 고른 구간 이름을 짧게 보여 준다", async () => {
+  resetDom();
+  const root = createRoot(document.getElementById("root"));
+  const label = async (amountMin, amountMax, expected) => {
+    await act(async () => root.render(React.createElement(BidFilterToolbar, {
+      ...props(), filter: { ...props().filter, amountType: "ESTIMATED_PRICE", amountMin, amountMax },
+    })));
+    assert.ok(button(expected));
+  };
+  try {
+    await label(null, 99_999_999, "추정가격 1억 원 미만");
+    await label(100_000_000, 499_999_999, "추정가격 1억 원 ~ 5억 원");
+    await label(5_000_000_000, null, "추정가격 50억 원 이상");
+    await label(null, 100_000_000, "추정가격 1억 원 이하");
+    await label(12_345, 67_890, "추정가격 12,345원 ~ 67,890원");
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("unavailable industry metadata keeps the selected code and exact inclusive amount bound", async () => {
   resetDom();
   const root = createRoot(document.getElementById("root"));
@@ -1162,7 +1180,7 @@ test("unavailable industry metadata keeps the selected code and exact inclusive 
       industrySearch: async () => { throw Error("metadata unavailable"); },
     })));
     assert.ok(button("업종 4991"));
-    assert.ok(button("기초금액 99,999,999원 이하"));
+    assert.ok(button("기초금액 1억 원 미만"));
     assert.equal(optionalButton("기초금액 1억 원 이하"), undefined);
   } finally { await act(async () => root.unmount()); }
 });

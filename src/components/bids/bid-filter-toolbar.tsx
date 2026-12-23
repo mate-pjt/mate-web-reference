@@ -898,9 +898,13 @@ function dateLabel(filter: PersonalBidNoticeFilterValues, view: PublicBidListVie
 function amountLabel(filter: PersonalBidNoticeFilterValues): string {
   if (filter.amountMin === null && filter.amountMax === null) return "금액";
   const type = amountTypeOptions.find((option) => option.value === filter.amountType)?.label ?? "금액";
-  if (filter.amountMax !== null && (filter.amountMin === null || filter.amountMin === 0)) return `${type} ${exactFilterAmount(filter.amountMax)} 이하`;
-  if (filter.amountMin !== null && filter.amountMax === null) return `${type} ${exactFilterAmount(filter.amountMin)} 이상`;
-  return `${type} · ${filter.amountMin?.toLocaleString("ko-KR") ?? "0"} ~ ${filter.amountMax?.toLocaleString("ko-KR") ?? ""}원`;
+  const min = filter.amountMin ?? 0;
+  if (filter.amountMax === null) return `${type} ${exactFilterAmount(min)} 이상`;
+  // 구간 선택은 "5억 원 미만"을 499,999,999원으로 저장하므로 고른 구간 이름대로 되돌려 보여 준다.
+  const belowHundredMillion = (filter.amountMax + 1) % 100_000_000 === 0;
+  const max = exactFilterAmount(belowHundredMillion ? filter.amountMax + 1 : filter.amountMax);
+  if (min === 0) return `${type} ${max} ${belowHundredMillion ? "미만" : "이하"}`;
+  return `${type} ${exactFilterAmount(min)} ~ ${max}`;
 }
 
 function exactFilterAmount(value: number): string {

@@ -163,3 +163,9 @@ export function correctionRoundLabel(bidNtceOrd: string): string {
   const round = Number(bidNtceOrd);
   return round === 0 ? "최초 입찰공고" : `${round}차 정정 입찰공고`;
 }
+
+/** 공고 제목 아래 배지. 차수를 알 수 없는 정정 공고는 "정정"으로만 표시한다. */
+export function correctionBadgeLabel(bidNtceOrd: string): string {
+  const round = Number(bidNtceOrd);
+  return Number.isInteger(round) && round > 0 ? `${round}차 정정` : "정정";
+}
