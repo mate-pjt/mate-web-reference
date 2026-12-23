@@ -132,6 +132,20 @@ test("pre-open target does not fetch review dependencies; refreshed timeout load
   });
 });
 
+test("기존 회사가 신청한 검토 화면에는 시작 안내와 새로고침을 두지 않는다", async () => {
+  const state = { ...opened, reviewOpening: { ...opened.reviewOpening, origin: "SOURCE_REQUEST" } };
+  await mount(async (url) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/merge-cases/3")) return success(state);
+    if (path.endsWith("/positions")) return success([]);
+    return success({ catalogVersion: "v1", categories: [], presets: [] });
+  }, 20, async () => {
+    assert.match(document.body.textContent, /들어온 통합 요청을 검토해 주세요/);
+    assert.doesNotMatch(document.body.textContent, /검토가 시작됐습니다/);
+    assert.equal(button("최신 상태 새로고침"), undefined);
+  });
+});
+
 test("duplicate source response is sent once and stale revision refresh closes expired response actions", async () => {
   const source = { ...closed, actions: { ...closed.actions, canRequest: false, canReview: null, canRespondToProposal: true, canAppeal: null, canSubmitInquiry: null } };
   let state = source, finish;
@@ -899,14 +913,14 @@ test("이전 요청을 철회한 뒤 받은 제안은 응답 권한과 무관하
   }
 });
 
-test("대체되거나 철회된 제안은 숨기고 현재 신청 상태 아래에 새로고침을 표시한다", async () => {
+test("대체되거나 철회된 제안은 숨기고 현재 신청 화면에는 새로고침을 두지 않는다", async () => {
   for (const [state, status, action] of [[sourceRequest, "SUPERSEDED", "요청 취소하기"], [withdrawn, "WITHDRAWN", "통합 요청하기"]]) {
     await mount(async () => success({
       ...state, proposal: closed.proposal, proposalRound: { ...state.requestRound, status },
     }), 10, async () => {
       assert.doesNotMatch(document.body.textContent, /제안합니다/);
       assert.equal(button(action).disabled, false);
-      assert.ok(button("최신 상태 새로고침").parentElement.classList.contains("order-last"));
+      assert.equal(button("최신 상태 새로고침"), undefined);
     });
   }
 });
@@ -956,7 +970,6 @@ test("신청을 한 번만 철회한 뒤 같은 회차에 재신청하고 서버
     assert.deepEqual(body, { expectedRevision: 6, message: "새 요청" });
     assert.match(document.body.textContent, /전달메시지새 요청/);
     assert.ok(button("요청 취소하기"));
-    await click(button("최신 상태 새로고침"));
     assert.deepEqual(toasts, ["관리자에게 통합 요청을 보냈어요!"]);
   });
 });

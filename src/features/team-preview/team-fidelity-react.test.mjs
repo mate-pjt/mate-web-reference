@@ -134,7 +134,9 @@ test("team count uses totalElements, clears across company changes, and ignores 
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   t.after(async () => { await act(async () => root.unmount()); host.remove(); });
   const pending = [];
-  t.mock.method(globalThis, "fetch", (input) => new Promise(resolve => pending.push({ url: new URL(String(input)), resolve })));
+  t.mock.method(globalThis, "fetch", (input) => String(input).includes("/membership-change-requests")
+    ? Promise.resolve(Response.json({ isSuccess: true, data: { content: [], totalElements: 0 } }))
+    : new Promise(resolve => pending.push({ url: new URL(String(input)), resolve })));
   await act(async () => root.render(React.createElement(Tabs, { current: "members" }))); await settle();
   assert.equal(pending[0].url.searchParams.get("size"), "1");
   await act(async () => pending[0].resolve(Response.json({ isSuccess: true, data: { content: [], totalElements: 42 } }))); await settle();
@@ -150,10 +152,32 @@ test("team count uses totalElements, clears across company changes, and ignores 
   await act(async () => pending[2].resolve(Response.json({ isSuccess: true, data: { content: [], totalElements: 0 } }))); await settle();
   assert.equal(label(), "팀원 0");
 });
+for (const [reason, mine, company, visible] of [
+  ["받은 요청과 회사 요청이 모두 없으면", 0, 0, false],
+  ["받은 요청이 있으면", 1, 0, true],
+  ["회사 요청이 있으면", 0, 1, true],
+  ["회사 요청을 볼 권한이 없으면", 0, 403, false],
+  ["요청 목록을 확인하지 못하면", 500, 0, true],
+]) {
+  test(`${reason} 변경 요청 링크를 ${visible ? "보여 준다" : "숨긴다"}`, async t => {
+    globalThis.__teamFidelity = { accountId: 42, companyId: 77, accessToken: "test", hasPermission: () => true };
+    const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+    t.after(async () => { await act(async () => root.unmount()); host.remove(); });
+    const reply = value => value >= 400
+      ? Response.json({ isSuccess: false, code: "TEST" }, { status: value })
+      : Response.json({ isSuccess: true, data: { content: [], totalElements: value } });
+    t.mock.method(globalThis, "fetch", async input => {
+      const { pathname } = new URL(String(input));
+      return reply(pathname === "/api/v1/me/membership-change-requests" ? mine : pathname.endsWith("/membership-change-requests") ? company : 2);
+    });
+    await act(async () => root.render(React.createElement(Tabs, { current: "members" }))); await settle();
+    assert.equal(Boolean(host.querySelector('a[href$="/my/team/change-requests"]')), visible);
+  });
+}
 test("team count is not requested without member-list permission", async t => {
   globalThis.__teamFidelity = { accountId: 42, companyId: 77, accessToken: "test", hasPermission: () => false };
   const { calls, host } = await mount(t, "team", React.createElement(Tabs, { current: "positions" }));
-  assert.equal(calls.length, 0); assert.equal(host.querySelector('a[href="/my/team"]'), null);
+  assert.equal(calls.some(call => call.path.endsWith("/members")), false); assert.equal(host.querySelector('a[href="/my/team"]'), null);
   globalThis.__teamFidelity = { ...globalThis.__teamFidelity, hasPermission: () => true };
 });
 

@@ -185,6 +185,7 @@ for (const photoFirst of [true, false]) {
       if (p === photoPath + "/upload-sessions") return success(photoSession);
       if (p === "/photo") return new Response(null, { status: 200 });
       if (p === photoPath) return save.promise;
+      if (p.startsWith("/api/v1/company-memberships/2/")) return failure(409, "CM001");
     });
     const finishSave = async () => act(async () => { save.resolve(success({ profileImageUrl: newPhoto })); await tick(); });
     const finishReload = async () => act(async () => { reload.resolve(success(after)); await tick(); });
@@ -192,7 +193,9 @@ for (const photoFirst of [true, false]) {
       await render(ctx.root, Editor, { memberId: 2 });
       await choosePhoto(png);
       await waitForPhoto(() => ctx.calls.some(c => c.pathname === photoPath));
-      await click(button("최신 상태 다시 확인"));
+      assert.doesNotMatch(document.body.textContent, /최신 상태 다시 확인|구성원 변경 요청 목록/);
+      await position(9);
+      await click(button("직급 저장"));
       assert.equal(reads, 2);
       assert.equal(fileInput().disabled, true);
       if (photoFirst) { await finishSave(); await finishReload(); }

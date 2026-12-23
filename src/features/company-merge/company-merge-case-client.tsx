@@ -238,7 +238,7 @@ export function CompanyMergeCaseClient({
 
   return (
     <div className={refreshBelow ? "relative flex flex-col" : "relative"}>
-      <div className={refreshBelow ? "order-last mt-6 flex justify-end" : "mb-5 flex justify-end xl:absolute xl:right-0 xl:top-2"}><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>
+      {(!refreshBelow || operationError) && <div className={refreshBelow ? "order-last mt-6 flex justify-end" : "mb-5 flex justify-end xl:absolute xl:right-0 xl:top-2"}><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>}
       {operationError ? (
         <p aria-live="polite" className="mb-5 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">
           {operationError}
@@ -345,7 +345,8 @@ export function CompanyMergeCaseClient({
             operation={operation}
             positions={dependencies.positions}
           />
-          <ReviewOpeningNotice mergeCase={mergeCase} />
+          {/* 기존 회사가 직접 신청한 일반 경로는 시안처럼 안내를 두지 않는다. */}
+          {mergeCase.reviewOpening?.origin !== "SOURCE_REQUEST" && <ReviewOpeningNotice mergeCase={mergeCase} />}
           <CompanyMergeProposal mergeCase={mergeCase} source={false} operation={operation} />
         </div>
       ) : (
