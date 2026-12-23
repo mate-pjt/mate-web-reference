@@ -228,8 +228,9 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, r
   const disabled = busy || uncertain || ended;
   const selectedRepresentative = positions.find((position) => position.id === Number(positionId))?.type === "REPRESENTATIVE";
   const selectable = caps.canAppointSelfRepresentative ? positions.filter((position) => position.id === member.positionId || position.type === "REPRESENTATIVE") : positions.filter((position) => position.type !== "REPRESENTATIVE" || position.id === member.positionId || caps.canRequestPositionChange);
+  const lockedRepresentative = member.positionType === "REPRESENTATIVE" && !canPosition && !canPermissions;
   return renderPage(<div className="group/member-editor space-y-4">
-    <TeamMemberProfile member={member} lockedRepresentative={member.positionType === "REPRESENTATIVE" && !canPosition && !canPermissions}>
+    <TeamMemberProfile member={member} lockedRepresentative={lockedRepresentative}>
         {member.accountId === accountId && <AccountPhotoEditor accessToken={accessToken} onSaved={profileImageUrl => {
           photoRevision.current += 1;
           setData(current => current?.member.accountId === accountId
@@ -246,12 +247,12 @@ function MemberPermissionEditor({ accessToken, accountId, companyId, memberId, r
     {!canPosition && !canPermissions && <p className="sr-only">현재 계정은 이 팀원의 직급이나 권한을 변경할 수 없습니다.</p>}
     <section className="rounded-[20px] bg-white p-6 shadow-[0_0_40px_#0000000a]"><h2 className="mb-6 text-lg font-bold leading-[25px]">직급설정</h2>
       {positionDirty && <p aria-label="현재 직급" className="mb-2 text-sm text-grayscale-600">현재 직급 {member.positionName}</p>}
-      <label className="block text-base font-medium leading-[22px]">직급<Select className="mt-2 flex! w-full" boxClassName="h-12! w-full justify-between! px-3! text-base! font-medium! leading-[22px]! text-grayscale-800! disabled:bg-white!" menuClassName="w-full" ariaLabel="직급" disabled={!canPosition || disabled} onValueChange={value => setPositionDraft(value === String(member.positionId) ? "" : value)} options={selectable.map((position) => ({ label: position.name, value: String(position.id) }))} value={positionId} /></label>
+      <label className="block text-base font-medium leading-[22px]">직급<Select className="mt-2 flex! w-full" boxClassName={`h-12! w-full justify-between! px-3! text-base! font-medium! leading-[22px]! ${lockedRepresentative ? "" : "text-grayscale-800! disabled:bg-white!"}`} menuClassName="w-full" ariaLabel="직급" disabled={!canPosition || disabled} onValueChange={value => setPositionDraft(value === String(member.positionId) ? "" : value)} options={selectable.map((position) => ({ label: position.name, value: String(position.id) }))} value={positionId} /></label>
       {selectedRepresentative && positionDirty && <p className="mt-3">대표자 지정에는 모든 관리자 권한이 함께 적용됩니다. 다른 팀원은 본인이 수락해야 하며 기존 대표자의 추가 승인은 필요하지 않습니다.</p>}
       {caps.canSelfDemote && member.positionType === "REPRESENTATIVE" && <p>일반 직급을 선택하면 관리자 권한을 유지한 채 대표자에서 내려올 수 있습니다.</p>}
     </section>
     <section className="rounded-[20px] bg-white p-6 shadow-[0_0_40px_#0000000a]"><h2 className="mb-6 text-lg font-bold leading-[25px]">역할설정</h2>
-      <CompanyPermissionSelector viewingPermissions={!canPermissions && member.positionType !== "REPRESENTATIVE"} expandedGroupSpacing readOnlyMessageHidden roleLabel="부여된 역할" canManagePermissions={canPermissions} definitions={definitions} disabled={disabled || !canPermissions} exactPermissionCodes={permissions} onExactPermissionChange={setPermissions} extraPermissionCodes={permissions} preset={resolvePermissionPreset(permissions, definitions.presets)} onSelectionChange={(preset, extras) => setPermissions(new Set([...permissionCodesForPreset(definitions.presets, preset), ...extras]))} readOnlyMessage="이 팀원의 권한을 변경할 권한이 없습니다." />
+      <CompanyPermissionSelector lockedRoles={lockedRepresentative} viewingPermissions={!canPermissions && member.positionType !== "REPRESENTATIVE"} expandedGroupSpacing readOnlyMessageHidden roleLabel="부여된 역할" canManagePermissions={canPermissions} definitions={definitions} disabled={disabled || !canPermissions} exactPermissionCodes={permissions} onExactPermissionChange={setPermissions} extraPermissionCodes={permissions} preset={resolvePermissionPreset(permissions, definitions.presets)} onSelectionChange={(preset, extras) => setPermissions(new Set([...permissionCodesForPreset(definitions.presets, preset), ...extras]))} readOnlyMessage="이 팀원의 권한을 변경할 권한이 없습니다." />
 
     </section>
     <TeamMemberActions fullPage={fullPage}>

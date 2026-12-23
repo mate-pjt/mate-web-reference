@@ -321,6 +321,7 @@ test("등록하지 않은 프로필은 빈 표시를 쓰고 본인 조회는 권
     assert.match(document.body.textContent, /생년월일-핸드폰번호-/);
     assert.match(document.body.textContent, /2개의 권한이 있어요!/);
     assert.ok(document.querySelector("select").disabled);
+    assert.equal(button("대리인").classList.contains("opacity-40"), false);
   } finally { await ctx.dispose(); }
 });
 
@@ -333,6 +334,9 @@ test("수정할 수 없는 대표자에게는 권한 전체 선택과 변경 제
     assert.match(document.body.textContent, /모두 선택했어요!/);
     assert.match(document.body.textContent, /대표자는 직급과 모든 권한을 변경할 수 없어요/);
     assert.doesNotMatch(document.body.textContent, /권한 저장하기/);
+    // 바꿀 수 없는 역할은 시안처럼 흐리게 보이고, 지금 역할만 또렷하게 남는다.
+    const dimmed = ["뷰어", "대리인", "관리자"].map(role => [button(role).disabled, button(role).classList.contains("opacity-40")]);
+    assert.deepEqual(dimmed, [[true, true], [true, true], [true, false]]);
   } finally { await ctx.dispose(); }
 });
 
