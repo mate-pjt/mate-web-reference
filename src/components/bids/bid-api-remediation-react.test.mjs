@@ -64,6 +64,7 @@ test("attachment retry restores real file actions and changing notices clears th
   const root=await mount(DetailSections,props(1));
   try{
     assert.match(document.body.textContent,/정보를 불러오지 못했어요/);assert.equal(document.querySelector('a[download]'),null);
+    assert.doesNotMatch(document.body.textContent,/기초금액 세부정보/);
     failing=false;await click(button("다시 시도"));
     assert.equal(document.querySelector('a[download]').getAttribute('download'),"공고-1.pdf");
     assert.equal(document.querySelector('a[download]').getAttribute('href'),"/content/1/11?disposition=attachment");
@@ -398,6 +399,18 @@ test("detail sections consume base amounts, expose collection failure, and label
 });
 
 
+test("세부 금액이 없어도 기초금액 수집이 실패했으면 안내와 다시 확인을 남긴다", async () => {
+  const h = globalThis.__bidTest = fixture();
+  h.base = { sectionCollectionState: { status: "FAILED", freshness: "STALE", lastSuccessfulAt: null }, items: [] };
+  h.related = { items: [] };
+  const root = await mount(DetailSections, { bidNoticeId: 1, noticeStatus: "NORMAL", returnTo: "/bids" });
+  try {
+    assert.match(document.body.textContent, /기초금액 세부정보/);
+    assert.match(document.body.textContent, /일부 정보를 수집하지 못했어요/);
+    assert.ok(button("다시 확인"));
+  } finally { await settle(() => root.unmount()); }
+});
+
 test("confirmed empty sections do not add cards but collection warnings and inconsistent totals remain visible", async()=>{
   const h=globalThis.__bidTest=fixture();
   const current={status:"SUCCEEDED",freshness:"CURRENT",reasonCode:"COLLECTION_COMPLETED",lastSuccessfulAt:null,lastAttemptedAt:null,sourceVersionAt:null};
@@ -562,7 +575,8 @@ test("실제 정정 공고는 개찰 결과가 나올 때만 별도 자격 안�
   for (const [status, published] of [["NORMAL", false], ["MODIFIED", false], ["MODIFIED", true]]) {
     const detail = readReferenceBidDetail();
     const noticeUrl = "https://www.g2b.go.kr/";
-    detail.header = { ...detail.header, status, noticeUrl };
+    detail.header = { ...detail.header, status, noticeUrl, changeReason: "개찰일시 변경" };
+    detail.sourceKey = { ...detail.sourceKey, bidNtceOrd: status === "MODIFIED" ? "003" : "000" };
     const h = globalThis.__bidTest = fixture();
     h.capability = async () => ({ bidNoticeId: detail.id, limits: [] });
     h.results = {
@@ -577,6 +591,9 @@ test("실제 정정 공고는 개찰 결과가 나올 때만 별도 자격 안�
     const root = await mount(BidDetailView, { detail, returnTo: "/bids", supplementaryContent: "첨부파일" });
     try {
       const headings = [...document.querySelectorAll("h2")];
+      const badge = [...document.querySelectorAll("span")].find(el => el.textContent === "3차 정정 변경 사유: 개찰일시 변경");
+      assert.equal(Boolean(badge), status === "MODIFIED");
+      if (badge) assert.equal(badge.title, "개찰일시 변경");
       const qualification = headings.find(h => h.textContent === "자격사항")?.closest("section");
       assert.equal(Boolean(qualification), status === "MODIFIED");
       assert.equal(Boolean(document.querySelector('[data-bid-results="true"]')), published);

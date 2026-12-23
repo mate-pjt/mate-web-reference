@@ -11,7 +11,7 @@ import { PageTopButton } from "@/components/ui/figma-page";
 import { BidAlertSidebar } from "./bid-alert-sidebar";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 
-import { BidDetailCorrectionRounds } from "./bid-detail-correction-rounds";
+import { BidDetailCorrectionRounds, correctionBadgeLabel } from "./bid-detail-correction-rounds";
 import { BidDetailCard, BidDetailInfoGrid } from "./bid-detail-layout";
 import {
   bidStatusLabels,
@@ -97,7 +97,12 @@ export function BidDetailView({
                 <span className={`rounded-[6px] px-2 py-1 text-sm font-semibold leading-5 ${typeTone}`}>
                   {bidTypeLabels[detail.header.bidType]}
                 </span>
-                {detail.header.status !== "NORMAL" ? (
+                {detail.header.status === "MODIFIED" ? (
+                  <span className="rounded-md bg-[#fff7ec] px-2 py-1 text-sm font-semibold leading-5 text-[#e89300]" title={detail.header.changeReason ?? undefined}>
+                    {correctionBadgeLabel(detail.sourceKey.bidNtceOrd)}
+                    {detail.header.changeReason ? <span className="sr-only"> 변경 사유: {detail.header.changeReason}</span> : null}
+                  </span>
+                ) : detail.header.status !== "NORMAL" ? (
                   <span className="rounded-[6px] bg-[#fff4f4] px-2 py-1 text-[#c63f3f] type-body-8">
                     {bidStatusLabels[detail.header.status]}
                     {detail.header.changeReason ? ` · ${detail.header.changeReason}` : ""}
@@ -173,7 +178,7 @@ export function BidDetailView({
             <BidDetailCard title="발주기관">
               <BidDetailInfoGrid columns={2} items={[
                 { label: "기관명", value: detail.agencies.noticeAgency.name ?? "미제공" },
-                { label: "담당부서", value: "원본 공고 확인" },
+                { label: "담당부서", value: "-" },
               ]} />
               <div className="mt-4"><BidDetailInfoGrid items={[
                 { label: "담당자", value: <span className="text-grayscale-800">{detail.agencies.noticeAgency.officerName ?? "미제공"}</span> },
@@ -199,11 +204,11 @@ export function BidDetailView({
             />}
 
             <BidDetailCard title="데이터 수집안내">
-              {!preview ? <><BidCollectionStatus state={detail.amount.baseAmountCollectionState} label="기초금액" /><BidCollectionStatus state={detail.eligibility.licenseLimitCollectionState} label="업종" /><BidCollectionStatus state={detail.eligibility.participationRegionCollectionState} label="지역" /><p className="mb-4 text-sm text-grayscale-600">세부 자격사항, 현장설명일과 담당부서는 원본 공고에서 확인해 주세요.</p></> : null}
+              {!preview ? <><BidCollectionStatus state={detail.amount.baseAmountCollectionState} label="기초금액" /><BidCollectionStatus state={detail.eligibility.licenseLimitCollectionState} label="업종" /><BidCollectionStatus state={detail.eligibility.participationRegionCollectionState} label="지역" /></> : null}
               <BidDetailInfoGrid
                 items={[
                   { label: "기준일", value: formatDate(detail.header.noticeChangedAt ?? detail.schedule.noticePublishedAt) },
-                  { label: "최근 항목 확인일", value: formatDateTime(lastCollectedAt) },
+                  { label: "수집일", value: formatDateTime(lastCollectedAt) },
                   {
                     label: "참조번호",
                     value: detail.header.noticeUrl ? (
