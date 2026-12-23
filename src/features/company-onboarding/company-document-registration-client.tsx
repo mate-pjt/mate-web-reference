@@ -846,7 +846,7 @@ export function CompanyDocumentRegistrationClient({
           ? "처리 상태를 다시 확인해 주세요"
           : sameFileRetryAvailable
             ? "확인 시스템에 일시적인 문제가 있어요"
-            : isInactiveBusiness(processing)
+            : isInactiveBusiness(processing) && (!error || error.endsWith(inactiveBusinessMessage))
               ? "휴업하거나 폐업한 사업자예요"
               : reuploadRequired
                 ? "문서에서 정보를 확인하지 못했어요"
