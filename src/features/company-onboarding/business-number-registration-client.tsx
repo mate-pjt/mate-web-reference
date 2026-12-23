@@ -417,7 +417,7 @@ function CenteredMessage({
   return (
     <div className="py-12 text-center">
       {loading ? <span aria-hidden className="mx-auto mb-6 block size-10 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400" /> : null}
-      <h2 data-onboarding-step-title className="type-heading-7 text-grayscale-900">{title}</h2>
+      <h2 data-onboarding-step-title className="type-heading-7 text-grayscale-800">{title}</h2>
       {children ? <div className="mt-6">{children}</div> : null}
     </div>
   );

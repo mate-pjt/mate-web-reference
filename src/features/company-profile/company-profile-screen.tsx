@@ -106,7 +106,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     ? `${data.presentation.year}.${data.presentation.month.padStart(2, "0")}`
     : basic.openingDate;
   return <div>
-    {view === "dashboard" ? <div className="mb-8 [&_h1]:leading-[45px] [&_header>p]:leading-[25px]"><FigmaPageHeading title={<>{basic.companyName} 사장님!<br />메이트에 오신 것을 환영해요!</>} description="우리 회사에 딱! 맞는 공고와 실시간 알림을 받아보세요." /></div> : <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">회사 정보 관리</h1>}
+    {view === "dashboard" ? <div className="mb-8 [&_h1]:leading-[45px] [&_header>p]:leading-[25px]"><FigmaPageHeading title={<>{basic.companyName} 사장님!<br />메이트에 오신 것을 환영해요!</>} description="우리 회사에 딱! 맞는 공고와 실시간 알림을 받아보세요." /></div> : <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-800">회사 정보 관리</h1>}
     {banner && <Link title={certificateHint} aria-description={certificateHint} href={banner === "verify" ? `${prefix}/my/documents` : `${prefix}/my/company`} className="mb-8 flex min-h-[86px] items-center gap-4 rounded-2xl bg-primary-1000 px-6 py-4 text-lg font-bold leading-[25px] text-white max-sm:grid max-sm:grid-cols-[32px_minmax(0,1fr)] max-sm:gap-y-1 max-sm:px-4">
       <Image loading="eager" src={`/icon/24dp/${banner === "verify" ? "documents" : "important"}.svg`} width={32} height={32} alt="" />
       <span>{banner === "verify"
@@ -159,7 +159,7 @@ function CompanyAvatar({ verified, photo }: { verified: boolean; photo?: string 
 }
 function CompanyIdentity({ profile, photo, detail = false }: { profile: CompanyBasicProfileResponse; photo?: string | null; detail?: boolean; }) {
   const verified = profile.verificationStatus === "VERIFIED";
-  return <div className={`flex items-center ${detail ? "gap-6" : "gap-5"}`}><CompanyAvatar verified={verified} photo={photo} /><div><div className={`flex gap-2 ${detail ? "items-center" : "flex-col items-start"}`}><h2 className="text-2xl font-bold leading-[34px] text-grayscale-900">{profile.companyName}</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold leading-5 ${verified ? "bg-[#eeffeb] text-[#24c304]" : "bg-grayscale-50 text-grayscale-800"}`}>{verified ? "인증" : "인증필요"}</span></div>
+  return <div className={`flex items-center ${detail ? "gap-6" : "gap-5"}`}><CompanyAvatar verified={verified} photo={photo} /><div><div className={`flex gap-2 ${detail ? "items-center" : "flex-col items-start"}`}><h2 className="text-2xl font-bold leading-[34px] text-grayscale-800">{profile.companyName}</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold leading-5 ${verified ? "bg-[#eeffeb] text-[#24c304]" : "bg-grayscale-50 text-grayscale-700"}`}>{verified ? "인증" : "인증필요"}</span></div>
     {detail && <p className="mt-2 text-sm font-medium leading-5 text-grayscale-600">최근 업데이트 {formatCompanyDate(profile.updatedAt).replaceAll("-", ".")}</p>}
   </div></div>;
 }
@@ -173,7 +173,7 @@ function CertificationStatus({ status }: { status: CompanyProfileDataStatus | nu
 }
 function Metric({ icon, title, value, tall = false, amount = false, status }: { icon: string; title: string; value: string; tall?: boolean; amount?: boolean; status?: CompanyProfileDataStatus | null }) {
   const range = amount ? /^([\d,.]+)억 원(?: ~ ([\d,.]+)억 원)?$/.exec(value) : null;
-  return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-800"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}<CompanyDataStatusBadge status={status} className="ml-1" /></div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">
+  return <div className={`${tall ? "min-h-[146px]" : "min-h-[126px]"} rounded-2xl bg-grayscale-50 p-6`}><div className="flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-700"><Image unoptimized loading="eager" src={icon.startsWith("figma/") ? `/icon/${icon}.png` : `/icon/24dp/${icon}.svg`} width={24} height={24} alt="" />{title}<CompanyDataStatusBadge status={status} className="ml-1" /></div><p className="mt-5 text-right text-2xl font-bold leading-[34px]">
     {range ? <span className="inline-flex items-center gap-1">
       <span className="inline-flex gap-0.5"><span>{range[1]}</span><span>억 원</span></span>
       {range[2] && <><span> ~ </span><span className="inline-flex gap-0.5"><span>{range[2]}</span><span>억 원</span></span></>}
@@ -511,7 +511,7 @@ export function ProfileUpdates({ proposals, multipleAssessments = false, busy, o
       <ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !batches.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton>
     </>}>
     <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">
-      {rows.map(({ title, comparisons, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-800 shadow-[0_0_24px_#f1f3f5]">
+      {rows.map(({ title, comparisons, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-700 shadow-[0_0_24px_#f1f3f5]">
         <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => {
           const checked = e.target.checked;
           setError("");

@@ -95,7 +95,7 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
       <span role="alert" className="self-center break-keep text-sm text-danger">
         {review.state === "unavailable" ? "상태를 확인하지 못했어요." : notices[review.state][1]}
       </span>
-      <button className="h-9 rounded-lg border border-grayscale-200 bg-white px-4 text-base font-semibold text-grayscale-800" onClick={() => onFinish(false)}>닫기</button>
+      <button className="h-9 rounded-lg border border-grayscale-200 bg-white px-4 text-base font-semibold text-grayscale-700" onClick={() => onFinish(false)}>닫기</button>
       {review.state === "unavailable" && <button className={actionClass} onClick={retry}>상태 다시 확인</button>}
       {review.state === "reupload" && <button className={actionClass} onClick={() => onReupload()}>다시 업로드하기</button>}
     </>;
@@ -128,7 +128,7 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
   const reupload = () => onReupload(versionId);
   const finish = () => onFinish(true);
   return <ReferenceDialog title={fields.companyName + "\n회사가 맞나요?"} variant="flow"
-    leading={<BackButton onClick={reupload} />} panelClassName="pr-6! [--grayscale-900:#343a40] [&>button]:sr-only [&>button:focus-visible]:not-sr-only"
+    leading={<BackButton onClick={reupload} />} panelClassName="pr-6! [&>button]:sr-only [&>button:focus-visible]:not-sr-only"
     titleClassName="-mt-0.5" footerGap={128} onClose={finish} footer={<>
       <OnboardingButton secondary onClick={reupload}>다시 업로드하기</OnboardingButton>
       <OnboardingButton onClick={finish}>다음</OnboardingButton>

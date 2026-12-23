@@ -1,9 +1,5 @@
-[data-registration-options] {
-  --grayscale-900: #343a40;
-}
-
 [data-initial-team]:active {
-  background-color: var(--grayscale-900);
+  background-color: var(--grayscale-800);
   color: white;
 }
 

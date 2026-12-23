@@ -26,7 +26,7 @@ export function BidDetailShareButton({ title }: { readonly title: string }) {
   return (
     <button
       aria-label="공고 공유하기"
-      className="inline-flex size-6 items-center justify-center rounded text-grayscale-600 transition hover:bg-grayscale-100 hover:text-grayscale-800"
+      className="inline-flex size-6 items-center justify-center rounded text-grayscale-600 transition hover:bg-grayscale-100 hover:text-grayscale-700"
       onClick={() => void share()}
       title={copied ? "링크를 복사했어요" : "공고 공유하기"}
       type="button"

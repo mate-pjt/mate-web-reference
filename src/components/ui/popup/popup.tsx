@@ -79,7 +79,7 @@ function PopupHeader({ onClose }: { onClose?: () => void }) {
 }
 
 function PopupTitle({ children }: { children: React.ReactNode }) {
-    return <h2 className="whitespace-pre-line text-grayscale-800 type-heading-7">{children}</h2>;
+    return <h2 className="whitespace-pre-line text-grayscale-700 type-heading-7">{children}</h2>;
 }
 
 function PopupActions({ actions }: { actions: PopupAction[] }) {
@@ -233,7 +233,7 @@ export function BasicPopup({
                     <div className="flex w-full flex-col items-center gap-4 text-center">
                         <CheckBadge />
                         <div className="flex w-full flex-col gap-2 text-center">
-                            <h2 className="text-grayscale-800 type-heading-7">{title}</h2>
+                            <h2 className="text-grayscale-700 type-heading-7">{title}</h2>
                             <p className="text-grayscale-600 type-body-3">{description}</p>
                         </div>
                     </div>
@@ -420,9 +420,9 @@ export function CorrectionPopup({
                                             ariaLabel={`${item.title} 선택`}
                                             onClick={() => handleSelect(item.id)}
                                         />
-                                        <span className="text-grayscale-800 type-body-2">{item.title}</span>
+                                        <span className="text-grayscale-700 type-body-2">{item.title}</span>
                                     </div>
-                                    <span className="text-grayscale-800 type-body-7">{item.date}</span>
+                                    <span className="text-grayscale-700 type-body-7">{item.date}</span>
                                 </div>
                             ))}
                         </div>
@@ -536,7 +536,7 @@ function UploadDropzone({
                         <div className="flex items-start gap-5">
                             <span className="size-10 rounded-[8px] bg-primary-300" />
                             <div className="w-[249px]">
-                                <p className="truncate text-grayscale-800 type-body-2">{file.name}</p>
+                                <p className="truncate text-grayscale-700 type-body-2">{file.name}</p>
                                 <p className="text-grayscale-600 type-body-7">{file.size}</p>
                             </div>
                         </div>
@@ -977,7 +977,7 @@ function VerificationCodePanel({
                     ) : null}
                     {digits.map((digit, index) => (
                         <div
-                            className="flex h-24 flex-1 items-center justify-center rounded-[16px] border border-grayscale-200 bg-white text-center text-[26px] font-bold leading-9 text-grayscale-900"
+                            className="flex h-24 flex-1 items-center justify-center rounded-[16px] border border-grayscale-200 bg-white text-center text-[26px] font-bold leading-9 text-grayscale-800"
                             key={`${digit}-${index}`}
                         >
                             <span className={onCodeChange ? "text-grayscale-700" : ""}>{digit}</span>

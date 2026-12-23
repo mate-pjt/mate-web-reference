@@ -5,7 +5,7 @@ import type { CompanyTeamMemberResponse } from "@/data/company-team/api-types";
 import { formatCompanyDate } from "@/data/shared/company-date";
 
 const roleLabels = { VIEWER: "뷰어", AGENT: "대리인", ADMIN: "관리자" };
-const roleTones = { VIEWER: "bg-grayscale-50 text-grayscale-800", AGENT: "bg-success-surface text-success", ADMIN: "bg-primary-50 text-primary-400" };
+const roleTones = { VIEWER: "bg-grayscale-50 text-grayscale-700", AGENT: "bg-success-surface text-success", ADMIN: "bg-primary-50 text-primary-400" };
 
 function lastLogin(value: string | null) {
   if (!value) return "-";
@@ -58,7 +58,7 @@ export function TeamMemberActions({ fullPage, children, onBack }: { fullPage: bo
     <div className="mx-auto flex min-h-[110px] max-w-[760px] items-center justify-end gap-2">
       {children && <div className="mr-auto hidden items-center gap-6 md:flex">
         <Image src="/icon/figma/team-save.png" width={64} height={64} alt="" />
-        <p className="text-xl font-bold leading-7 text-grayscale-900">바꾼 내용을 저장할까요?<br />저장하기를 눌러야 반영돼요.</p>
+        <p className="text-xl font-bold leading-7 text-grayscale-800">바꾼 내용을 저장할까요?<br />저장하기를 눌러야 반영돼요.</p>
       </div>}
       {onBack ? <button type="button" className={backClassName} onClick={onBack}>목록으로 돌아가기</button>
         : <Link href="/my/team" className={backClassName}>목록으로 돌아가기</Link>}

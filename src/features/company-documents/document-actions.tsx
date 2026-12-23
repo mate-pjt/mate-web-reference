@@ -79,7 +79,7 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
   const replaceClass = `${buttonClass} bg-primary-400 text-white`;
   return <>
     <div className="flex flex-wrap gap-2">
-      {!replaceOnly && <button className={`${buttonClass} bg-grayscale-50 text-grayscale-800`} disabled={busy} onClick={() => { setError(""); setModal("delete"); }}>지우기</button>}
+      {!replaceOnly && <button className={`${buttonClass} bg-grayscale-50 text-grayscale-700`} disabled={busy} onClick={() => { setError(""); setModal("delete"); }}>지우기</button>}
       {!replaceOnly && <button className={`${buttonClass} bg-primary-50 text-primary-400`} disabled={busy} onClick={async () => {
         setBusy(true); setError("");
         try {

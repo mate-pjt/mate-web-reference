@@ -61,7 +61,7 @@ export function CompanyInformationConfirmation({
         {basicInformationSourceLabel && !registrationStep ? (
           <p className="mb-4 type-caption-1 text-primary-500">{basicInformationSourceLabel}</p>
         ) : null}
-        <div className={`items-center gap-2 rounded-lg bg-grayscale-900 px-3 py-2 text-base leading-[22px] text-white ${registrationStep || fromBusinessNumber ? "flex w-fit font-bold" : "inline-flex font-semibold"}`}>
+        <div className={`items-center gap-2 rounded-lg bg-grayscale-800 px-3 py-2 text-base leading-[22px] text-white ${registrationStep || fromBusinessNumber ? "flex w-fit font-bold" : "inline-flex font-semibold"}`}>
           <Image aria-hidden alt="" unoptimized height={24} src="/icon/24dp/company.svg" width={24} />
           {company.companyName ?? "회사명 미제공"}
         </div>

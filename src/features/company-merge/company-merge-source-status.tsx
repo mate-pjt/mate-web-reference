@@ -96,7 +96,7 @@ export function CompanyMergeSourceStatus({
       ) : isCompanyMergeReviewOpen(mergeCase) ? (
         <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="type-heading-7 text-grayscale-900">{mergeCase.reviewOpening ? "회사 합치기 검토 중" : "검토 요청 완료"}</h2>
+            <h2 className="type-heading-7 text-grayscale-800">{mergeCase.reviewOpening ? "회사 합치기 검토 중" : "검토 요청 완료"}</h2>
             <span className="rounded-full bg-primary-100 px-3 py-2 type-body-7 text-primary-700">검토 중</span>
           </div>
           <p className="mt-3 type-body-8 text-grayscale-600">
@@ -112,7 +112,7 @@ export function CompanyMergeSourceStatus({
         </section>
       ) : visibleCompanyMergeProposal(mergeCase) ? null : (
         <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
-          <h2 className="type-heading-7 text-grayscale-900">회사 합치기를 요청해 주세요</h2>
+          <h2 className="type-heading-7 text-grayscale-800">회사 합치기를 요청해 주세요</h2>
           <p className="mt-2 type-body-8 text-grayscale-600">
             요청하면 {mergeCase.verifiedCompanyName}의 검토자가 기존 구성원과 직접 설정한 회사 정보를 확인합니다.
           </p>
@@ -239,14 +239,14 @@ function SourceRequest({
     </div>
     {state.kind === "rejected" ? mergeCase.rejectionReason && <div className="mt-4 rounded-2xl bg-[#fef1f1] p-6">
       <p className="flex items-center gap-1 text-sm font-semibold leading-5 text-[#e65555]"><InfoIcon aria-hidden className="size-5" />거절 사유</p>
-      <p className="mt-4 text-sm font-medium leading-5 whitespace-pre-wrap text-grayscale-800 wrap-anywhere">{mergeCase.rejectionReason}</p>
+      <p className="mt-4 text-sm font-medium leading-5 whitespace-pre-wrap text-grayscale-700 wrap-anywhere">{mergeCase.rejectionReason}</p>
     </div> : state.kind === "reviewing" ? <div className="mt-4 rounded-2xl border border-grayscale-200 p-[23px]">
       <p className="text-sm font-medium leading-5 text-grayscale-600">전달메시지</p>
-      <p className="mt-5 whitespace-pre-wrap text-base font-medium leading-[22px] text-grayscale-800 wrap-anywhere">{mergeCase.requestMessage ?? "남긴 메시지가 없습니다."}</p>
+      <p className="mt-5 whitespace-pre-wrap text-base font-medium leading-[22px] text-grayscale-700 wrap-anywhere">{mergeCase.requestMessage ?? "남긴 메시지가 없습니다."}</p>
     </div> : <textarea
       id="company-merge-request-message"
       aria-label="관리자에게 전달할 통합 메시지"
-      className="mt-4 block h-[150px] w-full resize-none rounded-xl border border-grayscale-200 p-3 text-base font-medium leading-[22px] text-grayscale-800 outline-none placeholder:text-grayscale-500 focus:border-primary disabled:bg-grayscale-50"
+      className="mt-4 block h-[150px] w-full resize-none rounded-xl border border-grayscale-200 p-3 text-base font-medium leading-[22px] text-grayscale-700 outline-none placeholder:text-grayscale-500 focus:border-primary disabled:bg-grayscale-50"
       disabled={!canRequest}
       maxLength={1000}
       placeholder="관리자에게 확인이 필요한 내용이나 전할 말이 있다면 적어주세요.(선택)"
@@ -256,7 +256,7 @@ function SourceRequest({
     <div className="mt-6 flex min-h-12 flex-wrap items-center justify-between gap-4">
       <p className="flex flex-wrap items-center gap-2 text-lg font-medium leading-[25px] text-grayscale-600">
         궁금한점이 있나요?
-        <button type="button" className="font-semibold text-grayscale-800 underline disabled:text-grayscale-500"
+        <button type="button" className="font-semibold text-grayscale-700 underline disabled:text-grayscale-500"
           disabled={mergeCase.actions.canSubmitInquiry == null}
           aria-expanded={inquiryOpen} aria-controls="company-merge-inquiry" onClick={onToggleInquiry}>
           메이트에 문의하기
@@ -324,7 +324,7 @@ function ContactComposer({
 
   return (
     <section id={`company-merge-${kind}`} className="mt-8 rounded-xl border border-grayscale-200 p-6">
-      <h2 className="type-heading-7 text-grayscale-900">{title}</h2>
+      <h2 className="type-heading-7 text-grayscale-800">{title}</h2>
       <p className="mt-2 type-body-8 text-grayscale-600">{description}</p>
       <textarea
         className="mt-5 min-h-32 w-full resize-y rounded-xl border border-grayscale-200 p-4 type-body-8 text-grayscale-700 outline-none focus:border-primary disabled:bg-grayscale-50"
@@ -356,9 +356,9 @@ function ContactComposer({
 export function CaseHeading({ mergeCase, review = false }: { readonly mergeCase: CompanyMergeCaseResponse; readonly review?: boolean }) {
   return (
     <div>
-      <h1 className={`px-2 pt-2 text-[32px] font-bold leading-[1.4] ${review ? "text-[#212529]" : "text-[#121212]"}`}>{review ? "들어온 통합 요청을 검토해 주세요!" : "우리 회사의 통합 요청을 확인해 주세요!"}</h1>
+      <h1 className="px-2 pt-2 text-[32px] font-bold leading-[1.4] text-[#212529]">{review ? "들어온 통합 요청을 검토해 주세요!" : "우리 회사의 통합 요청을 확인해 주세요!"}</h1>
       <p className="mt-2.5 px-2 pb-2 text-lg font-medium leading-[1.4] text-grayscale-600">{review ? "탭별 정보를 확인하고 승인하면 하나의 회사로 통합해요." : "회사의 통합 진행 상태를 확인할 수 있어요."}</p>
-      {!review ? <p className="mt-4 text-base font-semibold text-grayscale-800">{mergeCase.sourceCompanyName} <span className="text-primary-400">→</span> {mergeCase.verifiedCompanyName}</p> : null}
+      {!review ? <p className="mt-4 text-base font-semibold text-grayscale-700">{mergeCase.sourceCompanyName} <span className="text-primary-400">→</span> {mergeCase.verifiedCompanyName}</p> : null}
       {!review || mergeCase.type === "IN_PLACE_MEMBER_REVIEW" ? <p className="mt-2 type-body-8 text-grayscale-600">
         {mergeCase.type === "CROSS_COMPANY"
           ? "기존 미인증 회사의 구성원과 직접 설정한 정보를 인증 회사로 합치는 절차입니다."
@@ -383,7 +383,7 @@ function Information({ label, value }: { readonly label: string; readonly value:
 function StateCard({ description, title }: { readonly description: string; readonly title: string }) {
   return (
     <div className="mt-8 rounded-xl bg-grayscale-50 px-6 py-12 text-center">
-      <h2 className="type-heading-7 text-grayscale-900">{title}</h2>
+      <h2 className="type-heading-7 text-grayscale-800">{title}</h2>
       <p className="mt-3 type-body-8 text-grayscale-600">{description}</p>
     </div>
   );

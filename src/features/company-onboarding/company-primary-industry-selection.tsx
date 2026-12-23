@@ -45,7 +45,7 @@ export function CompanyPrimaryIndustrySelection({
 
   return (
     <div>
-      <h2 className="type-heading-7 text-grayscale-900">회사의 주력 업종을 선택해 주세요</h2>
+      <h2 className="type-heading-7 text-grayscale-800">회사의 주력 업종을 선택해 주세요</h2>
       <p className="mt-3 type-body-8 text-grayscale-600">
         공개 정보만으로 주력 업종을 정하지 못해 등록 전에 한 번 확인이 필요해요.
       </p>
@@ -84,7 +84,7 @@ export function CompanyPrimaryIndustrySelection({
             type="button"
           >
             <span>
-              <strong className="block type-body-7 text-grayscale-800">{industry.name}</strong>
+              <strong className="block type-body-7 text-grayscale-700">{industry.name}</strong>
               <span className="mt-1 block type-caption-3 text-grayscale-500">
                 {industry.classificationName || "분류 미제공"}
               </span>

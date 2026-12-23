@@ -77,7 +77,7 @@ export function CompanyBasicProfile() {
     <div className="w-full">
       <div className="mb-8">
         <p className="type-caption-1 text-primary-400">나의 메이트</p>
-        <h1 className="mt-3 type-heading-5 text-grayscale-900">회사 정보</h1>
+        <h1 className="mt-3 type-heading-5 text-grayscale-800">회사 정보</h1>
         <p className="mt-3 type-body-8 text-grayscale-500">확정된 회사 정보와 현재 주 업종을 확인하고 운영 전화번호를 관리합니다.</p>
       </div>
 
@@ -115,7 +115,7 @@ export function CompanyBasicProfile() {
               onClick={() => void save(null)}
               type="button"
             >비우기</button>
-          </div> : <p className="mt-3 type-body-6 text-grayscale-800">{profile.telephoneNumber ?? "미제공"}</p>}
+          </div> : <p className="mt-3 type-body-6 text-grayscale-700">{profile.telephoneNumber ?? "미제공"}</p>}
           {message ? <p className={`mt-3 type-body-8 ${status === "error" ? "text-red-500" : "text-primary-500"}`}>{message}</p> : null}
         </div>
       </section>
@@ -124,11 +124,11 @@ export function CompanyBasicProfile() {
 }
 
 function Information({ label, value }: { readonly label: string; readonly value: string }) {
-  return <div><p className="type-caption-1 text-grayscale-400">{label}</p><p className="mt-2 type-body-6 text-grayscale-800">{value}</p></div>;
+  return <div><p className="type-caption-1 text-grayscale-400">{label}</p><p className="mt-2 type-body-6 text-grayscale-700">{value}</p></div>;
 }
 
 function PrimaryIndustries({ industries }: { readonly industries: readonly { readonly code: string; readonly name: string }[] }) {
-  return <div><p className="type-caption-1 text-grayscale-400">주력업종</p>{industries.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{industries.map((industry) => <span className="rounded-lg bg-grayscale-50 px-3 py-1.5 type-body-8 text-grayscale-800" key={industry.code}>{industry.name} ({industry.code})</span>)}</div> : <p className="mt-2 type-body-6 text-grayscale-800">미제공</p>}</div>;
+  return <div><p className="type-caption-1 text-grayscale-400">주력업종</p>{industries.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{industries.map((industry) => <span className="rounded-lg bg-grayscale-50 px-3 py-1.5 type-body-8 text-grayscale-700" key={industry.code}>{industry.name} ({industry.code})</span>)}</div> : <p className="mt-2 type-body-6 text-grayscale-700">미제공</p>}</div>;
 }
 
 function StateMessage({ label, loading = false, onRetry }: { readonly label: string; readonly loading?: boolean; readonly onRetry?: () => void }) {

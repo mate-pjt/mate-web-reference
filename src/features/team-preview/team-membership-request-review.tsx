@@ -167,14 +167,14 @@ export function TeamMembershipRequestReview({
       <div className="flex items-start justify-between gap-6">
         <div>
           <Link className="type-body-8 text-grayscale-500 hover:text-grayscale-700" href="/my/team/requests">← 소속 신청 목록</Link>
-          <h1 className="mt-4 type-heading-5 text-grayscale-900">소속 신청 검토</h1>
+          <h1 className="mt-4 type-heading-5 text-grayscale-800">소속 신청 검토</h1>
           <p className="mt-2 type-body-8 text-grayscale-600">신청 내용과 최종 승인 내용을 구분해 확인해 주세요.</p>
         </div>
         <span className="rounded-full bg-primary-100 px-3 py-2 type-body-7 text-primary-700">승인 대기</span>
       </div>
 
       <section className="mt-8 rounded-xl bg-grayscale-50 p-6">
-        <h2 className="type-heading-7 text-grayscale-900">신청자가 보낸 내용</h2>
+        <h2 className="type-heading-7 text-grayscale-800">신청자가 보낸 내용</h2>
         <dl className="mt-5 grid grid-cols-2 gap-x-10 gap-y-5">
           <Information label="이름" value={request.accountName ?? "이름 미제공"} />
           <Information label="Google 확인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
@@ -246,7 +246,7 @@ function Information({ className = "", label, value }: { readonly className?: st
   return (
     <div className={className}>
       <dt className="text-sm font-medium leading-5 text-grayscale-500">{label}</dt>
-      <dd className="mt-1 break-words whitespace-pre-wrap text-base font-semibold leading-[22px] text-grayscale-800">{value}</dd>
+      <dd className="mt-1 break-words whitespace-pre-wrap text-base font-semibold leading-[22px] text-grayscale-700">{value}</dd>
     </div>
   );
 }

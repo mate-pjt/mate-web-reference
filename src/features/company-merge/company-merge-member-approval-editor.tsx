@@ -51,7 +51,7 @@ export function CompanyMergeMemberApprovalEditor({
   return (
     <ReferenceDialog
       title={members.length === 1 ? `${source.displayName} 님의\n권한을 설정해 주세요!` : `${source.sourcePositionName} ${members.length}명의\n권한을 설정해 주세요!`}
-      variant="form" wide titleClassName="text-[#343a40]!" panelClassName="[--grayscale-800:#495057]" onClose={() => { if (operation === null) onCancel(); }}
+      variant="form" wide titleClassName="text-[#343a40]!" panelClassName="" onClose={() => { if (operation === null) onCancel(); }}
       footer={<>
         <button type="button" className="bg-[#ffebee] text-[#e65555] disabled:opacity-40" disabled={disabled || choosingPosition} onClick={onReject}>거절하기</button>
         <button type="button" className="bg-primary-400 text-white disabled:opacity-40" disabled={disabled || choosingPosition || representative === null || (representative && actions.canAssignRepresentative !== true) || (!representative && position.kind === "NEW" && !position.name.trim())} onClick={submit}>{operation === "member-decision" ? "승인 중..." : "승인하기"}</button>
@@ -80,7 +80,7 @@ export function CompanyMergeMemberApprovalEditor({
         {representative === false ? <fieldset className="mt-4">
           <legend className="text-base font-medium leading-[22px]">부여할 직급</legend>
           <div className="relative mt-2">
-            <select aria-label="통합 팀원 직급" className={`h-12 w-full appearance-none rounded-lg border border-grayscale-200 bg-white pl-[9px] pr-9 text-base font-medium leading-[22px] disabled:bg-grayscale-50 ${position.kind === "UNSELECTED" ? "text-grayscale-500" : "text-grayscale-800"}`} disabled={disabled || !positionEditable} onChange={(event) => { setPosition(!event.target.value ? { kind: "UNSELECTED" } : event.target.value === "new" ? { kind: "NEW", name: sourceRepresentative ? "" : source.sourcePositionName } : { kind: "EXISTING", positionId: Number(event.target.value) }); setValidationError(null); }} value={position.kind === "EXISTING" ? String(position.positionId) : position.kind === "NEW" ? "new" : ""}>
+            <select aria-label="통합 팀원 직급" className={`h-12 w-full appearance-none rounded-lg border border-grayscale-200 bg-white pl-[9px] pr-9 text-base font-medium leading-[22px] disabled:bg-grayscale-50 ${position.kind === "UNSELECTED" ? "text-grayscale-500" : "text-grayscale-700"}`} disabled={disabled || !positionEditable} onChange={(event) => { setPosition(!event.target.value ? { kind: "UNSELECTED" } : event.target.value === "new" ? { kind: "NEW", name: sourceRepresentative ? "" : source.sourcePositionName } : { kind: "EXISTING", positionId: Number(event.target.value) }); setValidationError(null); }} value={position.kind === "EXISTING" ? String(position.positionId) : position.kind === "NEW" ? "new" : ""}>
               <option value="" disabled>함께할 팀원의 직급을 선택해 주세요.</option>
               {customPositions.map((target) => <option key={target.id} value={String(target.id)}>{target.name}</option>)}
               <option value="new">{positionEditable ? "+ 직접 추가하기" : "새 직급 이름으로 적용"}</option>
@@ -114,5 +114,5 @@ function initialRepresentative(member: CompanyMergeMemberDecisionResponse | unde
   return null;
 }
 function ChoiceButton({ disabled, label, onClick, selected }: { readonly disabled: boolean; readonly label: string; readonly onClick: () => void; readonly selected: boolean }) {
-  return <button aria-pressed={selected} className={`h-12 rounded-xl border bg-white text-base font-semibold leading-[22px] disabled:opacity-50 ${selected ? "border-primary-400 text-primary-400" : "border-grayscale-200 text-grayscale-800"}`} disabled={disabled} onClick={onClick} type="button">{label}</button>;
+  return <button aria-pressed={selected} className={`h-12 rounded-xl border bg-white text-base font-semibold leading-[22px] disabled:opacity-50 ${selected ? "border-primary-400 text-primary-400" : "border-grayscale-200 text-grayscale-700"}`} disabled={disabled} onClick={onClick} type="button">{label}</button>;
 }

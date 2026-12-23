@@ -26,7 +26,7 @@ export default async function CompanyMergePreviewPage() {
           {menuItems.map((item) => (
             <div
               aria-current={item === "회사 합치기" ? "page" : undefined}
-              className={`block rounded-lg px-4 py-3 type-body-6 ${item === "회사 합치기" ? "bg-grayscale-100 text-grayscale-800" : "text-grayscale-500"}`}
+              className={`block rounded-lg px-4 py-3 type-body-6 ${item === "회사 합치기" ? "bg-grayscale-100 text-grayscale-700" : "text-grayscale-500"}`}
               key={item}
             >
               {item}
