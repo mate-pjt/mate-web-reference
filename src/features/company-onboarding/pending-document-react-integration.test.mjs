@@ -1474,9 +1474,11 @@ test("휴업·폐업으로 거절된 뒤 다시 올리다 실패하면 이전 �
   const other = new File(["%PDF-1.7 다른 내용"], "또다른서류.pdf", { type: "application/pdf" });
   Object.defineProperty(input, "files", { configurable: true, value: { item: () => other } });
   await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
-  await act(async () => {
-    businessButton("같은 요청 다시 확인").click();
-    await t.waitFor(() => assert.match(document.body.textContent, /같은 파일을 올려 주세요/));
+  await act(async () => [...document.querySelectorAll("button")]
+    .filter(button => button.textContent === "같은 요청 다시 확인").at(-1).click());
+  await t.waitFor(async () => {
+    await flushEffects();
+    assert.match(document.body.textContent, /같은 파일을 올려 주세요/);
   });
   assert.doesNotMatch(document.body.textContent, /휴업|폐업/);
 });
