@@ -20,10 +20,14 @@ export function CompanyDocumentProgress({ phase, companyName }: {
 }) {
   const title = phase === "uploading" ? "사업자등록증명서 업로드 중..."
     : phase === "scanning" ? "사업자등록증명서 텍스트 스캔 중..."
-    : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
+    : "회사 정보 확인 중...";
+  const name = phase === "checking" ? companyName : undefined;
   return <div data-document-processing className="-translate-y-5 text-center" role="status">
     <Image src="/icon/figma/search-company.png" unoptimized loading="eager" width={80} height={80} alt="" className="mx-auto" />
-    <h2 className="mx-auto mt-4 w-[286px] max-w-full text-xl font-bold leading-7 text-[#343a40]">{title}</h2>
+    {/* 긴 회사명은 말줄임으로 줄여 안내를 한 줄로 유지한다. */}
+    <h2 className="mt-4 flex justify-center whitespace-nowrap text-xl font-bold leading-7 text-[#343a40]">
+      {name ? <span className="overflow-hidden text-ellipsis whitespace-pre" title={name}>{`${name} `}</span> : null}<span className="shrink-0">{title}</span>
+    </h2>
   </div>;
 }
 

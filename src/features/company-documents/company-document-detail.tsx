@@ -27,6 +27,7 @@ import {
   companyDocumentStatusLabel,
   formatCompanyDocumentDate,
   formatCompanyDocumentSize,
+  companyDocumentValidityLabel,
 } from "./company-document-presentation";
 
 type LoadStatus = "loading" | "ready" | "forbidden" | "not-found" | "error";
@@ -162,7 +163,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
               <ResetIcon aria-hidden className="size-4" />
             </button>}
           </div>
-          <dl className="space-y-4"><Information label="파일형식" value={document.contentType === "application/pdf" ? "PDF 문서" : document.contentType ?? "미제공"} /><Information label="페이지수" value={document.pageCount === null ? "확인 전" : `${document.pageCount} 페이지`} /><Information label="유효기간" value={validityLabel(document.validFrom, document.validUntil)} /></dl>
+          <dl className="space-y-4"><Information label="파일형식" value={document.contentType === "application/pdf" ? "PDF 문서" : document.contentType ?? "미제공"} /><Information label="페이지수" value={document.pageCount === null ? "확인 전" : `${document.pageCount} 페이지`} /><Information label="유효기간" value={companyDocumentValidityLabel(document.validFrom, document.validUntil)} /></dl>
           {(document.canRetry && ["OCR_FAILED", "VERIFICATION_FAILED"].includes(document.status) || processing || processingError) && <div className="mt-4 space-y-3 border-t border-grayscale-100 pt-4 text-sm">
             {document.canRetry && ["OCR_FAILED", "VERIFICATION_FAILED"].includes(document.status) && <ActionButton disabled={retrying} onClick={() => void retryProcessing()}>{retrying ? "재시도 요청 중…" : document.status === "OCR_FAILED" ? "문서 인식 재시도" : "사업자 검증 재시도"}</ActionButton>}
             {processing && <p role="status">문서를 처리하고 있어요. 상태를 자동으로 확인합니다.</p>}
@@ -185,11 +186,6 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   </div>;
 }
 function Information({ label, value }: { readonly label: string; readonly value: string }) { return <div><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 text-base font-semibold leading-[22px]">{value}</dd></div>; }
-
-function validityLabel(validFrom: string | null, validUntil: string | null): string {
-  if (!validFrom && !validUntil) return "미제공";
-  return `${validFrom ?? "시작일 미제공"} ~ ${validUntil ?? "종료일 미제공"}`;
-}
 
 function documentLoadErrorStatus(cause: unknown): LoadStatus {
   if (cause instanceof CompanyDocumentsApiError && cause.status === 403) return "forbidden";

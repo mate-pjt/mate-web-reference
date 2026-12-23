@@ -162,7 +162,7 @@ export function createCompanyFixtureHandler(
     canRetry: scenario === "document-ocr-error", retryExpiresAt: future, proposalId: companyFixtureIds.proposalId, updatedAt: now,
     extractedFields: { companyName: basicProfile.companyName, businessAddress: basicProfile.address!.baseAddress!, businessNumber: basicProfile.businessNumber, representativeName: "김용찬", openingDate: "20090203" },
     filename: "사업자등록증명서_파인엠이에스_2024.pdf", contentType: "application/pdf", sizeBytes: 2516582, pageCount: 1, uploaderAccountId: 42, uploaderDisplayName: "파인엠이에스",
-    uploadedAt: "2024-03-15T09:00:00+09:00", modifiedAt: "2024-03-20T09:00:00+09:00", validFrom: "2024-03-15", validUntil: null, current: true,
+    uploadedAt: "2024-03-15T09:00:00+09:00", modifiedAt: "2024-03-20T09:00:00+09:00", validFrom: null, validUntil: null, current: true,
   };
   const firstUpload = scenario === "documents-empty" || scenario.startsWith("document-entry-");
   let documentDeleted = firstUpload;
