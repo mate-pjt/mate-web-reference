@@ -70,6 +70,15 @@ test("company detail shows one server-decided data status next to capability, ce
  assert.doesNotMatch(document.body.textContent,/공공조달 공사실적/);
 });
 
+test("공공조달 실적 조회가 실패하면 영역을 유지하고 다시 조회해 실적이 없으면 감춘다",async t=>{
+ let fail=true;
+ profileServer(t,{performances:()=>{if(fail)throw new Error("offline");return [];}});
+ await mounted(t,React.createElement(Controller,{view:"detail"}));
+ assert.match(document.body.textContent,/공공조달 공사실적/);assert.match(document.body.textContent,/공공조달 실적을 불러오지 못했어요/);
+ fail=false;await click(button("다시 조회"));
+ assert.doesNotMatch(document.body.textContent,/공공조달 공사실적/);
+});
+
 test("공공조달 실적이 있으면 영역을 보여 주고 연도를 바꿔 실적이 없어져도 다시 조회할 수 있다",async t=>{
  const row={basisYear:2025,periodType:"YEAR",periodStart:"2025-01-01",periodEnd:"2025-12-31",constructionContractCount:3,constructionContractAmountKrw:120000000,linkSystemName:"나라장터",observedAt:"2026-10-19T00:00:00Z"};
  profileServer(t,{performances:url=>[...url.searchParams.values()].includes("2010")?[]:[row]});
