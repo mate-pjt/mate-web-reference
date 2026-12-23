@@ -23,7 +23,7 @@ export function CompanyDocumentProgress({ phase, companyName }: {
     : `${companyName ? `${companyName} ` : ""}회사 정보 확인 중...`;
   return <div data-document-processing className="-translate-y-5 text-center" role="status">
     <Image src="/icon/figma/search-company.png" unoptimized loading="eager" width={80} height={80} alt="" className="mx-auto" />
-    <h2 className="mx-auto mt-4 w-[286px] max-w-full text-xl font-bold leading-7 text-[#343a40]">{title}</h2>
+    <h2 className="mx-auto mt-4 w-fit max-w-full break-keep text-xl font-bold leading-7 text-[#343a40]">{title}</h2>
   </div>;
 }
 

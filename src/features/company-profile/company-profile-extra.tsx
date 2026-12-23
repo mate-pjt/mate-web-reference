@@ -7,6 +7,7 @@ import { CompanyProfileApiError, createCompanyCapability, deleteCompanyCapabilit
 import { searchIndustries } from "@/data/company-onboarding/client";
 import { moneyLabel } from "@/data/company-profile/money";
 import type { CompanyProfileDataStatus, CompanyPublicProcurementPerformancesResponse } from "@/data/company-profile/api-types";
+import { dataStatusBadge } from "@/data/company-profile/data-status";
 import { CompanyDataStatusBadge } from "./company-data-status-badge";
 import type { ProfileScreenData } from "./company-profile-screen";
 
@@ -133,8 +134,11 @@ export function CompanyProcurementPerformance({ dataStatus }: { dataStatus?: Com
   const [from, setFrom] = useState(""); const [to, setTo] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<CompanyPublicProcurementPerformancesResponse | null>(null);
+  const [hasPerformance, setHasPerformance] = useState(false);
   const [error, setError] = useState(""); const [loading, setLoading] = useState(true);
-  useEffect(() => { let active = true; void getCompanyPublicProcurementPerformances(accessToken, companyId, range.from, range.to).then(next => { if (active) { setData(next); setError(""); } }).catch(() => { if (active) setError("공공조달 실적을 불러오지 못했어요. 현재연도 이내 최대 10년 범위인지 확인해 주세요."); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; }; }, [accessToken, companyId, range, attempt]);
+  useEffect(() => { let active = true; void getCompanyPublicProcurementPerformances(accessToken, companyId, range.from, range.to).then(next => { if (active) { setData(next); if (next.items.length) setHasPerformance(true); setError(""); } }).catch(() => { if (active) setError("공공조달 실적을 불러오지 못했어요. 현재연도 이내 최대 10년 범위인지 확인해 주세요."); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; }; }, [accessToken, companyId, range, attempt]);
+  // 시안에 없는 영역이라 확인된 실적이나 알려야 할 자료 상태·오류가 있을 때만 표시한다. 연도를 바꿔 실적이 없어져도 다시 조회할 수 있게 유지한다.
+  if (!hasPerformance && !error && !dataStatusBadge(dataStatus)) return null;
   return <section className="mt-8"><h2 className="flex items-center gap-2 text-lg font-bold">공공조달 공사실적<CompanyDataStatusBadge status={dataStatus} /></h2><form className="my-4 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); setLoading(true); setRange({ from: from ? Number(from) : undefined, to: to ? Number(to) : undefined }); }}><Field label="시작연도"><input type="number" min="1900" step="1" className={fieldClass} value={from} onChange={e => setFrom(e.target.value)} /></Field><Field label="종료연도"><input type="number" min="1900" step="1" className={fieldClass} value={to} onChange={e => setTo(e.target.value)} /></Field><ActionButton type="submit" disabled={loading}>실적 조회</ActionButton></form>
   {loading ? <p role="status">공공조달 실적을 불러오고 있어요.</p> : error ? <div role="alert">{error}<ActionButton onClick={() => { setLoading(true); setAttempt(a => a + 1); }}>다시 조회</ActionButton></div> : data && <><p className="text-sm text-grayscale-500">조회기간 {data.fromYear}년 ~ {data.toYear}년</p>{data.items.length ? <div className="overflow-x-auto"><table className="mt-3 w-full text-left text-sm"><thead><tr><th>기간</th><th>공사실적 건수</th><th>금액</th><th>자료 출처</th></tr></thead><tbody>{data.items.map(item => <tr key={`${item.basisYear}:${item.periodType}`}><td className="py-3">{item.periodStart} ~ {item.periodEnd}</td><td>{String(item.constructionContractCount)}</td><td>{moneyLabel(item.constructionContractAmountKrw)}</td><td>{item.linkSystemName}</td></tr>)}</tbody></table></div> : <p className="py-4">확인된 공공조달 실적이 없어요.</p>}</>}
   </section>;

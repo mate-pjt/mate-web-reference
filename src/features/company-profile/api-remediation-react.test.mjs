@@ -55,7 +55,7 @@ async function mounted(t,element){const div=document.createElement("div");docume
 async function settle(){await act(async()=>{await delay(15)});}
 function button(text){const el=[...document.querySelectorAll("button")].find(b=>b.getAttribute("aria-label")===text||b.textContent.trim()===text||b.textContent.includes(text));assert.ok(el,`button missing ${text}`);return el;}
 async function click(el){await act(async()=>el.dispatchEvent(new window.MouseEvent("click",{bubbles:true})));await settle();}
-function profileServer(t,{decision,contact,partial=false,dataStatuses}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path==="/api/v1/regions")return ok({items:regions});if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:[]});if(path.endsWith("profile-data-statuses"))return dataStatuses?.()??ok({constructionCapability:"NONE",publicCertification:"NONE",publicProcurementPerformance:"NONE"});throw new Error(path)});return ()=>basicReads;}
+function profileServer(t,{decision,contact,partial=false,dataStatuses,performances=()=>[]}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path==="/api/v1/regions")return ok({items:regions});if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:performances(new URL(url))});if(path.endsWith("profile-data-statuses"))return dataStatuses?.()??ok({constructionCapability:"NONE",publicCertification:"NONE",publicProcurementPerformance:"NONE"});throw new Error(path)});return ()=>basicReads;}
 
 test("company detail shows one server-decided data status next to capability, certification and performance",async t=>{
  const responses=[ok({constructionCapability:"COLLECTING",publicCertification:"NEW_DATA_PENDING",publicProcurementPerformance:"FETCH_FAILED"}),ok({constructionCapability:"NO_DATA_THIS_YEAR",publicCertification:"NONE",publicProcurementPerformance:"NONE"})];
@@ -66,6 +66,19 @@ test("company detail shows one server-decided data status next to capability, ce
  // 제안을 결정하면 회사 정보를 다시 읽고, 자료 상태도 서버 값으로 다시 맞춘다.
  await click(button("확인하기"));await click(document.querySelector('[role="dialog"] label input'));await click(button("선택한 정보 업데이트"));
  assert.deepEqual(badges(),[["25년 시공능력평가액","올해 자료 없음"]]);
+ // 실적도 없고 알릴 자료 상태도 없으면 시안에 없는 공공조달 영역을 감춘다.
+ assert.doesNotMatch(document.body.textContent,/공공조달 공사실적/);
+});
+
+test("공공조달 실적이 있으면 영역을 보여 주고 연도를 바꿔 실적이 없어져도 다시 조회할 수 있다",async t=>{
+ const row={basisYear:2025,periodType:"YEAR",periodStart:"2025-01-01",periodEnd:"2025-12-31",constructionContractCount:3,constructionContractAmountKrw:120000000,linkSystemName:"나라장터",observedAt:"2026-10-19T00:00:00Z"};
+ profileServer(t,{performances:url=>[...url.searchParams.values()].includes("2010")?[]:[row]});
+ await mounted(t,React.createElement(Controller,{view:"detail"}));
+ assert.match(document.body.textContent,/공공조달 공사실적/);assert.match(document.body.textContent,/나라장터/);
+ const from=document.querySelector('form input[type="number"]');
+ await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(from,"2010");from.dispatchEvent(new window.Event("input",{bubbles:true}));});
+ await click(button("실적 조회"));
+ assert.match(document.body.textContent,/확인된 공공조달 실적이 없어요/);assert.ok(button("실적 조회"));
 });
 
 test("company detail hides data statuses for NONE and when the status read fails",async t=>{
@@ -1570,6 +1583,7 @@ test("모든 출처가 성공하고 다시 읽은 변경 제안이 없으면 최
   const toast = [...document.querySelectorAll('[role="status"]')].find(el => el.textContent === "이미 최신 정보로 유지되고 있어요!");
   assert.ok(toast);
   assert.equal(toast.querySelector("img").getAttribute("src"), "/icon/figma/original-exclamation.png");
+  assert.equal(document.querySelector('[aria-label="회사 정보 조회 결과"]'), null);
   assert.doesNotMatch(document.body.textContent, /새로운 정보가 있으면/);
 });
 
@@ -1781,6 +1795,12 @@ test("서류함 목록과 상세·버전기록에 같은 한국 날짜를 연월
   const { formatCompanyDocumentDate } = await vite.ssrLoadModule("/src/features/company-documents/company-document-presentation.ts");
   assert.equal(formatCompanyDocumentDate("2024-03-14T15:00:00Z"), "2024.03.15");
   assert.equal(formatCompanyDocumentDate(null), "미제공");
+});
+
+test("만료일이 없는 서류의 유효기간은 무기한으로 표시한다", async () => {
+  const { companyDocumentValidityLabel } = await vite.ssrLoadModule("/src/features/company-documents/company-document-presentation.ts");
+  assert.equal(companyDocumentValidityLabel(null, null), "무기한");
+  assert.equal(companyDocumentValidityLabel("2024-03-15", "2026-03-14"), "2024-03-15 ~ 2026-03-14");
 });
 
 async function selectReplacement(name) {
