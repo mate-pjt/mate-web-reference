@@ -55,6 +55,16 @@ test("ambiguous create retains identical key/version/proposal and pending never 
   try{await render(ctx.root,Editor,{memberId:2});await position(1);await click(button("직급 저장"));assert.equal(creates,1);assert.equal(document.querySelector("select").disabled,true);await click(button("같은 요청 재시도"));assert.equal(creates,2);const payloads=ctx.calls.filter(c=>c.pathname.endsWith("/2/change-requests")).map(c=>JSON.parse(c.init.body));assert.deepEqual(payloads[0],payloads[1]);assert.equal(payloads[0].expectedMembershipVersion,7);assert.equal(payloads[0].positionId,1);assert.match(document.body.textContent,/대상자의 수락을 기다립니다/);assert.match(document.body.textContent,/현재 직급\s*사원/);}finally{await ctx.dispose();}
 });
 
+test("대기 요청만 조회하지 못해도 변경 요청 목록과 최신 상태 확인을 남긴다", async () => {
+  const ctx = setup(p => p.endsWith("/membership-change-requests") ? failure(500, "C999") : undefined);
+  try {
+    await render(ctx.root, Editor, { memberId: 2 });
+    assert.match(document.body.textContent, /대기 요청 조회 실패/);
+    assert.match(document.body.textContent, /구성원 변경 요청 목록/);
+    assert.ok(button("최신 상태 다시 확인"));
+  } finally { await ctx.dispose(); }
+});
+
 const photoPath = "/api/v1/me/profile-photo";
 const photoSession = {
   uploadId: "eaef02a3-ea2f-4881-b004-ab797614015f",

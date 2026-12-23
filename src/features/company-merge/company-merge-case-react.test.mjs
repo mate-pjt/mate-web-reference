@@ -1159,6 +1159,17 @@ test("검토 시작 정보가 명시적으로 비었으면 신청 이력이 있�
   });
 });
 
+test("제안을 거절한 화면에는 새로고침을 남기고 신청이 거절된 화면에서는 숨긴다", async () => {
+  for (const [rejectionOrigin, reviewOpening, visible] of [
+    ["SOURCE_PROPOSAL_DECLINED", null, true],
+    ["TARGET_REVIEW_REJECTED", sourceRequest.reviewOpening, false],
+  ]) {
+    await mount(async () => success({ ...sourceRequest, status: "REJECTED", rejectionOrigin, reviewOpening }), 10, async () => {
+      assert.equal(Boolean(button("최신 상태 새로고침")), visible);
+    });
+  }
+});
+
 test("거절된 통합 요청의 접힌 검토 상세를 열면 시작 경위와 시각을 확인할 수 있다", async () => {
   for (const reviewOpening of [sourceRequest.reviewOpening, null]) {
     await mount(async () => success({

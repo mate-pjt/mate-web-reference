@@ -235,9 +235,10 @@ export function CompanyMergeCaseClient({
   const refreshBelow = mergeCase.actions.canRequest !== null
     ? mergeCase.status === "REJECTED" || isSourceRequestLayout(mergeCase)
     : mergeCase.status === "REVIEW_PENDING" && isCompanyMergeReviewOpen(mergeCase);
-  // 시안에 있는 일반 신청 화면은 오류가 났을 때만 새로고침을 둔다. 제안 수락·무응답 등 다른 경로에서는 유지한다.
+  // 시안에 있는 일반 신청 화면은 오류가 났을 때만 새로고침을 둔다. 제안 수락·거절·무응답 등 다른 경로에서는 유지한다.
   const openingOrigin = mergeCase.reviewOpening?.origin;
-  const refreshHidden = refreshBelow && !operationError && (!openingOrigin || openingOrigin === "SOURCE_REQUEST");
+  const refreshHidden = refreshBelow && !operationError
+    && mergeCase.rejectionOrigin !== "SOURCE_PROPOSAL_DECLINED" && (!openingOrigin || openingOrigin === "SOURCE_REQUEST");
 
   return (
     <div className={refreshBelow ? "relative flex flex-col" : "relative"}>
