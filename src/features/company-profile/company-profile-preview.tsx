@@ -28,7 +28,7 @@ export function CompanyProfilePreview() {
               .filter((item) => canManage || item === "회사 정보" || item === "함께하는 팀원")
               .map((item) => (
                 <div
-                  className={`rounded-lg px-4 py-3 type-body-7 ${item === "회사 정보" ? "bg-grayscale-100 text-grayscale-800" : "text-grayscale-500"}`}
+                  className={`rounded-lg px-4 py-3 type-body-7 ${item === "회사 정보" ? "bg-grayscale-100 text-grayscale-700" : "text-grayscale-500"}`}
                   key={item}
                 >
                   {item}
@@ -45,7 +45,7 @@ export function CompanyProfilePreview() {
         <main className="min-w-0">
           <section>
             <p className="type-caption-1 text-primary-400">나의 메이트</p>
-            <h1 className="mt-3 type-heading-5 text-grayscale-900">(주)파인엠이에스 사장님!<br />메이트에 오신 것을 환영해요!</h1>
+            <h1 className="mt-3 type-heading-5 text-grayscale-800">(주)파인엠이에스 사장님!<br />메이트에 오신 것을 환영해요!</h1>
             <p className="mt-3 type-body-8 text-grayscale-500">우리 회사에 딱 맞는 공고와 실시간 알림을 받아보세요.</p>
           </section>
 
@@ -55,7 +55,7 @@ export function CompanyProfilePreview() {
                 <div className="grid size-14 place-items-center rounded-full bg-[#fff4d8] text-2xl">👷</div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="type-heading-6 text-grayscale-900">(주)파인엠이에스</h2>
+                    <h2 className="type-heading-6 text-grayscale-800">(주)파인엠이에스</h2>
                     <span className="rounded bg-green-50 px-2 py-1 type-caption-2 font-semibold text-green-600">인증완료</span>
                   </div>
                   <p className="mt-2 type-caption-1 text-grayscale-400">사업자등록증명으로 확인된 회사입니다.</p>
@@ -115,14 +115,14 @@ function ModeButton({ active, label, onClick }: { readonly active: boolean; read
 }
 
 function Information({ label, value }: { readonly label: string; readonly value: string }) {
-  return <div><p className="type-caption-1 text-grayscale-400">{label}</p><p className="mt-2 type-body-7 text-grayscale-800">{value}</p></div>;
+  return <div><p className="type-caption-1 text-grayscale-400">{label}</p><p className="mt-2 type-body-7 text-grayscale-700">{value}</p></div>;
 }
 
 function SummaryCard({ compact = false, label, value }: { readonly compact?: boolean; readonly label: string; readonly value: string }) {
   return (
     <div className={`rounded-xl bg-grayscale-50 ${compact ? "p-5" : "p-6"}`}>
       <p className="type-caption-1 text-grayscale-500">{label}</p>
-      <p className="mt-5 text-right type-body-5 font-semibold text-grayscale-800">{value}</p>
+      <p className="mt-5 text-right type-body-5 font-semibold text-grayscale-700">{value}</p>
     </div>
   );
 }

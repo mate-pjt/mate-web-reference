@@ -64,7 +64,7 @@ export function FigmaMemberDetail({ frameId, representative, viewer, saved, init
     updateDraft({ ...draft, selection });
   }
   return <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pt-[30px] pb-[140px]">
-    <div className="mx-auto max-w-[760px] text-grayscale-800">
+    <div className="mx-auto max-w-[760px] text-grayscale-700">
       <nav className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]">
         <button type="button" className="text-grayscale-600" onClick={onBack}>함께하는 팀원</button>
         <RightArrowIcon className="size-4 text-grayscale-600" /><span className="font-bold">{member.displayName}님 정보</span>

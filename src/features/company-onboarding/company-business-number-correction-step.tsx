@@ -27,7 +27,7 @@ export function CompanyBusinessNumberCorrectionStep({
 
   return (
     <div>
-      <h2 className="type-heading-7 text-grayscale-900">사업자등록번호가 달라요</h2>
+      <h2 className="type-heading-7 text-grayscale-800">사업자등록번호가 달라요</h2>
       <p className="mt-3 type-body-8 text-grayscale-600">
         증명서의 사업자등록번호로 현재 미인증 회사 정보를 바로잡을지 확인해 주세요.
       </p>
@@ -59,7 +59,7 @@ export function CompanyBusinessNumberCorrectionStep({
           }}
           type="button"
         >
-          <strong className="type-body-2 text-grayscale-800">현재 회사 번호를 증명서 번호로 바로잡기</strong>
+          <strong className="type-body-2 text-grayscale-700">현재 회사 번호를 증명서 번호로 바로잡기</strong>
           <span className="mt-2 block type-body-8 text-grayscale-600">
             회사 구성원과 직급·권한은 유지하고, 이번 인증이 완료되면 사업자등록번호는 다시 바꿀 수 없어요.
           </span>
@@ -109,7 +109,7 @@ function BusinessNumberCard({
   return (
     <div className="rounded-xl bg-grayscale-50 p-5">
       <span className="type-caption-3 text-grayscale-500">{label}</span>
-      <strong className="mt-2 block type-body-2 text-grayscale-800">{formatBusinessNumber(value)}</strong>
+      <strong className="mt-2 block type-body-2 text-grayscale-700">{formatBusinessNumber(value)}</strong>
       {companyName ? (
         <span className="mt-1 block type-body-8 text-grayscale-600">{companyName}</span>
       ) : null}

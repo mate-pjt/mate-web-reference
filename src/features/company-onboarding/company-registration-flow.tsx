@@ -374,7 +374,7 @@ export function CompanyRegistrationFlow({
   if (!registrationAvailable) return confirmation;
 
   return (
-    <div data-business-number-confirm className="[--grayscale-900:#343a40] [[data-company-entry=signup]_&_[data-registration-scroll]]:min-h-[452px] [[data-company-entry=signup]_&_[data-onboarding-step-back]_svg]:self-start">
+    <div data-business-number-confirm className="[[data-company-entry=signup]_&_[data-registration-scroll]]:min-h-[452px] [[data-company-entry=signup]_&_[data-onboarding-step-back]_svg]:self-start">
       {confirmation}
     </div>
   );

@@ -29,12 +29,12 @@ function AuthLayoutContent({ children }: { children: React.ReactNode }) {
         href="/"
       >
         <Image alt="" aria-hidden height={24} src="/icon/mate-brand.svg" width={31.38} />
-        <span className={`text-[18.46px] font-bold leading-[22px] ${login ? "text-primary-400" : "text-grayscale-900"}`}>메이트</span>
+        <span className={`text-[18.46px] font-bold leading-[22px] ${login ? "text-primary-400" : "text-grayscale-800"}`}>메이트</span>
       </Link>
 
       <Link
         aria-label="인증 화면 닫기"
-        className={`grid place-items-center ${login ? "size-6 text-grayscale-700" : "size-8 text-grayscale-900"}`}
+        className={`grid place-items-center ${login ? "size-6 text-grayscale-700" : "size-8 text-grayscale-800"}`}
         href="/"
       >
         <CloseIcon className={login ? "size-6" : "size-8"} />

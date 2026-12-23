@@ -76,10 +76,10 @@ export function CompanyDocumentBox() {
   }
 
   return (
-    <div className="w-full [--grayscale-900:#343a40] [--grayscale-800:#495057] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
+    <div className="w-full rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
       {notice && <DocumentDeletionToast message={notice} />}
       {uploaded && <DocumentReplacementToast />}
-      <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-900">서류함</h1>
+      <h1 className="mb-6 text-lg font-bold leading-[25px] text-grayscale-800">서류함</h1>
       {entry === "registered" && <DocumentEntrySuccess onClose={() => setEntry(null)} />}
       {entry === "open" && canUpload && <DocumentEntry onClose={action => {
         setEntry(action === "registered" ? "registered" : null);

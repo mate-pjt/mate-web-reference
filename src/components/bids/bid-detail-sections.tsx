@@ -215,7 +215,7 @@ function PurchaseItemCard({
               /></div>
               {expanded ? <div>
                 <div className="mt-6 overflow-x-auto">
-                  <table className="w-full min-w-[740px] table-fixed border-separate border-spacing-0 text-left text-sm font-semibold text-grayscale-800">
+                  <table className="w-full min-w-[740px] table-fixed border-separate border-spacing-0 text-left text-sm font-semibold text-grayscale-700">
                     <colgroup>{[60, 280, 60, 60, 140, 140].map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
                     <thead className="h-11 text-grayscale-600">
                       <tr>{["No.", "품목", "수량", "단위", "단가(원)", "합계(원)"].map((label, index) => <th key={label} className={`px-2 font-medium ${index > 1 ? "text-right" : ""}`}>{label}</th>)}</tr>
@@ -266,7 +266,7 @@ function ConstructionCapabilityCard({ resource }: { readonly resource: Resource<
             {data.limits.map((limit) => (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] bg-grayscale-50 px-4 py-3" key={`${limit.groupNo}:${limit.sequenceNo}`}>
                 <div>
-                  <p className="text-grayscale-800 type-body-2">{limit.displaySubcategoryName ?? limit.matchedIndustry?.name ?? limit.rawIndustryName}</p>
+                  <p className="text-grayscale-700 type-body-2">{limit.displaySubcategoryName ?? limit.matchedIndustry?.name ?? limit.rawIndustryName}</p>
                   <p className="mt-1 text-grayscale-500 type-body-8">업종코드 {limit.matchedIndustry?.code ?? limit.rawIndustryCode}</p>
                 </div>
                 <strong className="text-primary-500 type-body-2"><BidMoneyAmount value={limit.requiredAmountKrw} /> 이상</strong>
@@ -348,7 +348,7 @@ function RelatedCard({ resource, returnTo }: { readonly resource: Resource<Relat
               return (
                 <Link className="rounded-[12px] bg-grayscale-50 p-4 transition hover:bg-primary-100" href={`/bids/${item.bidNoticeId}?${params.toString()}`} key={`${item.bidNoticeId}:${item.bidClsfcNo ?? "NOTICE"}`}>
                   <span className={`inline-flex rounded-md px-2 py-1 text-xs font-medium leading-[17px] ${item.bidType === "GOODS" ? "bg-[#fff7ec] text-[#ea570b]" : item.bidType === "SERVICE" ? "bg-[#eeffeb] text-[#24c304]" : "bg-primary-100 text-primary-400"}`}>{bidTypeLabels[item.bidType]}</span>
-                  <h3 className="mt-2 line-clamp-2 text-base font-bold leading-[22px] text-grayscale-900">{title}</h3>
+                  <h3 className="mt-2 line-clamp-2 text-base font-bold leading-[22px] text-grayscale-800">{title}</h3>
                   <p className="mt-2 flex items-center gap-1 text-sm font-medium leading-5 text-grayscale-600">
                     <CompanyIcon aria-hidden className="size-4 shrink-0" />
                     {item.participationRegionDisplayName ?? "참가 지역 미제공"}
@@ -357,7 +357,7 @@ function RelatedCard({ resource, returnTo }: { readonly resource: Resource<Relat
                     <LimitIcon aria-hidden className="size-4 shrink-0" />
                     {formatDate(item.noticePublishedAt)}
                   </p>
-                  <p className="mt-4 text-sm font-medium leading-5"><span className="mr-1 text-grayscale-600">사업금액</span><span className="font-semibold text-grayscale-800">{presentAmountByAvailability(item.projectAmount, item.projectAmountAvailability)}</span></p>
+                  <p className="mt-4 text-sm font-medium leading-5"><span className="mr-1 text-grayscale-600">사업금액</span><span className="font-semibold text-grayscale-700">{presentAmountByAvailability(item.projectAmount, item.projectAmountAvailability)}</span></p>
                 </Link>
               );
             })}

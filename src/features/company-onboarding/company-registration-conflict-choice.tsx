@@ -36,9 +36,9 @@ export function CompanyRegistrationConflictChoiceStep({
 
   return (
     <div>
-      <h2 className="type-heading-7 text-grayscale-900">같은 사업자번호의 회사가 이미 있어요</h2>
+      <h2 className="type-heading-7 text-grayscale-800">같은 사업자번호의 회사가 이미 있어요</h2>
       <p className="mt-3 type-body-8 text-grayscale-600">
-        <strong className="text-grayscale-800">{conflict.existingCompanyName}</strong>과 관련된 회사 등록 방식을 선택해 주세요.
+        <strong className="text-grayscale-700">{conflict.existingCompanyName}</strong>과 관련된 회사 등록 방식을 선택해 주세요.
       </p>
 
       <div className="mt-7 space-y-3">
@@ -63,7 +63,7 @@ export function CompanyRegistrationConflictChoiceStep({
               }}
               type="button"
             >
-              <strong className="type-body-2 text-grayscale-800">{copy.label}</strong>
+              <strong className="type-body-2 text-grayscale-700">{copy.label}</strong>
               <span className="mt-2 block type-body-8 text-grayscale-600">
                 {copy.description(conflict.existingCompanyName)}
               </span>

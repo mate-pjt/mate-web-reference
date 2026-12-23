@@ -91,7 +91,7 @@ function ProfileFact({ icon, label, value, source, snapshot, amount = false }: {
       <dt className="flex items-center gap-1 text-sm font-medium leading-5 text-grayscale-700 [[data-company-entry=my]_&]:text-base [[data-company-entry=my]_&]:leading-[22px]">
         <Image unoptimized src={icon} width={24} height={24} alt="" />{label}
       </dt>
-      <dd className="mt-2.5 text-right text-base font-bold leading-[22px] text-grayscale-900 [[data-company-entry=my]_&]:mt-5 [[data-company-entry=my]_&]:text-2xl [[data-company-entry=my]_&]:leading-[34px]">
+      <dd className="mt-2.5 text-right text-base font-bold leading-[22px] text-grayscale-800 [[data-company-entry=my]_&]:mt-5 [[data-company-entry=my]_&]:text-2xl [[data-company-entry=my]_&]:leading-[34px]">
         {amount && value.endsWith(unit)
           ? <><span>{value.slice(0, -unit.length)}</span><span className="ml-0.5">{unit}</span></>
           : value}
@@ -113,7 +113,7 @@ function ProfileInformation({
   return (
     <div className="rounded-xl bg-white p-4">
       <dt className="type-body-8 text-grayscale-600">{label}</dt>
-      <dd className="mt-2 type-body-2 text-grayscale-900">{value?.trim() || "확인되지 않음"}</dd>
+      <dd className="mt-2 type-body-2 text-grayscale-800">{value?.trim() || "확인되지 않음"}</dd>
       {source ? <p className="mt-1 type-caption-3 text-grayscale-500">{sourceLabel(source)}</p> : null}
     </div>
   );

@@ -15,7 +15,7 @@ export function BidDetailClassificationSelector({
     <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 py-12">
       <section className="mx-auto max-w-[760px] rounded-[20px] border border-grayscale-200 bg-white p-8">
         <p className="text-primary-500 type-body-6">{detail.sourceKey.bidNtceNo}-{detail.sourceKey.bidNtceOrd}</p>
-        <h1 className="mt-3 text-grayscale-900 type-heading-4">{detail.header.noticeName}</h1>
+        <h1 className="mt-3 text-grayscale-800 type-heading-4">{detail.header.noticeName}</h1>
         <p className="mt-4 text-grayscale-600 type-body-3">
           이 공고는 입찰분류별 금액과 품목이 달라요. 확인할 분류를 먼저 선택해 주세요.
         </p>

@@ -60,7 +60,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
         <div className="flex min-w-0 flex-wrap items-center gap-x-[38.77px] gap-y-2">
           <Link className="flex items-center gap-[10px] px-2 py-[7px]" href={preview ? "/preview/home" : "/"}>
             <Image className="h-6 w-[31.38px]" src="/icon/mate-brand.svg" alt="Mate" width={32} height={24} />
-            <span className="text-[18.46px] font-bold leading-[22.03px] text-[#222529]">메이트</span>
+            <span className="text-[18.46px] font-bold leading-[22.03px] text-grayscale-800">메이트</span>
           </Link>
           <nav aria-label="주요 메뉴" className="flex flex-wrap items-center">
             {navigationItems.map((item) => {
@@ -74,8 +74,8 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
               return (
                 <Link
                   aria-current={isCurrent ? "page" : undefined}
-                  className={`whitespace-pre px-3.5 py-1 type-heading-9 transition-colors hover:text-grayscale-800 ${
-                    isCurrent && !(item.href === "/news" && newsArticlePage) && !(item.href === "/bids" && bidDetailPage) ? item.href === "/" || qnaPage || newsListPage ? "text-grayscale-800" : "text-grayscale-900" : "text-grayscale-500"
+                  className={`whitespace-pre px-3.5 py-1 type-heading-9 transition-colors hover:text-grayscale-700 ${
+                    isCurrent && !(item.href === "/news" && newsArticlePage) && !(item.href === "/bids" && bidDetailPage) ? item.href === "/" || qnaPage || newsListPage ? "text-grayscale-700" : "text-grayscale-800" : "text-grayscale-500"
                   }`}
                   href={preview && item.href === "/" ? "/preview/home" : preview ? `/preview${item.href}` : item.href}
                   key={item.href}
@@ -90,7 +90,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
         <div className="flex items-center gap-2">
           <>{preview ? <PreviewNotificationBell key={frameId ?? pathname} frameId={frameId} /> : <NotificationBell unreadCount={unreadCount} />}</>
           <div className="w-[1px] h-[12px] bg-border" />
-          {!signedOut && (preview || status === "authenticated") ? <Link href={preview ? "/preview/my" : "/my"} className="flex h-9 w-[183px] items-center gap-2 text-lg font-bold leading-[1.4] text-grayscale-800"><span className="grid size-9 place-items-center rounded-full bg-grayscale-50"><Image src="/icon/24dp/ceo.svg" alt="" width={30} height={30} /></span><span className="w-[139px] whitespace-nowrap">{!preview ? <LiveCompanyGreeting /> : homeFrame || (companyGreeting && category !== "07" && frameId !== "2293:85613" && !(category === "06" && frameId && !["3137:52278", "3137:52419", "3137:52561", "3137:52702"].includes(frameId))) ? "(주)파인엠이에스님" : "반가운 사장님"}</span></Link> : <ButtonLink className="h-[38px] w-[143px]" href={preview ? "/preview/auth/signup" : "/auth"} variant="primary" size="sm">로그인 / 회원가입</ButtonLink>}
+          {!signedOut && (preview || status === "authenticated") ? <Link href={preview ? "/preview/my" : "/my"} className="flex h-9 w-[183px] items-center gap-2 text-lg font-bold leading-[1.4] text-grayscale-700"><span className="grid size-9 place-items-center rounded-full bg-grayscale-50"><Image src="/icon/24dp/ceo.svg" alt="" width={30} height={30} /></span><span className="w-[139px] whitespace-nowrap">{!preview ? <LiveCompanyGreeting /> : homeFrame || (companyGreeting && category !== "07" && frameId !== "2293:85613" && !(category === "06" && frameId && !["3137:52278", "3137:52419", "3137:52561", "3137:52702"].includes(frameId))) ? "(주)파인엠이에스님" : "반가운 사장님"}</span></Link> : <ButtonLink className="h-[38px] w-[143px]" href={preview ? "/preview/auth/signup" : "/auth"} variant="primary" size="sm">로그인 / 회원가입</ButtonLink>}
         </div>
       </div>
     </header>

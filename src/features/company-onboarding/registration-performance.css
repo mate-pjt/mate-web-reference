@@ -3,7 +3,6 @@ header:has(+ * [data-registration-performance]) a:has(img[alt="Mate"]) span {
   color: #343a40;
 }
 
-[data-registration-performance] { --grayscale-900: #343a40; }
 [data-registration-performance="amount"] label:has(input[aria-invalid="true"]) { gap: 4px; }
 
 /* 가입과 서류함은 버튼을 제외한 내용 영역의 높이를 유지한다. */

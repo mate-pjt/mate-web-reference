@@ -664,7 +664,7 @@ export function PriceCategoryPopover({
                 </div>
                 <div className="flex w-full flex-col gap-4">
                     <div className="flex w-full flex-col items-center gap-5">
-                        <div className="flex items-center gap-2 text-grayscale-800 type-body-5">
+                        <div className="flex items-center gap-2 text-grayscale-700 type-body-5">
                             <span>{minLabel}</span>
                             <span>~</span>
                             <span>{maxLabel}</span>

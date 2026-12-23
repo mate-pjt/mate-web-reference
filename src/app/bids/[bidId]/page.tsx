@@ -87,7 +87,7 @@ function BidDetailLoadFailure({
   return (
     <div className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-6 py-16">
       <section className="mx-auto max-w-[620px] rounded-[16px] border border-grayscale-200 bg-white p-8 text-center">
-        <h1 className="text-grayscale-900 type-heading-6">공고 정보를 불러오지 못했어요</h1>
+        <h1 className="text-grayscale-800 type-heading-6">공고 정보를 불러오지 못했어요</h1>
         <p className="mt-3 text-grayscale-600 type-body-7">
           잠시 후 페이지를 새로고침하거나 목록에서 다시 선택해 주세요.
         </p>

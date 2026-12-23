@@ -129,7 +129,7 @@ function AuthCallbackMessage({
           className="mx-auto mb-5 block size-9 animate-spin rounded-full border-4 border-primary-200 border-t-primary-400"
         />
       ) : null}
-      <h1 className="type-heading-5 text-grayscale-900">{title}</h1>
+      <h1 className="type-heading-5 text-grayscale-800">{title}</h1>
       <p className="mt-3 type-body-8 text-grayscale-600">{description}</p>
       {!loading ? (
         <div className="mt-7">

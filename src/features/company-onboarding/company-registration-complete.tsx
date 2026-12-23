@@ -42,7 +42,7 @@ export function CompanyRegistrationComplete({ companyId, companyName, draft, ses
   return <div data-registration-complete className="mx-auto w-[460px] max-w-full -translate-y-7 text-center">
     <RegistrationManualSave companyId={companyId} draft={draft} hideSavedNotice>
       <Image src="/icon/24dp/check_circle.svg" unoptimized width={80} height={80} alt="" className="mx-auto" />
-      <h2 className="mt-6 text-2xl font-bold leading-[34px] text-grayscale-900">{companyName ? `${companyName} 사장님!` : "사장님!"}<br />회사 등록을 성공적으로 완료했어요.</h2>
+      <h2 className="mt-6 text-2xl font-bold leading-[34px] text-grayscale-800">{companyName ? `${companyName} 사장님!` : "사장님!"}<br />회사 등록을 성공적으로 완료했어요.</h2>
       <ButtonLink href="/my" className="mt-[50px] h-16 w-full rounded-2xl! text-lg! font-bold leading-[25px]" size="lg">마이페이지로 돌아가기</ButtonLink>
     </RegistrationManualSave>
   </div>;

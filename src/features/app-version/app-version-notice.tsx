@@ -44,7 +44,7 @@ export function AppVersionNotice({ appVersion = process.env.NEXT_PUBLIC_APP_VERS
     return <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-5">
       {/* 누를 수 있는 것은 새로고침 버튼 하나뿐이라 Tab 이동을 그 버튼에 가둔다. */}
       <div role="alertdialog" aria-modal="true" aria-labelledby="app-version-blocked-title" className="w-full max-w-[420px] rounded-3xl bg-white px-6 pb-6 pt-10 text-center" onKeyDown={event => { if (event.key === "Tab") { event.preventDefault(); refreshButton.current?.focus(); } }}>
-        <h2 id="app-version-blocked-title" className="text-xl font-bold leading-7 text-grayscale-900">업데이트가 필요해요</h2>
+        <h2 id="app-version-blocked-title" className="text-xl font-bold leading-7 text-grayscale-800">업데이트가 필요해요</h2>
         <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">지금 쓰는 버전(v{appVersion})은 더 이상 지원하지 않아요.<br />새로고침해서 최신 버전으로 이용해 주세요.</p>
         <button ref={refreshButton} type="button" onClick={() => window.location.reload()} className="mt-[30px] h-16 w-full rounded-2xl bg-primary-500 text-lg font-bold leading-[25px] text-white">새로고침</button>
       </div>

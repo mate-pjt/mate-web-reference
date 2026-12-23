@@ -64,7 +64,7 @@ export function BidDetailView({
         <nav aria-label="현재 위치" className="mb-4 flex h-6 items-center gap-1 text-base font-medium leading-[22px] text-grayscale-600">
           <Link className="hover:text-primary-500" href={returnTo}>입찰공고</Link>
           <RightArrowIcon aria-hidden className="size-4" />
-          <strong className="text-grayscale-800">입찰공고 상세</strong>
+          <strong className="text-grayscale-700">입찰공고 상세</strong>
         </nav>
 
         <div className="grid items-start justify-center gap-4 xl:grid-cols-[minmax(0,792px)_372px] has-[[data-bid-results=true]]:xl:grid-cols-1">
@@ -75,13 +75,13 @@ export function BidDetailView({
                   <p className="text-primary-400 text-sm font-semibold leading-5">
                     {detail.sourceKey.bidNtceNo}-{detail.sourceKey.bidNtceOrd}
                   </p>
-                  <h1 className="mt-2 break-keep text-[20px] font-bold leading-7 text-grayscale-900">{title}</h1>
+                  <h1 className="mt-2 break-keep text-[20px] font-bold leading-7 text-grayscale-800">{title}</h1>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {detail.header.noticeUrl ? (
                     <a
                       aria-label="나라장터 원문 열기"
-                      className="inline-flex size-6 items-center justify-center rounded text-grayscale-600 transition hover:bg-grayscale-100 hover:text-grayscale-800"
+                      className="inline-flex size-6 items-center justify-center rounded text-grayscale-600 transition hover:bg-grayscale-100 hover:text-grayscale-700"
                       href={detail.header.noticeUrl}
                       rel="noreferrer"
                       target="_blank"
@@ -127,14 +127,14 @@ export function BidDetailView({
               <a href="https://www.g2b.go.kr" target="_blank" rel="noreferrer" className="mt-6 flex h-[54px] items-center gap-1 rounded-lg bg-grayscale-50 px-4">
                 <CompanyIcon aria-hidden className="size-5 shrink-0 text-grayscale-600" />
                 <span className="flex flex-wrap items-center gap-0.5">
-                  <strong className="w-14 text-base font-semibold leading-[22px] text-grayscale-900">나라장터</strong>
+                  <strong className="w-14 text-base font-semibold leading-[22px] text-grayscale-800">나라장터</strong>
                   <span className="text-sm font-medium leading-5 text-grayscale-600">(국가종합전자조달시스템)</span>
                 </span>
               </a>
             </BidDetailCard>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              {[{ label: "기초금액", value: <BidMoneyAmount value={detail.amount.basePrice} fallback={presentBaseAmount(detail)} /> }, { label: "추정가격", value: <BidMoneyAmount value={detail.amount.estimatedPrice} /> }, { label: "배정예산", value: <BidMoneyAmount value={detail.amount.budgetAmount} /> }].map((item, index) => <BidDetailCard key={item.label} title={item.label} className="min-h-[125px]"><p className={`break-words text-xl font-bold leading-7 ${index === 0 ? "text-primary-400" : "text-grayscale-900"}`}>{item.value}</p></BidDetailCard>)}
+              {[{ label: "기초금액", value: <BidMoneyAmount value={detail.amount.basePrice} fallback={presentBaseAmount(detail)} /> }, { label: "추정가격", value: <BidMoneyAmount value={detail.amount.estimatedPrice} /> }, { label: "배정예산", value: <BidMoneyAmount value={detail.amount.budgetAmount} /> }].map((item, index) => <BidDetailCard key={item.label} title={item.label} className="min-h-[125px]"><p className={`break-words text-xl font-bold leading-7 ${index === 0 ? "text-primary-400" : "text-grayscale-800"}`}>{item.value}</p></BidDetailCard>)}
             </div>
             <BidDetailCard title="예가정보"><BidDetailInfoGrid items={[
               { label: "낙찰하한률", value: detail.amount.lowerBoundRate === null ? "-" : `${detail.amount.lowerBoundRate}%` },
@@ -181,7 +181,7 @@ export function BidDetailView({
                 { label: "담당부서", value: "-" },
               ]} />
               <div className="mt-4"><BidDetailInfoGrid items={[
-                { label: "담당자", value: <span className="text-grayscale-800">{detail.agencies.noticeAgency.officerName ?? "미제공"}</span> },
+                { label: "담당자", value: <span className="text-grayscale-700">{detail.agencies.noticeAgency.officerName ?? "미제공"}</span> },
                 { label: "연락처", value: detail.agencies.noticeAgency.officerPhone ?? "미제공" },
                 { label: "이메일", value: detail.agencies.noticeAgency.officerEmail ?? detail.agencies.demandAgency.officerEmail ?? "미제공" },
               ]} /></div>
@@ -232,10 +232,10 @@ export function BidDetailView({
 }
 
 function ConditionItem({ label, value, primary = false }: { readonly label: string; readonly value: React.ReactNode; readonly primary?: boolean }) {
-  return <div><p className="text-sm font-medium leading-5 text-grayscale-600">{label}</p><p className={`mt-1 text-base font-bold leading-[22px] ${primary ? "text-primary-400" : "text-grayscale-900"}`}>{value}</p></div>;
+  return <div><p className="text-sm font-medium leading-5 text-grayscale-600">{label}</p><p className={`mt-1 text-base font-bold leading-[22px] ${primary ? "text-primary-400" : "text-grayscale-800"}`}>{value}</p></div>;
 }
 function ConditionBadge({ label, value }: { readonly label: string; readonly value: string }) {
-  return <span className="inline-flex h-8 items-center justify-center rounded-lg border border-grayscale-200 bg-white px-[11px] text-sm font-medium leading-5"><span className="mr-1 text-grayscale-600">{label}</span><span className="font-semibold text-grayscale-800">{value}</span></span>;
+  return <span className="inline-flex h-8 items-center justify-center rounded-lg border border-grayscale-200 bg-white px-[11px] text-sm font-medium leading-5"><span className="mr-1 text-grayscale-600">{label}</span><span className="font-semibold text-grayscale-700">{value}</span></span>;
 }
 
 function latestDate(values: readonly (string | null)[]): string | null {

@@ -63,7 +63,7 @@ export function FigmaNotificationSettings({ frameId = "3139:52591" }: { frameId?
   }
 
   return (
-    <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px] text-grayscale-800">
+    <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px] text-grayscale-700">
       <div className="mx-auto max-w-[1180px]">
         <p className="mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]">
           <Link href="/preview/my" className="relative top-px w-[70px] shrink-0 text-grayscale-600">마이페이지</Link>
