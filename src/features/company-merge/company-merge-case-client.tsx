@@ -235,10 +235,13 @@ export function CompanyMergeCaseClient({
   const refreshBelow = mergeCase.actions.canRequest !== null
     ? mergeCase.status === "REJECTED" || isSourceRequestLayout(mergeCase)
     : mergeCase.status === "REVIEW_PENDING" && isCompanyMergeReviewOpen(mergeCase);
+  // 시안에 있는 일반 신청 화면은 오류가 났을 때만 새로고침을 둔다. 제안 수락·무응답 등 다른 경로에서는 유지한다.
+  const openingOrigin = mergeCase.reviewOpening?.origin;
+  const refreshHidden = refreshBelow && !operationError && (!openingOrigin || openingOrigin === "SOURCE_REQUEST");
 
   return (
     <div className={refreshBelow ? "relative flex flex-col" : "relative"}>
-      {(!refreshBelow || operationError) && <div className={refreshBelow ? "order-last mt-6 flex justify-end" : "mb-5 flex justify-end xl:absolute xl:right-0 xl:top-2"}><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>}
+      {!refreshHidden && <div className={refreshBelow ? "order-last mt-6 flex justify-end" : "mb-5 flex justify-end xl:absolute xl:right-0 xl:top-2"}><Button disabled={operation !== null} onClick={() => void load()} size="sm" variant="secondary">최신 상태 새로고침</Button></div>}
       {operationError ? (
         <p aria-live="polite" className="mb-5 rounded-lg bg-[#fff4f4] px-4 py-3 type-body-8 text-[#c63f3f]">
           {operationError}

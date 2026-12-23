@@ -202,6 +202,7 @@ for (const photoFirst of [true, false]) {
       else { await finishReload(); await finishSave(); }
       assert.equal(photo(), newPhoto);
       assert.equal(document.querySelector('select[aria-label="직급"]').value, "9");
+      assert.match(document.body.textContent, /구성원 변경 요청 목록/);
       await click(button("최신 상태 다시 확인"));
       assert.equal(photo(), "https://files.example.test/refreshed.png");
     } finally { await ctx.dispose(); }

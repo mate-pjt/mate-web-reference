@@ -129,6 +129,7 @@ test("pre-open target does not fetch review dependencies; refreshed timeout load
     assert.equal(paths.filter((path) => path.endsWith("/positions")).length, 1);
     assert.match(document.body.textContent, /무응답으로 검토만 자동 시작/);
     assert.match(document.body.textContent, /수락한 것은 아닙니다/);
+    assert.ok(button("최신 상태 새로고침"));
   });
 });
 
