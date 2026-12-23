@@ -1468,7 +1468,16 @@ test("휴업·폐업으로 거절된 뒤 다시 올리다 실패하면 이전 �
   assert.match(document.body.textContent, /휴업하거나 폐업한 사업자예요/);
   await click("재업로드");
   await submitFile(t, calls);
-  assert.match(document.body.textContent, /문서를 업로드하지 못했어요/);
+  await click("같은 요청 다시 확인");
+  // 중단된 요청과 다른 파일을 고르면 복구 단계 없이 오류 화면으로 바로 돌아온다.
+  const input = document.querySelector('input[type="file"]');
+  const other = new File(["%PDF-1.7 다른 내용"], "또다른서류.pdf", { type: "application/pdf" });
+  Object.defineProperty(input, "files", { configurable: true, value: { item: () => other } });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  await act(async () => {
+    businessButton("같은 요청 다시 확인").click();
+    await t.waitFor(() => assert.match(document.body.textContent, /같은 파일을 올려 주세요/));
+  });
   assert.doesNotMatch(document.body.textContent, /휴업|폐업/);
 });
 
