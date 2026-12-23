@@ -2026,6 +2026,8 @@ test("목록에서 판독 대기를 닫아도 새 판본이 인증될 때까지 
 for (const [failure, message, reupload] of [
   [{ status: "REUPLOAD_REQUIRED" }, "정확한 사업자등록증명서 파일을 다시 첨부", true],
   [{ status: "OCR_FAILED" }, "정확한 사업자등록증명서 파일을 다시 첨부", true],
+  [{ status: "VERIFICATION_REJECTED", failureCode: "BUSINESS_NOT_ACTIVE" }, "국세청에 휴업 또는 폐업으로 등록되어 있어요", true],
+  [{ status: "VERIFICATION_REJECTED", failureCode: "NTS_AUTHENTICITY_MISMATCH" }, "정확한 사업자등록증명서 파일을 다시 첨부", true],
   [{ status: "OCR_FAILED", canRetry: true }, "서류 상세에서 같은 파일로 다시 확인", false],
   [{ versionId: "v3" }, "최신 서류와 버전기록을 확인", false],
 ]) {
@@ -2042,7 +2044,7 @@ for (const [failure, message, reupload] of [
       await click(button("다시 업로드하기"));
       await upload("다른파일.pdf");
       assert.deepEqual(replaced, ["v1", "v1"]);
-      assert.match(document.body.textContent, /서류 정보를 불러오지 못했어요/);
+      assert.match(document.body.textContent, failure.failureCode === "BUSINESS_NOT_ACTIVE" ? /휴업하거나 폐업한 사업자예요/ : /서류 정보를 불러오지 못했어요/);
     }
     await click(button("닫기"));
     assert.deepEqual(changed, [false]);

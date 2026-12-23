@@ -1404,6 +1404,22 @@ for (const status of ["REUPLOAD_REQUIRED", "OCR_FAILED", "VERIFICATION_REJECTED"
   });
 }
 
+for (const [failureCode, shown, hidden] of [
+  ["BUSINESS_NOT_ACTIVE", /휴업하거나 폐업한 사업자예요.*국세청에 휴업 또는 폐업으로 등록되어 있어요/s, /일치하지 않아요|문서에서 정보를 확인하지 못했어요/],
+  ["NTS_AUTHENTICITY_MISMATCH", /국세청 등록정보와 일치하지 않아요/, /휴업|폐업/],
+]) {
+  test("국세청 확인에서 거절된 서류는 실제 이유를 안내한다 · " + failureCode, async t => {
+    const failed = { ...failedReplacement, status: "VERIFICATION_REJECTED", failureCode };
+    const { calls } = await renderVerifiedCertificate(t, "가입", verifiedCertificate,
+      { content: [existingCompany] }, available, "COMPANY_DOCUMENT_VERSION_CONFLICT", failed);
+    await click("뒤로가기");
+    await submitFile(t, calls);
+    assert.match(document.body.textContent, shown);
+    assert.doesNotMatch(document.body.textContent, hidden);
+    assert.ok(businessButton("이 서류 교체하기"));
+  });
+}
+
 for (const [status, endpoint] of [["OCR_FAILED", "ocr-attempts"], ["VERIFICATION_FAILED", "verification-attempts"]]) {
   test("재확인한 서류가 같은 파일 재시도를 허용하면 현재 판본으로 다시 확인한다 · " + status, async t => {
     const retryable = { ...failedReplacement, status, canRetry: true };
@@ -1445,6 +1461,47 @@ test("재확인한 실패 서류가 다른 문서이거나 현재 판본이 아�
   assert.doesNotMatch(document.body.textContent, /같은 파일로 다시 확인|이 서류 교체하기|재업로드/);
   assert.ok(calls.every(call => call.method === "GET"));
 });
+
+test("휴업·폐업으로 거절된 뒤 다시 올리다 실패하면 이전 거절 이유를 제목에 남기지 않는다", async t => {
+  const { calls } = await renderCertificate(t, "가입",
+    { ...failedReplacement, status: "VERIFICATION_REJECTED", failureCode: "BUSINESS_NOT_ACTIVE" }, 400);
+  assert.match(document.body.textContent, /휴업하거나 폐업한 사업자예요/);
+  await click("재업로드");
+  await submitFile(t, calls);
+  await click("같은 요청 다시 확인");
+  // 중단된 요청과 다른 파일을 고르면 복구 단계 없이 오류 화면으로 바로 돌아온다.
+  const input = document.querySelector('input[type="file"]');
+  const other = new File(["%PDF-1.7 다른 내용"], "또다른서류.pdf", { type: "application/pdf" });
+  Object.defineProperty(input, "files", { configurable: true, value: { item: () => other } });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  await act(async () => [...document.querySelectorAll("button")]
+    .filter(button => button.textContent === "같은 요청 다시 확인").at(-1).click());
+  await t.waitFor(async () => {
+    await flushEffects();
+    assert.match(document.body.textContent, /같은 파일을 올려 주세요/);
+  });
+  assert.doesNotMatch(document.body.textContent, /휴업|폐업/);
+});
+
+for (const [failureCode, title, hidden] of [
+  ["BUSINESS_NOT_ACTIVE", "휴업하거나 폐업한 사업자예요", /일치하지 않아요/],
+  ["NTS_AUTHENTICITY_MISMATCH", "등록정보를 확인해 주세요", /휴업|폐업/],
+]) {
+  test("서류함에서 처음 등록할 때도 거절된 실제 이유를 안내한다 · " + failureCode, async t => {
+    resetBrowser();
+    documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, resolved(ACCOUNT_ID));
+    const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule(
+      "/src/features/company-onboarding/company-document-registration-client.tsx",
+    );
+    await renderOnboarding(t, () => React.createElement(CompanyDocumentRegistrationClient, {
+      accessToken: "test", accountId: ACCOUNT_ID, refreshAuthentication: async () => {}, onCloseDocumentBox() {},
+    }), { ...failedReplacement, status: "VERIFICATION_REJECTED", failureCode });
+    await flushEffects();
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.equal(dialog.querySelector("h2").textContent, title);
+    assert.doesNotMatch(dialog.textContent, hidden);
+  });
+}
 
 test("판독 실패 후 재업로드는 기존 문서의 확인한 판본만 교체한다", async t => {
   const { calls } = await renderCertificate(t, "가입", { ...verifiedCertificate, status: "OCR_FAILED", proposalId: null }, 503);

@@ -61,7 +61,9 @@ import {
 import { resolveCompanyDocumentUploadPlan } from "@/data/company-onboarding/document-upload-plan";
 import {
   getPublicInformationComparisonNotice,
+  inactiveBusinessMessage,
   isCompanyDocumentPollingStatus,
+  isInactiveBusiness,
   normalizeBusinessNumber,
   resolveCompanyDocumentFailureRecovery,
   requiresCompanyDocumentReupload,
@@ -826,7 +828,7 @@ export function CompanyDocumentRegistrationClient({
         </DocumentEntryNotice>;
       }
       if (!error && processing?.status === "VERIFICATION_REJECTED") {
-        return <DocumentEntryNotice title="등록정보를 확인해 주세요" onPrimary={prepareReupload} onClose={close}>
+        return <DocumentEntryNotice title={isInactiveBusiness(processing) ? "휴업하거나 폐업한 사업자예요" : "등록정보를 확인해 주세요"} onPrimary={prepareReupload} onClose={close}>
           {failureMessage(processing)}
         </DocumentEntryNotice>;
       }
@@ -844,9 +846,11 @@ export function CompanyDocumentRegistrationClient({
           ? "처리 상태를 다시 확인해 주세요"
           : sameFileRetryAvailable
             ? "확인 시스템에 일시적인 문제가 있어요"
-            : reuploadRequired
-              ? "문서에서 정보를 확인하지 못했어요"
-              : "외부 확인을 완료하지 못했어요"}
+            : isInactiveBusiness(processing) && (!error || error.endsWith(inactiveBusinessMessage))
+              ? "휴업하거나 폐업한 사업자예요"
+              : reuploadRequired
+                ? "문서에서 정보를 확인하지 못했어요"
+                : "외부 확인을 완료하지 못했어요"}
         description={error ?? failureMessage(processing)}
       >
         <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -1034,6 +1038,7 @@ function failureMessage(processing: CompanyDocumentProcessingResponse | null): s
   if (processing.canRetry) {
     return "업로드한 파일은 그대로 두고 잠시 후 다시 확인할 수 있어요.";
   }
+  if (isInactiveBusiness(processing)) return inactiveBusinessMessage;
   if (processing.status === "VERIFICATION_REJECTED") {
     return "문서에서 읽은 사업자 정보가 국세청 등록정보와 일치하지 않아요.";
   }

@@ -40,6 +40,13 @@ export function resolveCompanyDocumentFailureRecovery(
   return processing.canRetry ? "SAME_FILE_RETRY" : "REUPLOAD";
 }
 
+/** 국세청이 휴업 또는 폐업으로 답한 사업자다. 서버는 둘을 한 코드로 알려 준다. */
+export function isInactiveBusiness(document: { readonly failureCode: string | null } | null): boolean {
+  return document?.failureCode === "BUSINESS_NOT_ACTIVE";
+}
+
+export const inactiveBusinessMessage = "국세청에 휴업 또는 폐업으로 등록되어 있어요.";
+
 export function getPublicInformationComparisonNotice(
   comparison: CompanyRegistrationProposalResponse["publicInformationComparison"],
 ): string | null {
