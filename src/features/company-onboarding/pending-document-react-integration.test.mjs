@@ -1404,6 +1404,22 @@ for (const status of ["REUPLOAD_REQUIRED", "OCR_FAILED", "VERIFICATION_REJECTED"
   });
 }
 
+for (const [failureCode, shown, hidden] of [
+  ["BUSINESS_NOT_ACTIVE", /휴업하거나 폐업한 사업자예요.*국세청에 휴업 또는 폐업으로 등록되어 있어요/s, /일치하지 않아요|문서에서 정보를 확인하지 못했어요/],
+  ["NTS_AUTHENTICITY_MISMATCH", /국세청 등록정보와 일치하지 않아요/, /휴업|폐업/],
+]) {
+  test("국세청 확인에서 거절된 서류는 실제 이유를 안내한다 · " + failureCode, async t => {
+    const failed = { ...failedReplacement, status: "VERIFICATION_REJECTED", failureCode };
+    const { calls } = await renderVerifiedCertificate(t, "가입", verifiedCertificate,
+      { content: [existingCompany] }, available, "COMPANY_DOCUMENT_VERSION_CONFLICT", failed);
+    await click("뒤로가기");
+    await submitFile(t, calls);
+    assert.match(document.body.textContent, shown);
+    assert.doesNotMatch(document.body.textContent, hidden);
+    assert.ok(businessButton("이 서류 교체하기"));
+  });
+}
+
 for (const [status, endpoint] of [["OCR_FAILED", "ocr-attempts"], ["VERIFICATION_FAILED", "verification-attempts"]]) {
   test("재확인한 서류가 같은 파일 재시도를 허용하면 현재 판본으로 다시 확인한다 · " + status, async t => {
     const retryable = { ...failedReplacement, status, canRetry: true };
