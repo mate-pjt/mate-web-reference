@@ -1,0 +1,60 @@
+/** 투찰금액 계산에 쓰는 공고의 값이다. 금액은 원, 비율은 %다. */
+export type BidPriceRule = {
+  readonly baseAmount: number;
+  /** 낙찰하한율. 현장에서는 투찰률이라고도 부른다. 예: 89.745 */
+  readonly lowerLimitRate: number;
+  /** 국민연금·건강보험처럼 하한율을 곱하지 않고 그대로 더하는 공사 비용의 합계. 없으면 0이다. */
+  readonly aValue: number;
+  /** 기초금액에 든 순공사원가. 예정가격 100억 원 미만 공사가 아니거나 공개되지 않았으면 null이다. */
+  readonly pureConstructionCost: number | null;
+};
+
+export type BidPriceSteps = {
+  /** 사정률을 곱한 예상 예정가격. 원 단위로 올린다. */
+  readonly plannedPrice: number;
+  /** 예상 예정가격에서의 낙찰하한가. 원 단위로 올린다. */
+  readonly lowerLimitAmount: number;
+  /** 예정가격에 든 순공사원가의 98%. 규칙이 없으면 null이다. */
+  readonly constructionCostAmount: number | null;
+  /** 두 금액 중 높은 쪽. 이보다 낮으면 탈락하므로 이 금액으로 투찰한다. */
+  readonly bidAmount: number;
+};
+
+// 소수를 그대로 곱하면 1원이 어긋날 수 있어 비율을 백만 배 한 정수로 계산한다.
+const RATE_SCALE = 1_000_000;
+const PERCENT = BigInt(100 * RATE_SCALE);
+const CONSTRUCTION_COST_RULE_LIMIT = 10_000_000_000;
+
+const scaled = (rate: number) => BigInt(Math.round(rate * RATE_SCALE));
+const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - BigInt(1)) / divisor;
+
+/** 사정률(%)을 정했을 때 넣어야 하는 금액을 구한다. 사정률은 소수 여섯째 자리까지 쓴다. */
+export function bidPriceAt(rule: BidPriceRule, rate: number): BidPriceSteps {
+  return bidPriceFrom(rule, Number(ceilDivide(BigInt(Math.round(rule.baseAmount)) * scaled(rate), PERCENT)));
+}
+
+/** 예정가격(원)이 정해졌을 때의 낙찰하한가와 순공사원가 98%를 구한다. */
+export function bidPriceFrom(rule: BidPriceRule, plannedPrice: number): BidPriceSteps {
+  const aValue = BigInt(Math.round(rule.aValue));
+  const lowerLimitAmount = Number(ceilDivide((BigInt(plannedPrice) - aValue) * scaled(rule.lowerLimitRate), PERCENT) + aValue);
+  const constructionCostAmount = constructionCostAt(rule, plannedPrice);
+  return {
+    plannedPrice,
+    lowerLimitAmount,
+    constructionCostAmount,
+    bidAmount: Math.max(lowerLimitAmount, constructionCostAmount ?? 0),
+  };
+}
+
+/** 예정가격에 든 순공사원가와 그 98%를 공식 기준대로 각각 원 단위로 올린다. */
+function constructionCostAt(rule: BidPriceRule, plannedPrice: number): number | null {
+  if (rule.pureConstructionCost === null || plannedPrice >= CONSTRUCTION_COST_RULE_LIMIT) return null;
+  const cost = ceilDivide(BigInt(Math.round(rule.pureConstructionCost)) * BigInt(plannedPrice), BigInt(Math.round(rule.baseAmount)));
+  return Number(ceilDivide(cost * BigInt(98), BigInt(100)));
+}
+
+/** 투찰금액이 어떤 사정률을 노린 금액인지 되돌려 구한다. 실제 예정가격의 사정률보다 낮으면 하한선 미달이다. */
+export function rateOfBidAmount(rule: BidPriceRule, amount: number): number {
+  const plannedPrice = (amount - rule.aValue) / (rule.lowerLimitRate / 100) + rule.aValue;
+  return (plannedPrice / rule.baseAmount) * 100;
+}
