@@ -24,6 +24,7 @@ import { useRouter } from "@/lib/fixture-aware-router";
 type InvitationAction = "accept" | "decline";
 type HandoffState = "checking" | "ready" | "no-fragment" | "failed";
 const INVITATION_PATH = "/auth/company/invitations";
+const LOGOUT_FAILED = "로그아웃하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 
 export function CompanyInvitationAcceptance() {
   const router = useRouter();
@@ -104,7 +105,7 @@ export function CompanyInvitationAcceptance() {
       await logout();
       beginSocialAuthentication(provider, INVITATION_PATH);
     } catch {
-      setError("로그아웃하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      setError(LOGOUT_FAILED);
       setSwitchingTo(null);
     }
   }
@@ -155,10 +156,12 @@ export function CompanyInvitationAcceptance() {
   if (handoffState === "checking" || status === "loading") {
     return <CenteredState label="초대 링크를 안전하게 확인하고 있어요." loading />;
   }
+  const logoutFailed = error === LOGOUT_FAILED;
   const mismatch = <InvitationResult state="wrong-account" onSwitch={switchAccount}
-    switchingTo={switchingTo} error={error?.startsWith("로그아웃하지") ? error : null} />;
-  // 로그아웃은 서버 응답보다 먼저 비로그인 상태로 바꾼다. 로그인 화면으로 떠날 때까지 두 버튼을 잠근 같은 화면을 유지한다.
-  if (switchingTo) return mismatch;
+    switchingTo={switchingTo} error={logoutFailed ? error : null} />;
+  // 로그아웃은 서버 응답보다 먼저 비로그인 상태로 바꾼다. 로그인 화면으로 떠날 때까지 두 버튼을 잠근 같은 화면을 유지하고,
+  // 로그아웃에 실패하면 이유를 보여 주고 같은 버튼으로 다시 시도하게 한다.
+  if (switchingTo || logoutFailed) return mismatch;
   if (handoffState === "failed" && !emailMismatch) {
     return <CenteredState label={error ?? "유효하지 않거나 이미 처리된 링크입니다."} />;
   }
