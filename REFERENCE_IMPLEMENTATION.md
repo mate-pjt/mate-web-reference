@@ -315,6 +315,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 - `pnpm dev:https` 실행 후 `https://local.mate-bid.com:3000/preview`에서 00~13 카테고리로 진입한다. 인증서와 origin 구성은 `docs/local-https.md`를 따른다. HTTP localhost의 다른 포트는 API의 CORS/쿠키 계약과 다르므로 실제 API 검증 주소로 사용하지 않는다.
 - `/preview/**`는 로그인 없이 기획 화면의 정상·편집·모달·빈 상태를 조작하는 경로다. 하단에 `가상 데이터 · 실제 저장 없음`을 표시하며 회사 등록, 초대 메일, 회사 통합, 계정 탈퇴 등 실제 mutation을 호출하지 않는다. 새로고침하면 예시 상태가 초기화된다.
+- `/preview/**`, `/my/preview`, `/fixtures/**`는 개발 서버(`next dev`)에만 있고 운영 빌드에서는 404다. 파일 이름을 `page.preview.tsx`, `route.preview.ts`로 끝내면 `next.config.ts`가 운영 빌드의 경로에서 뺀다. 목 화면이 쓰는 샘플 파일은 `public`이 아니라 `src/data/reference-preview/files`에 둔다.
 - 각 카드의 `API 연결 화면`은 실제 인증 및 권한 guard와 기존 Backend client를 사용한다. 조회 실패 시 예시 데이터로 대체하지 않는다. FAQ는 정적 문구를 표시하고 소식은 공개 API에서 목록과 상세를 읽는다.
 - 공통 마이페이지 틀, 회사 정보·실적 편집, 등록 단계, 공고 상세, 공고 알림, 설정, 서류 카드와 모달을 재사용한다. Backend가 제공하지 않는 값과 화면 동작은 아래 범위를 따른다.
 

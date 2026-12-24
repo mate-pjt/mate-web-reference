@@ -57,7 +57,7 @@ const editorAmountRanges = { ...amountRanges, BELOW_100_MILLION: "~ 1억 원 미
 const certificationLabels: Record<string, string> = { WOMEN_OWNED: "여성기업", DISABLED_OWNED: "장애인기업", SOCIAL_ENTERPRISE: "사회적기업" };
 export function profileDraft(data: ProfileScreenData, preview = false): ProfileDraft {
   return {
-    telephoneNumber: preview ? "042-365-3371" : data.basic.telephoneNumber ?? "",
+    telephoneNumber: preview ? "042-000-0000" : data.basic.telephoneNumber ?? "",
     assessments: Object.fromEntries(data.capabilities?.industries.flatMap(i => i.assessments.map(a => [a.assessmentId, { amountKrw: preview ? "120000000" : String(a.amountKrw), assessmentYear: a.assessmentYear, representativeLicense: a.representativeLicense }])) ?? []),
     certifications: Object.fromEntries(data.certifications?.items.map(c => [c.type, c.status === "UNKNOWN" ? null : c.status === "YES"]) ?? []),
     preference: data.preference,

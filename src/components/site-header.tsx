@@ -33,7 +33,8 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
   const pathname = fixture ? fixturePathname === "/home" ? "/" : fixturePathname : actualPathname;
   const { status } = useAuthSession();
   const { unreadCount } = useNotificationRealtime();
-  const preview = pathname.startsWith("/preview");
+  // 운영 빌드에는 미리보기 경로가 없다. 조건을 상수로 두어 미리보기 전용 문구와 링크도 묶음 JS에서 빠지게 한다.
+  const preview = process.env.NODE_ENV !== "production" && pathname.startsWith("/preview");
   if (isLiveFixturePath(actualPathname) && !fixture) return null;
 
   const frameId = frameIdFromPath(pathname);
