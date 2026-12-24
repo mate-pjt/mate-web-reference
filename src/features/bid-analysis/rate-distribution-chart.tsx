@@ -15,6 +15,8 @@ export type RateChartZone = {
   readonly plannedPriceShare: number;
   /** 이 구간에 투찰한 업체 비율(0~1) */
   readonly companyShare: number;
+  /** 이 구간의 금액이 평균보다 몇 배 유리한지. 막대 길이만으로는 알 수 없어 따로 적는다. */
+  readonly advantage?: string;
   /** 구간에 마우스를 올렸을 때 덧붙일 설명 */
   readonly notes?: readonly string[];
 };
@@ -31,7 +33,7 @@ const markerTone = {
   recommended: { flag: "border border-primary-400 bg-primary-100 text-primary-500", line: "bg-primary-400" },
 } as const;
 
-/** 위에는 예정가격이 나올 확률, 아래에는 업체들이 넣은 비율을 같은 눈금으로 그린다. 위는 높고 아래는 낮은 구간이 유리하다. */
+/** 위에는 예정가격이 나올 확률, 아래에는 업체들이 넣은 비율을 같은 눈금으로 그려 어디에 몰렸는지 비교한다. */
 export function RateDistributionChart({ zones, markers, companyLabel }: {
   readonly zones: readonly RateChartZone[];
   readonly markers: readonly RateMarker[];
@@ -43,7 +45,7 @@ export function RateDistributionChart({ zones, markers, companyLabel }: {
   const percentOf = (rate: number) => Math.min(Math.max(((rate - from) / span) * 100, 0), 100);
   const plannedPeak = Math.max(...zones.map((zone) => zone.plannedPriceShare), 0.01);
   const companyPeak = Math.min(Math.max(...zones.map((zone) => zone.companyShare)), plannedPeak * MAX_COMPANY_BAR);
-  // 위아래가 같은 눈금을 쓰도록 두 최댓값의 비율대로 높이를 나눈다. 그래야 위가 아래보다 긴 구간이 유리한 구간이다.
+  // 위아래가 같은 눈금을 쓰도록 두 최댓값의 비율대로 높이를 나눈다. 그래야 두 비율을 길이로 비교할 수 있다.
   const baseline = (plannedPeak / (plannedPeak + companyPeak)) * 100;
   const step = [0.2, 0.1, 0.05, 0.02, 0.01].find((value) => value <= plannedPeak) ?? 0.01;
   const active = hovered === null ? undefined : zones[hovered];
@@ -106,6 +108,7 @@ export function RateDistributionChart({ zones, markers, companyLabel }: {
               <dl className="mt-2 space-y-1 text-grayscale-600">
                 <TooltipRow label="예정가격이 나올 확률" value={formatProbability(active.plannedPriceShare)} />
                 <TooltipRow label={companyLabel} value={formatProbability(active.companyShare)} />
+                {active.advantage ? <TooltipRow label="평균 대비" value={active.advantage} /> : null}
               </dl>
               {active.notes?.map((note) => <p className="mt-1 text-grayscale-600" key={note}>{note}</p>)}
             </div>
@@ -133,14 +136,15 @@ export function RateDistributionTable({ zones, companyLabel }: { readonly zones:
     <div className="max-h-[376px] overflow-y-auto">
       <table className="w-full text-right text-sm font-medium leading-5 text-grayscale-700">
         <thead className="sticky top-0 h-[46px] bg-white text-grayscale-600">
-          <tr><th className="px-3 text-left font-medium" scope="col">사정률 구간</th><th className="px-3 font-medium" scope="col">예정가격이 나올 확률</th><th className="px-3 font-medium" scope="col">{companyLabel}</th></tr>
+          <tr><th className="px-2 sm:px-3 text-left font-medium" scope="col">사정률 구간</th><th className="px-2 sm:px-3 font-medium" scope="col">예정가격이 나올 확률</th><th className="px-2 sm:px-3 font-medium" scope="col">{companyLabel}</th>{zones[0]?.advantage ? <th className="px-2 sm:px-3 font-medium" scope="col">평균 대비</th> : null}</tr>
         </thead>
         <tbody>
           {zones.map((zone) => (
             <tr className="h-11 odd:[&>td]:bg-grayscale-50 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg" key={zone.fromRate}>
-              <td className="px-3 text-left">{zone.fromRate.toFixed(1)}~{(zone.fromRate + ZONE_WIDTH).toFixed(1)}%</td>
-              <td className="px-3">{formatProbability(zone.plannedPriceShare)}</td>
-              <td className="px-3">{formatProbability(zone.companyShare)}</td>
+              <td className="px-2 sm:px-3 text-left">{zone.fromRate.toFixed(1)}~{(zone.fromRate + ZONE_WIDTH).toFixed(1)}%</td>
+              <td className="px-2 sm:px-3">{formatProbability(zone.plannedPriceShare)}</td>
+              <td className="px-2 sm:px-3">{formatProbability(zone.companyShare)}</td>
+              {zone.advantage ? <td className="whitespace-nowrap px-2 sm:px-3">{zone.advantage}</td> : null}
             </tr>
           ))}
         </tbody>
@@ -154,7 +158,7 @@ function TooltipRow({ label, value }: { readonly label: string; readonly value: 
 }
 
 function describe(zone: RateChartZone, companyLabel: string): string {
-  return [`사정률 ${zone.fromRate.toFixed(1)}%`, `예정가격이 나올 확률 ${formatProbability(zone.plannedPriceShare)}`, `${companyLabel} ${formatProbability(zone.companyShare)}`, ...(zone.notes ?? [])].join(", ");
+  return [`사정률 ${zone.fromRate.toFixed(1)}%`, `예정가격이 나올 확률 ${formatProbability(zone.plannedPriceShare)}`, `${companyLabel} ${formatProbability(zone.companyShare)}`, ...(zone.advantage ? [`평균 대비 ${zone.advantage}`] : []), ...(zone.notes ?? [])].join(", ");
 }
 
 /** 이름표가 다른 이름표나 다른 선과 겹치지 않는 가장 윗줄에 놓는다. 오른쪽이 막히면 왼쪽으로 뒤집는다. */

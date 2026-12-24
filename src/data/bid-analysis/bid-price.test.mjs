@@ -19,6 +19,10 @@ test("교육 자료에 실린 실제 개찰의 하한가와 순공사원가 98%,
   assert.equal(rateOfBidAmount(opening, 591_315_402).toFixed(4), "99.6649");
 });
 
+test("개찰에서 정해진 예정가격은 0.01원까지 그대로 계산한다", () => {
+  assert.equal(bidPriceFrom(rule({ baseAmount: 100_000_000, lowerLimitRate: 90 }), 100_000_008.25).lowerLimitAmount, 90_000_008);
+});
+
 test("순공사원가의 98%가 하한가보다 높으면 그 금액으로 투찰한다", () => {
   const steps = bidPriceAt(rule({ baseAmount: 100_000_000, pureConstructionCost: 95_000_000 }), 100);
   assert.equal(steps.lowerLimitAmount, 89_745_000);

@@ -7,14 +7,19 @@ export function formatWon(value: number): string {
   return `${won.format(Math.ceil(value))}원`;
 }
 
+/** 개찰에서 정해진 예정가격은 0.01원 단위까지 있다. 올리지 않고 그대로 적는다. */
+export function formatPlannedPrice(value: number): string {
+  return `${value.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}원`;
+}
+
 export function formatCount(value: number): string {
   return won.format(value);
 }
 
-/** 사정률은 현장에서 100% 기준과 0% 기준을 섞어 쓴다. 둘을 함께 적는다. 예: 99.6649% (-0.3351) */
+/** 사정률은 현장에서 100% 기준과 0% 기준을 섞어 쓴다. 둘을 함께 적는다. 예: 99.6649% (-0.3351%) */
 export function formatRate(rate: number): string {
   const gap = rate - 100;
-  return `${rate.toFixed(4)}% (${gap >= 0 ? "+" : ""}${gap.toFixed(4)})`;
+  return `${rate.toFixed(4)}% (${gap >= 0 ? "+" : ""}${gap.toFixed(4)}%)`;
 }
 
 /** 0~1 확률을 %로 적는다. 작은 확률이 0%로 보이지 않게 자릿수를 늘린다. */

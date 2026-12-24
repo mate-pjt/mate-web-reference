@@ -10,9 +10,9 @@ export type DrawOutcome = {
   readonly firstPlaceAmount: number | null;
 };
 
-/** 뽑힌 예비가격 네 개의 평균을 원 단위로 올린다. */
+/** 뽑힌 예비가격 네 개의 평균을 0.01원 단위로 올린다. */
 export function plannedPriceOf(drawnPrices: readonly number[]): number {
-  return Math.ceil(drawnPrices.reduce((sum, price) => sum + price, 0) / drawnPrices.length);
+  return Math.ceil((drawnPrices.reduce((sum, price) => sum + price, 0) * 100) / drawnPrices.length) / 100;
 }
 
 /** 예정가격이 정해졌을 때 1순위가 되는 금액과 탈락선을 구한다. */

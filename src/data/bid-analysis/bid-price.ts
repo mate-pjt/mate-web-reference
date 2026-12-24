@@ -10,7 +10,7 @@ export type BidPriceRule = {
 };
 
 export type BidPriceSteps = {
-  /** 사정률을 곱한 예상 예정가격. 원 단위로 올린다. */
+  /** 사정률로 어림한 예정가격은 원 단위로 올린다. 개찰에서 정해진 예정가격은 0.01원 단위까지 그대로 쓴다. */
   readonly plannedPrice: number;
   /** 예상 예정가격에서의 낙찰하한가. 원 단위로 올린다. */
   readonly lowerLimitAmount: number;
@@ -26,6 +26,8 @@ const PERCENT = BigInt(100 * RATE_SCALE);
 const CONSTRUCTION_COST_RULE_LIMIT = 10_000_000_000;
 
 const scaled = (rate: number) => BigInt(Math.round(rate * RATE_SCALE));
+// 0.01원 단위인 예정가격을 정수로 계산하려고 금액을 100배 한다.
+const hundredths = (amount: number) => BigInt(Math.round(amount * 100));
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - BigInt(1)) / divisor;
 
 /** 사정률(%)을 정했을 때 넣어야 하는 금액을 구한다. 사정률은 소수 여섯째 자리까지 쓴다. */
@@ -35,8 +37,8 @@ export function bidPriceAt(rule: BidPriceRule, rate: number): BidPriceSteps {
 
 /** 예정가격(원)이 정해졌을 때의 낙찰하한가와 순공사원가 98%를 구한다. */
 export function bidPriceFrom(rule: BidPriceRule, plannedPrice: number): BidPriceSteps {
-  const aValue = BigInt(Math.round(rule.aValue));
-  const lowerLimitAmount = Number(ceilDivide((BigInt(plannedPrice) - aValue) * scaled(rule.lowerLimitRate), PERCENT) + aValue);
+  const aboveAValue = hundredths(plannedPrice) - hundredths(rule.aValue);
+  const lowerLimitAmount = Number(ceilDivide(aboveAValue * scaled(rule.lowerLimitRate), PERCENT * BigInt(100))) + rule.aValue;
   const constructionCostAmount = constructionCostAt(rule, plannedPrice);
   return {
     plannedPrice,
@@ -49,7 +51,7 @@ export function bidPriceFrom(rule: BidPriceRule, plannedPrice: number): BidPrice
 /** 예정가격에 든 순공사원가와 그 98%를 공식 기준대로 각각 원 단위로 올린다. */
 function constructionCostAt(rule: BidPriceRule, plannedPrice: number): number | null {
   if (rule.pureConstructionCost === null || plannedPrice >= CONSTRUCTION_COST_RULE_LIMIT) return null;
-  const cost = ceilDivide(BigInt(Math.round(rule.pureConstructionCost)) * BigInt(plannedPrice), BigInt(Math.round(rule.baseAmount)));
+  const cost = ceilDivide(BigInt(Math.round(rule.pureConstructionCost)) * hundredths(plannedPrice), hundredths(rule.baseAmount));
   return Number(ceilDivide(cost * BigInt(98), BigInt(100)));
 }
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { COMBINATION_COUNT, type OpeningCompetition } from "@/data/bid-analysis/opening-types";
-import { formatCount, formatMultiple, formatOpeningResult, formatProbability, formatRate, formatWon } from "./format";
+import { formatCount, formatMultiple, formatOpeningResult, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
 import { CombinationBar } from "./combination-bar";
 import { RateDistributionChart, RateDistributionTable, type RateChartZone, type RateMarker } from "./rate-distribution-chart";
 
@@ -50,13 +50,14 @@ function Comparison({ competition }: { readonly competition: OpeningCompetition 
             <p className="flex justify-between gap-3"><span className="text-grayscale-600">{label}</span><span>{formatOpeningResult(company)}</span></p>
             <p className="mt-2 truncate font-medium">{company.companyName ?? "업체명 미제공"}</p>
             <p className="mt-1 text-base font-semibold leading-[22px] text-grayscale-800">{formatWon(company.bidAmount)}</p>
+            <p className="mt-1 font-medium">사정률 {formatRate(company.bidRate)}</p>
             <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} max={best.combinationCount} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
           </li>
         ))}
       </ul>
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full min-w-[980px] table-fixed border-separate border-spacing-0 text-sm font-semibold leading-5 text-grayscale-700">
-          <colgroup><col className="w-32" /><col /><col className="w-32" /><col className="w-44" /><col className="w-32" /><col className="w-56" /><col className="w-20" /></colgroup>
+          <colgroup><col className="w-32" /><col /><col className="w-32" /><col className="w-48" /><col className="w-32" /><col className="w-56" /><col className="w-20" /></colgroup>
           <thead className="h-[46px] text-grayscale-600">
             <tr>{["구분", "업체명", "투찰금액", "사정률", "이번 결과", "1순위 조합", "평균 대비"].map((label, index) => <th className={`px-3 font-medium ${index > 1 && index !== 5 ? "text-right" : "text-left"}`} key={label} scope="col">{label}</th>)}</tr>
           </thead>
@@ -83,7 +84,7 @@ function Facts({ competition }: { readonly competition: OpeningCompetition }) {
   const first = competition.firstPlace;
   const costDecides = competition.minimumAmountBasis === "PURE_CONSTRUCTION_COST";
   const facts = [
-    { label: "예정가격", value: formatWon(competition.plannedPrice), note: `사정률 ${formatRate(competition.plannedPriceRate)}` },
+    { label: "예정가격", value: formatPlannedPrice(competition.plannedPrice), note: `사정률 ${formatRate(competition.plannedPriceRate)}` },
     { label: costDecides ? "탈락선 (순공사원가 98%)" : "낙찰하한가", value: formatWon(competition.minimumAmount), note: costDecides ? `낙찰하한가 ${formatWon(competition.lowerLimitAmount)}보다 높아요` : competition.constructionCostAmount === null ? `낙찰하한율 ${competition.lowerLimitRate}%` : `순공사원가 98%는 ${formatWon(competition.constructionCostAmount)}` },
     { label: "1순위가 될 수 있던 폭", value: first ? formatWon(first.bidAmount - Math.ceil(competition.minimumAmount)) : "해당 없음", note: first ? "탈락선부터 1순위 금액까지" : "탈락선과 예정가격 사이에 업체가 없었어요" },
     { label: "참여업체", value: `${formatCount(competition.companyCount)}곳`, note: `하한선 미달 ${formatCount(competition.belowMinimumCompanyCount)}곳 (${formatProbability(competition.belowMinimumCompanyCount / competition.companyCount)})` },
@@ -107,7 +108,8 @@ function Distribution({ competition }: { readonly competition: OpeningCompetitio
     fromRate: zone.fromRate,
     plannedPriceShare: zone.plannedPriceCombinationCount / COMBINATION_COUNT,
     companyShare: zone.companyCount / competition.companyCount,
-    notes: [`업체 ${formatCount(zone.companyCount)}곳`, `이 구간 금액의 1순위 조합 ${formatCount(zone.firstPlaceCombinationCount)}가지`],
+    advantage: zone.companyCount ? formatMultiple((zone.firstPlaceCombinationCount / COMBINATION_COUNT) * (competition.companyCount / zone.companyCount)) : "-",
+    notes: [`업체 ${formatCount(zone.companyCount)}곳`, `1순위 조합 ${formatCount(zone.firstPlaceCombinationCount)}가지`],
   }));
   const markers: RateMarker[] = [
     { label: "예정가격", rate: competition.plannedPriceRate, tone: "planned" as const },
@@ -115,6 +117,7 @@ function Distribution({ competition }: { readonly competition: OpeningCompetitio
     { label: "가장 유리한 금액", rate: competition.mostFavorable.bidRate, tone: "recommended" as const },
   ];
   const outside = competition.companyCountBelowZones + competition.companyCountAboveZones;
+  if (zones.length === 0) return <p className="rounded-xl bg-grayscale-50 p-6 text-sm font-medium leading-5 text-grayscale-600">사정률 분포를 그릴 자료가 없어요.</p>;
   return (
     <div>
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -123,8 +126,8 @@ function Distribution({ competition }: { readonly competition: OpeningCompetitio
       </div>
       {asTable ? <RateDistributionTable companyLabel="업체가 넣은 비율" zones={zones} /> : <RateDistributionChart companyLabel="업체가 넣은 비율" markers={markers} zones={zones} />}
       <p className="mt-3 text-sm font-medium leading-5 text-grayscale-600">
-        {asTable ? null : "위 막대가 아래 막대보다 긴 구간일수록 유리했어요. "}
-        {outside > 0 ? `예정가격이 나올 수 없는 구간에 넣은 업체 ${formatCount(outside)}곳은 뺐어요.` : null}
+        {asTable ? "평균 대비는 구간에 넣은 업체 한 곳의 1순위 조합을 전체 평균과 비교한 배율이에요." : "막대는 두 비율만 비교해요. 실제로 유리했던 정도는 구간을 누르거나 표로 보면 나오는 평균 대비 배율로 확인해요."}
+        {outside > 0 ? ` 예정가격이 나올 수 없는 구간에 넣은 업체 ${formatCount(outside)}곳은 뺐어요.` : null}
       </p>
     </div>
   );

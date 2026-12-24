@@ -2,14 +2,17 @@ import { bidPriceAt, bidPriceFrom, rateOfBidAmount, type BidPriceRule } from "@/
 import { everyDrawOutcome, firstPlaceCombinations, openingOutcomeAt, plannedPriceOf } from "./opening-calculation";
 import { COMBINATION_COUNT, type OpeningCompany, type OpeningSummary } from "@/data/bid-analysis/opening-types";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
-import { readReferenceResult } from "@/data/reference-preview/bids";
+import { readReferenceBidDetail, readReferenceResult } from "@/data/reference-preview/bids";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
 
-// 공고 조건만 교육 자료의 공사 예시와 같고, 예비가격과 업체는 모두 지어낸 값이다.
+// 공고 조건만 교육 자료의 공사 예시와 같고, 예비가격과 업체는 모두 지어낸 값이다. A값과 순공사원가가 있어서 공사 공고에만 붙인다.
 const analysisRule: BidPriceRule = { baseAmount: 656_260_000, lowerLimitRate: 89.745, aValue: 42_208_397, pureConstructionCost: 548_051_654 };
+
+const isConstruction = (detail: PublicBidDetailApiResponse) => detail.header.bidType === "CONSTRUCTION";
 
 /** 분석 미리보기에서 공고 상세의 금액도 같은 조건으로 맞춘다. */
 export function withAnalysisNotice(detail: PublicBidDetailApiResponse): PublicBidDetailApiResponse {
+  if (!isConstruction(detail)) return detail;
   return { ...detail, amount: { ...detail.amount, basePrice: analysisRule.baseAmount, estimatedPrice: 596_600_000, budgetAmount: 720_000_000, lowerBoundRate: analysisRule.lowerLimitRate, pureConstructionCost: analysisRule.pureConstructionCost } };
 }
 
@@ -106,7 +109,7 @@ function pageOf<T>(rows: readonly T[], params: URLSearchParams) {
   return { rows: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), hasNext: (page + 1) * size < rows.length };
 }
 
-/** 이름에 analysis가 든 상태에서만 개찰 결과와 분석을 함께 꾸민다. 다른 상태의 개찰은 예비가격이 없는 회차로 답한다. */
+/** 이름에 analysis가 든 상태의 공사 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
 export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
   let created: ReturnType<typeof createOpening> | undefined;
   const opening = () => (created ??= createOpening(analysisRule, 17, 99.8735));
@@ -114,7 +117,7 @@ export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHa
     const matched = /^\/api\/v1\/bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
     if (!matched) return null;
     const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results";
-    if (!scenario.includes("analysis")) return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null } satisfies OpeningSummary) : null;
+    if (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId))) return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null } satisfies OpeningSummary) : null;
     if (suffix === "analysis") return ok(scenario.includes("a-value") ? { status: "A_VALUE_UNKNOWN", competition: null } satisfies OpeningSummary : opening().summary);
     const participants = opening().byRank.map((company) => ({
       rank: company.openingRank === null ? null : String(company.openingRank), companyName: company.companyName, ceoName: company.ceoName, bidAt: "2026-10-23T09:00:00+09:00",
