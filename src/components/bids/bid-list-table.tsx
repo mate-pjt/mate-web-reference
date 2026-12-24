@@ -12,6 +12,8 @@ type BidListTableProps = {
   readonly listHref: string;
   readonly onPageChange: (page: number) => void;
   readonly onReset: () => void;
+  /** 개인 필터를 아직 저장할 수 없을 때 초기화가 주소에만 반영되지 않게 막는다. */
+  readonly resetDisabled?: boolean;
   readonly page: number;
   readonly totalPages: number;
   readonly totalResults: number;
@@ -28,6 +30,7 @@ export function BidListTable({
   listHref,
   onPageChange,
   onReset,
+  resetDisabled = false,
   page,
   totalPages,
   totalResults,
@@ -80,7 +83,8 @@ export function BidListTable({
                   검색된 공고 ∙ {totalResults.toLocaleString("ko-KR")} 건
                   <button
                     aria-label="검색 조건 초기화"
-                    className={`inline-flex ${centeredResultCount ? "size-4" : "size-5"} items-center justify-center text-grayscale-500 hover:text-grayscale-700`}
+                    className={`inline-flex ${centeredResultCount ? "size-4" : "size-5"} items-center justify-center text-grayscale-500 hover:text-grayscale-700 disabled:opacity-40`}
+                    disabled={resetDisabled}
                     onClick={onReset}
                     type="button"
                   >
