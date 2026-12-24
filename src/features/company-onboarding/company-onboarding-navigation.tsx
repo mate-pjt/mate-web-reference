@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { MyPageShell } from "@/components/my-page-shell";
+import { MENU_WITHOUT_COMPANY, MyPageShell } from "@/components/my-page-shell";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
@@ -27,7 +27,7 @@ export function CompanyOnboardingNavigation({ children = <span /> }: { children?
     }
   }
   return <>
-    <MyPageShell current="company" visible={["company", "alerts", "settings"]} onLogout={() => setConfirm(true)}>{children}</MyPageShell>
+    <MyPageShell current="company" visible={MENU_WITHOUT_COMPANY} onLogout={() => setConfirm(true)}>{children}</MyPageShell>
     {confirm && <ReferenceDialog title="로그아웃 할까요?" onClose={() => { if (!busy) setConfirm(false); }} footer={<><ActionButton tone="secondary" disabled={busy} onClick={() => setConfirm(false)}>취소</ActionButton><ActionButton disabled={busy} onClick={() => void signOut()}>{busy ? "로그아웃 중..." : "로그아웃"}</ActionButton></>}>로그아웃 후에도 언제든 다시 돌아올 수 있어요.{error && <p role="alert">{error}</p>}</ReferenceDialog>}
   </>;
 }

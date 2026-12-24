@@ -122,6 +122,9 @@ export function BidListTable({
                 </Cell>
                 <Cell>
                   <Link className="line-clamp-2 text-grayscale-700 hover:text-primary-400" href={row.detailHref}>
+                    {row.cancelled && (
+                      <span className="mr-2 inline-flex rounded-[6px] bg-red-50 px-2 py-0.5 text-red-600">취소</span>
+                    )}
                     {row.title}
                   </Link>
                 </Cell>
