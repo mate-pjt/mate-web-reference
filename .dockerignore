@@ -1,0 +1,14 @@
+.git
+.github
+.agents
+.next
+.storybook
+.certificates
+node_modules
+docs
+work
+*.md
+**/*.stories.tsx
+**/*.test.mjs
+.env*
+*.pem
