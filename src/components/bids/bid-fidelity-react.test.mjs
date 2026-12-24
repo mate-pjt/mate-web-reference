@@ -50,6 +50,28 @@ async function mount(component, props) { const host=document.createElement("div"
 async function event(element, name) { await act(async()=>element.dispatchEvent(new dom.window.Event(name,{bubbles:true,cancelable:true}))); }
 const button = name => [...document.querySelectorAll("button")].find(node => node.textContent===name);
 
+test("운영에서는 미리보기 주소로 들어와도 머리글에 예시 회사명과 미리보기 링크가 없다", async () => {
+  const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
+  const original = window.location.href, environment = process.env.NODE_ENV;
+  try {
+    for (const production of [false, true]) {
+      process.env.NODE_ENV = production ? "production" : environment;
+      window.history.replaceState(null, "", "/preview/my");
+      const root = await mount(SiteHeader, {});
+      try {
+        const header = document.querySelector("header");
+        assert.equal(/파인엠이에스/.test(header.textContent), !production);
+        assert.equal(Boolean(header.querySelector('a[href^="/preview"]')), !production);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  } finally {
+    process.env.NODE_ENV = environment;
+    window.history.replaceState(null, "", original);
+  }
+});
+
 test("미인증 공고 상세에서 공사는 일반 인사말을, 용역과 물품은 회사명을 표시한다", async () => {
   const { SiteHeader } = await vite.ssrLoadModule("/src/components/site-header.tsx");
   const { framePath } = await vite.ssrLoadModule("/src/data/reference-preview/figma-coverage.ts");
