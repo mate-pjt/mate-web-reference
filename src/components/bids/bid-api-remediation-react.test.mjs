@@ -502,7 +502,7 @@ test("공고 상세 시안은 정정 입찰에서만 별도 자격사항을 표�
 
 test("같은 업종 최근공고 카드를 열면 카드에 적힌 공고의 상세가 나온다", async () => {
   const { FigmaBidDetail } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-detail.tsx");
-  const { default: openPreview } = await vite.ssrLoadModule("/src/app/preview/[...screen]/page.tsx");
+  const { default: openPreview } = await vite.ssrLoadModule("/src/app/preview/[...screen]/page.preview.tsx");
   const root = await mount(FigmaBidDetail, { frameId: "2181:69353" });
   try {
     const cards = [...document.querySelectorAll('section[aria-label="같은업종 최근공고"] a')];

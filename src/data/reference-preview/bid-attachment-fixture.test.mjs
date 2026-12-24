@@ -14,7 +14,7 @@ before(async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   cacheDir = await mkdtemp(path.join(tmpdir(), "mate-bid-files-"));
   vite = await createServer({ root, cacheDir, appType: "custom", logLevel: "silent", resolve: { alias: { "@": path.join(root, "src") } }, server: { middlewareMode: true } });
-  ({ GET } = await vite.ssrLoadModule("/src/app/fixtures/bid-attachments/[bidNoticeId]/[attachmentId]/route.ts"));
+  ({ GET } = await vite.ssrLoadModule("/src/app/fixtures/bid-attachments/[bidNoticeId]/[attachmentId]/route.preview.ts"));
   ({ bidAttachmentContentUrl: contentUrl } = await vite.ssrLoadModule("/src/data/bids/detail-reader.ts"));
 });
 after(async () => { await vite?.close(); if (cacheDir) await rm(cacheDir, { recursive: true, force: true }); });
@@ -33,7 +33,7 @@ test("binary attachment links stay local only inside explicit live fixture route
 });
 
 test("inline and download return identical complete HWPX bytes with the Korean source filename", async () => {
-  const expected = await readFile("public/fixtures/bid-notice-sample.hwpx");
+  const expected = await readFile("src/data/reference-preview/files/bid-notice-sample.hwpx");
   for (const disposition of ["inline", "attachment"]) {
     const response = await request(`?disposition=${disposition}`);
     assert.equal(response.status, 200);

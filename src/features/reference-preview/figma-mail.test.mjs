@@ -25,7 +25,7 @@ before(async () => {
       },
     }],
   });
-  ({ default: framePage } = await vite.ssrLoadModule("/src/app/preview/frames/[frameId]/page.tsx"));
+  ({ default: framePage } = await vite.ssrLoadModule("/src/app/preview/frames/[frameId]/page.preview.tsx"));
 });
 
 after(async () => {

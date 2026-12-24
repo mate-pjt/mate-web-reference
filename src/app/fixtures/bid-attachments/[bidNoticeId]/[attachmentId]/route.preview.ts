@@ -10,7 +10,7 @@ export async function GET(request: Request, context: { params: Promise<{ bidNoti
   const disposition = query.get("disposition") ?? "attachment";
   if (!["inline", "attachment"].includes(disposition)) return new Response("Invalid disposition", { status: 400 });
   if (query.get("unavailable") === "true") return new Response("Fixture file unavailable", { status: 503 });
-  const bytes = await readFile(join(process.cwd(), "public/fixtures/bid-notice-sample.hwpx"));
+  const bytes = await readFile(join(process.cwd(), "src/data/reference-preview/files/bid-notice-sample.hwpx"));
   const encodedName = encodeURIComponent(BID_ATTACHMENT_FIXTURE_NAME).replace(/['()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
   return new Response(new Uint8Array(bytes), { headers: {
     "Content-Type": "application/vnd.hancom.hwpx",

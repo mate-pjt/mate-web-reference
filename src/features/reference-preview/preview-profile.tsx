@@ -97,7 +97,7 @@ function editorExample(data: ProfileScreenData, frameId?: string): ProfileScreen
   if (data.basic.primaryIndustries || (frameId !== "3135:69602" && frameId !== "3135:75183")) return data;
   return {
     ...data,
-    basic: { ...data.basic, updatedAt: "2026-11-25T00:00:00+09:00", telephoneNumber: "042-365-3371",
+    basic: { ...data.basic, updatedAt: "2026-11-25T00:00:00+09:00", telephoneNumber: "042-000-0000",
       primaryIndustry: industryExamples[0], primaryIndustries: industryExamples.slice(0, 3) },
     capabilities: data.capabilities && { ...data.capabilities, industries: data.capabilities.industries.map(i => ({
       ...i, assessments: i.assessments.map(a => ({ ...a, amountKrw: "120000000", representativeLicense: true })),
