@@ -16,7 +16,10 @@ const PENDING_RECOVERY_UI: PendingDocumentRecoveryUi = {
   secondaryLabel: "나중에 재시도",
 };
 
-/** initial/replacement와 실패 원인에 관계없이 pending request를 버리는 UI는 제공하지 않는다. */
+/**
+ * initial/replacement와 실패 원인에 관계없이 pending request를 버리는 UI는 제공하지 않는다.
+ * 서버가 확실히 거절한 요청은 `openCompanyDocumentUploadSession`이 pending을 먼저 풀어 여기까지 오지 않는다.
+ */
 export function resolvePendingDocumentRecoveryUi(
   state: CompanyDocumentBrowserState | null,
   reason: "RESPONSE_LOSS" | "METADATA_MISMATCH" | "REQUEST_FAILED",

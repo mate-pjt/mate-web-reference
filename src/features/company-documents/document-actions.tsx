@@ -9,6 +9,7 @@ import { DocumentDeletionDialog } from "./document-deletion-feedback";
 import { rememberDeletion } from "./document-deletion";
 import { CompanyDocumentsApiError, deleteCompanyDocument, issueCompanyDocumentDownloadTicket } from "@/data/company-documents/client";
 import { sha256Hex } from "@/data/company-onboarding/client";
+import { companyDocumentFilename } from "@/data/company-onboarding/document-upload-execution";
 import { executeReplacementUpload, restartReplacementAttempt, type ReplacementAttempt } from "@/data/company-documents/replacement-upload";
 type Action = "replace" | "delete" | null
   | { step: "upload"; current: string; reviewed?: boolean }
@@ -68,7 +69,7 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
     if (uploadLock.current) throw new Error("업로드가 진행 중이에요.");
     uploadLock.current = true;
     try {
-      const metadata = { replacesVersionId: active.current, originalFilename: file.name, contentType: file.type, sizeBytes: file.size, sha256: await sha256Hex(file) };
+      const metadata = { replacesVersionId: active.current, originalFilename: companyDocumentFilename(file), contentType: file.type, sizeBytes: file.size, sha256: await sha256Hex(file) };
       if (!uploadAttempt.current || JSON.stringify(uploadAttempt.current.metadata) !== JSON.stringify(metadata)) uploadAttempt.current = { key: crypto.randomUUID(), metadata };
       const candidate = await executeReplacementUpload(accessToken, documentId, file, uploadAttempt.current);
       uploadAttempt.current = null;

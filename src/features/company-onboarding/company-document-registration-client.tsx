@@ -56,6 +56,8 @@ import { resolvePendingDocumentRecoveryUi } from "@/data/company-onboarding/docu
 import { companyRegistrationFlowKey } from "@/data/company-onboarding/company-business-number-correction-state";
 import {
   CompanyDocumentMetadataMismatchError,
+  CompanyDocumentRequestRejectedError,
+  companyDocumentFilename,
   openCompanyDocumentUploadSession,
 } from "@/data/company-onboarding/document-upload-execution";
 import { resolveCompanyDocumentUploadPlan } from "@/data/company-onboarding/document-upload-plan";
@@ -388,7 +390,7 @@ export function CompanyDocumentRegistrationClient({
     try {
       const metadata = {
         documentType: "BUSINESS_REGISTRATION",
-        originalFilename: file.name,
+        originalFilename: companyDocumentFilename(file),
         contentType: file.type,
         sizeBytes: file.size,
         sha256: await sha256Hex(file),
@@ -427,6 +429,25 @@ export function CompanyDocumentRegistrationClient({
         storedState?.state === "PENDING" && storedState.kind === "REPLACEMENT" && storedState.idempotencyKey === uploadKey) {
         rememberCompanyDocumentForReview(window.sessionStorage, accountId, storedState.documentId);
         await reviewReplacement(storedState.documentId);
+        return;
+      }
+      // 서버가 확실히 거절한 요청은 대기 상태가 이미 풀렸다. 같은 파일을 요구하지 않고 다시 고르게 한다.
+      if (caught instanceof CompanyDocumentRequestRejectedError) {
+        setUploadInterrupted(false);
+        const reviewId = loadCompanyDocumentReviewId(window.sessionStorage, accountId);
+        if (reviewId && reviewId !== reviewDocumentId) {
+          await reviewReplacement(reviewId);
+          return;
+        }
+        if (caught.status === 415 || caught.status === 413) {
+          if (fileInputRef.current) fileInputRef.current.value = "";
+          setFile(null);
+          setFileError(caught.status === 415 ? "type" : "size");
+          setPhase("select");
+          return;
+        }
+        setError("서류를 접수하지 못했어요. 파일을 확인하고 다시 올려 주세요.");
+        setPhase("error");
         return;
       }
       if (onCloseDocumentBox && objectUploaded && storedState?.state === "RESOLVED") {
