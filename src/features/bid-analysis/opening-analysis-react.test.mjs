@@ -38,13 +38,12 @@ before(async () => {
 after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__opening; });
 beforeEach(() => { requests = []; });
 
-/** 카드를 띄운다. respond가 값을 돌려주면 합성 개찰 대신 그 값으로 답한다. */
-async function mount({ scenario = "result-analysis", bidNoticeId = 2, results = [{ bidResultId: 7, bidClsfcNo: "0", rbidNo: "000" }], respond = () => undefined } = {}) {
+/** 카드를 띄운다. respond는 합성 개찰을 받아 화면에 돌려줄 값을 정한다. */
+async function mount({ scenario = "result-analysis", bidNoticeId = 2, results = [{ bidResultId: 7, bidClsfcNo: "0", rbidNo: "000" }], respond = (data) => data } = {}) {
   const handler = createHandler(scenario);
   globalThis.__opening = async (url) => {
     requests.push(url);
-    const custom = respond(url);
-    return custom !== undefined ? custom : (await (await handler(new URL(url, "http://localhost"), {})).json()).data;
+    return respond((await (await handler(new URL(url, "http://localhost"), {})).json()).data);
   };
   const host = document.createElement("div");
   document.body.replaceChildren(host);
@@ -74,14 +73,17 @@ test("가장 유리했던 금액과 실제 1순위를 조합 수로 견준다", 
   assert.deepEqual(requests, ["/api/v1/bid-notices/2/bid-results/7/analysis"]);
 });
 
-test("분포는 그래프와 표로 같은 값을 보여 준다", async () => {
-  await mount();
-  const bar = document.querySelector('figure button[aria-label^="사정률 100.0%"]').getAttribute("aria-label");
-  const [, planned, company, advantage] = /예정가격이 나올 확률 ([\d.]+%), 업체가 넣은 비율 ([\d.]+%), 평균 대비 ([\d.]+배)/.exec(bar);
+test("분포는 그래프와 표로 같은 값을 보여 주고, 평균 대비는 구간에 넣은 업체 수로 나눈다", async () => {
+  const zone = { fromRate: 100, companyCount: 2, plannedPriceCombinationCount: 273, firstPlaceCombinationCount: 100 };
+  const rateZones = [zone, { ...zone, fromRate: 100.1, companyCount: 0, firstPlaceCombinationCount: 0 }];
+  await mount({ respond: ({ status, competition }) => ({ status, competition: { ...competition, companyCount: 100, rateZones } }) });
+  const [bar, emptyBar] = [...document.querySelectorAll("figure button")].map((button) => button.getAttribute("aria-label"));
+  // 100곳 중 2곳이 1,365가지 중 100가지를 차지했다: (100 ÷ 1,365) ÷ (2 ÷ 100) = 3.66배
+  assert.match(bar, /예정가격이 나올 확률 20\.0%, 업체가 넣은 비율 2\.0%, 평균 대비 3\.7배/);
+  assert.match(emptyBar, /업체가 넣은 비율 0%, 평균 대비 -/);
   await click("표로 보기");
   assert.equal(document.querySelector("figure"), null);
-  const row = [...document.querySelectorAll("tbody tr")].find((item) => item.textContent.startsWith("100.0~100.1%"));
-  assert.equal(row.textContent, `100.0~100.1%${planned}${company}${advantage}`);
+  assert.deepEqual([...document.querySelectorAll("tbody tr")].slice(-2).map((row) => row.textContent), ["100.0~100.1%20.0%2.0%3.7배", "100.1~100.2%20.0%0%-"]);
 });
 
 test("계산할 수 없는 회차는 숫자 대신 이유를 보여 준다", async () => {
@@ -98,9 +100,9 @@ test("계산할 수 없는 회차는 숫자 대신 이유를 보여 준다", asy
 });
 
 test("실제 1순위나 분포 구간이 없어도 나머지는 보여 주고, 예정가격은 0.01원까지 적는다", async () => {
-  const response = await createHandler("result-analysis")(new URL("http://localhost/api/v1/bid-notices/2/bid-results/7/analysis"), {});
-  const { status, competition } = (await response.json()).data;
-  await mount({ respond: () => ({ status, competition: { ...competition, plannedPrice: 658_109_325.25, firstPlace: null, rateZones: [] } }) });
+  const { plannedPriceOf } = await vite.ssrLoadModule("/src/features/reference-preview/live-fixtures/opening-calculation.ts");
+  assert.equal(plannedPriceOf([100_000_000, 100_000_000, 100_000_000, 100_000_033]), 100_000_008.25);
+  await mount({ respond: ({ status, competition }) => ({ status, competition: { ...competition, plannedPrice: 658_109_325.25, firstPlace: null, rateZones: [] } }) });
   assert.match(text(), /가장 유리했던 금액은 587,451,356원.*예정가격658,109,325\.25원.*사정률 분포를 그릴 자료가 없어요/);
   assert.match(text(), /탈락선과 예정가격 사이에 업체가 없었어요/);
   assert.doesNotMatch(text(), /실제 1순위/);
@@ -108,7 +110,7 @@ test("실제 1순위나 분포 구간이 없어도 나머지는 보여 주고, �
 
 test("분석을 불러오지 못하면 다시 시도할 수 있고, 회차를 바꾸면 그 회차를 읽는다", async () => {
   let failing = true;
-  await mount({ results: [{ bidResultId: 7, bidClsfcNo: "0", rbidNo: "000" }, { bidResultId: 9, bidClsfcNo: "0", rbidNo: "001" }], respond: () => { if (failing) throw new Error("offline"); } });
+  await mount({ results: [{ bidResultId: 7, bidClsfcNo: "0", rbidNo: "000" }, { bidResultId: 9, bidClsfcNo: "0", rbidNo: "001" }], respond: (data) => { if (failing) throw new Error("offline"); return data; } });
   assert.match(text(), /개찰 분석을 불러오지 못했어요/);
   failing = false;
   await click("다시 시도");
