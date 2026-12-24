@@ -36,7 +36,9 @@ before(async () => {
   Board = (await vite.ssrLoadModule("/src/features/bid-alerts/bid-alert-board.tsx")).BidAlertBoard;
   Sidebar = (await vite.ssrLoadModule("/src/components/bids/bid-alert-sidebar.tsx")).BidAlertSidebar;
   ResultPanel = (await vite.ssrLoadModule("/src/components/bids/bid-result-panel.tsx")).BidResultPanel;
-  DetailSections = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailSections;
+  const { BidBaseAmountsProvider, BidDetailSections } = await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx");
+  // 상세 화면처럼 기초금액 조회를 감싼 상태로 띄운다.
+  DetailSections = function DetailSectionsWithBaseAmounts(props) { return React.createElement(BidBaseAmountsProvider, props, React.createElement(BidDetailSections, props)); };
   DetailResults = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailResults;
   DetailItems = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailItemSection;
   MoneyMode = (await vite.ssrLoadModule("/src/components/bids/bid-detail-money.tsx")).BidDetailMoneyMode;

@@ -71,6 +71,13 @@ export function presentBaseAmount(detail: PublicBidDetailApiResponse): string {
   return "미공개";
 }
 
+/** 용역·물품은 공고 상세의 `basePrice`가 늘 비어 있고, 공개된 금액은 분류별 기초금액(`/base-amounts`)에만 있다. */
+export function hasClassificationBaseAmount(detail: PublicBidDetailApiResponse): boolean {
+  return detail.amount.basePrice === null
+    && detail.header.bidType !== "CONSTRUCTION"
+    && detail.amount.baseAmountPublicationStatus === "PUBLISHED";
+}
+
 export function presentBooleanMetadata(
   metadata: { readonly value: boolean | null; readonly availability: string },
   trueLabel: string,

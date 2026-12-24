@@ -9,7 +9,7 @@ import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { Pagination } from "@/components/ui/pagination";
 
 import Link from "@/components/ui/fixture-link";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { LimitIcon, ClipIcon, CompanyIcon, DownArrowIcon } from "@/components/icons";
 import type {
@@ -48,12 +48,39 @@ type Props = {
   readonly returnTo: string;
 };
 
+const BidBaseAmountsContext = createContext<Resource<BidBaseAmountSectionApiResponse> | null>(null);
+
+/** 위쪽 기초금액 카드와 아래 세부정보 카드가 분류별 기초금액을 한 번만 조회해 함께 쓰게 한다. */
+export function BidBaseAmountsProvider({ bidNoticeId, selectedBidClsfcNo, enabled = true, children }: {
+  readonly bidNoticeId: number;
+  readonly selectedBidClsfcNo?: string;
+  readonly enabled?: boolean;
+  readonly children: ReactNode;
+}) {
+  const resource = useBidSection<BidBaseAmountSectionApiResponse>(
+    `${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}:base-amounts`,
+    signal => loadBidBaseAmounts(bidNoticeId, selectedBidClsfcNo, signal),
+    enabled,
+  );
+  return <BidBaseAmountsContext value={resource}>{children}</BidBaseAmountsContext>;
+}
+
+/** 고른 분류의 기초금액을 보여 준다. 분류를 하나로 정할 수 없으면 금액 대신 분류별 금액이 있는 곳을 안내한다. */
+export function BidClassificationBaseAmount({ selectedBidClsfcNo }: { readonly selectedBidClsfcNo?: string }) {
+  const resource = useContext(BidBaseAmountsContext);
+  if (!resource?.data) return <BaseAmountNote>{resource?.error ? "금액을 불러오지 못했어요." : "불러오는 중이에요."}</BaseAmountNote>;
+  const items = resource.data.items.filter(item => !selectedBidClsfcNo || item.bidClsfcNo === selectedBidClsfcNo);
+  if (items.length > 1) return <BaseAmountNote>분류마다 달라요. 아래 기초금액 세부정보에서 확인해 주세요.</BaseAmountNote>;
+  const item = items[0];
+  return item ? <BidMoneyAmount value={item.baseAmount} fallback={presentAmountByAvailability(null, item.availability)} /> : "-";
+}
+
+function BaseAmountNote({ children }: { readonly children: ReactNode }) {
+  return <span className="block text-sm font-medium leading-5 text-grayscale-600">{children}</span>;
+}
+
 export function BidDetailSections(props: Props) {
   const classificationKey = props.selectedBidClsfcNo ?? "NOTICE";
-  const baseAmounts = useBidSection<BidBaseAmountSectionApiResponse>(
-    `${props.bidNoticeId}:${classificationKey}:base-amounts`,
-    signal => loadBidBaseAmounts(props.bidNoticeId, props.selectedBidClsfcNo, signal),
-  );
   const attachments = useBidSection<BidAttachmentListApiResponse>(
     `${props.bidNoticeId}:attachments`,
     (signal) => loadBidAttachments(props.bidNoticeId, signal),
@@ -66,7 +93,7 @@ export function BidDetailSections(props: Props) {
 
   return (
     <>
-      <BaseAmountsCard resource={baseAmounts} />
+      <BaseAmountsCard />
       <AttachmentCard key={props.bidNoticeId} bidNoticeId={props.bidNoticeId} resource={attachments} />
       {props.noticeStatus !== "CANCELLED" ? (
         <RelatedCard resource={related} returnTo={props.returnTo} />
@@ -410,8 +437,10 @@ function availabilityLabel(availability: string): string {
 function hasCollectionState(data: unknown): data is { sectionCollectionState: BidBaseAmountSectionApiResponse["sectionCollectionState"] } {
   return Boolean(data && typeof data === "object" && "sectionCollectionState" in data);
 }
-function BaseAmountsCard({ resource }: { resource: Resource<BidBaseAmountSectionApiResponse> }) {
+function BaseAmountsCard() {
+  const resource = useContext(BidBaseAmountsContext);
   // 시안에 없는 카드라 보여 줄 세부 금액, 수집 안내, 조회 오류가 있을 때만 표시한다.
+  if (!resource) return null;
   const { data, error } = resource;
   if (!error && !data?.items.length && !(data && collectionStatusText(data.sectionCollectionState))) return null;
   return <BidDetailCard title="기초금액 세부정보"><SectionBoundary resource={resource}>{data => !data.items.length ? <BidDetailState label={emptySectionLabel(data.sectionCollectionState, "공개된 기초금액 세부정보가 없어요.")} /> : <details><summary className="cursor-pointer text-sm text-primary-500">분류별 금액과 산정 정보 보기 ({data.items.length}개)</summary><div className="mt-4 space-y-5">{data.items.map((item, index) => <section key={item.bidClsfcNo ?? index} className="rounded-xl bg-grayscale-50 p-4"><h3 className="mb-3 font-semibold">{item.bidClsfcNo ? `분류 ${item.bidClsfcNo}` : "공고 금액"}</h3><BidDetailInfoGrid items={[

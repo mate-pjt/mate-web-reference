@@ -254,7 +254,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - `GET /api/v1/bid-notices/{id}?bidClsfcNo=...`: 기본정보, 금액, 입찰 절차, 발주기관, 구조화된 참여 조건과 분류 catalog를 조회한다.
 - `GET /api/v1/bid-notices/{id}/purchase-items?bidClsfcNo=...`: 물품·용역의 선택 분류 품목을 조회한다.
 - `GET /api/v1/bid-notices/{id}/construction-capability-limits`: 공사 공고의 시공능력평가금액 제한을 조회한다.
-- `GET /api/v1/bid-notices/{id}/base-amounts?bidClsfcNo=...`: 선택 분류 또는 공고 단위 기초금액 상세를 조회한다.
+- `GET /api/v1/bid-notices/{id}/base-amounts?bidClsfcNo=...`: 선택 분류 또는 공고 단위 기초금액 상세를 조회한다. 용역·물품은 상세 응답의 `amount.basePrice`가 늘 `null`이므로, `baseAmountPublicationStatus`가 `PUBLISHED`면 위쪽 기초금액 카드도 이 응답에서 고른 분류의 `baseAmount`를 쓴다. 분류를 하나로 정할 수 없으면 금액 대신 세부정보를 보라고 안내한다.
 - `GET /api/v1/bid-notices/{id}/bid-results?bidClsfcNo=...`: 선택 분류의 개찰·낙찰 결과를 조회한다.
 - `GET /api/v1/bid-notices/{id}/attachments`: 첨부 목록과 미리보기 종류를 조회한다. `PDF`, `IMAGE`, `HWPX`, `SPREADSHEET`는 `/attachments/{attachmentId}/content?disposition=inline`, 모든 파일은 `disposition=attachment`를 사용한다.
 - `GET /api/v1/bid-notices/{id}/related-notices?bidClsfcNo=...&page=0&size=3`: 취소되지 않은 공고의 같은 업종·품목 최근공고를 조회하며 내부 유사도 점수는 표시하지 않는다.

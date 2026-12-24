@@ -20,27 +20,36 @@ import {
   contractMethodLabels,
   formatDate,
   formatDateTime,
+  hasClassificationBaseAmount,
   presentBaseAmount,
   presentBooleanMetadata,
   presentIndustries,
   presentRegion,
 } from "./bid-detail-presentation";
-import { BidDetailItemSection, BidDetailResults, BidDetailSections } from "./bid-detail-sections";
+import { BidBaseAmountsProvider, BidClassificationBaseAmount, BidDetailItemSection, BidDetailResults, BidDetailSections } from "./bid-detail-sections";
 import { BidDetailShareButton } from "./bid-detail-share-button";
 
-export function BidDetailView({
-  detail,
-  returnTo,
-  preview = false,
-  previewAlert,
-  supplementaryContent,
-}: {
+type BidDetailViewProps = {
   readonly detail: PublicBidDetailApiResponse;
   readonly returnTo: string;
   readonly preview?: boolean;
   readonly previewAlert?: { active: boolean; onChange: (active: boolean) => void };
   readonly supplementaryContent?: React.ReactNode;
-}) {
+};
+
+export function BidDetailView(props: BidDetailViewProps) {
+  return (
+    <BidBaseAmountsProvider
+      bidNoticeId={props.detail.id}
+      selectedBidClsfcNo={props.detail.classificationContext.selectedBidClsfcNo ?? undefined}
+      enabled={!props.preview}
+    >
+      <BidDetailContent {...props} />
+    </BidBaseAmountsProvider>
+  );
+}
+
+function BidDetailContent({ detail, returnTo, preview = false, previewAlert, supplementaryContent }: BidDetailViewProps) {
   const title = buildBidDetailTitle(detail);
   const selectedBidClsfcNo = detail.classificationContext.selectedBidClsfcNo ?? undefined;
   const contractMethod = detail.procedure.contractMethod
@@ -134,7 +143,7 @@ export function BidDetailView({
             </BidDetailCard>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              {[{ label: "기초금액", value: <BidMoneyAmount value={detail.amount.basePrice} fallback={presentBaseAmount(detail)} /> }, { label: "추정가격", value: <BidMoneyAmount value={detail.amount.estimatedPrice} /> }, { label: "배정예산", value: <BidMoneyAmount value={detail.amount.budgetAmount} /> }].map((item, index) => <BidDetailCard key={item.label} title={item.label} className="min-h-[125px]"><p className={`break-words text-xl font-bold leading-7 ${index === 0 ? "text-primary-400" : "text-grayscale-800"}`}>{item.value}</p></BidDetailCard>)}
+              {[{ label: "기초금액", value: !preview && hasClassificationBaseAmount(detail) ? <BidClassificationBaseAmount selectedBidClsfcNo={selectedBidClsfcNo} /> : <BidMoneyAmount value={detail.amount.basePrice} fallback={presentBaseAmount(detail)} /> }, { label: "추정가격", value: <BidMoneyAmount value={detail.amount.estimatedPrice} /> }, { label: "배정예산", value: <BidMoneyAmount value={detail.amount.budgetAmount} /> }].map((item, index) => <BidDetailCard key={item.label} title={item.label} className="min-h-[125px]"><p className={`break-words text-xl font-bold leading-7 ${index === 0 ? "text-primary-400" : "text-grayscale-800"}`}>{item.value}</p></BidDetailCard>)}
             </div>
             <BidDetailCard title="예가정보"><BidDetailInfoGrid items={[
               { label: "낙찰하한률", value: detail.amount.lowerBoundRate === null ? "-" : `${detail.amount.lowerBoundRate}%` },
