@@ -72,13 +72,62 @@ test("resend and cancellation require the displayed confirmation and use the cur
   assert.ok(calls.find(call => call.init.method === "DELETE"));
   assert.match(document.body.textContent, /아직 대기 중인 초대한 팀원이나/);
 });
+for (const frameId of ["3137:53069", "3137:53117"]) {
+  test(`합류 요청 시안 ${frameId}은 팀원 탭을 강조한 상태로 시작하고 이후 선택한 탭을 따른다`, async t => {
+    const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+    const { host } = await mount(t, "team", React.createElement(FigmaTeam, { frameId }));
+    assert.ok(button("팀원 1").classList.contains("text-white"));
+    assert.match(host.textContent, /합류신청/);
+    assert.equal(host.textContent.includes("초대보냄"), frameId === "3137:53069");
+    await click(button("팀원 1"));
+    assert.ok(host.querySelector("table"));
+    assert.doesNotMatch(host.textContent, /합류신청/);
+    await click(button("팀원 신청"));
+    assert.ok(button("팀원 신청").classList.contains("text-white"));
+    assert.match(host.textContent, /합류신청/);
+    await click(button("팀원 1"));
+    assert.ok(host.querySelector("table"));
+  });
+}
+
+for (const frameId of ["3137:52823", "3137:52847"]) {
+  test(`빈 목록과 초대 창 시안 ${frameId}은 팀원 신청 탭으로 열린다`, async t => {
+    const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+    const { host } = await mount(t, "team", React.createElement(FigmaTeam, { frameId }));
+    assert.ok(button("팀원 신청").classList.contains("text-white"));
+    assert.equal(Boolean(host.querySelector('[role="dialog"]')), frameId === "3137:52847");
+  });
+}
+
+test("재발송 시안은 처음에만 예시를 표시하고 펼치거나 역할을 바꾸면 실제 선택 수를 유지한다", async t => {
+  const { FigmaTeam } = await vite.ssrLoadModule("/src/features/reference-preview/figma-team.tsx");
+  const { host } = await mount(t, "team", React.createElement(FigmaTeam, { frameId: "3137:52911" }));
+  const dialog = host.querySelector('[role="dialog"]');
+  const groups = [...dialog.querySelectorAll("button[aria-expanded]")];
+  assert.equal(groups.length, 2);
+  for (const group of groups) assert.match(group.textContent, /1개의 권한을 선택했어요!/);
+  await click(groups[0]);
+  for (const group of groups) assert.match(group.textContent, /모두 선택했어요!/);
+  assert.equal(dialog.querySelectorAll('input[type="checkbox"]:not(:checked)').length, 0);
+  await click(groups[0]);
+  assert.match(groups[0].textContent, /모두 선택했어요!/);
+  await click(button("뷰어"));
+  for (const group of groups) {
+    const panel = document.getElementById(group.getAttribute("aria-controls"));
+    const count = panel.querySelectorAll('input[type="checkbox"]:checked').length;
+    assert.ok(group.textContent.includes(`${count}개의 권한을 선택했어요!`));
+  }
+  await click(button("관리자"));
+  for (const group of groups) assert.match(group.textContent, /모두 선택했어요!/);
+});
+
 test("invitation dialog requires an explicit position and preserves the API permission command", async t => {
   const { calls } = await mount(t, "team");
   await click(button("팀원 초대하기"));
   const dialog = document.querySelector('[role="dialog"]');
   const submit = [...dialog.querySelectorAll("button")].find(node => node.textContent.trim() === "팀원 초대하기");
   assert.equal(submit.disabled, true);
-  await input(dialog.querySelector('input[placeholder="초대할 팀원명을 입력해주세요."]'), "새 팀원");
+  await input(dialog.querySelector('input[placeholder="초대할 팀원명을 입력해 주세요."]'), "새 팀원");
   await input(dialog.querySelector('input[type="email"]'), "new.member@example.com");
   assert.equal(submit.disabled, true);
   await act(async () => { const select = dialog.querySelector('select[aria-label="초대 직급"]'); select.value = "2"; select.dispatchEvent(new window.Event("change", { bubbles: true })); }); await settle();

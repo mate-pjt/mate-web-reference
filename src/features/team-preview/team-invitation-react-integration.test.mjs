@@ -104,8 +104,13 @@ test("manager creates a normal invitation with actual position and permission re
     assert.match(document.body.textContent, /초대한 팀원이 수락을 기다리고 있어요/);
 
     await click(lastButton("새 팀원 초대하기"));
-    await setInput(input("초대할 팀원명을 입력해주세요."), "신규 팀원");
-    await setInput(input("초대할 팀원의 이메일을 입력해주세요."), "new@example.com");
+    const dialog = document.querySelector("[role='dialog']");
+    assert.match(dialog.textContent, /정보와 권한을 설정해 주세요!/);
+    assert.doesNotMatch(dialog.textContent, /대표자는 모든 권한을/);
+    assert.equal(dialog.querySelector("option[value='']").textContent, "초대할 팀원의 직급을 선택해 주세요.");
+    assert.equal(dialog.querySelector("option[value=new]").textContent, "+ 직접 추가하기");
+    await setInput(input("초대할 팀원명을 입력해 주세요."), "신규 팀원");
+    await setInput(input("초대할 팀원의 이메일을 입력해 주세요."), "new@example.com");
     await selectPosition("8");
     await click(button("대리인"));
     await click(lastButton("팀원 초대하기"));
@@ -146,7 +151,7 @@ test("editing keeps email immutable and resend/cancel use the current optimistic
     await flushEffects();
     await click(button("fixed@example.com 초대 내용 편집"));
     await flushEffects();
-    assert.equal(input("초대할 팀원의 이메일을 입력해주세요.").disabled, true);
+    assert.equal(input("초대할 팀원의 이메일을 입력해 주세요.").disabled, true);
     await click(button("변경 저장"));
     await flushEffects();
 
@@ -189,8 +194,8 @@ test("representative selection shows read-only administrator permissions and omi
     }))));
     await flushEffects();
     await click(button("새 팀원 초대하기"));
-    await setInput(input("초대할 팀원명을 입력해주세요."), "공동 대표");
-    await setInput(input("초대할 팀원의 이메일을 입력해주세요."), "owner@example.com");
+    await setInput(input("초대할 팀원명을 입력해 주세요."), "공동 대표");
+    await setInput(input("초대할 팀원의 이메일을 입력해 주세요."), "owner@example.com");
     assert.doesNotMatch(document.querySelector("[role='dialog']").textContent, /대표자는 모든 권한을 제한 없이/);
     await click(button("대표자"));
     const dialog = document.querySelector("[role='dialog']");
@@ -230,6 +235,12 @@ test("invite-only actor may choose an existing position but cannot propose or ed
     }))));
     await flushEffects();
     await click(button("새 팀원 초대하기"));
+    const representative = anyButton("대표자");
+    assert.equal(representative.disabled, true);
+    assert.equal(representative.title, "대표자가 없는 회사의 관리자만 대표자를 초대할 수 있어요.");
+    const hint = document.getElementById(representative.getAttribute("aria-describedby"));
+    assert.equal(hint.textContent, representative.title);
+    assert.ok(hint.classList.contains("sr-only"));
     assert.equal(document.querySelector("option[value=new]").disabled, true);
     assert.equal(document.querySelector("select[aria-label='초대 직급']").disabled, false);
     await click(button("닫기"));
@@ -244,11 +255,11 @@ test("invite-only actor may choose an existing position but cannot propose or ed
   }
 });
 
-test("expired invitation permits only resend", async () => {
+test("만료된 초대는 추가 권한을 펼쳐 확인할 수 있고 변경 없이 재발송만 허용한다", async () => {
   resetDom();
   const calls = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = createInvitationApi(calls, { status: "EXPIRED" });
+  globalThis.fetch = createInvitationApi(calls, { status: "EXPIRED", permissions: ["TEAM_VIEW", "TEAM_INVITE"] });
   const root = createRoot(document.getElementById("root"));
   try {
     act(() => flushSync(() => root.render(React.createElement(TeamInvitationManager, {
@@ -257,19 +268,92 @@ test("expired invitation permits only resend", async () => {
       companyId: 7,
     }))));
     await flushEffects();
+    assert.match(document.body.textContent, /만료됨/);
     assert.equal(anyButton("fixed@example.com 초대 내용 편집").disabled, true);
     assert.equal(anyButton("초대취소").disabled, true);
     assert.equal(anyButton("재발송").disabled, false);
     await click(button("재발송"));
     await flushEffects();
+    assert.ok(input("초대할 팀원명을 입력해 주세요.").matches(":disabled"));
+    assert.ok(document.querySelector("select[aria-label='초대 직급']").matches(":disabled"));
+    const dialog = document.querySelector('[role="dialog"]');
+    const group = dialog.querySelector("button[aria-expanded]");
+    assert.equal(group.matches(":disabled"), false);
+    await click(group);
+    assert.equal(group.getAttribute("aria-expanded"), "true");
+    const panel = document.getElementById(group.getAttribute("aria-controls"));
+    assert.equal(panel.hidden, false);
+    const extra = panel.querySelector('button[aria-label="초대"]');
+    assert.equal(extra.getAttribute("aria-checked"), "true");
+    assert.equal(extra.matches(":disabled"), true);
+    assert.equal(anyButton("관리자").matches(":disabled"), true);
+    assert.equal(dialog.querySelector("textarea").matches(":disabled"), true);
+    await click(group);
+    assert.equal(panel.hidden, true);
+    assert.equal(calls.some(({ init }) => init.method === "PATCH"), false);
     assert.equal(calls.some(({ url }) => url.endsWith("/resend")), false);
     await click(lastButton("재발송"));
     await flushEffects();
+    assert.equal(calls.some(({ init }) => init.method === "PATCH"), false);
     const resend = calls.find(({ url }) => url.endsWith("/resend"));
     assert.deepEqual(JSON.parse(resend.init.body), { expectedVersion: 3 });
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("한국 날짜가 넘어가면 남은 일수가 바뀌고 만료 시각부터 만료 상태를 표시한다", async t => {
+  resetDom();
+  const expires = Date.parse(NOW);
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-08-21T23:59:59+09:00") });
+  t.mock.method(globalThis, "fetch", createInvitationApi([], { expiresAt: NOW }));
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(TeamInvitationManager, {
+      accessToken: "mate-access", accountId: 5, companyId: 7,
+    })));
+    await flushEffects();
+    const label = () => document.querySelector('span[title="2026-08-26 21:00"]').textContent;
+    assert.equal(label(), "(5일 후 만료)");
+    await act(async () => t.mock.timers.tick(1000));
+    assert.equal(label(), "(4일 후 만료)");
+    await act(async () => t.mock.timers.tick(expires - Date.now() - 1));
+    assert.equal(label(), "(오늘 만료)");
+    assert.equal(anyButton("초대취소").disabled, false);
+    await click(button("초대취소"));
+    await act(async () => t.mock.timers.tick(1));
+    assert.equal(label(), "(만료됨)");
+    assert.equal(anyButton("초대 취소하기").disabled, true);
+    await click(button("돌아가기"));
+    assert.equal(anyButton("fixed@example.com 초대 내용 편집").disabled, true);
+    assert.equal(anyButton("초대취소").disabled, true);
+    assert.equal(anyButton("재발송").disabled, false);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("재발송 화면을 수정하다가 초대가 만료되면 변경 요청과 재발송을 보내지 않는다", async t => {
+  resetDom();
+  const calls = [];
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse(NOW) - 1000 });
+  t.mock.method(globalThis, "fetch", createInvitationApi(calls, { expiresAt: NOW }));
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(TeamInvitationManager, {
+      accessToken: "mate-access", accountId: 5, companyId: 7,
+    })));
+    await flushEffects();
+    await click(button("재발송"));
+    await flushEffects();
+    await setInput(input("초대할 팀원명을 입력해 주세요."), "변경한 이름");
+    await act(async () => t.mock.timers.tick(1000));
+    await click(lastButton("재발송"));
+    assert.match(document.querySelector('[role="alert"]').textContent, /초대가 만료돼 변경한 내용을 보낼 수 없어요/);
+    assert.equal(calls.some(({ url, init }) => init.method === "PATCH" || url.endsWith("/resend")), false);
+  } finally {
+    await act(async () => root.unmount());
   }
 });
 
@@ -281,7 +365,7 @@ function createInvitationApi(calls, options = {}) {
     if (parsed.pathname === "/api/v1/company-permission-definitions") return success(definitions());
     if (parsed.pathname === "/api/v1/companies/7/positions") return success([position(8, "사원")]);
     if (parsed.pathname === "/api/v1/companies/7/membership-invitations/31" && method === "GET") {
-      return success(invitation(options.status));
+      return success(invitation(options.status, options.expiresAt, options.permissions));
     }
     if (parsed.pathname === "/api/v1/companies/7/membership-invitations" && method === "GET") {
       return success(invitationPage(options));
@@ -314,7 +398,7 @@ function definitions() {
 
 function invitationPage(options = {}) {
   return {
-    content: [invitation(options.status)],
+    content: [invitation(options.status, options.expiresAt, options.permissions)],
     capabilities: options.capabilities ?? {
       canInvite: true,
       canEditPosition: true,
@@ -328,7 +412,7 @@ function invitationPage(options = {}) {
   };
 }
 
-function invitation(status = "PENDING") {
+function invitation(status = "PENDING", expiresAt = "2099-08-26T12:00:00Z", permissions = ["TEAM_VIEW"]) {
   return {
     invitationId: 31,
     invitedEmail: "fixed@example.com",
@@ -337,11 +421,11 @@ function invitation(status = "PENDING") {
     representative: false,
     position: { positionId: 8, name: "사원" },
     role: "VIEWER",
-    permissions: ["TEAM_VIEW"],
+    permissions,
     message: null,
     status,
     version: 3,
-    expiresAt: NOW,
+    expiresAt,
     delivery: { version: 1, status: "SENT" },
     createdAt: NOW,
     updatedAt: NOW,
