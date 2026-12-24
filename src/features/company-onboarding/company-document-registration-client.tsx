@@ -94,6 +94,7 @@ type Phase =
   | "confirmation"
   | "already-verified"
   | "review-replacement"
+  | "rejected"
   | "error"
   | "complete";
 type Recovery = "upload" | "status" | null;
@@ -447,8 +448,7 @@ export function CompanyDocumentRegistrationClient({
           setPhase("select");
           return;
         }
-        setError("서류를 접수하지 못했어요. 파일을 확인하고 다시 올려 주세요.");
-        setPhase("error");
+        setPhase("rejected");
         return;
       }
       if (onCloseDocumentBox && objectUploaded && storedState?.state === "RESOLVED") {
@@ -824,6 +824,26 @@ export function CompanyDocumentRegistrationClient({
       phase={phase === "uploading" ? "uploading" : scanning ? "scanning" : "checking"}
       companyName={companyName}
     />;
+  }
+
+  // 새 파일이 거절된 이유다. 이전 서류의 처리 상태나 재시도 안내보다 먼저 알린다.
+  if (phase === "rejected") {
+    if (onCloseDocumentBox) return (
+      <DocumentEntryNotice title="서류를 접수하지 못했어요" onPrimary={prepareReupload} onClose={() => onCloseDocumentBox("close")}>
+        파일을 확인하고 다시 올려 주세요.
+      </DocumentEntryNotice>
+    );
+    return (
+      <StatePanel title="서류를 접수하지 못했어요" description="파일을 확인하고 다시 올려 주세요.">
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Button onClick={prepareReupload} size="lg" variant="secondary">재업로드</Button>
+          <ButtonLink href="/auth/company/register/business-number" size="lg" variant="secondary">
+            사업자번호로 미인증 등록
+          </ButtonLink>
+        </div>
+        <ButtonLink className="mt-3" href="/bids" size="lg" variant="text_gray">회사 등록 없이 둘러보기</ButtonLink>
+      </StatePanel>
+    );
   }
 
   if (phase === "error") {
