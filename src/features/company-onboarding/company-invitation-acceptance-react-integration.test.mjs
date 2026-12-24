@@ -218,10 +218,11 @@ for (const forbidden of [false, true]) {
     assert.deepEqual(globalThis.__MATE_SOCIAL_LOGIN__, { provider: "naver", returnTo: "/auth/company/invitations" });
     assert.deepEqual(loginState(), locked);
 
-    if (forbidden) return;
     // 로그인 화면에서 뒤로 돌아오면 브라우저가 잠긴 화면을 그대로 되살리므로 다시 고를 수 있어야 한다.
     await act(async () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
     assert.deepEqual(loginState(), [["Google로 로그인", false], ["네이버 로그인", false]]);
+    await click(button("Google로 로그인"));
+    assert.deepEqual(globalThis.__MATE_SOCIAL_LOGIN__, { provider: "google", returnTo: "/auth/company/invitations" });
   });
 }
 
