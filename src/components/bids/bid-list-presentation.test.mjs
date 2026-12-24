@@ -183,3 +183,8 @@ test("RESULT shows the Backend result state when a winner is not available", () 
   }), "/bids?view=RESULT");
   assert.equal(pending.winnerName, "낙찰자 결정 중");
 });
+
+test("취소된 공고만 취소로 표시한다", () => {
+  assert.equal(presentPublicBidListRow(row({ status: "CANCELLED", progressState: "CANCELLED", resultSummary: null }), "/bids").cancelled, true);
+  assert.equal(presentPublicBidListRow(row(), "/bids").cancelled, false);
+});
