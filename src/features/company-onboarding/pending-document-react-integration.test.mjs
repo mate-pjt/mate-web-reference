@@ -1555,7 +1555,7 @@ for (const documentBox of [false, true]) {
   for (const [status, reason, next] of [
     [415, "올릴 수 없는 파일 형식이에요!", documentBox ? "다시 업로드하기" : "확인"],
     [413, "파일 크기를 확인해주세요!", documentBox ? "다시 업로드하기" : "확인"],
-    [400, "서류를 접수하지 못했어요.", documentBox ? "다시 업로드하기" : "재업로드"],
+    [400, "서류를 접수하지 못했어요", documentBox ? "다시 업로드하기" : "재업로드"],
   ]) test(`${documentBox ? "서류함" : "가입"}에서 결과를 모르던 교체 요청이 ${status}로 거절되면 이유를 먼저 알리고 현재 서류를 확인해 교체한다`, async t => {
     const { calls, upload } = await renderUpload(t, documentBox, await pendingFor("REPLACEMENT", "교체.pdf", "application/pdf"),
       status, { ...changedCertificate, status: "OCR_PROCESSING", extractedFields: null }, changedCertificate, 503);
@@ -1573,6 +1573,18 @@ for (const documentBox of [false, true]) {
     assert.equal(JSON.parse(request.body).replacesVersionId, "version-2");
   });
 }
+
+test("서류함에서 이전 서류의 재시도 기한이 지났어도 새 파일이 거절된 이유를 먼저 알린다", async t => {
+  const expired = { ...failedReplacement, versionId: "version-1", status: "OCR_FAILED", canRetry: true, retryExpiresAt: "2026-01-01T00:00:00Z" };
+  const { upload } = await renderUpload(t, true, resolved(ACCOUNT_ID), expired, 503, 400, expired);
+  assert.match(document.body.textContent, /재시도 기한이 지났어요/);
+  await click("다시 업로드하기");
+  await upload("교체.pdf", "application/pdf");
+  await click("같은 요청 다시 확인");
+  await upload("교체.pdf", "application/pdf");
+  assert.match(document.body.textContent, /서류를 접수하지 못했어요/);
+  assert.doesNotMatch(document.body.textContent, /재시도 기한이 지났어요/);
+});
 
 test("휴업·폐업으로 거절된 뒤 다시 올리다 실패하면 이전 거절 이유를 제목에 남기지 않는다", async t => {
   const { calls } = await renderCertificate(t, "가입",
