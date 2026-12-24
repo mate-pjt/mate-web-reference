@@ -32,8 +32,9 @@ export class CompanyDocumentRequestRejectedError extends Error {
 
 // 보낸 파일 정보 자체가 잘못됐다는 응답이다. 같은 정보로 보낸 이전 요청도 저장됐을 수 없다.
 const FILE_REJECTIONS = new Set([400, 413, 415, 422]);
-// 408은 처리 여부를 알 수 없고, 409는 이미 진행 중인 서류가 있다는 뜻이라 대기 상태를 유지한다.
-const UNDECIDED_CLIENT_ERRORS = new Set([408, 409]);
+// 401은 요청 중 로그인이 바뀌면 서버가 저장했어도 `authenticatedFetch`가 만들어 돌려주고, 408은 처리 여부를 알 수 없다.
+// 409는 이미 진행 중인 서류가 있다는 뜻이다. 셋 다 대기 상태를 유지한다.
+const UNDECIDED_CLIENT_ERRORS = new Set([401, 408, 409]);
 
 function rejectedStatus(cause: unknown, replayed: boolean): number | null {
   if (!(cause instanceof CompanyOnboardingApiError)) return null;

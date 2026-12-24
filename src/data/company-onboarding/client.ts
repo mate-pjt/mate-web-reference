@@ -54,7 +54,14 @@ async function request<T>(
   });
   // 연결 ID로 삭제하는 경로가 없는 서버는 본문 없이 404를 반환할 수 있다.
   if (init?.method === "DELETE" && response.status === 404) throw new CompanyOnboardingApiError(404);
-  const body = (await readLosslessJson(response)) as CommonResponse<T>;
+  let body: CommonResponse<T>;
+  try {
+    body = (await readLosslessJson(response)) as CommonResponse<T>;
+  } catch (cause) {
+    // 서버 앞단은 읽을 수 있는 본문 없이 거절할 수 있다. 보낸 요청의 거절 여부는 상태 코드로 알 수 있다.
+    if (init?.method === "POST" && !response.ok) throw new CompanyOnboardingApiError(response.status);
+    throw cause;
+  }
 
   if (!response.ok || !body.isSuccess || (requireData && body.data === undefined)) {
     throw new CompanyOnboardingApiError(response.status, body.code);

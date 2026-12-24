@@ -98,6 +98,12 @@ type Phase =
   | "complete";
 type Recovery = "upload" | "status" | null;
 
+function rejectedFileMessage(status: number): string {
+  if (status === 415) return "방금 올린 파일은 받을 수 없는 형식이에요. PDF나 이미지(JPG, PNG)로 올려 주세요. ";
+  if (status === 413) return "방금 올린 파일은 10MB를 넘어요. ";
+  return "방금 올린 파일을 서버가 받지 않았어요. ";
+}
+
 function confirmedPrimaryIndustry(proposal: CompanyRegistrationProposalResponse) {
   const { companyProfile, conflict, primaryIndustry } = proposal;
   if (conflict?.reuseMode !== "VERIFY_CURRENT_COMPANY" || proposal.businessNumberCorrection
@@ -170,8 +176,10 @@ export function CompanyDocumentRegistrationClient({
       !proposal.conflict.allowedChoices.includes("CREATE_NEW_VERIFIED"));
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
 
-  const reviewReplacement = useCallback(async (documentId: string) => {
+  /** 현재 서류를 다시 확인한다. 새 파일이 거절돼 돌아온 경우에는 그 이유를 결과와 함께 보여 준다. */
+  const reviewReplacement = useCallback(async (documentId: string, rejection = "") => {
     setBrowserState(null);
+    setNotice(rejection || null);
     setReviewDocumentId(documentId);
     setProcessing(null);
     setFile(null);
@@ -182,7 +190,7 @@ export function CompanyDocumentRegistrationClient({
         if (isFailedDocument(current)) {
           setProcessing(current);
           setRecovery(null);
-          setError(`${current.versionNumber}번째 서류입니다. ${failureMessage(current)}`);
+          setError(`${rejection}${current.versionNumber}번째 서류입니다. ${failureMessage(current)}`);
           setPhase("error");
           return;
         }
@@ -388,14 +396,16 @@ export function CompanyDocumentRegistrationClient({
     let uploadKey: string | null = null;
     let uploadedDocumentId: string | null = null;
     try {
-      const metadata = {
+      const selected = {
         documentType: "BUSINESS_REGISTRATION",
-        originalFilename: companyDocumentFilename(file),
+        originalFilename: file.name,
         contentType: file.type,
         sizeBytes: file.size,
         sha256: await sha256Hex(file),
       } as const;
-      const metadataDigest = await digestCompanyDocumentMetadata(metadata);
+      // 같은 파일인지는 사용자가 고른 이름으로 비교하고, 서버에는 받는 확장자로 맞춘 이름을 보낸다.
+      const metadataDigest = await digestCompanyDocumentMetadata(selected);
+      const metadata = { ...selected, originalFilename: companyDocumentFilename(file) };
       const uploadPlan = resolveCompanyDocumentUploadPlan({
         browserState,
         processing,
@@ -436,7 +446,7 @@ export function CompanyDocumentRegistrationClient({
         setUploadInterrupted(false);
         const reviewId = loadCompanyDocumentReviewId(window.sessionStorage, accountId);
         if (reviewId && reviewId !== reviewDocumentId) {
-          await reviewReplacement(reviewId);
+          await reviewReplacement(reviewId, rejectedFileMessage(caught.status));
           return;
         }
         if (caught.status === 415 || caught.status === 413) {
@@ -628,7 +638,7 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setRecovery(null);
     try {
-      await refreshProcessing(documentId, browserState);
+      await (reviewDocumentId ? reviewReplacement(documentId) : loadProcessing(documentId, browserState));
     } catch {
       setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -648,13 +658,13 @@ export function CompanyDocumentRegistrationClient({
     return (
       <StatePanel
         title="현재 서류를 확인해 주세요"
-        description={fields
+        description={(notice ?? "") + (fields
           ? `${fields.companyName} · 사업자번호 ${fields.businessNumber} · ${processing.versionNumber}번째 서류입니다. 이 서류를 새 파일로 교체할까요?`
-          : "현재 서류를 확인할 수 없어요. 잠시 후 다시 확인해 주세요."}
+          : "현재 서류를 확인할 수 없어요. 잠시 후 다시 확인해 주세요.")}
       >
         {fields
           ? <Button onClick={prepareReupload} size="lg">이 서류 교체하기</Button>
-          : <Button onClick={() => void reviewReplacement(reviewDocumentId)} size="lg">상태 다시 확인</Button>}
+          : <Button onClick={() => void reviewReplacement(reviewDocumentId, notice ?? "")} size="lg">상태 다시 확인</Button>}
         <ButtonLink href="/auth/company/find" size="lg" variant="secondary">회사 찾기</ButtonLink>
       </StatePanel>
     );
