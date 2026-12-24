@@ -5,7 +5,7 @@ import { useRouter } from "@/lib/fixture-aware-router";
 import { RightArrowIcon } from "@/components/icons";
 import { useState } from "react";
 import { FigmaPageHeading } from "@/components/ui/figma-page";
-import { MyPageShell } from "@/components/my-page-shell";
+import { MENU_WITHOUT_COMPANY, MyPageShell } from "@/components/my-page-shell";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { AccountWithdrawal } from "./account-withdrawal";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
@@ -59,7 +59,7 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
     {!preview && !authentication && error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
   </>;
   return <>
-    {page !== "account" ? <MyPageShell current="settings" preview={preview} onLogout={() => setModal("logout")}>{content}</MyPageShell> : <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px]"><div className="mx-auto max-w-[1180px]"><p className="relative top-px mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href={`${prefix}/my`} className="w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="text-grayscale-700">계정 관리</strong></p><div className="min-h-[250px] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{content}</div></div></div>}
+    {page !== "account" ? <MyPageShell current="settings" preview={preview} visible={preview || authentication?.companyContext ? undefined : MENU_WITHOUT_COMPANY} onLogout={() => setModal("logout")}>{content}</MyPageShell> : <div data-figma-screen={frameId} className="min-h-[calc(100dvh-56px)] bg-grayscale-50 px-5 pb-16 pt-[30px]"><div className="mx-auto max-w-[1180px]"><p className="relative top-px mb-4 flex h-[22px] items-center gap-1 text-base font-medium leading-[22px]"><Link href={`${prefix}/my`} className="w-[70px] shrink-0 text-grayscale-600">마이페이지</Link><RightArrowIcon className="size-4 text-grayscale-600" /><strong className="text-grayscale-700">계정 관리</strong></p><div className="min-h-[250px] rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">{content}</div></div></div>}
     {modal === "service" ? <ReferenceDialog
       variant="notice"
       title="서비스 이용안내"

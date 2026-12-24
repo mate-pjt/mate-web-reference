@@ -6,6 +6,8 @@ import { CompanyIcon, PersonIcon, SettingIcon, OutIcon } from "@/components/icon
 import type { ReactNode } from "react";
 
 export type MySection = "company" | "documents" | "team" | "merge" | "alerts" | "settings";
+/** 소속 회사가 없을 때 보이는 메뉴. 팀원과 회사 통합은 회사가 있어야 쓸 수 있어 뺀다. */
+export const MENU_WITHOUT_COMPANY: readonly MySection[] = ["company", "alerts", "settings"];
 const navigation: { section: MySection; href: string; label: string; icon: string }[] = [
   { section: "company", href: "/my", label: "나의 회사 정보", icon: "company" },
   { section: "team", href: "/my/team", label: "함께하는 팀원", icon: "ceo" },
