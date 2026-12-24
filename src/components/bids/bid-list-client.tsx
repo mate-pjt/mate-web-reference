@@ -65,6 +65,7 @@ export function BidListClient({
   const matched = searchParams.get("matched") === "1";
   const [importedFilter, setImportedFilter] = useState<string>();
   const { controller, state } = usePersonalBidFilter({
+    currentSearch,
     initialQuery,
     initialResult,
     initialUrlState,
@@ -264,7 +265,7 @@ export function BidListClient({
             <div className="min-h-[600px] py-40 text-center">
               {state.sessionStatus === "loading" ? <p role="status">로그인 상태를 확인하고 있어요.</p> : <><p className="mb-4 text-lg font-bold">로그인하고 맞춤 입찰공고를 확인해 보세요.</p><button type="button" className="rounded-xl bg-primary-400 px-6 py-3 font-semibold text-white" onClick={() => router.push("/auth?returnTo=" + encodeURIComponent("/bids?matched=1"))}>로그인하기</button></>}
             </div>
-          ) : matched && state.personalStatus !== "ready" ? (
+          ) : matched && (!state.committed || state.personalStatus === "error") ? (
             <div className="min-h-[600px] py-40 text-center" role="status">{state.personalStatus === "error" ? "맞춤 필터를 불러온 뒤 공고를 확인할 수 있어요." : "내 맞춤 필터를 불러오고 있어요."}</div>
           ) : state.listResult.items.length > 0 ? (
             <BidListTable
@@ -273,6 +274,7 @@ export function BidListClient({
               listHref={listHref}
               onPageChange={(page) => void updateUrl({ page })}
               onReset={() => void resetFilter(true)}
+              resetDisabled={interaction.inputDisabled}
               page={state.listResult.page}
               totalPages={totalPages}
               totalResults={state.listResult.totalCount}
