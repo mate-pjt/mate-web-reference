@@ -12,6 +12,7 @@ import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { FeedbackPanel } from "./feedback-panel";
 import { ServiceVersionInfo } from "./service-version-info";
+import { LegalLinks } from "@/features/legal/legal-links";
 
 
 export function SettingsScreen({ page = "main", preview = false, initialModal, frameId }: {
@@ -69,6 +70,9 @@ export function SettingsScreen({ page = "main", preview = false, initialModal, f
       footer={<ActionButton onClick={() => setModal(null)}>확인</ActionButton>}
     >
       <ServiceVersionInfo preview={preview} />
+      <div className="mt-4 flex items-center justify-center gap-2 text-sm leading-5 empty:hidden">
+        <LegalLinks preview={preview} privacyClassName="text-grayscale-800" />
+      </div>
     </ReferenceDialog> : null}
     {modal === "logout" ? <ReferenceDialog
       variant="notice"
