@@ -932,6 +932,14 @@ test("실적 조회는 성공했지만 자료가 없으면 재조회 없이 다�
   assert.equal(calls.length, 1);
 });
 
+test("서버 앞단이 읽을 수 없는 400을 보내면 없는 회사로 단정하지 않고 같은 조회를 다시 시도할 수 있다", async (t) => {
+  const { calls } = await renderBusiness(t, 404, new Response("<html>400</html>", { status: 400 }), connection);
+  await enterNumber("3058178663");
+  assert.doesNotMatch(document.body.textContent, /회사를 찾을 수 없어요/);
+  await click("다시 시도");
+  assert.equal(calls[1].headers.get("Idempotency-Key"), calls[2].headers.get("Idempotency-Key"));
+});
+
 test("나라장터 조회 자체가 실패하면 미등록으로 단정하지 않고 명시적으로 지운다", async (t) => {
   const step = { ...connection.enrichmentRun.steps[0], type: "NARA_REGISTERED_INDUSTRIES", status: "PERMANENT_FAILURE" };
   const failed = {
@@ -1462,9 +1470,125 @@ test("재확인한 실패 서류가 다른 문서이거나 현재 판본이 아�
   assert.ok(calls.every(call => call.method === "GET"));
 });
 
+/** 새 서류 첨부 화면을 열고 파일을 고르는 함수와 함께 돌려준다. */
+async function renderUpload(t, documentBox, saved, ...responses) {
+  resetBrowser();
+  if (saved) documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, saved);
+  const previous = window.location.href;
+  window.history.replaceState(null, "", DOCUMENT_PATH);
+  t.after(() => window.history.replaceState(null, "", previous));
+  const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule(
+    "/src/features/company-onboarding/company-document-registration-client.tsx",
+  );
+  const { calls } = await renderOnboarding(t, () => React.createElement(CompanyDocumentRegistrationClient, {
+    accessToken: "test", accountId: ACCOUNT_ID, refreshAuthentication: async () => {}, ...(documentBox ? { onCloseDocumentBox() {} } : {}),
+  }), ...responses);
+  await flushEffects();
+  const upload = async (name, type, label = documentBox ? "업로드하기" : saved ? "같은 요청 다시 확인" : "정보 불러오기") => {
+    const file = new File(["첨부"], name, { type });
+    const input = document.querySelector('input[type="file"]');
+    Object.defineProperty(input, "files", { configurable: true, value: Object.assign([file], { item: () => file }) });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    const count = calls.length;
+    await act(async () => {
+      // 복구 화면에는 같은 이름의 파일 선택 버튼이 먼저 나온다. 보내는 버튼은 마지막이다.
+      [...document.querySelectorAll("button")].filter(({ textContent }) => textContent === label).at(-1).click();
+      await t.waitFor(() => assert.ok(calls.length > count));
+    });
+    await flushEffects();
+    return calls[count];
+  };
+  return { calls, upload };
+}
+
+for (const documentBox of [false, true]) {
+  for (const [status, message] of [[415, "올릴 수 없는 파일 형식이에요!"], [413, "파일 크기를 확인해주세요!"]]) {
+    test(`${documentBox ? "서류함" : "가입"}에서 서버가 ${status}로 거절하면 같은 파일을 요구하지 않고 다른 파일을 바로 올릴 수 있다`, async t => {
+      const { upload } = await renderUpload(t, documentBox, null, status, 503);
+      const first = await upload("첫서류.pdf", "application/pdf");
+      assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
+      assert.ok(document.querySelector('[role="dialog"]').textContent.includes(message));
+      assert.doesNotMatch(document.body.textContent, /같은 (요청|파일)/);
+      await click(documentBox ? "다시 업로드하기" : "확인");
+      const second = await upload("올바른서류.pdf", "application/pdf");
+      assert.equal(second.path, "/api/v1/company-documents");
+      assert.equal(JSON.parse(second.body).originalFilename, "올바른서류.pdf");
+      assert.notEqual(second.headers.get("Idempotency-Key"), first.headers.get("Idempotency-Key"));
+    });
+  }
+}
+
+test("형식 외의 이유로 거절되면 다시 올리거나 사업자번호로 등록할 수 있고 잠금이 남지 않는다", async t => {
+  const { upload } = await renderUpload(t, false, null, 400);
+  await upload("서류.pdf", "application/pdf");
+  assert.match(document.body.textContent, /서류를 접수하지 못했어요/);
+  assert.ok(businessButton("재업로드"));
+  assert.ok(document.querySelector('a[href="/auth/company/register/business-number"]'));
+  // 사업자번호 등록 화면은 이 값이 대기 상태일 때 서류 화면으로 돌려보낸다.
+  assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
+});
+
+test("JFIF 사진은 서버가 받는 jpg 이름으로 보낸다", async t => {
+  const { upload } = await renderUpload(t, false, null, 503);
+  const request = await upload("사업자등록증명.jfif", "image/jpeg");
+  assert.equal(JSON.parse(request.body).originalFilename, "사업자등록증명.jpg");
+  assert.equal(JSON.parse(request.body).contentType, "image/jpeg");
+});
+
+/** 브라우저에 남은 요청과 같은 파일로 인정되도록 실제 파일의 비교값을 넣는다. */
+async function pendingFor(kind, name, type) {
+  const bytes = new TextEncoder().encode("첨부");
+  const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+  return { ...pending(kind, ACCOUNT_ID), metadataDigest: await documentSession.digestCompanyDocumentMetadata({
+    documentType: "BUSINESS_REGISTRATION", originalFilename: name, contentType: type, sizeBytes: bytes.length, sha256,
+  }) };
+}
+
+test("이전 화면에서 거절돼 갇힌 JFIF도 같은 파일을 다시 고르면 받는 이름으로 이어서 보낸다", async t => {
+  const { upload } = await renderUpload(t, false, await pendingFor("INITIAL", "사업자등록증명.jfif", "image/jpeg"), 503);
+  const request = await upload("사업자등록증명.jfif", "image/jpeg");
+  assert.equal(request.headers.get("Idempotency-Key"), "committed-key");
+  assert.equal(JSON.parse(request.body).originalFilename, "사업자등록증명.jpg");
+});
+
+for (const documentBox of [false, true]) {
+  for (const [status, reason, next] of [
+    [415, "올릴 수 없는 파일 형식이에요!", documentBox ? "다시 업로드하기" : "확인"],
+    [413, "파일 크기를 확인해주세요!", documentBox ? "다시 업로드하기" : "확인"],
+    [400, "서류를 접수하지 못했어요", documentBox ? "다시 업로드하기" : "재업로드"],
+  ]) test(`${documentBox ? "서류함" : "가입"}에서 결과를 모르던 교체 요청이 ${status}로 거절되면 이유를 먼저 알리고 현재 서류를 확인해 교체한다`, async t => {
+    const { calls, upload } = await renderUpload(t, documentBox, await pendingFor("REPLACEMENT", "교체.pdf", "application/pdf"),
+      status, { ...changedCertificate, status: "OCR_PROCESSING", extractedFields: null }, changedCertificate, 503);
+    await upload("교체.pdf", "application/pdf");
+    assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
+    assert.ok(document.body.textContent.includes(reason), document.body.textContent);
+    assert.doesNotMatch(document.body.textContent, /같은 (요청|파일)/);
+    assert.equal(calls.length, 1);
+    // 현재 서류가 판독 중이면 끝날 때까지 기다렸다가, 확인한 판본만 새 파일로 바꾼다.
+    await click(next);
+    await t.waitFor(async () => { await flushEffects(); assert.match(document.body.textContent, /2번째 서류입니다/); }, { timeout: 3000 });
+    await click("이 서류 교체하기");
+    const request = await upload("새서류.pdf", "application/pdf", documentBox ? undefined : "정보 불러오기");
+    assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
+    assert.equal(JSON.parse(request.body).replacesVersionId, "version-2");
+  });
+}
+
+test("서류함에서 이전 서류의 재시도 기한이 지났어도 새 파일이 거절된 이유를 먼저 알린다", async t => {
+  const expired = { ...failedReplacement, versionId: "version-1", status: "OCR_FAILED", canRetry: true, retryExpiresAt: "2026-01-01T00:00:00Z" };
+  const { upload } = await renderUpload(t, true, resolved(ACCOUNT_ID), expired, 503, 400, expired);
+  assert.match(document.body.textContent, /재시도 기한이 지났어요/);
+  await click("다시 업로드하기");
+  await upload("교체.pdf", "application/pdf");
+  await click("같은 요청 다시 확인");
+  await upload("교체.pdf", "application/pdf");
+  assert.match(document.body.textContent, /서류를 접수하지 못했어요/);
+  assert.doesNotMatch(document.body.textContent, /재시도 기한이 지났어요/);
+});
+
 test("휴업·폐업으로 거절된 뒤 다시 올리다 실패하면 이전 거절 이유를 제목에 남기지 않는다", async t => {
   const { calls } = await renderCertificate(t, "가입",
-    { ...failedReplacement, status: "VERIFICATION_REJECTED", failureCode: "BUSINESS_NOT_ACTIVE" }, 400);
+    { ...failedReplacement, status: "VERIFICATION_REJECTED", failureCode: "BUSINESS_NOT_ACTIVE" }, 503);
   assert.match(document.body.textContent, /휴업하거나 폐업한 사업자예요/);
   await click("재업로드");
   await submitFile(t, calls);
