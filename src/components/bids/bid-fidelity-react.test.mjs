@@ -55,7 +55,7 @@ test("운영에서는 미리보기 주소로 들어와도 머리글에 예시 �
   const original = window.location.href, environment = process.env.NODE_ENV;
   try {
     for (const production of [false, true]) {
-      process.env.NODE_ENV = production ? "production" : environment;
+      process.env.NODE_ENV = production ? "production" : "development";
       window.history.replaceState(null, "", "/preview/my");
       const root = await mount(SiteHeader, {});
       try {
@@ -67,7 +67,8 @@ test("운영에서는 미리보기 주소로 들어와도 머리글에 예시 �
       }
     }
   } finally {
-    process.env.NODE_ENV = environment;
+    if (environment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = environment;
     window.history.replaceState(null, "", original);
   }
 });
