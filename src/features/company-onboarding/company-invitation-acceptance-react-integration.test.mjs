@@ -187,6 +187,44 @@ for (const [forbidden, [provider, label]] of [[false, loginButtons[0]], [true, l
   });
 }
 
+for (const forbidden of [false, true]) {
+  test(`계정을 바꾸는 동안 로그아웃이 늦어도 두 로그인 버튼이 잠겨 인증을 한 번만 시작한다 · ${forbidden ? "CI006 오류" : "불일치 응답"}`, async (t) => {
+    resetDom("");
+    delete globalThis.__MATE_SOCIAL_LOGIN__;
+    t.mock.method(globalThis, "fetch", async () => forbidden
+      ? Response.json({ isSuccess: false, code: "CI006" }, { status: 403 })
+      : Response.json({ isSuccess: true, data: { ...invitation(), emailMatched: false, canAccept: false } }));
+    const root = createRoot(document.getElementById("root"));
+    t.after(async () => { await act(async () => root.unmount()); });
+    const render = () => act(async () => root.render(React.createElement(CompanyInvitationAcceptance)));
+    const loginState = () => [...document.querySelectorAll("button")].map(({ textContent, disabled }) => [textContent, disabled]);
+    let finishLogout;
+    globalThis.__MATE_INVITATION_AUTH__ = {
+      ...authenticated(),
+      // 실제 로그아웃처럼 서버 응답을 기다리기 전에 화면을 먼저 비로그인 상태로 바꾼다.
+      logout: () => {
+        globalThis.__MATE_INVITATION_AUTH__ = { ...globalThis.__MATE_INVITATION_AUTH__, status: "unauthenticated", authentication: null };
+        return new Promise((resolve) => { finishLogout = resolve; });
+      },
+    };
+    await render();
+    await flushEffects();
+    await click(button("네이버 로그인"));
+    await render();
+    const locked = [["Google로 로그인", true], ["네이버로 이동 중...", true]];
+    assert.deepEqual(loginState(), locked);
+    assert.equal(globalThis.__MATE_SOCIAL_LOGIN__, undefined);
+    await act(async () => finishLogout());
+    assert.deepEqual(globalThis.__MATE_SOCIAL_LOGIN__, { provider: "naver", returnTo: "/auth/company/invitations" });
+    assert.deepEqual(loginState(), locked);
+
+    if (forbidden) return;
+    // 로그인 화면에서 뒤로 돌아오면 브라우저가 잠긴 화면을 그대로 되살리므로 다시 고를 수 있어야 한다.
+    await act(async () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    assert.deepEqual(loginState(), [["Google로 로그인", false], ["네이버 로그인", false]]);
+  });
+}
+
 test("invalid invitation does not offer account switching", async () => {
   resetDom("");
   globalThis.__MATE_INVITATION_AUTH__ = authenticated();
