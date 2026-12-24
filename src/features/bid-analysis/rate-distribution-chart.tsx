@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatProbability } from "./format";
 
 const ZONE_WIDTH = 0.1;
@@ -21,11 +21,7 @@ export type RateChartZone = {
   readonly notes?: readonly string[];
 };
 
-export type RateMarker = {
-  readonly label: string;
-  readonly rate: number;
-  readonly tone: "planned" | "first" | "recommended";
-};
+export type RateMarker = { readonly label: string; readonly rate: number; readonly tone: "planned" | "first" | "recommended" };
 
 const markerTone = {
   planned: { flag: "bg-primary-400 text-white", line: "bg-primary-400" },
@@ -34,12 +30,16 @@ const markerTone = {
 } as const;
 
 /** 위에는 예정가격이 나올 확률, 아래에는 업체들이 넣은 비율을 같은 눈금으로 그려 어디에 몰렸는지 비교한다. */
-export function RateDistributionChart({ zones, markers, companyLabel }: {
-  readonly zones: readonly RateChartZone[];
-  readonly markers: readonly RateMarker[];
-  readonly companyLabel: string;
-}) {
+export function RateDistributionChart({ zones, markers, companyLabel }: { readonly zones: readonly RateChartZone[]; readonly markers: readonly RateMarker[]; readonly companyLabel: string }) {
   const [hovered, setHovered] = useState<number | null>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  const closesOnTap = useRef(false);
+  // 손가락으로 연 설명은 마우스처럼 벗어나는 순간이 없다. 같은 구간을 다시 누르거나 그래프 바깥을 누르면 닫는다.
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => { if (!plot.current?.contains(event.target as Node)) setHovered(null); };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
   const from = zones[0].fromRate;
   const span = zones.length * ZONE_WIDTH;
   const percentOf = (rate: number) => Math.min(Math.max(((rate - from) / span) * 100, 0), 100);
@@ -77,7 +77,7 @@ export function RateDistributionChart({ zones, markers, companyLabel }: {
               <span className={`absolute left-0 bg-white pr-1 text-xs font-medium leading-[17px] text-grayscale-600 ${side > 0 ? "-top-[17px]" : "top-0"}`}>{step * 100}%</span>
             </div>
           ))}
-          <div className="absolute inset-0 flex" onMouseLeave={() => setHovered(null)}>
+          <div className="absolute inset-0 flex" onMouseLeave={() => setHovered(null)} ref={plot}>
             {zones.map((zone, index) => {
               const emphasized = hovered === index;
               return (
@@ -86,8 +86,10 @@ export function RateDistributionChart({ zones, markers, companyLabel }: {
                   className={`flex h-full min-w-0 flex-1 flex-col px-px outline-none ${emphasized ? "bg-primary-100" : ""} cursor-default focus-visible:bg-primary-200`}
                   key={zone.fromRate}
                   onBlur={() => setHovered(null)}
+                  onClick={() => setHovered(closesOnTap.current ? null : index)}
                   onFocus={() => setHovered(index)}
                   onMouseEnter={() => setHovered(index)}
+                  onPointerDown={(event) => { closesOnTap.current = event.pointerType !== "mouse" && hovered === index; }}
                   type="button"
                 >
                   <span className="flex w-full items-end justify-center border-b border-grayscale-400" style={{ height: `${baseline}%` }}>

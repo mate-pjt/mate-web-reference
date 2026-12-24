@@ -21,12 +21,8 @@ export type OpeningCompany = {
   readonly resultRemark: string | null;
 };
 
-export type OpeningRateZone = {
-  readonly fromRate: number;
-  readonly plannedPriceCombinationCount: number;
-  readonly companyCount: number;
-  readonly firstPlaceCombinationCount: number;
-};
+/** 사정률 0.1%p 구간마다 예정가격이 나오는 조합, 투찰한 업체, 1순위가 되는 조합의 수 */
+export type OpeningRateZone = { readonly fromRate: number; readonly plannedPriceCombinationCount: number; readonly companyCount: number; readonly firstPlaceCombinationCount: number };
 
 export type OpeningCompetition = {
   readonly baseAmount: number;
@@ -48,14 +44,6 @@ export type OpeningCompetition = {
 };
 
 export type OpeningAnalysisStatus =
-  | "AVAILABLE"
-  | "RESERVE_PRICE_MISSING"
-  | "PARTICIPANT_MISSING"
-  | "LOWER_LIMIT_MISSING"
-  | "A_VALUE_UNKNOWN"
-  | "RESULT_MISMATCH";
+  "AVAILABLE" | "RESERVE_PRICE_MISSING" | "PARTICIPANT_MISSING" | "LOWER_LIMIT_MISSING" | "A_VALUE_UNKNOWN" | "RESULT_MISMATCH";
 
-export type OpeningSummary = {
-  readonly status: OpeningAnalysisStatus;
-  readonly competition: OpeningCompetition | null;
-};
+export type OpeningSummary = { readonly status: OpeningAnalysisStatus; readonly competition: OpeningCompetition | null };

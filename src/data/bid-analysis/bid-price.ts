@@ -40,12 +40,7 @@ export function bidPriceFrom(rule: BidPriceRule, plannedPrice: number): BidPrice
   const aboveAValue = hundredths(plannedPrice) - hundredths(rule.aValue);
   const lowerLimitAmount = Number(ceilDivide(aboveAValue * scaled(rule.lowerLimitRate), PERCENT * BigInt(100))) + rule.aValue;
   const constructionCostAmount = constructionCostAt(rule, plannedPrice);
-  return {
-    plannedPrice,
-    lowerLimitAmount,
-    constructionCostAmount,
-    bidAmount: Math.max(lowerLimitAmount, constructionCostAmount ?? 0),
-  };
+  return { plannedPrice, lowerLimitAmount, constructionCostAmount, bidAmount: Math.max(lowerLimitAmount, constructionCostAmount ?? 0) };
 }
 
 /** 예정가격에 든 순공사원가와 그 98%를 공식 기준대로 각각 원 단위로 올린다. */

@@ -73,6 +73,23 @@ test("가장 유리했던 금액과 실제 1순위를 조합 수로 견준다", 
   assert.deepEqual(requests, ["/api/v1/bid-notices/2/bid-results/7/analysis"]);
 });
 
+test("동가 때문에 1순위 금액의 조합 수가 더 많아도 막대 길이로 견줄 수 있다", async () => {
+  const withCount = (company, combinationCount) => ({ ...company, combinationCount });
+  await mount({ respond: ({ status, competition }) => ({ status, competition: { ...competition, firstPlace: withCount(competition.firstPlace, 60), mostFavorable: withCount(competition.mostFavorable, 30) } }) });
+  assert.deepEqual([...document.querySelectorAll("table span[style]")].map((bar) => bar.style.width), ["100%", "50%"]);
+});
+
+test("손가락으로 누른 구간은 설명을 열고, 다시 누르거나 그래프 바깥을 누르면 닫는다", async () => {
+  await mount();
+  const bar = document.querySelector("figure button");
+  // iOS Safari는 버튼을 눌러도 포커스를 주지 않아 누름과 클릭만 온다.
+  const tap = (element) => act(async () => { for (const type of ["pointerdown", "click"]) element.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerType: "touch" })); });
+  for (const [element, isOpen] of [[bar, true], [bar, false], [bar, true], [document.body, false]]) {
+    await tap(element);
+    assert.equal(document.querySelector("figure dl") !== null, isOpen);
+  }
+});
+
 test("분포는 그래프와 표로 같은 값을 보여 주고, 평균 대비는 구간에 넣은 업체 수로 나눈다", async () => {
   const zone = { fromRate: 100, companyCount: 2, plannedPriceCombinationCount: 273, firstPlaceCombinationCount: 100 };
   const rateZones = [zone, { ...zone, fromRate: 100.1, companyCount: 0, firstPlaceCombinationCount: 0 }];
@@ -89,7 +106,7 @@ test("분포는 그래프와 표로 같은 값을 보여 주고, 평균 대비�
 test("계산할 수 없는 회차는 숫자 대신 이유를 보여 준다", async () => {
   await mount({ scenario: "result-analysis-a-value" });
   assert.match(text(), /A값을 확인하지 못했어요/);
-  for (const [status, reason] of [["RESERVE_PRICE_MISSING", /예비가격 15개가 공개되지 않아/], ["RESULT_MISMATCH", /나라장터 결과와 맞지 않아요/]]) {
+  for (const [status, reason] of [["RESERVE_PRICE_MISSING", /예비가격 15개가 공개되지 않아/], ["RESULT_MISMATCH", /나라장터 결과와 맞지 않아요/], ["NEW_REASON", /이 회차는 개찰 분석을 보여 드릴 수 없어요/], ["AVAILABLE", /이 회차는 개찰 분석을 보여 드릴 수 없어요/]]) {
     await mount({ respond: () => ({ status, competition: null }) });
     assert.match(text(), reason);
     assert.equal(document.querySelector("table"), null);
