@@ -226,6 +226,35 @@ for (const forbidden of [false, true]) {
   });
 }
 
+for (const forbidden of [false, true]) {
+  test(`계정을 바꾸다 로그아웃에 실패하면 이유를 알리고 다시 누를 때 로그아웃부터 다시 한다 · ${forbidden ? "CI006 오류" : "불일치 응답"}`, async (t) => {
+    resetDom("");
+    delete globalThis.__MATE_SOCIAL_LOGIN__;
+    t.mock.method(globalThis, "fetch", async () => forbidden
+      ? Response.json({ isSuccess: false, code: "CI006" }, { status: 403 })
+      : Response.json({ isSuccess: true, data: { ...invitation(), emailMatched: false, canAccept: false } }));
+    const root = createRoot(document.getElementById("root"));
+    t.after(async () => { await act(async () => root.unmount()); });
+    const render = () => act(async () => root.render(React.createElement(CompanyInvitationAcceptance)));
+    let logouts = 0;
+    const logout = async () => {
+      globalThis.__MATE_INVITATION_AUTH__ = { ...globalThis.__MATE_INVITATION_AUTH__, status: "unauthenticated", authentication: null };
+      logouts += 1;
+      if (logouts === 1) throw new Error("offline");
+    };
+    globalThis.__MATE_INVITATION_AUTH__ = { ...authenticated(), logout };
+    await render();
+    await flushEffects();
+    await click(button("네이버 로그인"));
+    await render();
+    assert.match(document.querySelector('[role="alert"]').textContent, /로그아웃하지 못했습니다/);
+    assert.equal(globalThis.__MATE_SOCIAL_LOGIN__, undefined);
+    await click(button("네이버 로그인"));
+    assert.equal(logouts, 2);
+    assert.equal(globalThis.__MATE_SOCIAL_LOGIN__.provider, "naver");
+  });
+}
+
 test("invalid invitation does not offer account switching", async () => {
   resetDom("");
   globalThis.__MATE_INVITATION_AUTH__ = authenticated();
