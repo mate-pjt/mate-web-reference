@@ -30,6 +30,8 @@ export type PresentedPublicBidListRow = {
   readonly detailHref: string;
   readonly noticeNumber: string;
   readonly title: string;
+  /** 취소된 공고는 검색했을 때만 목록에 나온다. 참여할 수 있는 공고로 보이지 않게 제목 앞에 표시한다. */
+  readonly cancelled: boolean;
   readonly bidType: string;
   readonly region: string;
   readonly agency: string;
@@ -59,6 +61,7 @@ export function presentPublicBidListRow(
     detailHref: buildBidDetailHref(row, listHref),
     noticeNumber: `${row.noticeNumber}-${row.noticeOrder}`,
     title: row.displayTitle,
+    cancelled: row.status === "CANCELLED",
     bidType: bidTypeLabels[row.bidType],
     region: presentRegion(row),
     agency: row.noticeAgencyName ?? "-",
