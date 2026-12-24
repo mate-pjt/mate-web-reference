@@ -54,7 +54,7 @@ const guest = { status: "unauthenticated", authentication: null, acceptAuthentic
 /** 저장한 필터는 1번 계정만 공사로 갖고 있다. 목록 이름에 필터와 페이지를 담아 어떤 결과가 보였는지 구분한다. */
 function fixture(session) {
   const h = globalThis.__returnTest = {
-    session, shown: [], requests: [], writes: [], filterGate: null, listGate: null, listFails: false,
+    session, shown: [], requests: [], writes: [], filterGate: null, filterFails: false, listGate: null, listFails: false,
     async loadList(query) {
       const name = `${query.bidTypes.join() || "전체"}-${query.page}`;
       h.requests.push(name);
@@ -66,6 +66,7 @@ function fixture(session) {
   globalThis.fetch = async (_url, init) => {
     if (init.method && init.method !== "GET") h.writes.push([init.method, JSON.parse(init.body)]);
     await h.filterGate;
+    if (h.filterFails) return Response.json({ isSuccess: false }, { status: 500 });
     const saved = new Headers(init.headers).get("Authorization") === "Bearer token-1";
     return Response.json({ isSuccess: true, data: {
       source: saved ? "SAVED" : "EMPTY_DEFAULT", version: saved ? 1 : null, canImportCompany: false,
@@ -141,6 +142,19 @@ test("맞춤 공고에서 단건을 보고 뒤로 오면 필터를 다시 확인
 
   await page.click("초기화");
   assert.deepEqual(h.writes, [["POST", { expectedVersion: 1 }]], "다시 확인한 버전으로 초기화를 요청한다");
+  await page.leave();
+});
+
+test("맞춤 공고로 돌아온 뒤 필터를 다시 확인하지 못하면 초기화할 수 있는 목록 대신 안내를 보인다", async () => {
+  const h = fixture(member()), props = serverProps();
+  let page = await open(props);
+  await page.click("맞춤");
+  await page.leave();
+
+  h.filterFails = true;
+  page = await open(props);
+  assert.match(page.host.textContent, /맞춤 필터를 불러온 뒤 공고를 확인할 수 있어요/);
+  assert.doesNotMatch(page.host.textContent, /초기화/);
   await page.leave();
 });
 
