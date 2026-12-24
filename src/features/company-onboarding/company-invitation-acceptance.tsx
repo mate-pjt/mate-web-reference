@@ -7,7 +7,7 @@ import Image from "@/components/ui/figma-image";
 import Link from "@/components/ui/fixture-link";
 import { StrokeLeftArrowIcon } from "@/components/icons";
 import { formatCompanyDate } from "@/data/shared/company-date";
-import { beginGoogleAuthentication } from "@/data/auth/client";
+import { beginSocialAuthentication, type SocialAuthProvider } from "@/data/auth/client";
 import type { CompanyInvitationPreviewResponse } from "@/data/company-invitations/api-types";
 import {
   acceptCompanyInvitation,
@@ -18,10 +18,12 @@ import {
 } from "@/data/company-invitations/client";
 import { takeInvitationTokenFromFragment } from "@/data/company-invitations/fragment-token";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { SocialLoginButtons } from "@/features/auth/social-login-buttons";
 import { useRouter } from "@/lib/fixture-aware-router";
 
 type InvitationAction = "accept" | "decline";
 type HandoffState = "checking" | "ready" | "no-fragment" | "failed";
+const INVITATION_PATH = "/auth/company/invitations";
 
 export function CompanyInvitationAcceptance() {
   const router = useRouter();
@@ -33,7 +35,7 @@ export function CompanyInvitationAcceptance() {
   const [error, setError] = useState<string | null>(null);
   const [emailMismatch, setEmailMismatch] = useState(false);
   const [action, setAction] = useState<InvitationAction | null>(null);
-  const [switchingAccount, setSwitchingAccount] = useState(false);
+  const [switchingTo, setSwitchingTo] = useState<SocialAuthProvider | null>(null);
   const [terminal, setTerminal] = useState<"accepted" | "declined" | null>(null);
 
   useEffect(() => {
@@ -86,17 +88,17 @@ export function CompanyInvitationAcceptance() {
       });
   }, [authentication, handoffState, status]);
 
-  async function switchGoogleAccount() {
-    if (switchingAccount) return;
-    setSwitchingAccount(true);
+  async function switchAccount(provider: SocialAuthProvider) {
+    if (switchingTo) return;
+    setSwitchingTo(provider);
     setError(null);
     try {
       // 초대 handoff cookie는 유지하고 Mate 로그인 세션만 끝낸 뒤 같은 고정 경로로 다시 인증한다.
       await logout();
-      beginGoogleAuthentication("/auth/company/invitations");
+      beginSocialAuthentication(provider, INVITATION_PATH);
     } catch {
       setError("로그아웃하지 못했습니다. 잠시 후 다시 시도해 주세요.");
-      setSwitchingAccount(false);
+      setSwitchingTo(null);
     }
   }
 
@@ -146,8 +148,8 @@ export function CompanyInvitationAcceptance() {
   if (handoffState === "checking" || status === "loading") {
     return <CenteredState label="초대 링크를 안전하게 확인하고 있어요." loading />;
   }
-  const mismatch = <InvitationResult state="wrong-account" onSwitch={switchGoogleAccount}
-    switching={switchingAccount} error={error?.startsWith("로그아웃하지") ? error : null} />;
+  const mismatch = <InvitationResult state="wrong-account" onSwitch={switchAccount}
+    switchingTo={switchingTo} error={error?.startsWith("로그아웃하지") ? error : null} />;
   if (handoffState === "failed") {
     if (emailMismatch && status === "authenticated") return mismatch;
     return <CenteredState label={error ?? "유효하지 않거나 이미 처리된 링크입니다."} />;
@@ -156,8 +158,8 @@ export function CompanyInvitationAcceptance() {
   if (status !== "authenticated" || !authentication) {
     if (handoffState !== "ready") return <CenteredState label="유효하지 않거나 이미 처리된 링크입니다." />;
     return (
-      <CenteredState label="초대받은 Google 계정으로 로그인한 뒤 초대 내용을 확인해 주세요.">
-        <Button onClick={() => beginGoogleAuthentication("/auth/company/invitations")} size="lg">Google로 로그인</Button>
+      <CenteredState label="초대받은 이메일의 Google 또는 네이버 계정으로 로그인한 뒤 초대 내용을 확인해 주세요.">
+        <div className="mx-auto max-w-[372px]"><SocialLoginButtons onStart={(provider) => beginSocialAuthentication(provider, INVITATION_PATH)} /></div>
       </CenteredState>
     );
   }
@@ -204,7 +206,7 @@ export function InvitationDetails({ invitation, back, action, error, onDecide }:
 function recipientErrorMessage(error: unknown): string {
   if (!(error instanceof CompanyInvitationApiError)) return "초대 내용을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.";
   const code = error.code ?? "";
-  if (code === "CI006" || code.includes("EMAIL")) return "현재 Google 확인 이메일이 초대받은 이메일과 다릅니다. 초대받은 Google 계정으로 다시 로그인해 주세요.";
+  if (code === "CI006" || code.includes("EMAIL")) return "로그인한 계정의 이메일이 초대받은 이메일과 다릅니다. 초대받은 이메일의 Google 또는 네이버 계정으로 다시 로그인해 주세요.";
   if (code.includes("MEMBERSHIP") || code.includes("ALREADY_BELONG")) return "이미 다른 회사에 소속되어 있어 이 초대를 수락할 수 없습니다.";
   if (code.includes("EXPIRED")) return "초대 링크가 만료되었습니다. 초대한 회사에 재발송을 요청해 주세요.";
   if (error.status === 409) return "초대 내용이 변경되었습니다. 최신 내용을 다시 확인해 주세요.";
@@ -227,7 +229,7 @@ function Information({ className = "", label, value }: { readonly className?: st
 }
 
 type InvitationResultProps =
-  | { state: "wrong-account"; onSwitch: () => void; switching?: boolean; error?: string | null }
+  | { state: "wrong-account"; onSwitch: (provider: SocialAuthProvider) => void; switchingTo?: SocialAuthProvider | null; error?: string | null }
   | { state: "accepted"; companyName: string | undefined; children: React.ReactNode }
   | { state: "declined"; children: React.ReactNode };
 
@@ -236,14 +238,10 @@ export function InvitationResult(props: InvitationResultProps) {
   const accepted = props.state === "accepted";
   return <section className="w-full max-w-[420px] rounded-[20px] bg-white p-6 text-center shadow-[inset_0_0_0_1px_var(--color-grayscale-200)]">
     <Image unoptimized loading="eager" src={accepted ? "/icon/figma/confetti.png" : "/icon/figma/user-sad.png"} width={80} height={80} alt="" className="mx-auto" />
-    <h1 className="mt-4 text-xl font-bold leading-7 text-[#343a40]">{accepted ? <>{props.companyName} 팀에<br />합류했어요!</> : "초대받은 Google 계정이 아니에요!"}</h1>
+    <h1 className="mt-4 text-xl font-bold leading-7 text-[#343a40]">{accepted ? <>{props.companyName} 팀에<br />합류했어요!</> : "초대받은 계정이 아니에요!"}</h1>
     <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{accepted ? "새로운 팀에 오신 걸 환영해요!" : "초대받은 이메일 계정으로 다시 로그인해 주세요."}</p>
     {!accepted && props.error ? <p className="mt-4 text-sm text-danger" role="alert">{props.error}</p> : null}
-    <div className="mt-12">{accepted ? props.children : (
-      <Button className="h-16 w-full rounded-2xl text-lg font-bold leading-[25px]" disabled={props.switching} onClick={props.onSwitch} size="lg">
-        {props.switching ? "계정 전환 중" : "다른 Google 계정으로 로그인"}
-      </Button>
-    )}</div>
+    <div className="mt-12">{accepted ? props.children : <SocialLoginButtons leaving={props.switchingTo} onStart={props.onSwitch} />}</div>
   </section>;
 }
 

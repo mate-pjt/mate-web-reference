@@ -257,7 +257,7 @@ export function availabilityMessage(
 ): string {
   return {
     AVAILABLE: "소속을 신청할 수 있어요.",
-    GOOGLE_VERIFIED_EMAIL_REQUIRED: "Google 확인 이메일이 필요해요. 다시 로그인해 주세요.",
+    GOOGLE_VERIFIED_EMAIL_REQUIRED: "Google 또는 네이버 계정의 이메일이 필요해요. 다시 로그인해 주세요.",
     ACTIVE_MEMBERSHIP_EXISTS: "이미 소속된 회사가 있어 새 소속을 신청할 수 없어요.",
     PENDING_REQUEST_EXISTS: "이미 승인 대기 중인 소속 신청이 있어요.",
     PENDING_INVITATION_EXISTS: "이 회사에서 보낸 초대가 있어요. 초대 이메일을 확인해 주세요.",

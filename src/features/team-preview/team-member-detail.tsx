@@ -35,8 +35,8 @@ export function TeamMemberProfile({ member, lockedRepresentative, children }: {
       </div>
       <div className="min-w-0">
         <h1 className="flex flex-wrap items-center gap-2 break-all text-2xl font-bold leading-[34px]">{member.displayName ? `${member.displayName}님` : "이름 미제공"} <span className={`inline-flex h-7 items-center rounded-md px-2.5 text-sm font-semibold leading-5 ${roleTones[member.role]}`}>{roleLabels[member.role]}</span></h1>
-        {/* 팀원 조회의 마지막 로그인은 Google 연결의 인증 시각이다. */}
-        <p className="mt-2 break-all text-sm font-medium leading-5 text-grayscale-500">{member.contactEmail}{member.lastLoginAt && " · Google 계정 연동됨"}</p>
+        {/* 마지막 로그인 시각이 있으면 소셜 계정이 연결된 팀원이다. 응답에 어느 로그인 방법인지는 없다. */}
+        <p className="mt-2 break-all text-sm font-medium leading-5 text-grayscale-500">{member.contactEmail}{member.lastLoginAt && " · 소셜 계정 연동됨"}</p>
       </div>
       {children}
     </div>

@@ -177,7 +177,7 @@ export function TeamMembershipRequestReview({
         <h2 className="type-heading-7 text-grayscale-800">신청자가 보낸 내용</h2>
         <dl className="mt-5 grid grid-cols-2 gap-x-10 gap-y-5">
           <Information label="이름" value={request.accountName ?? "이름 미제공"} />
-          <Information label="Google 확인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
+          <Information label="로그인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
           <Information label="신청 유형" value={request.requestedRepresentative ? "대표자" : "일반 구성원"} />
           <Information
             label="신청 직급"
@@ -236,7 +236,7 @@ function reviewOperationErrorMessage(error: unknown): string {
 
 export function MembershipReviewSummary({ request }: { request: CompanyMembershipRequestReviewResponse }) {
   return <dl className="grid grid-cols-2 gap-4 [&_dt]:text-grayscale-600 [&_dd]:text-[#343a40] rounded-2xl bg-grayscale-50 p-4">
-    <Information label="이름" value={request.accountName ?? "이름 미제공"} /><Information label="Google확인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
+    <Information label="이름" value={request.accountName ?? "이름 미제공"} /><Information label="로그인 이메일" value={request.googleVerifiedEmail ?? "이메일 미제공"} />
     <Information label="신청유형" value={request.requestedRepresentative ? "대표자" : "팀원"} /><Information label="신청직급" value={request.requestedRepresentative ? "대표자 자동 적용" : request.requestedPositionName ?? request.proposedPositionName ?? "미입력"} />
     <Information label="메시지" value={request.message ?? "메시지 없음"} /><Information label="신청일" value={formatDateTime(request.createdAt)} />
   </dl>;

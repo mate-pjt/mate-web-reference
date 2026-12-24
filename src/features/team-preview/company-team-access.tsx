@@ -87,8 +87,8 @@ function CompanyTeamAccessInner({
   }
   if (status !== "authenticated" || !authentication) {
     return (
-      <CenteredState label="회사 관리 화면을 보려면 Google 로그인이 필요해요.">
-        <ButtonLink href={`/auth?returnTo=${encodeURIComponent(returnTo)}`} size="lg">Google 로그인</ButtonLink>
+      <CenteredState label="회사 관리 화면을 보려면 로그인이 필요해요.">
+        <ButtonLink href={`/auth?returnTo=${encodeURIComponent(returnTo)}`} size="lg">로그인</ButtonLink>
       </CenteredState>
     );
   }

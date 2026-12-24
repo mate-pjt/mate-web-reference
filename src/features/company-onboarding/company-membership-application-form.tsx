@@ -64,7 +64,7 @@ export function CompanyMembershipApplicationForm({ context, initialDraft, initia
       <CompanySummary company={context.company} />
       <dl className="mt-4 grid grid-cols-2 gap-4 rounded-2xl bg-grayscale-50 p-4">
         <AccountInformation label="이름" value={context.accountName} />
-        <AccountInformation label="Google확인 이메일" value={context.googleVerifiedEmail} />
+        <AccountInformation label="로그인 이메일" value={context.googleVerifiedEmail} />
       </dl>
     </>}
     {step === "role" && <>

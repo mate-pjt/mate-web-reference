@@ -61,7 +61,7 @@ export function CompanyMergeMemberApprovalEditor({
         <dl className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-2xl bg-grayscale-50 p-4">
           {[
             ["이름", members.length === 1 ? source.displayName : `${source.displayName} 외 ${members.length - 1}명`],
-            ["Google확인 이메일", members.length === 1 && actions.canReview === true && source.googleVerifiedEmail?.trim() ? source.googleVerifiedEmail : "제공되지 않음"],
+            ["로그인 이메일", members.length === 1 && actions.canReview === true && source.googleVerifiedEmail?.trim() ? source.googleVerifiedEmail : "제공되지 않음"],
             ["신청유형", sourceRepresentative ? "대표자" : "팀원"],
             ["신청직급", sourceRepresentative ? "대표자 자동 적용" : source.sourcePositionName],
           ].map(([label, value]) => <div key={label}><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 wrap-anywhere text-base font-semibold leading-[22px] text-[#343a40]">{value}</dd></div>)}
