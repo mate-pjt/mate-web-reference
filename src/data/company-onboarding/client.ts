@@ -40,7 +40,7 @@ async function request<T>(
   accessToken: string,
   path: string,
   init?: RequestInit,
-  { requireData = true, keepsStatusWithoutBody = false } = {},
+  { requireData = true, keepsStatusWithoutBody = false, emptyAsNull = false } = {},
 ): Promise<T> {
   const response = await authenticatedFetch(apiUrl(path), {
     ...init,
@@ -54,6 +54,7 @@ async function request<T>(
   });
   // 연결 ID로 삭제하는 경로가 없는 서버는 본문 없이 404를 반환할 수 있다.
   if (init?.method === "DELETE" && response.status === 404) throw new CompanyOnboardingApiError(404);
+  if (emptyAsNull && response.status === 204) return null as T;
   let body: CommonResponse<T>;
   try {
     body = (await readLosslessJson(response)) as CommonResponse<T>;
@@ -137,6 +138,13 @@ export function getCompanyDocumentProcessing(
   documentId: string,
 ): Promise<CompanyDocumentProcessingResponse> {
   return request(accessToken, `/api/v1/company-documents/${documentId}`);
+}
+
+/** 아직 회사에 연결하지 않은 내 서류. 계정마다 하나만 있고, 없으면 서버가 본문 없는 `204`로 답한다. */
+export function getInProgressCompanyDocument(
+  accessToken: string,
+): Promise<CompanyDocumentProcessingResponse | null> {
+  return request(accessToken, "/api/v1/company-documents/in-progress", undefined, { emptyAsNull: true });
 }
 
 export function getCompanyRegistrationProposal(
