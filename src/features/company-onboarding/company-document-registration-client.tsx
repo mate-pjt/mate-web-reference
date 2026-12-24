@@ -141,8 +141,8 @@ export function CompanyDocumentRegistrationClient({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadLock = useRef(false);
   const fileChosen = useRef(false);
-  /** 창을 닫은 뒤 도착한 응답이 다시 연 창의 요청 기록을 덮지 않게 한다. */
   const mounted = useRef(false);
+  const latestRead = useRef(0);
   const restoredAccount = useRef<number | null>(null);
   const restoredAccountRef = useRef<number | null>(null);
   const registrationAttemptRef = useRef<{ readonly key: string; readonly payload: string } | null>(null);
@@ -188,7 +188,14 @@ export function CompanyDocumentRegistrationClient({
     setBrowserState(session);
   }, []);
 
+  /** 창이 닫혔거나 더 새로운 작업이 시작됐으면 거짓이다. 늦게 온 응답이 새 요청 기록과 고른 파일을 덮지 않게 한다. */
+  const beginRead = useCallback(() => {
+    const id = ++latestRead.current;
+    return () => mounted.current && id === latestRead.current;
+  }, []);
+
   const reviewReplacement = useCallback(async (documentId: string) => {
+    const isLatest = beginRead();
     setBrowserState(null);
     setReviewDocumentId(documentId);
     setProcessing(null);
@@ -196,6 +203,7 @@ export function CompanyDocumentRegistrationClient({
     setPhase("processing");
     try {
       const current = await getCompanyDocumentProcessing(accessToken, documentId);
+      if (!isLatest()) return;
       if (current.documentId === documentId && current.current) {
         if (isFailedDocument(current)) {
           setProcessing(current);
@@ -214,7 +222,7 @@ export function CompanyDocumentRegistrationClient({
       } else if (current.documentId === documentId && current.status === "UPLOAD_READY") {
         // 교체하다 끊긴 판본의 업로드 기한이 남아 있다. 기한이 지나면 같은 서류를 다시 교체할 수 있다.
         const session = await createServerDocumentSession(accessToken, accountId, current);
-        if (!mounted.current) return;
+        if (!isLatest()) return;
         saveSession(session);
         setReviewDocumentId(null);
         setProcessing(current);
@@ -224,6 +232,7 @@ export function CompanyDocumentRegistrationClient({
         return;
       }
     } catch (caught) {
+      if (!isLatest()) return;
       if (caught instanceof CompanyOnboardingApiError && (caught.status === 403 || caught.status === 404)) {
         clearCompanyDocumentReview(window.sessionStorage, accountId);
         setReviewDocumentId(null);
@@ -232,7 +241,7 @@ export function CompanyDocumentRegistrationClient({
       }
     }
     setPhase("review-replacement");
-  }, [accessToken, accountId, saveSession]);
+  }, [accessToken, accountId, beginRead, saveSession]);
 
   const guardExit = phase === "select" ? Boolean(file)
     : Boolean(onCloseDocumentBox) && (phase === "confirmation" || phase === "processing" || phase === "uploading");
@@ -247,7 +256,11 @@ export function CompanyDocumentRegistrationClient({
     return () => window.removeEventListener("beforeunload", preventExit);
   }, [guardExit]);
 
-  const showProcessing = useCallback(async (next: CompanyDocumentProcessingResponse, session?: CompanyDocumentBrowserState | null) => {
+  const showProcessing = useCallback(async (
+    next: CompanyDocumentProcessingResponse,
+    isLatest: () => boolean,
+    session?: CompanyDocumentBrowserState | null,
+  ) => {
     setProcessing(next);
     setRetryExpired(Boolean(next.retryExpiresAt && Date.parse(next.retryExpiresAt) <= Date.now()));
     setError(null);
@@ -273,10 +286,12 @@ export function CompanyDocumentRegistrationClient({
     if (next.status === "COMPANY_CONFIRMATION_REQUIRED" && next.proposalId) {
       try {
         const nextProposal = await getCompanyRegistrationProposal(accessToken, next.proposalId);
+        if (!isLatest()) return;
         setProposal(nextProposal);
         setSelectedPrimaryIndustry(null);
         setPhase("confirmation");
       } catch (caught) {
+        if (!isLatest()) return;
         if (
           caught instanceof CompanyOnboardingApiError &&
           caught.code === "COMPANY_ALREADY_VERIFIED"
@@ -318,15 +333,21 @@ export function CompanyDocumentRegistrationClient({
   }, [accessToken, accountId]);
 
   const loadProcessing = useCallback(async (documentId: string, session?: CompanyDocumentBrowserState | null) => {
-    const next = await getCompanyDocumentProcessing(accessToken, documentId);
-    if (session?.state === "RESOLVED" && session.uploadExpired && session.versionId !== next.versionId) {
-      // 다른 기기에서 판본을 새로 만들었다. 옛 기록으로는 무엇을 교체할지 알 수 없어 서버 기준으로 다시 만든다.
-      session = await createServerDocumentSession(accessToken, accountId, next);
-      if (!mounted.current) return;
-      saveSession(session);
+    const isLatest = beginRead();
+    try {
+      const next = await getCompanyDocumentProcessing(accessToken, documentId);
+      if (!isLatest()) return;
+      if (session?.state === "RESOLVED" && session.uploadExpired && session.versionId !== next.versionId) {
+        // 다른 기기에서 판본을 새로 만들었다. 옛 기록으로는 무엇을 교체할지 알 수 없어 서버 기준으로 다시 만든다.
+        session = await createServerDocumentSession(accessToken, accountId, next);
+        if (!isLatest()) return;
+        saveSession(session);
+      }
+      await showProcessing(next, isLatest, session);
+    } catch (caught) {
+      if (isLatest()) throw caught;
     }
-    await showProcessing(next, session);
-  }, [accessToken, accountId, saveSession, showProcessing]);
+  }, [accessToken, accountId, beginRead, saveSession, showProcessing]);
 
   /** 서버에 남아 있던 진행 중 서류를 그 단계부터 이어 간다. */
   const resumeDocument = useCallback(async ({ processing: found, session }: ResumedCompanyDocument) => {
@@ -334,15 +355,16 @@ export function CompanyDocumentRegistrationClient({
     restoredAccount.current = accountId;
     // 회사 확인 정보를 불러오는 동안 새 파일을 올리지 못하게 파일 선택 화면을 먼저 닫는다.
     setPhase("processing");
+    const isLatest = beginRead();
     try {
-      await showProcessing(found, session);
+      await showProcessing(found, isLatest, session);
       if (found.status === "UPLOAD_READY") setNotice("이전에 올리던 서류가 끝나지 않았어요. 파일을 다시 첨부해 주세요.");
     } catch {
       setError("진행 중이던 문서 상태를 불러오지 못했어요.");
       setRecovery("status");
       setPhase("error");
     }
-  }, [accountId, saveSession, showProcessing]);
+  }, [accountId, beginRead, saveSession, showProcessing]);
 
   useEffect(() => {
     // 토큰 갱신은 진행 중인 업로드나 선택한 파일을 과거 세션으로 덮지 않는다.
@@ -380,7 +402,7 @@ export function CompanyDocumentRegistrationClient({
         }
         setPhase("processing");
         await loadProcessing(restored.documentId, restored);
-        restoredAccount.current = accountId;
+        if (active) restoredAccount.current = accountId;
       })
       .catch((caught: unknown) => {
         if (!active) return;
@@ -446,6 +468,7 @@ export function CompanyDocumentRegistrationClient({
     if (!file || phase === "uploading" || uploadLock.current) return;
     uploadLock.current = true;
     restoredAccount.current = accountId;
+    const isLatest = beginRead();
     setPhase("uploading");
     setError(null);
     setNotice(null);
@@ -499,7 +522,7 @@ export function CompanyDocumentRegistrationClient({
         if (storedState.kind === "INITIAL") {
           // 이미 진행 중인 서류가 있어 새로 등록할 수 없다. 조회에 실패하면 아래에서 같은 요청으로 다시 확인하게 한다.
           const resumed = await findInProgressCompanyDocument(accessToken, accountId).catch(() => undefined);
-          if (!mounted.current) return;
+          if (!isLatest()) return;
           if (resumed) {
             await resumeDocument(resumed);
             return;

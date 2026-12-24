@@ -1654,6 +1654,53 @@ test("닫은 창의 늦은 조회 결과가 다시 연 창의 요청 기록을 �
   assert.equal(window.sessionStorage.getItem(STORAGE_KEY), saved);
 });
 
+test("닫은 창에 늦게 온 회사 확인 결과가 다시 연 창의 요청 기록을 지우지 않는다", async t => {
+  let answer;
+  const { render, upload } = await renderResumed(t, false, [verifiedCertificate], new Promise(resolve => { answer = resolve; }),
+    { ...interruptedUpload, versionId: "version-1" }, 503);
+  await render(undefined, "다시 열기");
+  await flushEffects();
+  await upload("새서류.pdf", "application/pdf");
+  const saved = window.sessionStorage.getItem(STORAGE_KEY);
+  assert.equal(JSON.parse(saved).state, "PENDING");
+  await act(async () => { answer("COMPANY_ALREADY_VERIFIED"); await tick(); });
+  assert.equal(window.sessionStorage.getItem(STORAGE_KEY), saved);
+});
+
+test("로그인이 갱신돼 다시 조회한 뒤에는 이전 조회의 늦은 결과가 새 요청 기록을 지우지 않는다", async t => {
+  let answer;
+  const changed = { ...interruptedReplacement, versionId: "version-3", versionNumber: 3 };
+  const versions = [{ versionId: "version-3", current: false }, { versionId: "version-2", current: true }];
+  const { login, render, upload } = await renderResumed(t, false, [interruptedUpload],
+    changed, new Promise(resolve => { answer = resolve; }), changed, versions, 503);
+  await render(undefined, "새로고침");
+  await flushEffects();
+  login.accessToken = "renewed";
+  await render(undefined, "새로고침");
+  await flushEffects();
+  await upload("새서류.pdf", "application/pdf");
+  const saved = window.sessionStorage.getItem(STORAGE_KEY);
+  assert.equal(JSON.parse(saved).state, "PENDING");
+  await act(async () => { answer(versions); await tick(); });
+  assert.equal(window.sessionStorage.getItem(STORAGE_KEY), saved);
+});
+
+test("상태 확인이 1초보다 늦어 조회가 겹쳐도 늦은 결과가 고른 파일을 지우지 않는다", async t => {
+  let answer;
+  const { calls, upload } = await renderResumed(t, false, [interruptedReplacement], replacementVersions,
+    "COMPANY_DOCUMENT_VERSION_CONFLICT", interruptedReplacement, replacementVersions,
+    new Promise(resolve => { answer = resolve; }), interruptedReplacement);
+  await upload("새서류.pdf", "application/pdf");
+  const count = calls.length;
+  await click("상태 다시 확인");
+  await t.waitFor(async () => { await flushEffects(); assert.equal(calls.length, count + 2); }, { timeout: 3000 });
+  await flushEffects();
+  await selectCertificateFile();
+  assert.match(document.body.textContent, /다른서류.pdf/);
+  await act(async () => { answer(interruptedReplacement); await tick(); });
+  assert.match(document.body.textContent, /다른서류.pdf/);
+});
+
 test("진행 중 서류를 찾는 동안 로그인이 갱신되면 다시 찾아 이어 간다", async t => {
   let answer;
   const { login, render } = await renderResumed(t, false, [new Promise(resolve => { answer = resolve; }), interruptedUpload]);
