@@ -175,7 +175,8 @@ export function useBidSection<T>(
       (data) => { if (!controller.signal.aborted) setState({ data, error: false, key, attempt }); },
       (error: unknown) => {
         if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
-        setState((current) => ({ ...current, error: true, key, attempt }));
+        // 다시 시도가 실패하면 읽어 둔 값을 유지하되, 다른 공고나 분류의 값은 넘겨받지 않는다.
+        setState((current) => ({ data: current.key === key ? current.data : null, error: true, key, attempt }));
       },
     );
     return () => controller.abort();
