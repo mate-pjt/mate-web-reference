@@ -634,17 +634,19 @@ async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount,
   h.capability = async () => ({ bidNoticeId: detail.id, limits: [] });
   const root = await mount(BidDetailView, { detail, returnTo: "/bids" });
   const card = () => [...document.querySelectorAll("section")].find(section => section.querySelector("h2")?.textContent === "기초금액").querySelector("p").textContent;
-  return { root, card, detail, calls: h.baseCalls };
+  const render = next => settle(() => root.render(React.createElement(BidDetailView, { detail: next, returnTo: "/bids" })));
+  return { root, card, detail, render, calls: h.baseCalls };
 }
 
 test("용역·물품 상세는 고른 분류의 공개된 기초금액을 보여 준다", async () => {
-  for (const { items, selected, expected } of [
+  for (const { bidType, items, selected, expected } of [
     { items: [baseAmountItem("0", 98126000)], selected: "0", expected: /^98,126,000원/ },
+    { bidType: "GOODS", items: [baseAmountItem("1", 45000000)], selected: "1", expected: /^45,000,000원/ },
     { items: [baseAmountItem("1", 1000), baseAmountItem("2", 2000)], selected: "2", expected: /^2,000원/ },
     { items: [baseAmountItem("1", 236.5)], selected: "1", expected: /^236\.5원/ },
     { items: [baseAmountItem("0", 34996000)], selected: null, expected: /^34,996,000원/ },
   ]) {
-    const { root, card, detail, calls } = await mountDetailAmount({ items, selected });
+    const { root, card, detail, calls } = await mountDetailAmount({ bidType, items, selected });
     try {
       assert.match(card(), expected);
       assert.deepEqual(calls, [[detail.id, selected ?? undefined]], "위 카드와 아래 세부정보는 한 번 조회한 값을 함께 쓴다");
@@ -656,7 +658,28 @@ test("분류를 하나로 정할 수 없으면 금액을 만들지 않고 분류
   const { root, card } = await mountDetailAmount({ items: [baseAmountItem("1", 1000), baseAmountItem("2", 2000)] });
   try {
     assert.equal(card(), "분류마다 달라요. 아래 기초금액 세부정보에서 확인해 주세요.");
-    assert.match(document.body.textContent, /기초금액 세부정보/);
+    const details = [...document.querySelectorAll("h2")].find(heading => heading.textContent === "기초금액 세부정보").closest("section");
+    assert.match(details.textContent, /1,000원/);
+    assert.match(details.textContent, /2,000원/);
+  } finally { await settle(() => root.unmount()); }
+});
+
+test("다른 분류나 공고로 바꾼 뒤 조회가 실패하면 이전 금액을 보여 주지 않는다", async () => {
+  let fails = false;
+  const { root, card, detail, render } = await mountDetailAmount({
+    selected: "1", load: async () => { if (fails) throw new Error("offline"); return { sectionCollectionState: collectedState, items: [baseAmountItem("1", 1000)] }; },
+  });
+  try {
+    assert.match(card(), /^1,000원/);
+    fails = true;
+    for (const next of [
+      { ...detail, classificationContext: { ...detail.classificationContext, selectedBidClsfcNo: "2" } },
+      { ...detail, id: detail.id + 1 },
+    ]) {
+      await render(next);
+      assert.equal(card(), "금액을 불러오지 못했어요.");
+      assert.doesNotMatch(document.body.textContent, /1,000원/);
+    }
   } finally { await settle(() => root.unmount()); }
 });
 
