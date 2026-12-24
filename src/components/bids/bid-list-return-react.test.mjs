@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import test, { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createServer } from "vite";
+
+const project = fileURLToPath(new URL("../../../", import.meta.url));
+const stubs = {
+  "next/navigation": 'export function usePathname() { return "/bids"; } export function useSearchParams() { return new URLSearchParams(window.location.search); }',
+  "@/lib/fixture-aware-router": "export function useRouter() { return { push() {}, replace() {} }; }",
+  "@/features/auth/session/auth-session-provider": "export function useAuthSession() { return globalThis.__returnTest.session; }",
+  "@/data/bids/browser-reader": "export function loadPublicBidList(query, signal) { return globalThis.__returnTest.loadList(query, signal); }",
+  "./bid-filter-toolbar": "export function BidFilterToolbar() { return null; }",
+  "./bid-list-search": "export function BidListSearch() { return null; } export function shouldDimBidFilters() { return false; }",
+  "./bid-view-selector": 'import React from "react"; export function BidViewSelector({ onMatchedSelect }) { return React.createElement("button", { onClick: onMatchedSelect }, "맞춤"); }',
+  "./bid-list-table": `import React from "react";
+    export function BidListTable({ bids, onPageChange }) {
+      globalThis.__returnTest.shown.push(bids[0].id);
+      return React.createElement("div", null, React.createElement("b", null, bids[0].id), React.createElement("button", { onClick: () => onPageChange(2) }, "2쪽"));
+    }`,
+};
+let dom, vite, createRoot, BidListClient, state;
+
+before(async () => {
+  dom = new JSDOM("<body></body>", { url: "http://localhost/bids" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  ({ createRoot } = await import("react-dom/client"));
+  vite = await createServer({
+    root: project, appType: "custom", logLevel: "silent", server: { middlewareMode: true },
+    resolve: { alias: [
+      ...Object.keys(stubs).map(find => ({ find, replacement: "virtual:" + find })),
+      { find: "@", replacement: path.join(project, "src") },
+    ] },
+    plugins: [{
+      name: "bid-list-return", enforce: "pre",
+      resolveId(source) { return source.startsWith("virtual:") ? "\0" + source : null; },
+      load(id) { return id.startsWith("\0virtual:") ? stubs[id.slice(9)] : null; },
+    }],
+  });
+  ({ BidListClient } = await vite.ssrLoadModule("/src/components/bids/bid-list-client.tsx"));
+  state = await vite.ssrLoadModule("/src/features/bids/personal-filter-state.ts");
+});
+after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__returnTest; });
+
+const list = name => ({ items: [{ id: name }], page: 1, size: 10, totalCount: 300, totalPages: 30, hasNext: true });
+const member = (id = 1) => ({
+  status: "authenticated", acceptAuthentication() {},
+  authentication: { account: { id, email: "member@example.invalid" }, accessToken: "token-" + id, companyContext: null },
+});
+const guest = { status: "unauthenticated", authentication: null, acceptAuthentication() {} };
+
+/** 저장한 필터는 1번 계정만 공사로 갖고 있다. 목록 이름에 필터와 페이지를 담아 어떤 결과가 보였는지 구분한다. */
+function fixture(session) {
+  const h = globalThis.__returnTest = {
+    session, shown: [], requests: [], filterGate: null,
+    async loadList(query) {
+      const name = `${query.bidTypes.join() || "전체"}-${query.page}`;
+      h.requests.push(name);
+      return list(name);
+    },
+  };
+  globalThis.fetch = async (_url, init) => {
+    await h.filterGate;
+    const saved = new Headers(init.headers).get("Authorization") === "Bearer token-1";
+    return Response.json({ isSuccess: true, data: {
+      source: saved ? "SAVED" : "EMPTY_DEFAULT", version: saved ? 1 : null, canImportCompany: false,
+      filter: { ...state.emptyPersonalBidNoticeFilter(), bidTypes: saved ? ["CONSTRUCTION"] : [] },
+    } });
+  };
+  dom.window.history.replaceState(null, "", "/bids");
+  return h;
+}
+function serverProps(name = "서버-1") {
+  const initialUrlState = state.readPublicBidListUrlState(new URLSearchParams());
+  return { initialUrlState, initialQuery: state.buildPublicBidListQuery(initialUrlState, null), initialResult: list(name), regions: [], regionError: false };
+}
+const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); });
+async function open(props) {
+  globalThis.__returnTest.shown = [];
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  await act(async () => root.render(React.createElement(BidListClient, props)));
+  await settle();
+  return {
+    host,
+    async click(text) {
+      await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent === text).dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
+      await settle();
+      await act(async () => root.render(React.createElement(BidListClient, props)));
+      await settle();
+    },
+    async leave() { await act(async () => root.unmount()); host.remove(); },
+  };
+}
+
+for (const [name, session, expected] of [["로그인하지 않은 사람", guest, "전체-2"], ["필터를 저장한 회원", member(), "CONSTRUCTION-2"]]) {
+  test(`${name}이 2페이지에서 단건을 보고 뒤로 오면 1페이지를 거치지 않고 2페이지를 바로 본다`, async () => {
+    const h = fixture(session), props = serverProps();
+    let page = await open(props);
+    await page.click("2쪽");
+    assert.equal(h.shown.at(-1), expected);
+    await page.leave();
+    h.requests = [];
+
+    page = await open(props);
+    assert.deepEqual([...new Set(h.shown)], [expected]);
+    assert.deepEqual(h.requests, [], "이미 받은 목록을 다시 받지 않는다");
+    await page.leave();
+  });
+}
+
+test("맞춤 공고에서 단건을 보고 뒤로 오면 필터를 다시 확인하는 동안에도 목록이 그대로 보인다", async () => {
+  const h = fixture(member()), props = serverProps();
+  let page = await open(props);
+  await page.click("맞춤");
+  assert.match(dom.window.location.search, /matched=1/);
+  await page.leave();
+
+  let release;
+  h.filterGate = new Promise(resolve => { release = resolve; });
+  page = await open(props);
+  assert.equal(page.host.querySelector("b")?.textContent, "CONSTRUCTION-1");
+  assert.doesNotMatch(page.host.textContent, /불러오고 있어요/);
+  release();
+  await settle();
+  assert.deepEqual([...new Set(h.shown)], ["CONSTRUCTION-1"]);
+  await page.leave();
+});
+
+test("다른 계정으로 바뀐 뒤 돌아오면 앞사람의 필터 결과를 보이지 않는다", async () => {
+  const h = fixture(member(1)), props = serverProps();
+  let page = await open(props);
+  await page.click("2쪽");
+  await page.leave();
+
+  h.session = member(2);
+  page = await open(props);
+  assert.equal(h.shown.some(name => name.startsWith("CONSTRUCTION")), false);
+  assert.equal(h.shown.at(-1), "전체-2");
+  await page.leave();
+});
+
+test("목록을 새로 열면 떠나기 전 상태 대신 새로 받은 결과를 보인다", async () => {
+  const h = fixture(guest);
+  let page = await open(serverProps());
+  await page.click("2쪽");
+  await page.leave();
+
+  dom.window.history.replaceState(null, "", "/bids");
+  page = await open(serverProps("새 서버-1"));
+  assert.deepEqual([...new Set(h.shown)], ["새 서버-1"]);
+  await page.leave();
+});
