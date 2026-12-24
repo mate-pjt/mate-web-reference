@@ -296,7 +296,7 @@ function reviewResponse(url, state) {
 }
 function tab(label) { return [...document.querySelectorAll("nav button")].find(node => node.textContent.startsWith(label)); }
 
-test("팀원 목록은 연락처 이메일, 검토창은 해당 팀원의 Google 확인 이메일만 표시한다", async () => {
+test("팀원 목록은 연락처 이메일, 검토창은 해당 팀원의 로그인 이메일만 표시한다", async () => {
   const members = [
     { ...reviewMember, email: "lead@example.invalid", googleVerifiedEmail: "verified@example.invalid" },
     { ...reviewMember, sourceMembershipId: 8, displayName: "박사원", sourcePositionType: "CUSTOM", sourcePositionName: "사원",
@@ -314,17 +314,17 @@ test("팀원 목록은 연락처 이메일, 검토창은 해당 팀원의 Google
     assert.doesNotMatch(document.body.textContent, /verified@/);
     await click(document.querySelector('button[aria-label="김대표 검토"]'));
     const dialog = () => document.querySelector('[role="dialog"]').textContent;
-    assert.match(dialog(), /Google확인 이메일verified@example.invalid/);
+    assert.match(dialog(), /로그인 이메일verified@example.invalid/);
     assert.doesNotMatch(dialog(), /lead@|staff@/);
     await click(button("팀원"));
-    assert.match(dialog(), /Google확인 이메일verified@example.invalid/);
+    assert.match(dialog(), /로그인 이메일verified@example.invalid/);
     assert.equal(button("승인하기").disabled, true);
     assert.equal(button("거절하기").disabled, true);
     await click(button("대표자"));
     await click(button("거절하기"));
     assert.deepEqual(emails(), ["lead@example.invalid", "staff@example.invalid"]);
     await click(document.querySelector('button[aria-label="박사원 검토"]'));
-    assert.match(dialog(), /Google확인 이메일제공되지 않음/);
+    assert.match(dialog(), /로그인 이메일제공되지 않음/);
     assert.doesNotMatch(dialog(), /@/);
   });
 });

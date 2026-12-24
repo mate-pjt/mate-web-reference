@@ -24,8 +24,11 @@ const virtualModules = {
   "@/features/auth/session/auth-session-provider": `
     export function useAuthSession() { return globalThis.__MATE_INVITATION_AUTH__; }
   `,
+  "@/features/notifications/notification-realtime-provider": `
+    export function useNotificationRealtime() { return { unreadCount: 0, resyncRevision: 0, requestResync() {} }; }
+  `,
   "@/data/auth/client": `
-    export function beginGoogleAuthentication(returnTo) { globalThis.__MATE_GOOGLE_RETURN_TO__ = returnTo; }
+    export function beginSocialAuthentication(provider, returnTo) { globalThis.__MATE_SOCIAL_LOGIN__ = { provider, returnTo }; }
   `,
 };
 
@@ -74,7 +77,7 @@ after(async () => {
   await vite?.close();
   dom?.window.close();
   delete globalThis.__MATE_INVITATION_AUTH__;
-  delete globalThis.__MATE_GOOGLE_RETURN_TO__;
+  delete globalThis.__MATE_SOCIAL_LOGIN__;
 });
 
 test("mail fragment is removed before authenticated resume and decisions never resend the raw token", async () => {
@@ -110,38 +113,43 @@ test("mail fragment is removed before authenticated resume and decisions never r
   }
 });
 
-test("unauthenticated recipient previews first and then starts Google with only the fixed return route", async () => {
-  resetDom("#token=another-secret");
-  globalThis.__MATE_INVITATION_AUTH__ = {
-    status: "unauthenticated",
-    authentication: null,
-    acceptAuthentication() {},
-    async logout() {},
-  };
-  delete globalThis.__MATE_GOOGLE_RETURN_TO__;
-  const calls = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = invitationRecipientApi(calls);
-  const root = createRoot(document.getElementById("root"));
-  try {
-    act(() => flushSync(() => root.render(React.createElement(CompanyInvitationAcceptance))));
-    await flushEffects();
-    await click(button("Google로 로그인"));
-    assert.equal(globalThis.__MATE_GOOGLE_RETURN_TO__, "/auth/company/invitations");
-    assert.equal(window.location.hash, "");
-    assert.equal(calls.some(({ url }) => url.endsWith("/resume")), false);
-  } finally {
-    await act(async () => root.unmount());
-    globalThis.fetch = originalFetch;
-  }
-});
+const loginButtons = [["google", "Google로 로그인"], ["naver", "네이버 로그인"]];
 
-for (const forbidden of [false, true]) {
-  test(`초대 계정 불일치 ${forbidden ? "CI006 오류" : "응답"}에서 초대를 노출하지 않고 계정을 전환한다`, async () => {
+for (const [provider, label] of loginButtons) {
+  test(`로그인하지 않은 초대 대상은 ${label} 버튼으로 초대 화면에 돌아오는 로그인을 시작한다`, async () => {
+    resetDom("#token=another-secret");
+    globalThis.__MATE_INVITATION_AUTH__ = {
+      status: "unauthenticated",
+      authentication: null,
+      acceptAuthentication() {},
+      async logout() {},
+    };
+    delete globalThis.__MATE_SOCIAL_LOGIN__;
+    const calls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = invitationRecipientApi(calls);
+    const root = createRoot(document.getElementById("root"));
+    try {
+      act(() => flushSync(() => root.render(React.createElement(CompanyInvitationAcceptance))));
+      await flushEffects();
+      assert.match(document.body.textContent, /초대받은 이메일의 Google 또는 네이버 계정으로 로그인/);
+      await click(button(label));
+      assert.deepEqual(globalThis.__MATE_SOCIAL_LOGIN__, { provider, returnTo: "/auth/company/invitations" });
+      assert.equal(window.location.hash, "");
+      assert.equal(calls.some(({ url }) => url.endsWith("/resume")), false);
+    } finally {
+      await act(async () => root.unmount());
+      globalThis.fetch = originalFetch;
+    }
+  });
+}
+
+for (const [forbidden, [provider, label]] of [[false, loginButtons[0]], [true, loginButtons[1]]]) {
+  test(`초대 계정 불일치 ${forbidden ? "CI006 오류" : "응답"}에서 초대를 노출하지 않고 ${label} 버튼으로 계정을 전환한다`, async () => {
     resetDom(forbidden ? "#token=invitation-preview" : "");
     globalThis.__MATE_INVITATION_AUTH__ = authenticated();
     const originalFetch = globalThis.fetch;
-    delete globalThis.__MATE_GOOGLE_RETURN_TO__;
+    delete globalThis.__MATE_SOCIAL_LOGIN__;
     const calls = [];
     globalThis.fetch = async (url) => {
       calls.push(String(url).split("/").at(-1));
@@ -149,7 +157,7 @@ for (const forbidden of [false, true]) {
       if (forbidden && !preview) return {
         ok: false,
         status: 403,
-        json: async () => ({ isSuccess: false, code: "CI006", message: "초대받은 Google 계정으로 로그인해 주세요." }),
+        json: async () => ({ isSuccess: false, code: "CI006", message: "초대받은 이메일의 Google 또는 네이버 계정으로 로그인해 주세요." }),
       };
       return {
         ok: true,
@@ -165,13 +173,13 @@ for (const forbidden of [false, true]) {
       act(() => flushSync(() => root.render(React.createElement(CompanyInvitationAcceptance))));
       await flushEffects();
       assert.deepEqual(calls, forbidden ? ["preview", "resume"] : ["resume"]);
-      assert.match(document.body.textContent, /초대받은 Google 계정이 아니에요!/);
+      assert.match(document.body.textContent, /초대받은 계정이 아니에요!/);
       for (const detail of invitationDetails) assert.equal(document.body.textContent.includes(detail), false, detail);
       assert.doesNotMatch(document.body.textContent, /member@example\.com/);
       assert.equal([...document.querySelectorAll("button")].some((element) => element.textContent.includes("수락")), false);
-      await click(button("다른 Google 계정으로 로그인"));
+      await click(button(label));
       assert.equal(globalThis.__MATE_INVITATION_LOGOUT_COUNT__, 1);
-      assert.equal(globalThis.__MATE_GOOGLE_RETURN_TO__, "/auth/company/invitations");
+      assert.deepEqual(globalThis.__MATE_SOCIAL_LOGIN__, { provider, returnTo: "/auth/company/invitations" });
     } finally {
       await act(async () => root.unmount());
       globalThis.fetch = originalFetch;
@@ -179,7 +187,7 @@ for (const forbidden of [false, true]) {
   });
 }
 
-test("invalid invitation does not offer Google account switching", async () => {
+test("invalid invitation does not offer account switching", async () => {
   resetDom("");
   globalThis.__MATE_INVITATION_AUTH__ = authenticated();
   const originalFetch = globalThis.fetch;
@@ -198,12 +206,36 @@ test("invalid invitation does not offer Google account switching", async () => {
     await flushEffects();
     assert.match(document.body.textContent, /유효하지 않거나 이미 처리된 링크/);
     assert.equal(
-      [...document.querySelectorAll("button")].some((element) => element.textContent.includes("다른 Google 계정")),
+      [...document.querySelectorAll("button")].some((element) => element.textContent.includes("로그인")),
       false,
     );
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("로그인이 필요한 화면은 Google만 말하지 않고 로그인 선택 화면으로 보낸다", async () => {
+  globalThis.__MATE_INVITATION_AUTH__ = { status: "unauthenticated", authentication: null };
+  for (const [file, name, returnTo] of [
+    ["features/company-onboarding/company-onboarding-access.tsx", "CompanyOnboardingAccess", "/auth/company"],
+    ["features/team-preview/company-team-access.tsx", "CompanyTeamAccess", "/my"],
+    ["features/team-preview/membership-change-requests.tsx", "MembershipChangeAccess", "/my/team/change-requests"],
+    ["features/company-merge/company-merge-access.tsx", "CompanyMergeAccess", "/my/company-merge"],
+    ["features/notification-settings/notification-email-settings.tsx", "NotificationEmailSettings", "/my/settings/notifications"],
+    ["components/alarms/alarm-page-client.tsx", "AlarmPageClient", "/alarms"],
+  ]) {
+    resetDom("");
+    const { [name]: Access } = await vite.ssrLoadModule(`/src/${file}`);
+    const root = createRoot(document.getElementById("root"));
+    try {
+      await act(async () => root.render(React.createElement(Access, { returnTo }, () => null)));
+      assert.doesNotMatch(document.body.textContent, /Google/, name);
+      const link = [...document.querySelectorAll("a")].find((element) => element.textContent === "로그인");
+      assert.equal(new URL(link.href, "http://localhost").searchParams.get("returnTo"), returnTo, name);
+    } finally {
+      await act(async () => root.unmount());
+    }
   }
 });
 
@@ -223,8 +255,8 @@ async function renderInvitationPreview(t, frameId) {
 for (const frameId of ["3141:56082", "3141:56085"]) {
   test(`초대 미리보기 ${frameId}에서 계정을 바꾸고 가입하면 원래 초대를 수락할 수 있다`, async t => {
     await renderInvitationPreview(t, frameId);
-    assert.equal(document.querySelector("h1").textContent, "초대받은 Google 계정이 아니에요!");
-    await click(button("다른 Google 계정으로 로그인"));
+    assert.equal(document.querySelector("h1").textContent, "초대받은 계정이 아니에요!");
+    await click(button("Google로 로그인"));
     await click(document.querySelector('[aria-label="필수 약관에 모두 동의"]'));
     await click(button("메이트 시작하기"));
     assert.equal(document.querySelector("h1").textContent, "(주)파인엠이에스에서보낸 초대가 도착했어요!");

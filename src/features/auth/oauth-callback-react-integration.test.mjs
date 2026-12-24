@@ -133,8 +133,8 @@ test("missing flow does not call the completion API", async () => {
     await render(root, undefined);
     assert.deepEqual(globalThis.__MATE_CALLBACK_FLOWS__, []);
     assert.deepEqual(routes, []);
-    assert.match(document.body.textContent, /로그인 시도를 확인할 수 없어요/);
-    assert.equal(document.querySelector('a[href="/auth?returnTo=%2Fbids"]').textContent, "Google 로그인 다시 시작");
+    // 로그인 시도가 없으면 어떤 방법이었는지 알 수 없으므로 특정 로그인 이름을 말하지 않는다.
+    assert.equal(document.body.textContent, "로그인을 다시 시작해 주세요로그인 시도를 확인할 수 없어요. 로그인을 다시 시작해 주세요.로그인 다시 시작");
   } finally { await act(async () => root.unmount()); }
 });
 

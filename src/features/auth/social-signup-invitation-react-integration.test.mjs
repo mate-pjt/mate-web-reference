@@ -52,7 +52,6 @@ const virtualModules = {
   `,
   "@/data/auth/client": `
     export class AuthApiError extends Error { constructor(status, code) { super(code); this.status=status; this.code=code; } }
-    export function beginGoogleAuthentication(returnTo) { globalThis.__MATE_SIGNUP_RESTART__ = returnTo; }
     export function beginSocialAuthentication(provider, returnTo) { globalThis.__MATE_SIGNUP_RESTART__ = returnTo; globalThis.__MATE_SIGNUP_RESTART_PROVIDER__ = provider; }
     export function getCurrentSocialSignup(flowId) { globalThis.__MATE_SIGNUP_READ_FLOW__ = flowId; return Promise.resolve(globalThis.__MATE_SIGNUP_CONTEXT__); }
     export function completeSocialSignup(flowId, command) {
