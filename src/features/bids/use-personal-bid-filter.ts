@@ -43,7 +43,7 @@ export function usePersonalBidFilter({
       const previous = controllers.get(initialResult);
       const current = readPublicBidListUrlState(new URLSearchParams(currentSearch));
       if (previous?.canResume(current, auth.authentication?.account.id ?? null)) return previous;
-      const created = new PersonalBidFilterController(
+      return new PersonalBidFilterController(
         initialUrlState,
         initialQuery,
         initialResult,
@@ -52,10 +52,11 @@ export function usePersonalBidFilter({
           loadPublicBidList,
         ),
       );
-      controllers.set(initialResult, created);
-      return created;
     },
   );
+  // 목록에서 "입찰공고" 메뉴를 다시 누르면 Next는 화면을 그대로 두고 새 결과만 넘긴다. 그 결과로 돌아와도 찾도록 바뀔 때마다 적어 둔다.
+  useEffect(() => { controllers.set(initialResult, controller); }, [controller, initialResult]);
+
   const state = useSyncExternalStore(
     (listener) => controller.subscribe(listener),
     () => controller.getState(),

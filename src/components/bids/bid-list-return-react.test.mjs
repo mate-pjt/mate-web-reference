@@ -16,9 +16,9 @@ const stubs = {
   "./bid-list-search": "export function BidListSearch() { return null; } export function shouldDimBidFilters() { return false; }",
   "./bid-view-selector": 'import React from "react"; export function BidViewSelector({ onMatchedSelect }) { return React.createElement("button", { onClick: onMatchedSelect }, "맞춤"); }',
   "./bid-list-table": `import React from "react";
-    export function BidListTable({ bids, onPageChange }) {
+    export function BidListTable({ bids, onPageChange, onReset, resetDisabled }) {
       globalThis.__returnTest.shown.push(bids[0].id);
-      return React.createElement("div", null, React.createElement("b", null, bids[0].id), React.createElement("button", { onClick: () => onPageChange(2) }, "2쪽"));
+      return React.createElement("div", null, React.createElement("b", null, bids[0].id), React.createElement("button", { onClick: () => onPageChange(2) }, "2쪽"), React.createElement("button", { onClick: onReset, disabled: resetDisabled }, "초기화"));
     }`,
 };
 let dom, vite, createRoot, BidListClient, state;
@@ -54,10 +54,12 @@ const guest = { status: "unauthenticated", authentication: null, acceptAuthentic
 /** 저장한 필터는 1번 계정만 공사로 갖고 있다. 목록 이름에 필터와 페이지를 담아 어떤 결과가 보였는지 구분한다. */
 function fixture(session) {
   const h = globalThis.__returnTest = {
-    session, shown: [], requests: [], filterGate: null,
+    session, shown: [], requests: [], filterGate: null, listGate: null, listFails: false,
     async loadList(query) {
       const name = `${query.bidTypes.join() || "전체"}-${query.page}`;
       h.requests.push(name);
+      await h.listGate;
+      if (h.listFails) throw new Error("목록 조회 실패");
       return list(name);
     },
   };
@@ -91,6 +93,12 @@ async function open(props) {
       await act(async () => root.render(React.createElement(BidListClient, props)));
       await settle();
     },
+    /** 화면을 그대로 둔 채 다시 그린다. 목록에서 "입찰공고" 메뉴를 다시 누르면 Next가 새 서버 결과를 이렇게 넘긴다. */
+    async rerender(nextProps = props) {
+      props = nextProps;
+      await act(async () => root.render(React.createElement(BidListClient, props)));
+      await settle();
+    },
     async leave() { await act(async () => root.unmount()); host.remove(); },
   };
 }
@@ -121,10 +129,13 @@ test("맞춤 공고에서 단건을 보고 뒤로 오면 필터를 다시 확인
   let release;
   h.filterGate = new Promise(resolve => { release = resolve; });
   page = await open(props);
+  const reset = () => [...page.host.querySelectorAll("button")].find(b => b.textContent === "초기화");
   assert.equal(page.host.querySelector("b")?.textContent, "CONSTRUCTION-1");
   assert.doesNotMatch(page.host.textContent, /불러오고 있어요/);
+  assert.equal(reset().disabled, true, "필터를 저장할 수 있을 때까지 초기화를 막는다");
   release();
   await settle();
+  assert.equal(reset().disabled, false);
   assert.deepEqual([...new Set(h.shown)], ["CONSTRUCTION-1"]);
   await page.leave();
 });
@@ -151,5 +162,60 @@ test("목록을 새로 열면 떠나기 전 상태 대신 새로 받은 결과�
   dom.window.history.replaceState(null, "", "/bids");
   page = await open(serverProps("새 서버-1"));
   assert.deepEqual([...new Set(h.shown)], ["새 서버-1"]);
+  await page.leave();
+});
+
+test("로그인이 풀려 목록을 다시 받던 중에 떠났다가 돌아오면 앞사람의 필터 결과를 보이지 않는다", async () => {
+  const h = fixture(member(1)), props = serverProps();
+  let page = await open(props);
+  await page.click("2쪽");
+  h.session = guest;
+  h.listGate = new Promise(() => {});
+  await page.rerender();
+  assert.equal(h.requests.at(-1), "전체-2", "비로그인 목록을 받는 중이다");
+  await page.leave();
+
+  h.listGate = null;
+  page = await open(props);
+  assert.equal(h.shown.some(name => name.startsWith("CONSTRUCTION")), false);
+  assert.equal(h.shown.at(-1), "전체-2");
+  await page.leave();
+});
+
+test("마지막 목록을 받지 못한 채 떠났다가 돌아오면 다시 받는다", async () => {
+  const h = fixture(guest), props = serverProps();
+  let page = await open(props);
+  h.listFails = true;
+  await page.click("2쪽");
+  await page.leave();
+
+  Object.assign(h, { listFails: false, requests: [] });
+  page = await open(props);
+  assert.deepEqual(h.requests, ["전체-2"]);
+  assert.equal(h.shown.at(-1), "전체-2");
+  await page.leave();
+});
+
+test("같은 첫 결과라도 주소가 다르면 떠나기 전 목록을 보이지 않는다", async () => {
+  const h = fixture(guest), props = serverProps();
+  let page = await open(props);
+  await page.click("2쪽");
+  await page.leave();
+
+  dom.window.history.replaceState(null, "", "/bids");
+  page = await open(props);
+  assert.deepEqual([...new Set(h.shown)], ["서버-1"]);
+  await page.leave();
+});
+
+test("목록에서 입찰공고 메뉴를 다시 누른 뒤에도 2페이지로 바로 돌아온다", async () => {
+  const h = fixture(guest), renewed = serverProps("새 서버-1");
+  let page = await open(serverProps());
+  await page.rerender(renewed);
+  await page.click("2쪽");
+  await page.leave();
+
+  page = await open(renewed);
+  assert.deepEqual([...new Set(h.shown)], ["전체-2"]);
   await page.leave();
 });

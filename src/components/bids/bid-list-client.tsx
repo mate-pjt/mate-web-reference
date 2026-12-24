@@ -274,6 +274,7 @@ export function BidListClient({
               listHref={listHref}
               onPageChange={(page) => void updateUrl({ page })}
               onReset={() => void resetFilter(true)}
+              resetDisabled={interaction.inputDisabled}
               page={state.listResult.page}
               totalPages={totalPages}
               totalResults={state.listResult.totalCount}

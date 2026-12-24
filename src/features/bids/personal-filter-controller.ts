@@ -133,9 +133,12 @@ export class PersonalBidFilterController {
     return this.state;
   }
 
-  /** 같은 사람이 같은 주소로 돌아왔고 마지막 목록이 실패가 아니면, 떠나기 전 화면을 그대로 이어 쓸 수 있다. */
+  /**
+   * 같은 사람이 같은 주소로 돌아왔고 마지막 목록을 다 받았으면, 떠나기 전 화면을 그대로 이어 쓸 수 있다.
+   * 받는 중이었다면 화면에는 이전 조건의 목록이 남아 있다. 계정이 바뀌는 중이었다면 앞사람의 목록이므로 이어 쓰지 않는다.
+   */
   canResume(urlState: PublicBidListUrlState, accountId: number | null): boolean {
-    return this.state.listStatus !== "error" &&
+    return this.state.listStatus === "ready" &&
       this.filterAccountId === accountId &&
       serializePublicBidListUrlState(this.state.urlState).toString() ===
         serializePublicBidListUrlState(urlState).toString();
