@@ -932,6 +932,14 @@ test("실적 조회는 성공했지만 자료가 없으면 재조회 없이 다�
   assert.equal(calls.length, 1);
 });
 
+test("서버 앞단이 읽을 수 없는 400을 보내면 없는 회사로 단정하지 않고 같은 조회를 다시 시도할 수 있다", async (t) => {
+  const { calls } = await renderBusiness(t, 404, new Response("<html>400</html>", { status: 400 }), connection);
+  await enterNumber("3058178663");
+  assert.doesNotMatch(document.body.textContent, /회사를 찾을 수 없어요/);
+  await click("다시 시도");
+  assert.equal(calls[1].headers.get("Idempotency-Key"), calls[2].headers.get("Idempotency-Key"));
+});
+
 test("나라장터 조회 자체가 실패하면 미등록으로 단정하지 않고 명시적으로 지운다", async (t) => {
   const step = { ...connection.enrichmentRun.steps[0], type: "NARA_REGISTERED_INDUSTRIES", status: "PERMANENT_FAILURE" };
   const failed = {
@@ -1476,14 +1484,13 @@ async function renderUpload(t, documentBox, saved, ...responses) {
     accessToken: "test", accountId: ACCOUNT_ID, refreshAuthentication: async () => {}, ...(documentBox ? { onCloseDocumentBox() {} } : {}),
   }), ...responses);
   await flushEffects();
-  const upload = async (name, type) => {
+  const upload = async (name, type, label = saved ? "같은 요청 다시 확인" : documentBox ? "업로드하기" : "정보 불러오기") => {
     const file = new File(["첨부"], name, { type });
     const input = document.querySelector('input[type="file"]');
     Object.defineProperty(input, "files", { configurable: true, value: Object.assign([file], { item: () => file }) });
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     const count = calls.length;
     await act(async () => {
-      const label = saved ? "같은 요청 다시 확인" : documentBox ? "업로드하기" : "정보 불러오기";
       // 복구 화면에는 같은 이름의 파일 선택 버튼이 먼저 나온다. 보내는 버튼은 마지막이다.
       [...document.querySelectorAll("button")].filter(({ textContent }) => textContent === label).at(-1).click();
       await t.waitFor(() => assert.ok(calls.length > count));
@@ -1544,17 +1551,26 @@ test("이전 화면에서 거절돼 갇힌 JFIF도 같은 파일을 다시 고�
   assert.equal(JSON.parse(request.body).originalFilename, "사업자등록증명.jpg");
 });
 
-for (const [status, reason] of [[415, "방금 올린 파일은 받을 수 없는 형식이에요."], [413, "방금 올린 파일은 10MB를 넘어요."], [400, "방금 올린 파일을 서버가 받지 않았어요."]]) {
-  for (const [current, shown] of [
-    [{ ...failedReplacement, versionId: "version-1", status: "VERIFICATION_REJECTED", failureCode: "BUSINESS_NOT_ACTIVE" }, /번째 서류입니다/],
-    [verifiedCertificate, /이 서류를 새 파일로 교체할까요/],
-  ]) test(`결과를 모르던 교체 요청이 ${status}로 거절되면 이유와 현재 서류를 함께 안내한다 · ${current.status}`, async t => {
-    const { upload } = await renderUpload(t, false, await pendingFor("REPLACEMENT", "교체.pdf", "application/pdf"), status, current);
+for (const documentBox of [false, true]) {
+  for (const [status, reason, next] of [
+    [415, "올릴 수 없는 파일 형식이에요!", documentBox ? "다시 업로드하기" : "확인"],
+    [413, "파일 크기를 확인해주세요!", documentBox ? "다시 업로드하기" : "확인"],
+    [400, "서류를 접수하지 못했어요.", documentBox ? "다시 업로드하기" : "재업로드"],
+  ]) test(`${documentBox ? "서류함" : "가입"}에서 결과를 모르던 교체 요청이 ${status}로 거절되면 이유를 먼저 알리고 현재 서류를 확인해 교체한다`, async t => {
+    const { calls, upload } = await renderUpload(t, documentBox, await pendingFor("REPLACEMENT", "교체.pdf", "application/pdf"),
+      status, { ...changedCertificate, status: "OCR_PROCESSING", extractedFields: null }, changedCertificate, 503);
     await upload("교체.pdf", "application/pdf");
     assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
     assert.ok(document.body.textContent.includes(reason), document.body.textContent);
-    assert.match(document.body.textContent, shown);
     assert.doesNotMatch(document.body.textContent, /같은 (요청|파일)/);
+    assert.equal(calls.length, 1);
+    // 현재 서류가 판독 중이면 끝날 때까지 기다렸다가, 확인한 판본만 새 파일로 바꾼다.
+    await click(next);
+    await t.waitFor(async () => { await flushEffects(); assert.match(document.body.textContent, /2번째 서류입니다/); }, { timeout: 3000 });
+    await click("이 서류 교체하기");
+    const request = await upload("새서류.pdf", "application/pdf", documentBox ? "업로드하기" : "정보 불러오기");
+    assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
+    assert.equal(JSON.parse(request.body).replacesVersionId, "version-2");
   });
 }
 
