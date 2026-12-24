@@ -88,6 +88,13 @@ export function CompanyInvitationAcceptance() {
       });
   }, [authentication, handoffState, status]);
 
+  useEffect(() => {
+    // 로그인 화면에서 뒤로 돌아오면 브라우저가 잠긴 화면을 그대로 되살린다. 다시 고를 수 있게 잠금을 푼다.
+    const unlock = (event: PageTransitionEvent) => { if (event.persisted) setSwitchingTo(null); };
+    window.addEventListener("pageshow", unlock);
+    return () => window.removeEventListener("pageshow", unlock);
+  }, []);
+
   async function switchAccount(provider: SocialAuthProvider) {
     if (switchingTo) return;
     setSwitchingTo(provider);
@@ -150,6 +157,8 @@ export function CompanyInvitationAcceptance() {
   }
   const mismatch = <InvitationResult state="wrong-account" onSwitch={switchAccount}
     switchingTo={switchingTo} error={error?.startsWith("로그아웃하지") ? error : null} />;
+  // 로그아웃은 서버 응답보다 먼저 비로그인 상태로 바꾼다. 로그인 화면으로 떠날 때까지 두 버튼을 잠근 같은 화면을 유지한다.
+  if (switchingTo) return mismatch;
   if (handoffState === "failed") {
     if (emailMismatch && status === "authenticated") return mismatch;
     return <CenteredState label={error ?? "유효하지 않거나 이미 처리된 링크입니다."} />;
