@@ -664,7 +664,11 @@ test("분류를 하나로 정할 수 없으면 금액을 만들지 않고 분류
   } finally { await settle(() => root.unmount()); }
 });
 
-test("다른 분류나 공고로 바꾼 뒤 조회가 실패하면 이전 금액을 보여 주지 않는다", async () => {
+for (const [label, change] of [
+  ["분류", detail => ({ ...detail, classificationContext: { ...detail.classificationContext, selectedBidClsfcNo: "2" } })],
+  // 분류 번호는 그대로 두어 공고 번호가 달라진 것만으로 이전 금액을 버리는지 본다.
+  ["공고", detail => ({ ...detail, id: detail.id + 1 })],
+]) test(`다른 ${label}로 바꾼 뒤 조회가 실패하면 이전 금액을 보여 주지 않는다`, async () => {
   let fails = false;
   const { root, card, detail, render } = await mountDetailAmount({
     selected: "1", load: async () => { if (fails) throw new Error("offline"); return { sectionCollectionState: collectedState, items: [baseAmountItem("1", 1000)] }; },
@@ -672,14 +676,9 @@ test("다른 분류나 공고로 바꾼 뒤 조회가 실패하면 이전 금액
   try {
     assert.match(card(), /^1,000원/);
     fails = true;
-    for (const next of [
-      { ...detail, classificationContext: { ...detail.classificationContext, selectedBidClsfcNo: "2" } },
-      { ...detail, id: detail.id + 1 },
-    ]) {
-      await render(next);
-      assert.equal(card(), "금액을 불러오지 못했어요.");
-      assert.doesNotMatch(document.body.textContent, /1,000원/);
-    }
+    await render(change(detail));
+    assert.equal(card(), "금액을 불러오지 못했어요.");
+    assert.doesNotMatch(document.body.textContent, /1,000원/);
   } finally { await settle(() => root.unmount()); }
 });
 
