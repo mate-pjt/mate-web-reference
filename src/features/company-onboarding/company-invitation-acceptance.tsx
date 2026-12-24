@@ -159,13 +159,13 @@ export function CompanyInvitationAcceptance() {
     switchingTo={switchingTo} error={error?.startsWith("로그아웃하지") ? error : null} />;
   // 로그아웃은 서버 응답보다 먼저 비로그인 상태로 바꾼다. 로그인 화면으로 떠날 때까지 두 버튼을 잠근 같은 화면을 유지한다.
   if (switchingTo) return mismatch;
-  if (handoffState === "failed") {
-    if (emailMismatch && status === "authenticated") return mismatch;
+  if (handoffState === "failed" && !emailMismatch) {
     return <CenteredState label={error ?? "유효하지 않거나 이미 처리된 링크입니다."} />;
   }
 
   if (status !== "authenticated" || !authentication) {
-    if (handoffState !== "ready") return <CenteredState label="유효하지 않거나 이미 처리된 링크입니다." />;
+    if (handoffState === "no-fragment") return <CenteredState label="유효하지 않거나 이미 처리된 링크입니다." />;
+    // 초대는 유효하지만 계정이 달라 로그아웃한 뒤에도 여기서 다시 로그인할 방법을 고른다.
     return (
       <CenteredState label="초대받은 이메일의 Google 또는 네이버 계정으로 로그인한 뒤 초대 내용을 확인해 주세요.">
         <div className="mx-auto max-w-[372px]"><SocialLoginButtons onStart={(provider) => beginSocialAuthentication(provider, INVITATION_PATH)} /></div>
@@ -173,6 +173,7 @@ export function CompanyInvitationAcceptance() {
     );
   }
 
+  if (emailMismatch) return mismatch;
   if (!invitation) return <CenteredState label={error ?? "초대 내용을 다시 확인하고 있어요."} loading={!error} />;
   if (invitation.emailMatched === false) return mismatch;
   if (!invitation.canAccept) {
