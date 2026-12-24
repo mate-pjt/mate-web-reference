@@ -86,7 +86,7 @@ export function RateDistributionChart({ zones, markers, companyLabel }: { readon
                   className={`flex h-full min-w-0 flex-1 flex-col px-px outline-none ${emphasized ? "bg-primary-100" : ""} cursor-default focus-visible:bg-primary-200`}
                   key={zone.fromRate}
                   onBlur={() => setHovered(null)}
-                  onClick={() => setHovered(closesOnTap.current ? null : index)}
+                  onClick={() => { setHovered(closesOnTap.current ? null : index); closesOnTap.current = false; }}
                   onFocus={() => setHovered(index)}
                   onMouseEnter={() => setHovered(index)}
                   onPointerDown={(event) => { closesOnTap.current = event.pointerType !== "mouse" && hovered === index; }}

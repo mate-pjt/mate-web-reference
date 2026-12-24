@@ -74,18 +74,18 @@ test("가장 유리했던 금액과 실제 1순위를 조합 수로 견준다", 
 });
 
 test("동가 때문에 1순위 금액의 조합 수가 더 많아도 막대 길이로 견줄 수 있다", async () => {
-  const withCount = (company, combinationCount) => ({ ...company, combinationCount });
-  await mount({ respond: ({ status, competition }) => ({ status, competition: { ...competition, firstPlace: withCount(competition.firstPlace, 60), mostFavorable: withCount(competition.mostFavorable, 30) } }) });
-  assert.deepEqual([...document.querySelectorAll("table span[style]")].map((bar) => bar.style.width), ["100%", "50%"]);
+  const withCount = (company, combinationCount, sameAmountCompanyCount, chance = combinationCount / 1365 / sameAmountCompanyCount) => ({ ...company, combinationCount, sameAmountCompanyCount, firstPlaceProbability: chance, averageMultiple: chance * 509 });
+  await mount({ respond: ({ status, competition }) => ({ status, competition: { ...competition, firstPlace: withCount(competition.firstPlace, 60, 3), mostFavorable: withCount(competition.mostFavorable, 30, 1) } }) });
+  assert.deepEqual([...document.querySelectorAll("table td:nth-child(6)")].map((cell) => [cell.querySelector("[style]").style.width, cell.textContent]), [["100%", "60가지 (1.5%)"], ["50%", "30가지 (2.2%)"]]);
 });
 
 test("손가락으로 누른 구간은 설명을 열고, 다시 누르거나 그래프 바깥을 누르면 닫는다", async () => {
   await mount();
   const bar = document.querySelector("figure button");
-  // iOS Safari는 버튼을 눌러도 포커스를 주지 않아 누름과 클릭만 온다.
-  const tap = (element) => act(async () => { for (const type of ["pointerdown", "click"]) element.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerType: "touch" })); });
-  for (const [element, isOpen] of [[bar, true], [bar, false], [bar, true], [document.body, false]]) {
-    await tap(element);
+  // iOS Safari는 버튼을 눌러도 포커스를 주지 않아 누름과 클릭만 온다. 키보드 Enter는 누름 없이 클릭만 온다.
+  const press = (element, types) => act(async () => { for (const type of types) element.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerType: "touch" })); });
+  for (const [element, isOpen, types = ["pointerdown", "click"]] of [[bar, true], [document.body, false], [bar, true], [bar, false], [bar, true, ["click"]]]) {
+    await press(element, types);
     assert.equal(document.querySelector("figure dl") !== null, isOpen);
   }
 });
