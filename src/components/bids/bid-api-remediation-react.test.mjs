@@ -24,7 +24,7 @@ const mocks = {
   "@/components/ui/reference-dialog": 'import React from "react"; export function ReferenceDialog({children,title,footer}){return React.createElement("section",{role:"dialog",tabIndex:-1},title,children,footer);}',
   "@/features/auth/session/auth-session-provider": 'export function useAuthSession(){return globalThis.__bidTest.session;}',
   "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__bidTest.list(...args);} export function getBidAlertStatus(...args){return globalThis.__bidTest.status(...args);} export function setBidAlert(...args){return globalThis.__bidTest.write(...args);}',
-  "@/data/bids/detail-reader": 'export async function loadBidNoticeCorrectionRounds(){return {items:[]};} export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(){return Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
+  "@/data/bids/detail-reader": 'export async function loadBidNoticeCorrectionRounds(){return {items:[]};} export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(...args){return globalThis.__bidTest.baseLoad ? globalThis.__bidTest.baseLoad(...args) : Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
   "@/data/bids/api-client": 'export function fetchBidApiData(...args){return globalThis.__bidTest.participants(...args);}',
   "@/data/company-team/client": 'export async function getCurrentCompanyPermissions(token,companyId){return {companyId,membershipId:1,permissionCodes:["COMPANY_INFORMATION_VIEW","COMPANY_INFORMATION_CHANGE_REVIEW"]};}',
   "@/data/company-profile/client": 'export function getCompanyProfileChangeProposals(...args){return globalThis.__bidTest.proposals(...args);}',
@@ -606,5 +606,82 @@ test("실제 정정 공고는 개찰 결과가 나올 때만 별도 자격 안�
     } finally {
       await settle(() => root.unmount());
     }
+  }
+});
+
+const collectedState = { status: "SUCCEEDED", freshness: "CURRENT", reasonCode: "COLLECTION_COMPLETED", lastAttemptedAt: null, lastSuccessfulAt: null, sourceVersionAt: null };
+const baseAmountItem = (bidClsfcNo, baseAmount, availability = "PROVIDED") => ({
+  bidClsfcNo, availability, baseAmount, observedAt: null, evaluationBaseAmount: null, pureConstructionCost: null, availableAmount: null, baseAmountOpenedAt: null, sourceInputAt: null,
+  reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null, difficultyCoefficient: null, otherGeneralExpenseBaseRate: null, generalManagementBaseRate: null, profitBaseRate: null,
+  laborCostBaseRate: null, environmentConservationCost: null, subcontractPaymentGuaranteeFee: null, remark1: null, remark2: null,
+});
+/** 상세 응답과 분류별 기초금액 응답으로 화면을 띄우고 맨 위 기초금액 카드의 글자를 읽는다. */
+async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount, items = [], load }) {
+  const { BidDetailView } = await vite.ssrLoadModule("/src/components/bids/bid-detail-view.tsx");
+  const { readReferenceBidDetail } = await vite.ssrLoadModule("/src/data/reference-preview/bids.ts");
+  const detail = readReferenceBidDetail();
+  detail.header = { ...detail.header, bidType };
+  detail.classificationContext = { ...detail.classificationContext, selectedBidClsfcNo: selected };
+  detail.amount = { ...detail.amount, basePrice: null, baseAmountPublicationStatus: "PUBLISHED", baseAmountCollectionState: collectedState, ...amount };
+  const h = globalThis.__bidTest = fixture();
+  h.baseCalls = [];
+  h.baseLoad = (...args) => { h.baseCalls.push(args.slice(0, 2)); return load ? load() : Promise.resolve({ sectionCollectionState: collectedState, items }); };
+  h.related = { items: [] };
+  h.results = { results: [], noticeLevelState: null, sectionCollectionState: collectedState, completeness: "NOT_PUBLISHED" };
+  h.purchase = { status: "NO_ROWS", sectionCollectionState: collectedState, items: [], totalElements: 0, summary: { itemCount: 0 } };
+  h.capability = async () => ({ bidNoticeId: detail.id, limits: [] });
+  const root = await mount(BidDetailView, { detail, returnTo: "/bids" });
+  const card = () => [...document.querySelectorAll("section")].find(section => section.querySelector("h2")?.textContent === "기초금액").querySelector("p").textContent;
+  return { root, card, detail, calls: h.baseCalls };
+}
+
+test("용역·물품 상세는 고른 분류의 공개된 기초금액을 보여 준다", async () => {
+  for (const { items, selected, expected } of [
+    { items: [baseAmountItem("0", 98126000)], selected: "0", expected: /^98,126,000원/ },
+    { items: [baseAmountItem("1", 1000), baseAmountItem("2", 2000)], selected: "2", expected: /^2,000원/ },
+    { items: [baseAmountItem("1", 236.5)], selected: "1", expected: /^236\.5원/ },
+    { items: [baseAmountItem("0", 34996000)], selected: null, expected: /^34,996,000원/ },
+  ]) {
+    const { root, card, detail, calls } = await mountDetailAmount({ items, selected });
+    try {
+      assert.match(card(), expected);
+      assert.deepEqual(calls, [[detail.id, selected ?? undefined]], "위 카드와 아래 세부정보는 한 번 조회한 값을 함께 쓴다");
+    } finally { await settle(() => root.unmount()); }
+  }
+});
+
+test("분류를 하나로 정할 수 없으면 금액을 만들지 않고 분류별 금액을 안내한다", async () => {
+  const { root, card } = await mountDetailAmount({ items: [baseAmountItem("1", 1000), baseAmountItem("2", 2000)] });
+  try {
+    assert.equal(card(), "분류마다 달라요. 아래 기초금액 세부정보에서 확인해 주세요.");
+    assert.match(document.body.textContent, /기초금액 세부정보/);
+  } finally { await settle(() => root.unmount()); }
+});
+
+test("분류별 기초금액을 읽는 동안과 실패했을 때 미공개로 말하지 않고 다시 시도하면 금액이 나온다", async () => {
+  const pending = deferred(); let load = () => pending.promise;
+  const { root, card } = await mountDetailAmount({ selected: "0", load: () => load() });
+  try {
+    assert.equal(card(), "불러오는 중이에요.");
+    await settle(() => pending.reject(new Error("offline")));
+    assert.equal(card(), "금액을 불러오지 못했어요.");
+    load = async () => ({ sectionCollectionState: collectedState, items: [baseAmountItem("0", 98126000)] });
+    await click(button("다시 시도"));
+    assert.match(card(), /^98,126,000원/);
+  } finally { await settle(() => root.unmount()); }
+});
+
+test("공사 공고와 아직 공개되지 않은 기초금액은 전과 같이 표시한다", async () => {
+  for (const [input, expected] of [
+    [{ bidType: "CONSTRUCTION", amount: { basePrice: 5000 } }, /^5,000원/],
+    [{ bidType: "CONSTRUCTION", amount: { baseAmountPublicationStatus: "UNCHECKED" } }, /^미공개$/],
+    [{ amount: { baseAmountPublicationStatus: "UNCHECKED" } }, /^미공개$/],
+    [{ amount: { baseAmountPublicationStatus: "RECHECK_EXHAUSTED" } }, /^미공개$/],
+    [{ amount: { baseAmountPublicationStatus: "UNCHECKED", baseAmountCollectionState: { ...collectedState, status: "PENDING" } } }, /^-$/],
+    // 공고에는 공개된 금액이 있지만 고른 분류의 금액만 원문에 없는 경우다.
+    [{ selected: "2", items: [baseAmountItem("2", null, "SOURCE_NOT_PROVIDED")] }, /^미공개$/],
+  ]) {
+    const { root, card } = await mountDetailAmount(input);
+    try { assert.match(card(), expected); } finally { await settle(() => root.unmount()); }
   }
 });
