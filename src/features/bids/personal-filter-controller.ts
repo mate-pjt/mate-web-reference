@@ -21,6 +21,7 @@ import {
   type PersonalFilterConflict,
   type PersonalFilterOperation,
   samePublicBidListQuery,
+  serializePublicBidListUrlState,
 } from "./personal-filter-state.ts";
 
 export type PersonalFilterSession =
@@ -94,6 +95,8 @@ export class PersonalBidFilterController {
   private state: PersonalBidFilterControllerState;
   private readonly dependencies: PersonalBidFilterControllerDependencies;
   private session: PersonalFilterSession = { status: "loading" };
+  /** `committed`를 받아 온 계정. 화면을 떠나 `dispose`한 뒤에도 남겨 같은 계정이 돌아왔는지 가린다. */
+  private filterAccountId: number | null = null;
   private readonly listeners = new Set<Listener>();
   private personalRevision = 0;
   private listRevision = 0;
@@ -130,6 +133,14 @@ export class PersonalBidFilterController {
     return this.state;
   }
 
+  /** 같은 사람이 같은 주소로 돌아왔고 마지막 목록이 실패가 아니면, 떠나기 전 화면을 그대로 이어 쓸 수 있다. */
+  canResume(urlState: PublicBidListUrlState, accountId: number | null): boolean {
+    return this.state.listStatus !== "error" &&
+      this.filterAccountId === accountId &&
+      serializePublicBidListUrlState(this.state.urlState).toString() ===
+        serializePublicBidListUrlState(urlState).toString();
+  }
+
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -139,8 +150,6 @@ export class PersonalBidFilterController {
     const previousSession = this.session;
     if (sameSession(previousSession, session)) return;
 
-    const previousAccountId =
-      previousSession.status === "authenticated" ? previousSession.accountId : null;
     const sessionChanged = previousSession.status !== session.status ||
       (previousSession.status === "authenticated" &&
         session.status === "authenticated" &&
@@ -158,6 +167,7 @@ export class PersonalBidFilterController {
     if (session.status !== "authenticated") {
       this.personalRevision += 1;
       this.personalAbort?.abort();
+      this.filterAccountId = null;
       this.patch({
         sessionStatus: session.status,
         personalStatus: session.status === "error" ? "error" : "idle",
@@ -171,7 +181,8 @@ export class PersonalBidFilterController {
       return;
     }
 
-    const accountChanged = previousAccountId !== session.accountId;
+    const accountChanged = this.filterAccountId !== session.accountId;
+    this.filterAccountId = session.accountId;
     await this.hydratePersonalFilter(accountChanged);
   }
 

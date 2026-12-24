@@ -14,22 +14,36 @@ import {
   browserPersonalFilterDependencies,
   PersonalBidFilterController,
 } from "./personal-filter-controller";
+import { readPublicBidListUrlState } from "./personal-filter-state";
+
+/**
+ * 서버가 준 첫 결과와 그 결과로 만든 controller의 짝.
+ * 페이지를 넘기면 주소만 바뀌므로, 단건에서 뒤로 오면 Next는 처음 받은 1페이지 결과 객체를 그대로 다시 넘긴다.
+ * 그때 떠나기 전 controller를 찾아 이어 쓴다. Next가 결과를 버리면 이 기억도 함께 사라진다.
+ */
+const controllers = new WeakMap<PublicBidListResult, PersonalBidFilterController>();
 
 type UsePersonalBidFilterInput = {
+  /** 지금 주소의 검색 문자열. 뒤로 왔을 때는 `initialUrlState`와 다를 수 있다. */
+  readonly currentSearch: string;
   readonly initialUrlState: PublicBidListUrlState;
   readonly initialQuery: PublicBidListQuery;
   readonly initialResult: PublicBidListResult;
 };
 
 export function usePersonalBidFilter({
+  currentSearch,
   initialQuery,
   initialResult,
   initialUrlState,
 }: UsePersonalBidFilterInput) {
   const auth = useAuthSession();
   const [controller] = useState(
-    () =>
-      new PersonalBidFilterController(
+    () => {
+      const previous = controllers.get(initialResult);
+      const current = readPublicBidListUrlState(new URLSearchParams(currentSearch));
+      if (previous?.canResume(current, auth.authentication?.account.id ?? null)) return previous;
+      const created = new PersonalBidFilterController(
         initialUrlState,
         initialQuery,
         initialResult,
@@ -37,7 +51,10 @@ export function usePersonalBidFilter({
           auth.acceptAuthentication,
           loadPublicBidList,
         ),
-      ),
+      );
+      controllers.set(initialResult, created);
+      return created;
+    },
   );
   const state = useSyncExternalStore(
     (listener) => controller.subscribe(listener),
