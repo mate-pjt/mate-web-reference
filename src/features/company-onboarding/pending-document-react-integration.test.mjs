@@ -1494,8 +1494,9 @@ async function renderUpload(t, documentBox, saved, ...responses) {
   const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule(
     "/src/features/company-onboarding/company-document-registration-client.tsx",
   );
-  const { calls } = await renderOnboarding(t, () => React.createElement(CompanyDocumentRegistrationClient, {
-    accessToken: "test", accountId: ACCOUNT_ID, refreshAuthentication: async () => {}, ...(documentBox ? { onCloseDocumentBox() {} } : {}),
+  const login = { accessToken: "test" };
+  const { calls, render } = await renderOnboarding(t, () => React.createElement(CompanyDocumentRegistrationClient, {
+    ...login, accountId: ACCOUNT_ID, refreshAuthentication: async () => {}, ...(documentBox ? { onCloseDocumentBox() {} } : {}),
   }), ...responses);
   await flushEffects();
   const upload = async (name, type, label = documentBox ? "업로드하기" : saved ? "같은 요청 다시 확인" : "정보 불러오기") => {
@@ -1512,7 +1513,7 @@ async function renderUpload(t, documentBox, saved, ...responses) {
     await flushEffects();
     return calls[count];
   };
-  return { calls, upload };
+  return { calls, login, render, upload };
 }
 
 for (const documentBox of [false, true]) {
@@ -1571,10 +1572,11 @@ for (const documentBox of [false, true]) {
   });
 }
 
+const interruptedReplacement = { ...interruptedUpload, versionId: "version-2", versionNumber: 2, current: false };
+const replacementVersions = [{ versionId: "version-2", current: false }, { versionId: "version-1", current: true }];
+
 test("교체하다 끊긴 서류는 교체 전 판본을 찾아 바꿔 올린다", async t => {
-  const { calls, upload } = await renderResumed(t, false,
-    [{ ...interruptedUpload, versionId: "version-2", versionNumber: 2, current: false }],
-    [{ versionId: "version-2", current: false }, { versionId: "version-1", current: true }], 503);
+  const { calls, upload } = await renderResumed(t, false, [interruptedReplacement], replacementVersions, 503);
   assert.equal(calls[0].path, "/api/v1/company-documents/document-1/versions");
   const request = await upload("새서류.pdf", "application/pdf");
   assert.equal(request.method, "POST");
@@ -1582,10 +1584,8 @@ test("교체하다 끊긴 서류는 교체 전 판본을 찾아 바꿔 올린다
 });
 
 test("교체하던 판본의 업로드 기한이 남아 거절되면 기다리라고 알리고 같은 파일을 요구하지 않는다", async t => {
-  const candidate = { ...interruptedUpload, versionId: "version-2", versionNumber: 2, current: false };
-  const { calls, upload } = await renderResumed(t, false, [candidate],
-    [{ versionId: "version-2", current: false }, { versionId: "version-1", current: true }],
-    "COMPANY_DOCUMENT_VERSION_CONFLICT", candidate, 503);
+  const { calls, upload } = await renderResumed(t, false, [interruptedReplacement], replacementVersions,
+    "COMPANY_DOCUMENT_VERSION_CONFLICT", interruptedReplacement, replacementVersions, interruptedReplacement, 503);
   await upload("새서류.pdf", "application/pdf");
   assert.match(document.body.textContent, /30분/);
   assert.doesNotMatch(document.body.textContent, /같은 요청 다시 확인/);
@@ -1595,6 +1595,74 @@ test("교체하던 판본의 업로드 기한이 남아 거절되면 기다리�
   assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
   assert.equal(JSON.parse(request.body).replacesVersionId, "version-1");
   assert.equal(calls.filter(call => call.method === "POST").length, 2);
+});
+
+test("교체 응답을 잃은 뒤 같은 요청이 거절돼도 기다렸다가 새 파일로 바꿀 수 있다", async t => {
+  const { upload } = await renderResumed(t, false, [interruptedReplacement], replacementVersions,
+    503, "COMPANY_DOCUMENT_VERSION_CONFLICT", interruptedReplacement, replacementVersions, interruptedReplacement, 503);
+  await upload("새서류.pdf", "application/pdf");
+  await click("같은 요청 다시 확인");
+  await upload("새서류.pdf", "application/pdf", "같은 요청 다시 확인");
+  assert.match(document.body.textContent, /30분/);
+  await click("상태 다시 확인");
+  await flushEffects();
+  const request = await upload("다른서류.pdf", "application/pdf");
+  assert.equal(request.method, "POST");
+  assert.equal(JSON.parse(request.body).replacesVersionId, "version-1");
+});
+
+test("이어 하던 서류가 다른 곳에서 바뀌어 거절되면 기다리라고 하지 않고 현재 서류를 확인하게 한다", async t => {
+  const { upload } = await renderResumed(t, false, [{ ...interruptedReplacement, status: "REUPLOAD_REQUIRED" }], replacementVersions,
+    "COMPANY_DOCUMENT_VERSION_CONFLICT", { ...verifiedCertificate, versionId: "version-3", versionNumber: 3 }, 503);
+  await click("재업로드");
+  await upload("새서류.pdf", "application/pdf");
+  assert.doesNotMatch(document.body.textContent, /30분/);
+  assert.match(document.body.textContent, /3번째 서류/);
+  await click("이 서류 교체하기");
+  const request = await upload("새서류.pdf", "application/pdf");
+  assert.equal(JSON.parse(request.body).replacesVersionId, "version-3");
+});
+
+test("이어 하던 서류를 다른 기기에서 새로 교체했으면 같은 파일을 요구하지 않고 바뀐 판본을 기준으로 올린다", async t => {
+  const { render, upload } = await renderResumed(t, false, [interruptedUpload],
+    { ...interruptedReplacement, versionId: "version-3", versionNumber: 3 },
+    [{ versionId: "version-3", current: false }, { versionId: "version-2", current: true }], 503);
+  await render(undefined, "새로고침");
+  await flushEffects();
+  assert.doesNotMatch(document.body.textContent, /같은 파일/);
+  const request = await upload("새서류.pdf", "application/pdf");
+  assert.equal(JSON.parse(request.body).replacesVersionId, "version-2");
+});
+
+test("회사 확인 정보를 불러오는 동안에는 새 파일을 올릴 수 없다", async t => {
+  let answer;
+  await renderResumed(t, false, [verifiedCertificate], new Promise(resolve => { answer = resolve; }), { content: [existingCompany] }, available);
+  assert.equal(document.querySelectorAll('input[type="file"]').length, 0);
+  await act(async () => { answer("COMPANY_ALREADY_VERIFIED"); await tick(); });
+  assert.match(document.body.textContent, /소속 신청하기/);
+});
+
+test("닫은 창의 늦은 조회 결과가 다시 연 창의 요청 기록을 지우지 않는다", async t => {
+  let answer;
+  const { render, upload } = await renderResumed(t, false, [new Promise(resolve => { answer = resolve; })], 503);
+  await render(undefined, "다시 열기");
+  await flushEffects();
+  await upload("새서류.pdf", "application/pdf");
+  const saved = window.sessionStorage.getItem(STORAGE_KEY);
+  assert.equal(JSON.parse(saved).state, "PENDING");
+  await act(async () => { answer(interruptedUpload); await tick(); });
+  assert.equal(window.sessionStorage.getItem(STORAGE_KEY), saved);
+});
+
+test("진행 중 서류를 찾는 동안 로그인이 갱신되면 다시 찾아 이어 간다", async t => {
+  let answer;
+  const { login, render } = await renderResumed(t, false, [new Promise(resolve => { answer = resolve; }), interruptedUpload]);
+  login.accessToken = "renewed";
+  await render();
+  await flushEffects();
+  assert.match(document.body.textContent, /이전에 올리던 서류가 끝나지 않았어요/);
+  await act(async () => { answer(verifiedCertificate); await tick(); });
+  assert.match(document.body.textContent, /이전에 올리던 서류가 끝나지 않았어요/);
 });
 
 test("회사 확인만 남기고 끊긴 서류는 파일을 다시 올리지 않고 회사 확인으로 이어진다", async t => {

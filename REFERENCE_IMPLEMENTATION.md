@@ -482,7 +482,8 @@ GET `/api/v1/company-documents/{documentId}`의 `extractedFields`에는 Backend 
 - `204`: 진행 중 서류가 없다. 들어올 때면 새로 올리고, 거절된 뒤면 대기 상태를 풀고 다시 고르게 한다.
 - `200` + `UPLOAD_READY`: 업로드 URL을 다시 받을 수 없어 새 파일로 교체한다. 그 밖의 상태는 판독 대기, 회사 확인, 실패 안내로 이어진다.
 - 교체 요청의 `replacesVersionId`: `current`가 true면 그 `versionId`, false면 GET `/api/v1/company-documents/{documentId}/versions`에서 `current`가 true인 판본이다.
-- 교체하던 판본의 업로드 기한(최대 30분)이 남아 있으면 교체도 `409`다. 이때는 기다리라고 안내한다.
+- 교체가 `409`면 서류를 다시 읽는다. 현재 판본이 아닌 `UPLOAD_READY`면 업로드 기한(최대 30분)이 남은 것이라 기다리라고 안내하고, 아니면 현재 서류를 확인하게 한다.
+- 서버에서 찾은 서류는 처음 올린 파일을 모르므로 같은 파일을 요구하지 않는다. 다시 읽은 판본이 탭의 기록과 다르면 교체할 판본을 새로 정한다.
 
 [서류 등록 검증 기록](work/figma-revalidation-2026-10-20/registration-document-verification.json)에 13개 실제 상태·6개 preview,39개 테스트,데이터 차이와 미검증 범위를 기록했다. 서류 등록 후 최초 평가액의 업종ID,실제 서버 업로드/OCR/등록 및 전체 예외는 별도 남은 작업이다. 가입 완료 목적지는 아래 후속 검증에서 확인했다.
 

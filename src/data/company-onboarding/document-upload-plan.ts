@@ -52,7 +52,8 @@ export function resolveCompanyDocumentUploadPlan({
           metadataDigest,
         );
   }
-  if (uploadInterrupted && ownedState?.state === "RESOLVED") {
+  // 업로드 기한이 지난 서류는 처음 요청을 되풀이할 수 없어 항상 새 파일로 교체한다.
+  if (uploadInterrupted && ownedState?.state === "RESOLVED" && !ownedState.uploadExpired) {
     return ownedState.replacesVersionId
       ? replacementPlan(
           ownerAccountId,

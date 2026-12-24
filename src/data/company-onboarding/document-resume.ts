@@ -17,24 +17,29 @@ export async function findInProgressCompanyDocument(
   accountId: number,
 ): Promise<ResumedCompanyDocument | null> {
   const processing = await getInProgressCompanyDocument(accessToken);
-  if (!processing) return null;
+  return processing && { processing, session: await createServerDocumentSession(accessToken, accountId, processing) };
+}
+
+/** 서버가 알려 준 서류를 이 탭의 기록으로 만든다. 처음 올린 파일을 모르므로 같은 요청을 되풀이할 수 없다. */
+export async function createServerDocumentSession(
+  accessToken: string,
+  accountId: number,
+  processing: CompanyDocumentProcessingResponse,
+): Promise<ResolvedCompanyDocumentSession> {
   // 교체하다 끊겼으면 이 판본은 아직 현재 판본이 아니다. 다시 교체할 때는 현재 판본을 보내야 한다.
   const current = processing.current
     ? null
     : (await getCompanyDocumentVersions(accessToken, processing.documentId)).find((version) => version.current);
   return {
-    processing,
-    session: {
-      state: "RESOLVED",
-      ownerAccountId: accountId,
-      documentId: processing.documentId,
-      versionId: processing.versionId,
-      versionNumber: processing.versionNumber,
-      // 서버는 업로드 URL을 다시 주지 않는다. 처음 요청을 되풀이하지 않고 항상 새 파일로 교체한다.
-      uploadExpired: true,
-      idempotencyKey: crypto.randomUUID(),
-      replacesVersionId: current?.versionId ?? null,
-      metadataDigest: "0".repeat(64),
-    },
+    state: "RESOLVED",
+    ownerAccountId: accountId,
+    documentId: processing.documentId,
+    versionId: processing.versionId,
+    versionNumber: processing.versionNumber,
+    // 항상 새 파일로 교체한다. 아래 두 값은 저장 형식을 맞출 뿐 같은 파일인지 비교하는 데 쓰지 않는다.
+    uploadExpired: true,
+    idempotencyKey: crypto.randomUUID(),
+    metadataDigest: "0".repeat(64),
+    replacesVersionId: current?.versionId ?? null,
   };
 }
