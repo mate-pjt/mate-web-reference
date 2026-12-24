@@ -98,12 +98,6 @@ type Phase =
   | "complete";
 type Recovery = "upload" | "status" | null;
 
-function rejectedFileMessage(status: number): string {
-  if (status === 415) return "방금 올린 파일은 받을 수 없는 형식이에요. PDF나 이미지(JPG, PNG)로 올려 주세요. ";
-  if (status === 413) return "방금 올린 파일은 10MB를 넘어요. ";
-  return "방금 올린 파일을 서버가 받지 않았어요. ";
-}
-
 function confirmedPrimaryIndustry(proposal: CompanyRegistrationProposalResponse) {
   const { companyProfile, conflict, primaryIndustry } = proposal;
   if (conflict?.reuseMode !== "VERIFY_CURRENT_COMPANY" || proposal.businessNumberCorrection
@@ -153,6 +147,8 @@ export function CompanyDocumentRegistrationClient({
   const [processing, setProcessing] = useState<CompanyDocumentProcessingResponse | null>(null);
   const [proposal, setProposal] = useState<CompanyRegistrationProposalResponse | null>(null);
   const [reviewDocumentId, setReviewDocumentId] = useState<string | null>(null);
+  /** 결과를 모르던 교체 요청이 거절된 서류. 거절 이유를 닫으면 이 서류의 현재 상태부터 다시 확인한다. */
+  const [rejectedReplacementId, setRejectedReplacementId] = useState<string | null>(null);
   const [browserState, setBrowserState] = useState<CompanyDocumentBrowserState | null>(null);
   const [uploadInterrupted, setUploadInterrupted] = useState(false);
   const [retryExpired, setRetryExpired] = useState(false);
@@ -176,10 +172,8 @@ export function CompanyDocumentRegistrationClient({
       !proposal.conflict.allowedChoices.includes("CREATE_NEW_VERIFIED"));
   const pendingRecoveryUi = resolvePendingDocumentRecoveryUi(browserState, "REQUEST_FAILED");
 
-  /** 현재 서류를 다시 확인한다. 새 파일이 거절돼 돌아온 경우에는 그 이유를 결과와 함께 보여 준다. */
-  const reviewReplacement = useCallback(async (documentId: string, rejection = "") => {
+  const reviewReplacement = useCallback(async (documentId: string) => {
     setBrowserState(null);
-    setNotice(rejection || null);
     setReviewDocumentId(documentId);
     setProcessing(null);
     setFile(null);
@@ -190,7 +184,7 @@ export function CompanyDocumentRegistrationClient({
         if (isFailedDocument(current)) {
           setProcessing(current);
           setRecovery(null);
-          setError(`${rejection}${current.versionNumber}번째 서류입니다. ${failureMessage(current)}`);
+          setError(`${current.versionNumber}번째 서류입니다. ${failureMessage(current)}`);
           setPhase("error");
           return;
         }
@@ -445,10 +439,7 @@ export function CompanyDocumentRegistrationClient({
       if (caught instanceof CompanyDocumentRequestRejectedError) {
         setUploadInterrupted(false);
         const reviewId = loadCompanyDocumentReviewId(window.sessionStorage, accountId);
-        if (reviewId && reviewId !== reviewDocumentId) {
-          await reviewReplacement(reviewId, rejectedFileMessage(caught.status));
-          return;
-        }
+        setRejectedReplacementId(reviewId === reviewDocumentId ? null : reviewId);
         if (caught.status === 415 || caught.status === 413) {
           if (fileInputRef.current) fileInputRef.current.value = "";
           setFile(null);
@@ -527,7 +518,17 @@ export function CompanyDocumentRegistrationClient({
     }
   }
 
+  function closeFileError() {
+    setFileError(null);
+    if (rejectedReplacementId) prepareReupload();
+  }
+
   function prepareReupload() {
+    if (rejectedReplacementId) {
+      setRejectedReplacementId(null);
+      void reviewReplacement(rejectedReplacementId);
+      return;
+    }
     setFile(null);
     setProposal(null);
     setError(null);
@@ -638,7 +639,7 @@ export function CompanyDocumentRegistrationClient({
     setError(null);
     setRecovery(null);
     try {
-      await (reviewDocumentId ? reviewReplacement(documentId) : loadProcessing(documentId, browserState));
+      await refreshProcessing(documentId, browserState);
     } catch {
       setError("처리 상태를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
       setRecovery("status");
@@ -658,13 +659,13 @@ export function CompanyDocumentRegistrationClient({
     return (
       <StatePanel
         title="현재 서류를 확인해 주세요"
-        description={(notice ?? "") + (fields
+        description={fields
           ? `${fields.companyName} · 사업자번호 ${fields.businessNumber} · ${processing.versionNumber}번째 서류입니다. 이 서류를 새 파일로 교체할까요?`
-          : "현재 서류를 확인할 수 없어요. 잠시 후 다시 확인해 주세요.")}
+          : "현재 서류를 확인할 수 없어요. 잠시 후 다시 확인해 주세요."}
       >
         {fields
           ? <Button onClick={prepareReupload} size="lg">이 서류 교체하기</Button>
-          : <Button onClick={() => void reviewReplacement(reviewDocumentId, notice ?? "")} size="lg">상태 다시 확인</Button>}
+          : <Button onClick={() => void reviewReplacement(reviewDocumentId)} size="lg">상태 다시 확인</Button>}
         <ButtonLink href="/auth/company/find" size="lg" variant="secondary">회사 찾기</ButtonLink>
       </StatePanel>
     );
@@ -921,7 +922,7 @@ export function CompanyDocumentRegistrationClient({
   if (onCloseDocumentBox) {
     if (fileError) return <DocumentEntryNotice
       title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"}
-      onPrimary={() => setFileError(null)}
+      onPrimary={closeFileError}
       onClose={() => onCloseDocumentBox("close")}
     >
       {fileError === "type"
@@ -968,7 +969,7 @@ export function CompanyDocumentRegistrationClient({
       <div className={`${signup ? "mt-4" : "mt-2"} rounded-2xl bg-[#f8f9fa] p-6`}><p className="flex items-center gap-1 text-sm font-semibold leading-5 text-grayscale-700"><Image unoptimized src="/icon/24dp/important.svg" width={20} height={20} alt="" />확인해주세요!</p><ul className="mt-4 space-y-4">{[["최근에 발급받은 서류인가요?", "정보가 바뀌었다면 최신본이 필요해요!"], ["서류의 모든 면이 다 보이나요?", "귀퉁이가 잘리면 승인이 어려워요."], ["글자가 흐릿하지 않고 선명한가요?", "글자가 흐리면 확인이 어려워요."], ["가급적 스캔한 PDF 파일을 추천드려요.", "다른 확장명은 업로드가 되지않을 수 있어요!"]].map(([title, text]) => <li key={title} className="relative pl-5 before:absolute before:left-[4.667px] before:top-[4.667px] before:size-[6.667px] before:rounded-full before:bg-primary-400"><p className="text-sm font-medium leading-5 text-grayscale-700">{title}</p><p className="text-xs font-medium leading-[17px] text-grayscale-600">- {text}</p></li>)}</ul></div>
     </AttachmentStep>
     {leaving && <DocumentEntryExit onStay={() => setLeaving(false)} />}
-    {fileError && <ReferenceDialog variant="notice" icon="warning" footerGap={48} titleClassName={myPage ? "text-[#343a40]!" : ""} title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"} onClose={() => setFileError(null)} footer={<Button className="rounded-2xl!" onClick={() => setFileError(null)}>확인</Button>}>
+    {fileError && <ReferenceDialog variant="notice" icon="warning" footerGap={48} titleClassName={myPage ? "text-[#343a40]!" : ""} title={fileError === "type" ? "올릴 수 없는 파일 형식이에요!" : "파일 크기를 확인해주세요!"} onClose={closeFileError} footer={<Button className="rounded-2xl!" onClick={closeFileError}>확인</Button>}>
       {fileError === "type" ? <>사업자등록증명서 파일을 PDF나 이미지(JPG, PNG)로<br />변환해서 다시 올려주세요.</> : <>내용이 있는 10MB 이하 파일을<br />다시 올려주세요!</>}
     </ReferenceDialog>}
     </>

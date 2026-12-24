@@ -1484,7 +1484,7 @@ async function renderUpload(t, documentBox, saved, ...responses) {
     accessToken: "test", accountId: ACCOUNT_ID, refreshAuthentication: async () => {}, ...(documentBox ? { onCloseDocumentBox() {} } : {}),
   }), ...responses);
   await flushEffects();
-  const upload = async (name, type, label = saved ? "같은 요청 다시 확인" : documentBox ? "업로드하기" : "정보 불러오기") => {
+  const upload = async (name, type, label = documentBox ? "업로드하기" : saved ? "같은 요청 다시 확인" : "정보 불러오기") => {
     const file = new File(["첨부"], name, { type });
     const input = document.querySelector('input[type="file"]');
     Object.defineProperty(input, "files", { configurable: true, value: Object.assign([file], { item: () => file }) });
@@ -1568,7 +1568,7 @@ for (const documentBox of [false, true]) {
     await click(next);
     await t.waitFor(async () => { await flushEffects(); assert.match(document.body.textContent, /2번째 서류입니다/); }, { timeout: 3000 });
     await click("이 서류 교체하기");
-    const request = await upload("새서류.pdf", "application/pdf", documentBox ? "업로드하기" : "정보 불러오기");
+    const request = await upload("새서류.pdf", "application/pdf", documentBox ? undefined : "정보 불러오기");
     assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
     assert.equal(JSON.parse(request.body).replacesVersionId, "version-2");
   });

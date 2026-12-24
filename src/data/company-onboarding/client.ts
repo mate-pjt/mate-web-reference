@@ -40,7 +40,7 @@ async function request<T>(
   accessToken: string,
   path: string,
   init?: RequestInit,
-  requireData = true,
+  { requireData = true, keepsStatusWithoutBody = false } = {},
 ): Promise<T> {
   const response = await authenticatedFetch(apiUrl(path), {
     ...init,
@@ -58,8 +58,8 @@ async function request<T>(
   try {
     body = (await readLosslessJson(response)) as CommonResponse<T>;
   } catch (cause) {
-    // 서버 앞단은 읽을 수 있는 본문 없이 거절할 수 있다. 보낸 요청의 거절 여부는 상태 코드로 알 수 있다.
-    if (init?.method === "POST" && !response.ok) throw new CompanyOnboardingApiError(response.status);
+    // 서버 앞단은 읽을 수 있는 본문 없이 거절할 수 있다. 서류 생성은 상태 코드만으로도 거절 여부를 정한다.
+    if (keepsStatusWithoutBody && !response.ok) throw new CompanyOnboardingApiError(response.status);
     throw cause;
   }
 
@@ -86,7 +86,7 @@ export function createCompanyDocument(
       "Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify(metadata),
-  });
+  }, { keepsStatusWithoutBody: true });
 }
 
 export function createCompanyDocumentVersion(
@@ -102,7 +102,7 @@ export function createCompanyDocumentVersion(
       "Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify(metadata),
-  });
+  }, { keepsStatusWithoutBody: true });
 }
 
 export async function uploadCompanyDocumentObject(
@@ -213,7 +213,7 @@ export function getCurrentAccountBusinessConnection(
 export function clearAccountBusinessConnection(accessToken: string, connectionId: string): Promise<void> {
   return request(accessToken, `/api/v1/account-business-connections/${encodeURIComponent(connectionId)}`, {
     method: "DELETE",
-  }, false);
+  }, { requireData: false });
 }
 
 export function retryCompanyDocumentOcr(
