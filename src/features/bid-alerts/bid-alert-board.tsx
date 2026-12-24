@@ -6,7 +6,7 @@ import { RightArrowIcon } from "@/components/icons";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/fixture-aware-router";
 import { FigmaPageHeading, FigmaToast } from "@/components/ui/figma-page";
-import { MyPageShell } from "@/components/my-page-shell";
+import { MENU_WITHOUT_COMPANY, MyPageShell } from "@/components/my-page-shell";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
@@ -68,9 +68,9 @@ function AuthenticatedAlertBoard({ token, companyId }: { token: string; companyI
     }).catch(() => { if (active) setNotice(undefined); });
     return () => { active = false; };
   }, [companyId, token]);
-  return <AlertPage key={category} token={token} category={category} onCategory={setCategory} notice={notice} />;
+  return <AlertPage key={category} token={token} hasCompany={Boolean(companyId)} category={category} onCategory={setCategory} notice={notice} />;
 }
-function AlertPage({ token, category, onCategory, notice }: { token: string; category: AlertCategory | "ALL"; onCategory: (category: AlertCategory | "ALL") => void; notice?: CompanyNotice }) {
+function AlertPage({ token, hasCompany, category, onCategory, notice }: { token: string; hasCompany: boolean; category: AlertCategory | "ALL"; onCategory: (category: AlertCategory | "ALL") => void; notice?: CompanyNotice }) {
   const { logout } = useAuthSession();
   const router = useRouter();
   const [logoutOpen, setLogoutOpen] = useState(false), [logoutError, setLogoutError] = useState("");
@@ -152,7 +152,7 @@ function AlertPage({ token, category, onCategory, notice }: { token: string; cat
     // 이미 읽은 페이지에서 카드가 빠지면 다음 페이지 위치가 어긋나므로, 더 읽을 공고가 남았을 때만 목록을 다시 읽는다.
     if (hasMore) reload();
   }
-  return <MyPageShell current="alerts" onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} hasMore={hasMore} details={details} loadError={Boolean(error)} notice={notice} />{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
+  return <MyPageShell current="alerts" visible={hasCompany ? undefined : MENU_WITHOUT_COMPANY} onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} hasMore={hasMore} details={details} loadError={Boolean(error)} notice={notice} />{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
     {logoutOpen && <ReferenceDialog variant="notice" offsetY={2} title="정말 로그아웃하시겠어요?" onClose={() => setLogoutOpen(false)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => void logout().then(() => router.push("/")).catch(() => setLogoutError("로그아웃에 실패했어요. 다시 시도해 주세요."))}>로그아웃하기</button><ActionButton onClick={() => setLogoutOpen(false)}>취소</ActionButton></>}>안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요!{logoutError && <p role="alert" className="mt-3 text-danger">{logoutError}</p>}</ReferenceDialog>}
   </MyPageShell>;
 }
