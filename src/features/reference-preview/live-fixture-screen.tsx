@@ -31,7 +31,7 @@ import { BidAlertBoard } from "@/features/bid-alerts/bid-alert-board";
 
 /** Runs the actual page/controller and API mapper against an isolated in-memory transport. */
 export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: string; scenario: string; query?: string }) {
-  const runtime = useMemo(() => getLiveFixtureRuntime(scenario), [scenario]);
+  const runtime = useMemo(() => getLiveFixtureRuntime(scenario, screen), [scenario, screen]);
   const [ready, setReady] = useState(false);
   const [authentication, setAuthentication] = useState<AuthenticationResponse | null>(() => runtime.readAuthentication());
   const [unreadCount, setUnreadCount] = useState(0);

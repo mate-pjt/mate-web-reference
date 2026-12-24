@@ -15,7 +15,7 @@ export function BidDetailCard({
     <section className={`rounded-[20px] bg-white p-6 shadow-[0_0_20px_rgba(0,0,0,0.02)] ${className}`}>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold leading-[25px] text-grayscale-900">{title}</h2>
+          <h2 className="text-lg font-bold leading-[25px] text-grayscale-800">{title}</h2>
           {description ? <p className="mt-1 text-grayscale-500 type-body-7">{description}</p> : null}
         </div>
       </header>
@@ -36,7 +36,7 @@ export function BidDetailInfoGrid({
       {items.map((item, index) => (
         <div className="min-w-0" key={`${item.label}-${index}`}>
           <dt className="text-sm font-medium leading-5 text-grayscale-600">{item.label}</dt>
-          <dd className="mt-1 break-words text-base font-semibold leading-[22px] text-grayscale-900">{item.value}</dd>
+          <dd className="mt-1 break-words text-base font-semibold leading-[22px] text-grayscale-800">{item.value}</dd>
         </div>
       ))}
     </dl>

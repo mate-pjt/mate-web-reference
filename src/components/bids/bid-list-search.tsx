@@ -18,6 +18,14 @@ type BidListSearchProps = {
   readonly onActiveChange?: (active: boolean) => void;
 };
 
+export function shouldDimBidFilters({ view, searchActive, hasSearchResults }: {
+  readonly view: PublicBidListQuery["view"];
+  readonly searchActive: boolean;
+  readonly hasSearchResults: boolean;
+}) {
+  return searchActive || (view !== "ALL" && hasSearchResults);
+}
+
 function suggestions(keyword: string, query: PublicBidListQuery, rows: readonly PublicBidListRow[]) {
   const normalized = keyword.toLowerCase();
   const found = new Map([[normalized, keyword]]);
@@ -93,12 +101,14 @@ export function BidListSearch({ query, items, initialValue, onSearch, placeholde
   useEffect(() => {
     if (!open) return;
     onActiveChange?.(true);
-    const close = (event: PointerEvent) => {
+    const close = (event: PointerEvent | FocusEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener("pointerdown", close);
+    document.addEventListener("focusin", close);
     return () => {
       document.removeEventListener("pointerdown", close);
+      document.removeEventListener("focusin", close);
       onActiveChange?.(false);
     };
   }, [open, onActiveChange]);
@@ -120,7 +130,7 @@ export function BidListSearch({ query, items, initialValue, onSearch, placeholde
   }
   const keyword = value.trim();
   return <form ref={root} className="relative w-[300px]" onSubmit={event => { event.preventDefault(); submit(); }} onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}>
-    <BidSearchInput onValueChange={text => { setValue(text); setOpen(true); }} onFocus={focus} onClear={() => submit("")} placeholder={placeholder ?? "공고명, 공고번호, 발주기관으로 찾기"} value={value} />
+    <BidSearchInput onValueChange={text => { setValue(text); setOpen(true); }} onFocus={focus} onClick={() => setOpen(true)} onClear={() => submit("")} placeholder={placeholder ?? "공고명, 공고번호, 발주기관으로 찾기"} value={value} />
     {open && (keyword
       ? <BidSuggestions key={keyword} keyword={keyword} query={query} items={items} onChoose={submit} />
       : <BidSearchMenu choices={history} recent onChoose={submit} />)}

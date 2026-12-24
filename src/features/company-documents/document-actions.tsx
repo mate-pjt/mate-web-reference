@@ -1,28 +1,56 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "@/lib/fixture-aware-router";
 import { fixtureFileUnavailable, isFixtureFileAllowed } from "@/data/reference-preview/fixture-files";
-import { OnboardingButton } from "@/features/reference-preview/figma-onboarding-ui";
-import { ReferenceDialog } from "@/components/ui/reference-dialog";
 import { ReplacementReview } from "./replacement-review";
 import { DocumentUploadDialog, ReplaceConfirmation } from "./document-upload-dialog";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
-import { deleteCompanyDocument, issueCompanyDocumentDownloadTicket } from "@/data/company-documents/client";
+import { DocumentDeletionDialog } from "./document-deletion-feedback";
+import { rememberDeletion } from "./document-deletion";
+import { CompanyDocumentsApiError, deleteCompanyDocument, issueCompanyDocumentDownloadTicket } from "@/data/company-documents/client";
 import { sha256Hex } from "@/data/company-onboarding/client";
 import { executeReplacementUpload, restartReplacementAttempt, type ReplacementAttempt } from "@/data/company-documents/replacement-upload";
 type Action = "replace" | "delete" | null
   | { step: "upload"; current: string; reviewed?: boolean }
   | { step: "review"; current: string; candidate: string; dismissed?: boolean };
 
-export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, replaceOnly = false, refreshing = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; replaceOnly?: boolean; refreshing?: boolean; onChanged: (verified: boolean) => void | Promise<void> }) {
+export function DocumentActions({ documentId, versionId, replacesVersionId, filename, initialReplace = false, verified = false, verificationEvidence = false, replaceOnly = false, refreshing = false, onChanged }: { documentId: string; versionId: string; replacesVersionId: string; filename?: string; initialReplace?: boolean; verified?: boolean; verificationEvidence?: boolean; replaceOnly?: boolean; refreshing?: boolean; onChanged: (verified: boolean) => void | Promise<void> }) {
   const router = useRouter();
-  const { accessToken } = useCompanyTeamSession();
+  const { accessToken, accountId, companyId } = useCompanyTeamSession();
   const [modal, setModal] = useState<Action>(initialReplace ? "replace" : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [restartRequired, setRestartRequired] = useState(false);
   const uploadAttempt = useRef<ReplacementAttempt | null>(null);
   const uploadLock = useRef(false);
+  const deletion = useRef<symbol | null>(null);
+  useEffect(() => () => { deletion.current = null; }, []);
+
+  function closeDelete() {
+    if (deletion.current) return;
+    setModal(null);
+    setError("");
+  }
+
+  async function remove() {
+    if (deletion.current) return;
+    const attempt = Symbol();
+    deletion.current = attempt;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await deleteCompanyDocument(accessToken, documentId);
+      if (deletion.current !== attempt) return;
+      rememberDeletion(accountId, companyId, result.verificationRevoked === true);
+      router.replace("/my/documents");
+    } catch (cause) {
+      if (deletion.current !== attempt) return;
+      deletion.current = null;
+      setError(deletionError(cause));
+      setBusy(false);
+    }
+  }
+
   const active = modal && typeof modal === "object" ? modal : null;
 
   async function finish(verified: boolean) {
@@ -51,7 +79,7 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
   const replaceClass = `${buttonClass} bg-primary-400 text-white`;
   return <>
     <div className="flex flex-wrap gap-2">
-      {!replaceOnly && <button className={`${buttonClass} bg-grayscale-50 text-grayscale-800`} disabled={busy} onClick={() => { setError(""); setModal("delete"); }}>지우기</button>}
+      {!replaceOnly && <button className={`${buttonClass} bg-grayscale-50 text-grayscale-700`} disabled={busy} onClick={() => { setError(""); setModal("delete"); }}>지우기</button>}
       {!replaceOnly && <button className={`${buttonClass} bg-primary-50 text-primary-400`} disabled={busy} onClick={async () => {
         setBusy(true); setError("");
         try {
@@ -84,14 +112,26 @@ export function DocumentActions({ documentId, versionId, replacesVersionId, file
       onFinish={finish}
       onReupload={current => setModal({ step: "upload", current: current ?? active.current, reviewed: current !== undefined })}
     />}
-    {modal === "delete" && <ReferenceDialog variant="notice" icon="warning" title="올리신 서류를 지울까요?" onClose={() => { if (!busy) setModal(null); }}
-      footer={<><OnboardingButton secondary disabled={busy} onClick={async () => {
-        setBusy(true); setError("");
-        try { await deleteCompanyDocument(accessToken, documentId); router.replace("/my/documents?deleted=1"); }
-        catch { setError("서류를 삭제하지 못했어요. 권한과 문서 상태를 확인해 주세요."); setBusy(false); }
-      }}>{busy ? "지우는 중…" : "지우기"}</OnboardingButton><OnboardingButton disabled={busy} onClick={() => setModal(null)}>유지하기</OnboardingButton></>}>
-      서류를 지워도 입력한 정보는 유지돼요.<br />삭제한 서류는 서류함에서 볼 수 없어요.
-      {error && <p className="mt-3 text-danger" role="alert">{error}</p>}
-    </ReferenceDialog>}
+    {modal === "delete" && <DocumentDeletionDialog
+      verificationEvidence={verificationEvidence}
+      busy={busy}
+      error={error}
+      onClose={closeDelete}
+      onRemove={remove}
+    />}
   </>;
+}
+
+function deletionError(cause: unknown) {
+  if (cause instanceof CompanyDocumentsApiError) {
+    if (cause.status === 409 && cause.code === "COMPANY_MERGE_COMPANY_CHANGE_LOCKED") {
+      return "회사 통합 검토 중에는 서류를 지울 수 없어요. 검토가 끝난 후 다시 시도해 주세요.";
+    }
+    if (cause.status === 409 && cause.code === "C007") {
+      return "사업자등록번호나 인증 정보가 다른 회사와 충돌해요. 회사 정보를 확인해 주세요.";
+    }
+    if (cause.status === 403) return "서류를 지울 권한이 없어요.";
+    if (cause.status === 404) return "서류를 찾을 수 없어요. 서류함을 다시 확인해 주세요.";
+  }
+  return "서류 삭제 결과를 확인하지 못했어요. 서류함을 확인한 후 다시 시도해 주세요.";
 }

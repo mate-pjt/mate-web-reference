@@ -23,7 +23,7 @@ export function AlarmEmpty({ focusRef }: AlarmEmptyProps) {
           width={80}
         />
         <div className="flex w-full flex-col gap-2">
-          <h1 id="alarm-empty-title" className="text-xl font-bold leading-[1.4] text-[#222529]">
+          <h1 id="alarm-empty-title" className="text-xl font-bold leading-[1.4] text-grayscale-800">
             사장님! 아직 소식이 오지 않았어요!
           </h1>
           <p className="text-base font-medium leading-[22px] text-grayscale-600">

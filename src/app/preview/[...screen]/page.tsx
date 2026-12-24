@@ -1,3 +1,5 @@
+import { recentBid } from "@/data/reference-preview/figma-bid-detail";
+import { FigmaBidDetail } from "@/features/reference-preview/figma-bid-detail";
 import { FigmaHome } from "@/features/reference-preview/figma-home";
 import { QnaScreen } from "@/components/qna/qna-screen";
 import { mockQnaItems } from "@/mocks/qna";
@@ -21,6 +23,7 @@ export default async function ReferenceScreen({ params }: { params: Promise<{ sc
   const path = screen.join("/");
   if (path === "home") return <FigmaHome />;
   if (path === "bids") return <PreviewBids />;
+  if (path === recentBid.path) return <FigmaBidDetail recent />;
   if (/^bids\/\d+$/.test(path) && Number(screen[1]) >= 1 && Number(screen[1]) <= 36) return <PreviewBidDetail key={path} id={Number(screen[1])} />;
   if (path === "auth/signup") return <PreviewOnboarding signup profile={readReferenceRegistration()} />;
   if (path === "auth/company") return <PreviewOnboarding profile={readReferenceRegistration()} />;

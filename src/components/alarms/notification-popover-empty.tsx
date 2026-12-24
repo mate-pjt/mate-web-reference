@@ -10,7 +10,7 @@ export function NotificationPopoverEmpty({ signedOut, loginHref }: {
   return <div className="flex min-h-full items-center justify-center text-center">
     <div className={`relative flex w-full max-w-[369px] flex-col items-center ${signedOut ? "left-[0.5px]" : "-left-[0.5px]"}`}>
       <Image src={signedOut ? "/icon/24dp/lock.svg" : "/icon/figma/notification-empty.png"} width={80} height={80} alt="" />
-      <h3 className="mt-4 w-full whitespace-pre-line text-lg font-bold leading-[25px] text-grayscale-900">
+      <h3 className="mt-4 w-full whitespace-pre-line text-lg font-bold leading-[25px] text-grayscale-800">
         {signedOut ? "내 회사에 딱 맞는 입찰공고,\n로그인하고 실시간 알림으로 받아보세요!" : "사장님! 아직 소식이 오지 않았어요!"}
       </h3>
       {signedOut

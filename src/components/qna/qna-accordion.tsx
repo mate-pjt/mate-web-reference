@@ -26,7 +26,7 @@ export function QnaAccordion({ items, initialOpen = false, preview = false }: Qn
                 src="/icon/24dp/question.svg"
                 width={32}
               />
-              <span className="whitespace-pre-wrap type-heading-7 text-grayscale-900">
+              <span className="whitespace-pre-wrap type-heading-7 text-grayscale-800">
                 {item.question}
               </span>
             </span>
@@ -44,7 +44,7 @@ export function QnaAccordion({ items, initialOpen = false, preview = false }: Qn
           </summary>
 
           <div className={`mt-4 flex min-h-[73px] items-center rounded-[20px] bg-grayscale-50 px-6 ${itemIndex < 3 ? "py-2" : "py-6"}`}>
-            <div className="type-heading-10 leading-[25px] text-grayscale-800">
+            <div className="type-heading-10 leading-[25px] text-grayscale-700">
               {item.answer.paragraphs.map((paragraph, index) => (
                 <p key={index}>
                   <QnaText segments={paragraph} preview={preview} />

@@ -29,7 +29,7 @@ export function CompanyMergeProposal({ mergeCase, source, operation, onPropose, 
 
   return (
     <section className="mt-8 rounded-xl border border-grayscale-200 p-6">
-      <h2 className="type-heading-7 text-grayscale-900">{proposal ? "회사 합치기 제안" : "기존 회사에 합치기 제안"}</h2>
+      <h2 className="type-heading-7 text-grayscale-800">{proposal ? "회사 합치기 제안" : "기존 회사에 합치기 제안"}</h2>
       <p className="mt-3 type-body-8 text-grayscale-600">수락하면 구성원과 회사 설정 검토가 시작됩니다. 구성원·권한·정보 이전은 인증 회사의 개별 결정과 최종화 후 처리됩니다.</p>
       {proposal ? <>
         <p className="mt-4 whitespace-pre-wrap type-body-7 text-grayscale-700">{proposal.message || "남긴 메시지가 없습니다."}</p>

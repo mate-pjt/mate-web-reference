@@ -43,7 +43,7 @@ export function CompanyProfileOverviewCards() {
   return (
     <section>
       <div className="mb-5">
-        <h2 className="type-heading-6 text-grayscale-900">회사 운영 정보</h2>
+        <h2 className="type-heading-6 text-grayscale-800">회사 운영 정보</h2>
         <p className="mt-2 type-body-8 text-grayscale-500">필요한 정보는 각각 따로 불러오므로 한 항목의 오류가 다른 항목을 막지 않아요.</p>
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
@@ -76,7 +76,7 @@ function CapabilityCard() {
               {assessments.slice(0, 3).map((assessment) => (
                 <div className="flex items-start justify-between gap-4" key={assessment.assessmentId}>
                   <div>
-                    <p className="type-body-7 text-grayscale-800">{assessment.assessmentSubjectName}</p>
+                    <p className="type-body-7 text-grayscale-700">{assessment.assessmentSubjectName}</p>
                     <p className="mt-1 type-caption-1 text-grayscale-400">{assessment.industryName}</p>
                   </div>
                   <p className="shrink-0 type-body-7 text-grayscale-700">{formatKrw(assessment.amountKrw)}</p>
@@ -124,7 +124,7 @@ function BidPreferenceCard() {
   return (
     <InformationCard title="희망 입찰공고 금액대">
       <CardQueryState query={query}>
-        {(data) => <p className="type-body-6 text-grayscale-800">{preferenceLabel(data.preferredBidNoticeAmountRange)}</p>}
+        {(data) => <p className="type-body-6 text-grayscale-700">{preferenceLabel(data.preferredBidNoticeAmountRange)}</p>}
       </CardQueryState>
     </InformationCard>
   );
@@ -199,7 +199,7 @@ function ProfileProposalCard() {
           <Empty label="검토할 변경 제안이 없어요." />
         ) : (
           <div>
-            <p className="type-body-6 text-grayscale-800">검토 대기 {data.totalElements}건</p>
+            <p className="type-body-6 text-grayscale-700">검토 대기 {data.totalElements}건</p>
             <div className="mt-3 space-y-2">
               {data.items.map((proposal) => (
                 <p className="type-body-8 text-grayscale-500" key={proposal.proposalId}>
@@ -272,7 +272,7 @@ function CardQueryState<T>({
 function InformationCard({ children, title }: { readonly children: React.ReactNode; readonly title: string }) {
   return (
     <article className="min-h-52 rounded-2xl border border-grayscale-100 bg-white p-6">
-      <h3 className="mb-5 type-body-5 text-grayscale-800">{title}</h3>
+      <h3 className="mb-5 type-body-5 text-grayscale-700">{title}</h3>
       {children}
     </article>
   );

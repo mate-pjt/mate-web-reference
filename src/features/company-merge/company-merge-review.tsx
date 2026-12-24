@@ -324,7 +324,7 @@ function ManualSettingsCard({ disabled, mergeCase, onDecide, operation, onNext }
   const decided = mergeCase.manualSettingsDecision !== "PENDING";
   const choose = (decision: "TRANSFER" | "SKIP") => { onDecide(decision); setChangingDecision(false); };
   return <section className="mt-6">
-    <div className="flex h-7 items-center justify-between"><h2 className="text-lg font-semibold leading-[25px] text-grayscale-700">회사 정보 요약</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold ${mergeCase.manualSettingsDecision === "TRANSFER" ? "bg-primary-50 text-primary-400" : "bg-grayscale-50 text-grayscale-800"}`}>{manualDecisionLabel(mergeCase.manualSettingsDecision)}</span></div>
+    <div className="flex h-7 items-center justify-between"><h2 className="text-lg font-semibold leading-[25px] text-grayscale-700">회사 정보 요약</h2><span className={`rounded-md px-2 py-1 text-sm font-semibold ${mergeCase.manualSettingsDecision === "TRANSFER" ? "bg-primary-50 text-primary-400" : "bg-grayscale-50 text-grayscale-700"}`}>{manualDecisionLabel(mergeCase.manualSettingsDecision)}</span></div>
     <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
       <SettingCount label="확인업종" value={settings.userConfirmedIndustryCount} unit="개 업종 등록됨" />
       <SettingCount label="시공능력" value={settings.manualCapabilityCount} unit="건 보유 중" />
@@ -355,7 +355,7 @@ function RepresentativeApprovalCard({
   if (!state || state === "NOT_REQUIRED") return null;
   return (
     <section className="mt-8 rounded-xl border border-primary-200 bg-primary-100/40 p-6">
-      <h2 className="type-heading-7 text-grayscale-900">기존 대표자 승인</h2>
+      <h2 className="type-heading-7 text-grayscale-800">기존 대표자 승인</h2>
       <p className="mt-2 type-body-8 text-grayscale-600">
         {state === "APPROVED"
           ? "기존 대표자가 새 공동대표 추가를 승인했습니다."

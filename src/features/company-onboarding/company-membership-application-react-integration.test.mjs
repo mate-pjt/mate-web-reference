@@ -79,6 +79,7 @@ before(async () => {
   Object.defineProperties(globalThis, {
     window: { configurable: true, value: dom.window },
     document: { configurable: true, value: dom.window.document },
+    Element: { configurable: true, value: dom.window.Element },
     HTMLElement: { configurable: true, value: dom.window.HTMLElement },
     HTMLInputElement: { configurable: true, value: dom.window.HTMLInputElement },
     HTMLTextAreaElement: { configurable: true, value: dom.window.HTMLTextAreaElement },
@@ -519,6 +520,25 @@ function resetDom() {
 }
 
 
+for (const [createdAt, expected] of [
+  ["2026-08-26T14:59:59Z", "2026.08.26"],
+  ["2026-08-26T15:00:00Z", "2026.08.27"],
+]) test(`소속 신청일은 한국 자정을 기준으로 시안처럼 표시한다 (${expected})`, async t => {
+  resetDom();
+  const { CompanyMembershipRequestStatus } = await vite.ssrLoadModule(
+    "/src/features/company-onboarding/company-membership-request-status.tsx",
+  );
+  const root = createRoot(document.getElementById("root"));
+  t.after(async () => { await act(async () => root.unmount()); });
+  await act(async () => root.render(React.createElement(CompanyMembershipRequestStatus, {
+    account: null, cancelling: false, error: null, my: true,
+    onCancel: () => {}, onStartAgain: () => {},
+    request: { ...pendingRequest(), createdAt, updatedAt: createdAt },
+  })));
+  const label = [...document.querySelectorAll("dt")].find(node => node.textContent === "신청일");
+  assert.equal(label.nextElementSibling.textContent, expected);
+});
+
 for (const allowed of [true, false]) test(`My-page cancellation ${allowed ? "returns to My after success" : "stays pending on conflict without success toast"}`, async () => {
   resetDom(); dom.reconfigure({ url: "http://localhost/auth/company/find?entry=my" });
   globalThis.__membershipCancelNavigation = []; globalThis.__membershipCancelToasts = [];
@@ -772,4 +792,115 @@ for (const result of ["PENDING", "REJECTED", "CANCELED", 404, 500]) test(`소속
     assert.equal(document.body.textContent.includes("우리 회사 찾기"), !redirect && result !== 500);
     if (result === 500) assert.ok(button("다시 확인"));
   } finally { await act(async () => root.unmount()); globalThis.fetch = originalFetch; }
+});
+
+test("가입과 마이페이지의 직급 직접 입력 시안을 새로 열면 해당 소속 신청 단계부터 시작한다", async () => {
+  const { onboardingState } = await vite.ssrLoadModule("/src/data/reference-preview/figma-onboarding.ts");
+  for (const [id, signup] of [["4050:68526", true], ["4056:78411", false]]) {
+    const state = onboardingState(id);
+    assert.equal(state.step, "membership");
+    assert.equal(state.signup, signup);
+    assert.equal(state.membership, "typed");
+  }
+});
+
+test("미리보기에서 다른 회사 선택, 직급 직접 입력, 신청과 취소가 실제 서버와 분리된다", async () => {
+  resetDom();
+  const { FigmaMembership } = await vite.ssrLoadModule("/src/features/reference-preview/figma-membership.tsx");
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async url => { requests.push(url); throw new Error("미리보기에서 API 호출"); };
+  const root = createRoot(document.getElementById("root"));
+  try {
+    for (const my of [false, true]) {
+      const events = [];
+      await act(async () => root.render(React.createElement(FigmaMembership, {
+        key: String(my), frame: "empty", my,
+        onSubmitted: () => events.push("submitted"), onCancel: () => events.push("cancelled"),
+        onBack: () => events.push("start"), onRegister: () => events.push("register"),
+      })));
+      await click(button("뒤로가기"));
+      await click(button("회사 등록하기"));
+      assert.deepEqual(events, ["start", "register"]);
+      await setInput(document.querySelector("input"), "파인");
+      await submitSearch();
+      const results = document.querySelectorAll('section[aria-label="회사 검색 결과"] button');
+      assert.equal(results.length, my ? 2 : 3);
+      await click(results[1]);
+      await click(button("다음"));
+      assert.match(document.body.textContent, /파인메이트/);
+      await click(button("다음"));
+      await click(button("팀원이에요"));
+      await click(button("직접 입력"));
+      assert.equal(button("다음").disabled, true);
+      await setInput(document.querySelector('input[aria-label="새 직급 이름"]'), "본부장");
+      await click(button("다음"));
+      await setTextArea(document.querySelector("textarea"), "소속 확인 부탁드려요.");
+      await click(button("다음"));
+      assert.match(document.body.textContent, /파인메이트에\s*소속 신청/);
+      assert.match(document.body.textContent, /본부장/);
+      assert.match(document.body.textContent, /소속 확인 부탁드려요/);
+      assert.ok([...document.querySelectorAll("a")].every(link => link.pathname.startsWith("/preview/")));
+      await click(button("소속 신청 취소하기"));
+      assert.deepEqual(events, ["start", "register", "submitted", "cancelled"]);
+      assert.equal(document.querySelector("input").value, "");
+    }
+    assert.deepEqual(requests, []);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+  }
+});
+
+for (const [id, role, position] of [
+  ["4050:68806", "팀원이에요", "매니저"],
+  ["4050:69008", "팀원이에요", "매니저"],
+  ["4051:92344", "대표자예요", "대표자"],
+  ["4051:92698", "대표자예요", "대표자"],
+]) test(`메시지 시안 ${id}에서 뒤로 갔다가 신청해도 직급 ${position}와 입력한 메시지를 유지한다`, async () => {
+  resetDom();
+  const { onboardingState } = await vite.ssrLoadModule("/src/data/reference-preview/figma-onboarding.ts");
+  const { FigmaMembership } = await vite.ssrLoadModule("/src/features/reference-preview/figma-membership.tsx");
+  const state = onboardingState(id);
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => root.render(React.createElement(FigmaMembership, {
+      frame: state.membership, my: !state.signup, onSubmitted: () => {},
+    })));
+    await setTextArea(document.querySelector("textarea"), "확인 부탁드립니다.");
+    await click(button("뒤로가기"));
+    assert.equal(button(role).getAttribute("aria-pressed"), "true");
+    if (role === "팀원이에요") assert.equal(document.querySelector('input[aria-label="새 직급 이름"]').value, position);
+    await click(button("다음"));
+    assert.equal(document.querySelector("textarea").value, "확인 부탁드립니다.");
+    await click(button("다음"));
+    assert.ok(document.body.textContent.includes("신청직급" + position));
+    assert.match(document.body.textContent, /확인 부탁드립니다\./);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+test("메시지 작성 예시의 첫 글자 수는 시안과 같고 추천 버튼을 누르거나 편집하면 즉시 다시 센다", async () => {
+  resetDom();
+  const { FigmaMembership } = await vite.ssrLoadModule("/src/features/reference-preview/figma-membership.tsx");
+  const root = createRoot(document.getElementById("root"));
+  try {
+    for (const my of [false, true]) {
+      await act(async () => root.render(React.createElement(FigmaMembership, {
+        key: String(my), frame: "written", my,
+      })));
+      const textarea = document.querySelector("textarea");
+      assert.equal(textarea.value, "승인부탁드립니다.");
+      assert.match(document.body.textContent, /0\/150/);
+      await click(button("승인부탁드립니다."));
+      assert.match(document.body.textContent, /9\/150/);
+      await setTextArea(textarea, "신청");
+      assert.match(document.body.textContent, /2\/150/);
+      await setTextArea(textarea, "승인부탁드립니다.");
+      assert.match(document.body.textContent, /9\/150/);
+    }
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

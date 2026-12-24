@@ -7,6 +7,7 @@ import type { CompanyDocumentProcessingResponse } from "@/data/company-documents
 import { getCompanyDocument } from "@/data/company-documents/client";
 import type { CompanyBasicProfileResponse } from "@/data/company-profile/api-types";
 import { getCompanyBasicProfile } from "@/data/company-profile/client";
+import { inactiveBusinessMessage, isInactiveBusiness } from "@/data/company-onboarding/status";
 import { CompanyInformationConfirmation } from "@/features/company-onboarding/company-information-confirmation";
 import { BackButton, OnboardingButton } from "@/features/reference-preview/figma-onboarding-ui";
 import { useCompanyTeamSession } from "@/features/team-preview/company-team-access";
@@ -14,7 +15,7 @@ import { useCompanyTeamSession } from "@/features/team-preview/company-team-acce
 type Review =
   | { state: "waiting" }
   | { state: "verified"; fields: NonNullable<CompanyDocumentProcessingResponse["extractedFields"]> }
-  | { state: "unavailable" | "changed" | "reupload" | "retry" };
+  | { state: "unavailable" | "changed" | "reupload" | "inactive" | "retry" };
 
 const pending = ["OCR_PENDING", "OCR_PROCESSING", "OCR_RETRY_WAIT", "OCR_SUCCEEDED", "VERIFICATION_PENDING"];
 
@@ -25,6 +26,7 @@ function result(document: CompanyDocumentProcessingResponse, documentId: string,
     return document.extractedFields ? { state: "verified", fields: document.extractedFields } : { state: "unavailable" };
   }
   if (document.canRetry) return { state: "retry" };
+  if (isInactiveBusiness(document)) return { state: "inactive" };
   if (["REUPLOAD_REQUIRED", "OCR_FAILED", "VERIFICATION_REJECTED", "VERIFICATION_FAILED"].includes(document.status)) return { state: "reupload" };
   return { state: "changed" };
 }
@@ -33,6 +35,7 @@ const notices = {
   unavailable: ["처리 상태를 다시 확인해 주세요", "서류를 다시 올리지 않아도 돼요. 잠시 후 상태를 확인해 주세요."],
   changed: ["서류 상태가 변경되었어요", "최신 서류와 버전기록을 확인해 주세요."],
   reupload: ["서류 정보를 불러오지 못했어요", "정확한 사업자등록증명서 파일을 다시 첨부해 주세요."],
+  inactive: ["휴업하거나 폐업한 사업자예요", inactiveBusinessMessage],
   retry: ["서류 확인을 완료하지 못했어요", "서류 상세에서 같은 파일로 다시 확인할 수 있어요."],
 };
 
@@ -89,15 +92,16 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
     setReview({ state: "waiting" });
     setReload(value => value + 1);
   }
+  const canReupload = review.state === "reupload" || review.state === "inactive";
   if (dismissed) {
     if (review.state === "waiting" || review.state === "verified") return <button className={actionClass} disabled>확인 중…</button>;
     return <>
       <span role="alert" className="self-center break-keep text-sm text-danger">
         {review.state === "unavailable" ? "상태를 확인하지 못했어요." : notices[review.state][1]}
       </span>
-      <button className="h-9 rounded-lg border border-grayscale-200 bg-white px-4 text-base font-semibold text-grayscale-800" onClick={() => onFinish(false)}>닫기</button>
+      <button className="h-9 rounded-lg border border-grayscale-200 bg-white px-4 text-base font-semibold text-grayscale-700" onClick={() => onFinish(false)}>닫기</button>
       {review.state === "unavailable" && <button className={actionClass} onClick={retry}>상태 다시 확인</button>}
-      {review.state === "reupload" && <button className={actionClass} onClick={() => onReupload()}>다시 업로드하기</button>}
+      {canReupload && <button className={actionClass} onClick={() => onReupload()}>다시 업로드하기</button>}
     </>;
   }
   const basic = canReadProfile ? profile : null;
@@ -120,7 +124,7 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
     return <ReferenceDialog title={title} variant="notice" icon="warning" onClose={close} footer={<>
       <OnboardingButton secondary onClick={close}>닫기</OnboardingButton>
       {review.state === "unavailable" && <OnboardingButton onClick={retry}>상태 다시 확인</OnboardingButton>}
-      {review.state === "reupload" && <OnboardingButton onClick={() => onReupload()}>다시 업로드하기</OnboardingButton>}
+      {canReupload && <OnboardingButton onClick={() => onReupload()}>다시 업로드하기</OnboardingButton>}
     </>}>{message}</ReferenceDialog>;
   }
 
@@ -128,7 +132,7 @@ export function ReplacementReview({ documentId, versionId, fromList, dismissed =
   const reupload = () => onReupload(versionId);
   const finish = () => onFinish(true);
   return <ReferenceDialog title={fields.companyName + "\n회사가 맞나요?"} variant="flow"
-    leading={<BackButton onClick={reupload} />} panelClassName="pr-6! [--grayscale-900:#343a40] [&>button]:sr-only [&>button:focus-visible]:not-sr-only"
+    leading={<BackButton onClick={reupload} />} panelClassName="pr-6! [&>button]:sr-only [&>button:focus-visible]:not-sr-only"
     titleClassName="-mt-0.5" footerGap={128} onClose={finish} footer={<>
       <OnboardingButton secondary onClick={reupload}>다시 업로드하기</OnboardingButton>
       <OnboardingButton onClick={finish}>다음</OnboardingButton>

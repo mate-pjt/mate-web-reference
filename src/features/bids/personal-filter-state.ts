@@ -172,6 +172,7 @@ export function serializePublicBidListUrlState(
 export function defaultPublicBidListSort(
   view: PublicBidListUrlState["view"],
 ): PublicBidListSort {
+  if (view === "ALL") return "noticePublishedAt,desc";
   return view === "RESULT" ? "openAt,desc" : "bidCloseAt,asc";
 }
 
@@ -179,7 +180,8 @@ function assertSortForView(
   view: PublicBidListUrlState["view"],
   sort: string,
 ) {
-  const supported = sort === defaultPublicBidListSort(view);
+  const supported = sort === defaultPublicBidListSort(view) ||
+    (view === "ALL" && sort === "bidCloseAt,asc");
   if (!supported) throw new TypeError("sort has an unsupported value for view");
 }
 

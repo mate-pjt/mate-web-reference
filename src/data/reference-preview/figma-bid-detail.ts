@@ -1,5 +1,13 @@
 import { findFigmaFrame } from "./figma-coverage";
 
+export const recentBid = {
+  path: "bids/1001",
+  name: "동해 북평성당 보수공사",
+  agency: "강원특별자치도 동해시",
+  deadline: "2026.06.04",
+  estimatedPrice: 120_000_000,
+} as const;
+
 const alertBefore = ["2191:11467", "2196:17727", "2196:22237"];
 const alertOn = ["2192:69778", "2196:18016", "2196:22526"];
 const receiving = ["2192:70364", "2196:18305", "2196:22815"];

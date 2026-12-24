@@ -12,8 +12,8 @@
   --grayscale-500: #adb5bd;
   --grayscale-600: #868e96;
   --grayscale-700: #495057;
-  --grayscale-800: #2e3338;
-  --grayscale-900: #222529;
+  --grayscale-800: #343a40;
+  --grayscale-900: #212529;
   --grayscale-dark-hover: #7c7f83;
 
   --primary-100: #f6faff;
@@ -28,7 +28,7 @@
   --primary-1000: #112e56;
 
   --background: var(--basic-white);
-  --foreground: var(--grayscale-900);
+  --foreground: var(--grayscale-800);
   --surface: var(--basic-white);
   --surface-muted: var(--grayscale-100);
   --muted: var(--grayscale-600);

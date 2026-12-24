@@ -6,27 +6,10 @@ import { CheckIcon, SearchIcon } from "@/components/icons";
 import { SearchInput } from "@/components/ui/input";
 import type { IndustrySearchItemResponse } from "@/data/company-onboarding/api-types";
 import type { CompanyPrimaryIndustry } from "@/data/company-profile/api-types";
+import { allIndustries as all, industryFilters as filters, type IndustryFilter as Filter } from "@/lib/industry-filters";
 
 type Industry = CompanyPrimaryIndustry & Partial<Pick<IndustrySearchItemResponse, "categoryCodes">>;
 export type IndustrySearch = (keyword: string) => Promise<readonly Industry[]>;
-
-type Filter = { label: string; matches: (item: Industry) => boolean };
-
-function inCategory(item: Industry, code: string) {
-  return item.categoryCodes?.includes(code) ?? false;
-}
-
-// 서버가 한 분류로 제공하는 업종은 해당 묶음 안에서만 이름으로 좁힌다.
-const groups: Filter[] = [
-  { label: "종합", matches: item => inCategory(item, "GENERAL_CONSTRUCTION") },
-  { label: "전문", matches: item => inCategory(item, "SPECIALTY_CONSTRUCTION") },
-  ...["전기", "통신", "소방"].map(label => ({
-    label, matches: (item: Industry) => inCategory(item, "ELECTRIC_COMM_FIRE") && item.name.includes(label),
-  })),
-  { label: "문화재", matches: item => inCategory(item, "FOREST_LANDSCAPE_HERITAGE") && item.name.includes("문화재") },
-];
-const all: Filter = { label: "전체", matches: () => true };
-const filters: Filter[] = [all, ...groups, { label: "기타", matches: item => !groups.some(group => group.matches(item)) }];
 
 type SearchState = {
   keyword: string;

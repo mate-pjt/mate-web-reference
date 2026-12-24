@@ -12,7 +12,7 @@
 
 ## 2026-10-22 프론트 기능 3건 후속
 
-- 회사 변경 제안은 기존 `beforeValue/afterValue`의 평가액·평가연도·대표면허를 필드별로 표시한다. 결정 요청의 itemId/expectedVersion 계약은 유지한다.
+- 회사 변경 제안은 `beforeValue/afterValue`의 평가액·평가연도·대표면허를 비교한다. `canSelectCapabilityFields=true`일 때만 평가액과 대표면허를 나눠 선택한다. 한 값만 수락하면 `acceptedCapabilityField`에 `AMOUNT_KRW` 또는 `REPRESENTATIVE_LICENSE`를 보내고 재조회한 나머지 변경을 새 버전으로 다시 선택한다. 둘 다 선택하거나 필드가 없는 서버에서는 기존처럼 `itemId`, `expectedVersion`, `decision`만 한 번 보낸다. 거절은 항목 전체를 선택했을 때만 가능하다.
 - 회사 직접 편집은 모든 기존 PATCH 성공 후 `/my/company`로 replace한다. 부분 실패는 이동하지 않고 입력·성공한 응답을 보존하며 재시도에서 성공한 항목을 제외한다. 변경이 없으면 쓰기 없이 복귀한다.
 - 일반 가입 성공 후 `/auth/company`로 replace해 소비된 signup URL을 복귀/새로고침 대상으로 남기지 않는다. 초대 가입은 기존 고정 handoff로 이동한다.
 - 관련 60개 테스트·타입·lint와 실제 컴포넌트의 격리 목 브라우저 검증 완료. Backend 제품 변경·실제 DB/OAuth 검증과 구분한다. [증거와 범위](work/functional-fixes-2026-10-22/verification.json), [남은 기능 분류](FUNCTIONAL_REMAINING.md).
@@ -215,7 +215,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 ### 화면 route와 실제 Backend API
 
 - `/bids`는 `ALL`, `CLOSING_SOON`, `RESULT` 세 목록을 제공한다. 목록 종류, 검색어, page, size, sort와 사용자가 URL에서 직접 바꾼 필터는 query string에 남아 새로고침·뒤로가기·상세 복귀 때 복원된다.
-- 공개 목록은 `GET /api/v1/bid-notices`를 호출한다. `ALL`과 `CLOSING_SOON`은 `bidCloseAt,asc`, `RESULT`는 `openAt,desc`만 보내 Backend 정렬 계약과 일치시킨다.
+- 공개 목록은 `GET /api/v1/bid-notices`를 호출한다. `ALL`은 기본적으로 `sort`를 생략해 나라장터 공고 게시일 최신순으로 조회한다. 마감일순을 명시한 경우에만 `bidCloseAt,asc`를 보낸다. `CLOSING_SOON`은 `bidCloseAt,asc`, `RESULT`는 `openAt,desc`를 보낸다.
 - 지역 선택지는 `GET /api/v1/regions`, 업종 검색은 `GET /api/v1/industries?keyword=...`를 사용한다. 화면은 이름을 query 값으로 추측하지 않고 Backend code를 그대로 보낸다.
 - 로그인한 사용자의 필터는 `GET/PUT /api/v1/bid-notice-filters/current`, `POST /api/v1/bid-notice-filters/current/reset`, `POST /api/v1/bid-notice-filters/current/import-company`로 조회·저장·초기화·회사 정보 가져오기를 수행한다. 이 네 API만 access token을 사용하며 공개 목록 실패와 분리한다.
 
@@ -328,7 +328,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 | 05 서류함 | `/preview/my/documents` | `/my/documents`: 카드 목록, 상세/버전, 원본 보기·다운로드·교체·삭제 연결. 10월21일 실제 컴포넌트+목 응답의 PDF 저장·원본 해시 일치와 교체/삭제 실패 재시도 확인. 독립 신규 서류 추가와 문서명 변경은 미리보기만 저장. 실제 서버 저장소 E2E는 별도 미검증 |
 | 06 함께하는 팀원 | `/preview/my/team` | `/my/team`: 실제 팀원·초대·합류 신청·직급·권한 및 동의 요청 계약 유지. 미리보기에서 초대 대기/재전송/취소·팀원 편집·신청 승인/거절 제공 |
 | 07 나의 회사 통합 | `/preview/my/company-merge` | 기존 merge case API와 3단계 검토 유지. 실제 요청/대기·문의·검토창 보정. 승인/거절 실패 시 창과 입력을 유지하고 성공 후 닫음. 대표자→팀원 변경은 직급 선택 후 승인. 33개 관련 테스트 통과, 수정 후 브라우저 재촬영 대기. 요청 취소 API는 없음 |
-| 08 공고 알림 | `/preview/my/alerts` | `/my/alerts`: 분류별 목록, 개별 등록/해제, 편집 모드의 선택 해제·전체 해제(일괄 해제 API 한 번). 전체 탭은 일반·정정·마감·개찰 완료·취소 다섯 분류를 합쳐 중복 제거하고, 해제 뒤 배지는 응답 counts로 바로 바꾼다. 전체 탭에서 모두 불러온 1,000건 이내 목록은 해제 버튼으로 선택한 번호만 보낸다. 분류 탭이나 나머지 목록은 계정 전체 해제를 따로 제공한다. 갱신 안내와 변경 제안 안내에는 모두 회사 정보 조회 권한이 필요하다. 공고 알림 배너는 갱신 요청 권한이 있을 때 서울 기준 8월부터 12월까지만 회사 기본 정보와 실적을 추가로 조회한다. 응답 시점에도 8~12월이고 실적이 한 건 이상이며 모든 평가연도가 올해보다 이전이면 인증·미인증 회사 모두 갱신 안내를 우선 표시한다. 변경 제안 검토 권한이 있으면 연중 제안을 조회한다. 1~7월이나 실적 조회 실패 등으로 갱신 안내가 없을 때는 검토 대기 중인 제안이 있으면 변경 제안을 안내한다. 일반 미리보기의 상세와 목록은 같은 상태를 쓰고 시안별 미리보기는 각 화면의 예시로 시작한다. |
+| 08 공고 알림 | `/preview/my/alerts` | `/my/alerts`: 분류별 목록, 개별 등록/해제, 편집 모드의 선택 해제·전체 해제(일괄 해제 API 한 번). 전체 탭은 일반·정정·마감·개찰 완료·취소 다섯 분류를 합쳐 중복 제거하고, 해제 뒤 배지는 응답 counts로 바로 바꾼다. 전체 탭에서 모두 불러온 1,000건 이내 목록은 해제 버튼으로 선택한 번호만 보낸다. 분류 탭이나 나머지 목록은 계정 전체 해제를 따로 제공한다. 갱신 안내와 변경 제안 안내에는 모두 회사 정보 조회 권한이 필요하다. 갱신 요청 권한이 있으면 연중 회사 기본 정보와 실적을 조회한다. 인증된 회사에 실적이 한 건 이상 있고 모든 실적의 평가연도가 응답 시점의 서울 기준 올해보다 이전이면 갱신을 먼저 안내한다. 변경 제안 검토 권한이 있으면 연중 제안을 조회한다. 실적 조회 실패 등으로 갱신 안내가 없을 때는 검토 대기 중인 제안이 있으면 변경 제안을 안내한다. 일반 미리보기의 상세와 목록은 같은 상태를 쓰고 시안별 미리보기는 각 화면의 예시로 시작한다. |
 | 09 설정과 관리 | `/preview/my/settings` | `/my/settings/**`: 기존 수신 이메일 인증, 맞춤 공고 이메일과 상세·야간 알림 GET/PATCH, 의견 접수, 실제 로그아웃과 회원 탈퇴 연결. 정책 예시는 미리보기 또는 명시적 미연결 안내 |
 | 10 알림 | `/preview/alarms` | `/alarms`: 실제 목록/읽음/미읽음 수/실시간 갱신 유지. 헤더 최근 알림 팝오버와 공고 알림 내부 이동 추가. 선택/계정 전체 삭제는 MAT-254 계약에 연결하고 격리 Backend 검증 완료. 공유 Backend 반영은 별도 |
 | 11 자주 묻는 질문 | `/qna` | 질문 펼치기, 알림 설정 이동, 설정 화면과 같은 의견 접수 폼 |
@@ -343,6 +343,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - 공고 알림: `GET /api/v1/me/bid-notice-alerts?category=GENERAL|CORRECTED|CLOSED|RESULT_COMPLETED|CANCELLED&page=0&size=20`, `GET/PUT/DELETE /api/v1/me/bid-notice-alerts/{bidNoticeId}`, `POST /api/v1/me/bid-notice-alert-releases`(`{"scope":"SELECTED","bidNoticeIds":[...]}` 1~1,000개 또는 `{"scope":"ALL"}`, 응답 `releasedCount`·`counts`). 날짜·분류·상태는 응답을 사용한다. 취소 건수는 `counts.cancelled`로 표시한다. 개찰 결과가 있는 취소 공고는 개찰 완료에만 포함된다. 목록 해제가 실패하면(400은 1,000개 초과 안내) 카드를 그대로 두고 확인 창에서 다시 시도한다.
 - 수신 설정: `GET/PATCH /api/v1/me/matched-bid-notice-email-settings`의 `enabled`. 아직 조회하지 못한 상태에서는 저장할 수 없다. 기존 대체 이메일 OTP 계약은 유지한다.
 - 서류: 목록/상세/버전 API와 `POST /api/v1/company-documents/{documentId}/versions/{versionId}/access-tickets`의 `PREVIEW`/`DOWNLOAD`, 기존 교체용 업로드 세션·전송·완료 API, `DELETE /api/v1/company-documents/{documentId}`를 사용한다. 교체 시 동일 업로드 시도 키와 완료된 단계를 보존한다.
+- 서류 삭제 확인은 상세 응답의 `verificationEvidence`를 따른다. 최신 판본의 상태와 별개로 과거 판본이 인증 근거일 수 있다. 삭제 성공 응답의 `verificationRevoked`가 true일 때만 서류함에서 미인증 전환을 안내한다. 회사 정보는 다시 조회하며 미인증 상태에서도 기존 개업일을 표시한다. 기본 정보 수정은 기존대로 개업일을 null로 보내고 서버가 기존 날짜를 유지한다. 통합 검토 중(`COMPANY_MERGE_COMPANY_CHANGE_LOCKED`)과 사업자 인증 충돌(`C007`)이면 서류를 유지한다.
 - PDF/이미지는 허용된 CORS 파일 응답을 읽는다. PDF는 지연 로딩되는 `pdfjs-dist`로 페이지 이동·확대/축소와 함께 canvas에 표시한다. API 서버의 iframe 제한을 바꾸지 않는다. blob URL과 PDF worker는 화면 종료 시 정리한다. HTML/SVG 등 허용하지 않은 형식은 실행하지 않는다.
 - 최근 알림 팝오버는 `GET /api/v1/me/notifications`와 `PATCH /notifications/{id}/read`를 사용한다. 서버 actionPath는 내부 경로와 resource identity를 검증한 뒤 이동한다.
 

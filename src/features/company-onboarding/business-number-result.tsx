@@ -40,13 +40,14 @@ function companyInformation(result: Result): CompanyInformationView {
   };
 }
 
-export function BusinessNumberResult({ result, busy, onBack, onAction }: {
+export function BusinessNumberResult({ result, busy, onBack, onAction, documentBox = false }: {
+  documentBox?: boolean;
   result: Result;
   busy: boolean;
   onBack: () => void;
   onAction: () => void;
 }) {
-  const my = useSearchParams().get("entry") === "my";
+  const my = useSearchParams().get("entry") === "my" && !documentBox;
   const closed = result.state === "closed";
   const title = closed
     ? <>폐업한 사업자로 조회돼요.<br />다른 사업자번호로 찾아볼까요?</>
@@ -58,7 +59,7 @@ export function BusinessNumberResult({ result, busy, onBack, onAction }: {
   return (
     <div
       data-business-number-confirm
-      className="[--grayscale-900:#343a40] [&_dd]:translate-y-px [&_[data-onboarding-step-back]]:translate-y-px
+      className="[&_dd]:translate-y-px [&_[data-onboarding-step-back]]:translate-y-px
         [[data-company-entry=signup]_&_[data-registration-scroll]]:min-h-[452px]
         [[data-company-entry=signup]_&_[data-onboarding-step-back]_svg]:self-start"
     >

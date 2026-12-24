@@ -7,7 +7,7 @@ export function BidDetailMoneyMode({ children }: { children: ReactNode }) {
   const [compact, setCompact] = useState(false);
   return <div className="group/detail relative mx-auto max-w-[1180px]" data-money-mode={compact ? "compact" : "number"}>
     <div aria-label="금액 표시 방식" className="absolute right-0 top-0 flex h-6 w-[118px] rounded bg-grayscale-100 p-0.5 text-sm font-medium leading-5 xl:right-[388px] group-has-[[data-bid-results=true]]/detail:xl:right-0">
-      {[false, true].map(value => <button type="button" key={String(value)} aria-pressed={compact === value} className={`flex-1 rounded-sm ${compact === value ? "bg-white text-grayscale-800" : "text-grayscale-600"}`} onClick={() => setCompact(value)}>{value ? "원" : "숫자"}</button>)}
+      {[false, true].map(value => <button type="button" key={String(value)} aria-pressed={compact === value} className={`flex-1 rounded-sm ${compact === value ? "bg-white text-grayscale-700" : "text-grayscale-600"}`} onClick={() => setCompact(value)}>{value ? "원" : "숫자"}</button>)}
     </div>
     {children}
   </div>;

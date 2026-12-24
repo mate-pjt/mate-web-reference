@@ -48,7 +48,7 @@ export function CompanyManualProfileEntry({
 
   return (
     <div>
-      <h2 className="type-heading-7 text-grayscale-900">회사 정보를 직접 입력해 주세요</h2>
+      <h2 className="type-heading-7 text-grayscale-800">회사 정보를 직접 입력해 주세요</h2>
       <p className="mt-3 type-body-8 text-grayscale-600">
         사업자등록증명 인증은 완료됐지만 나라장터에서 회사 정보를 찾지 못했어요.
         확인된 사업자 정보는 그대로 두고 회사 정보를 입력하면 가입을 계속할 수 있습니다.
@@ -125,7 +125,7 @@ function InputField({
 }) {
   return (
     <label className="block">
-      <span className="mb-2 block type-body-7 text-grayscale-800">
+      <span className="mb-2 block type-body-7 text-grayscale-700">
         {label}{required ? <span className="ml-1 text-danger">*</span> : null}
       </span>
       <TextInput
@@ -143,7 +143,7 @@ function Information({ label, value }: { readonly label: string; readonly value:
   return (
     <div>
       <dt className="type-body-8 text-grayscale-600">{label}</dt>
-      <dd className="mt-1 type-body-2 text-grayscale-800">{value?.trim() || "미제공"}</dd>
+      <dd className="mt-1 type-body-2 text-grayscale-700">{value?.trim() || "미제공"}</dd>
     </div>
   );
 }

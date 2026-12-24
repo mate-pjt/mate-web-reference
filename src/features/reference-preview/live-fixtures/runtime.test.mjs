@@ -259,3 +259,28 @@ test("초대 수락으로 일반 팀원이 되면 팀 목록과 본인 권한 �
   assert.deepEqual(own.data.permissionCodes, accepted.data.permissions);
   assert.equal((await request(session, "POST", "/api/v1/me/withdrawal", { acknowledged: true, confirmation: "확인했어요" })).status, 200);
 });
+
+test("공고 목록에서 전문과 전기를 검색하고 같은 세션의 회사 등록에서는 등록용 업종을 찾는다", async t => {
+  t.after(() => runtime.resetLiveFixtureRuntime("figma"));
+  const list = runtime.getLiveFixtureRuntime("figma", "bids");
+  const search = async (session, query) => {
+    const response = await request(session, "GET", "/api/v1/industries" + query);
+    assert.equal(response.status, 200);
+    return (await response.json()).data.items;
+  };
+  const items = await search(list, "");
+  assert.deepEqual(items.map(item => item.code), ["4991", "0037"]);
+  for (const [category, keyword, code] of [
+    ["SPECIALTY_CONSTRUCTION", "금속", "4991"],
+    ["ELECTRIC_COMM_FIRE", "전기", "0037"],
+  ]) {
+    const grouped = await search(list, "?categoryCode=" + category);
+    assert.deepEqual(grouped.map(item => item.code), [code]);
+    assert.deepEqual(grouped[0].categoryCodes, [category]);
+    assert.deepEqual(await search(list, "?keyword=" + keyword), grouped);
+  }
+  const registration = runtime.getLiveFixtureRuntime("figma", "auth/company/register/business-number");
+  const companyItems = await search(registration, "?keyword=실내건축");
+  assert.deepEqual(companyItems.map(item => item.industryId), [9]);
+  assert.deepEqual(await search(list, "?keyword=실내건축"), []);
+});

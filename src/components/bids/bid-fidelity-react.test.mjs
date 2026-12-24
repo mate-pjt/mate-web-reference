@@ -14,15 +14,14 @@ const bidRow = noticeName => ({ noticeName, noticeNumber: "R26B0001", noticeAgen
 const choices = label => [...document.querySelectorAll(`[aria-label="${label}"] button`)].map(node => node.textContent);
 const mocks = {
   "@/data/bids/browser-reader": "export const loadPublicBidList=(...args)=>globalThis.__loadBidKeywords(...args);",
-  "next/navigation": "export const usePathname=()=>window.location.pathname, useSearchParams=()=>new URLSearchParams(window.location.search);",
+  "next/navigation": "export const usePathname=()=>window.location.pathname, useSearchParams=()=>new URLSearchParams(window.location.search), useRouter=()=>({});",
   "@/components/ui/fixture-link": 'export default "a";',
   "@/features/auth/session/auth-session-provider": 'export const useAuthSession=()=>({status:"authenticated"});',
   "@/features/notifications/notification-realtime-provider": "export const useNotificationRealtime=()=>({unreadCount:0});",
   "./alarms/notification-bell": "export function NotificationBell(){return null;}",
   "./alarms/preview-notification-bell": "export function PreviewNotificationBell(){return null;}",
-  "@/components/icons": "export function LimitIcon(){return null;}",
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({unoptimized,...props}){return React.createElement("img",props);}',
-  "@/components/ui/input": 'import React from "react"; export function SearchInput({onValueChange,onClear,...props}){return React.createElement("div",null,React.createElement("input",{...props,onInput:e=>onValueChange(e.target.value)}),React.createElement("button",{type:"button",onClick:onClear},"지우기"));}',
+  "@/components/ui/input": 'import React from "react"; export function SearchInput({onValueChange,onClear,showSearchIcon,...props}){return React.createElement("div",null,React.createElement("input",{...props,onInput:e=>onValueChange(e.target.value)}),React.createElement("button",{type:"button",onClick:onClear},"지우기"));}',
   "@/components/ui/reference-dialog": 'import React from "react";export function ReferenceDialog({title,children,footer}){return React.createElement("section",{role:"dialog"},title,children,footer);}',
 };
 before(async () => {
@@ -140,6 +139,62 @@ test("deadline countdown separates days and fixed two-digit clock fields without
   await act(async()=>root.unmount());
 });
 
+for (const [label, initialValue, expected] of [
+  ["최근 검색어", "", ["신축", "공사"]],
+  ["추천 검색어", "실내", ["실내", "실내공사", "실내건축"]],
+]) {
+  test(`입찰공고 검색에서 Esc로 ${label}를 닫고 같은 입력칸을 클릭하면 다시 열린다`, async t => {
+    sessionStorage.setItem("mate-public-bid-search-history", JSON.stringify(["신축", "공사"]));
+    const active = [];
+    const root = await mount(Search, {
+      initialValue, query: searchQuery, items: [bidRow("실내공사 실내건축")],
+      onSearch: assert.fail, onActiveChange: value => active.push(value),
+    });
+    t.after(async () => { await act(async () => root.unmount()); });
+    const input = document.querySelector("input");
+    await act(async () => input.focus());
+    assert.deepEqual(choices(label), expected);
+    await act(async () => input.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    assert.equal(document.activeElement, input);
+    assert.deepEqual(choices(label), []);
+    assert.equal(active.at(-1), false);
+    await act(async () => input.click());
+    assert.equal(input.value, initialValue);
+    assert.deepEqual(choices(label), expected);
+    assert.equal(active.at(-1), true);
+  });
+}
+
+test("입찰공고 검색 폼 안에서는 추천을 유지하고 폼 밖으로 포커스가 이동하면 추천과 흐림을 닫는다", async t => {
+  const active = [], searches = [];
+  const root = await mount(Search, {
+    initialValue: "실내", query: searchQuery, items: [bidRow("실내공사 실내건축")],
+    onSearch: text => searches.push(text), onActiveChange: value => active.push(value),
+  });
+  const input = document.querySelector("input");
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  t.after(async () => { outside.remove(); await act(async () => root.unmount()); });
+  await act(async () => input.focus());
+  await act(async () => button("실내건축").focus());
+  assert.equal(document.activeElement, button("실내건축"));
+  assert.equal(active.at(-1), true);
+  await act(async () => outside.focus());
+  assert.deepEqual(choices("추천 검색어"), []);
+  assert.equal(active.at(-1), false);
+  await act(async () => input.focus());
+  await act(async () => outside.focus());
+  assert.deepEqual(choices("추천 검색어"), []);
+  assert.equal(active.at(-1), false);
+  assert.equal(input.value, "실내");
+  assert.deepEqual(searches, []);
+
+  await act(async () => input.focus());
+  await act(async () => input.blur());
+  await act(async () => button("실내공사").click());
+  assert.deepEqual(searches, ["실내공사"]);
+});
+
 test("입력 중에는 같은 탭과 필터의 실제 단어만 제안하고, 선택할 때만 검색·기록한다", async t => {
   sessionStorage.clear();
   sessionStorage.setItem("mate-public-bid-search-history", JSON.stringify(["신축", "공사"]));
@@ -237,6 +292,118 @@ test("늦은 추천 응답은 바꾼 입력값을 덮지 않고 실패해도 검
   assert.deepEqual(choices("추천 검색어"), ["새 검색"]);
   await event(document.querySelector("form"), "submit");
   assert.deepEqual(searches, ["새 검색"]);
+});
+
+for (const [view, count, dimmed] of [
+  ["ALL", 1, false],
+  ["CLOSING_SOON", 1, true],
+  ["RESULT", 1, true],
+  ["CLOSING_SOON", 0, false],
+]) {
+  test(`실제 공고 목록 ${view} 검색 결과 ${count}건의 필터 진하기는 표시 중인 목록을 따른다`, async t => {
+    const { BidListClient } = await vite.ssrLoadModule("/src/components/bids/bid-list-client.tsx");
+    const { readPublicBidListUrlState, buildPublicBidListQuery } = await vite.ssrLoadModule("/src/features/bids/personal-filter-state.ts");
+    const { readFigmaBidRows } = await vite.ssrLoadModule("/src/data/reference-preview/figma-bids.ts");
+    const original = window.location.href;
+    t.after(() => { window.history.replaceState(null, "", original); delete globalThis.__loadBidKeywords; });
+    window.history.replaceState(null, "", `/bids?view=${view}&bidTypes=CONSTRUCTION&keyword=실내`);
+    const initialUrlState = readPublicBidListUrlState(new URLSearchParams(window.location.search));
+    const root = await mount(BidListClient, {
+      initialUrlState, initialQuery: buildPublicBidListQuery(initialUrlState, null),
+      initialResult: { items: readFigmaBidRows(count, true), totalCount: count, totalPages: count, page: 1 },
+      regionError: false, regions: [],
+    });
+    t.after(async () => { await act(async () => root.unmount()); });
+    const isDimmed = () => Boolean(button("공사").closest(".opacity-40"));
+    assert.equal(isDimmed(), dimmed);
+    const request = Promise.withResolvers();
+    globalThis.__loadBidKeywords = () => request.promise;
+    await event(button("지우기"), "click");
+    assert.ok(document.querySelector('[aria-busy="true"]'));
+    const loading = isDimmed();
+    await act(async () => request.reject(new Error("offline")));
+    assert.match(document.body.textContent, /기존 결과는 그대로 유지했어요/);
+    assert.deepEqual([loading, isDimmed()], [dimmed, dimmed]);
+  });
+}
+
+for (const [tab, frameId, dimmed] of [
+  ["전체", "2085:70948", false],
+  ["마감", "2110:12863", true],
+  ["개찰", "3131:58887", true],
+]) {
+  test(`${tab} 검색 결과에서 필터를 열면 선명해지고 닫으면 탭별 진하기로 돌아간다`, async t => {
+    const { FigmaBidList } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-list.tsx");
+    const root = await mount(FigmaBidList, { frameId });
+    t.after(async () => { await act(async () => root.unmount()); });
+    const filter = button("공사");
+    const isDimmed = (element = filter) => Boolean(element.closest(".opacity-40"));
+    assert.equal(isDimmed(), dimmed);
+    await event(filter, "click");
+    assert.equal(isDimmed(document.querySelector('[aria-label="공고 유형 필터"]')), false);
+    await event(filter, "click");
+    assert.equal(isDimmed(), dimmed);
+    const input = document.querySelector('[aria-label="입찰공고 검색"]');
+    input.value = "없는검색어";
+    await event(input, "input");
+    assert.equal(isDimmed(), true);
+    await event(document.querySelector("form"), "submit");
+    assert.equal(isDimmed(), false);
+  });
+}
+
+test("공고 날짜가 비어 있으면 날짜 선택을 안내하고 값이 있으면 연월일을 표시한다", async t => {
+  const { BidDateField } = await vite.ssrLoadModule("/src/components/bids/bid-date-field.tsx");
+  const props = { label: "기간 시작일", className: "", iconSize: 16, onChange: () => {} };
+  const root = await mount(BidDateField, { ...props, value: "" });
+  t.after(async () => { await act(async () => root.unmount()); });
+  assert.equal(document.body.textContent, "날짜 선택");
+  await act(async () => root.render(React.createElement(BidDateField, { ...props, value: "2026-05-01" })));
+  assert.equal(document.body.textContent, "2026.05.01");
+});
+
+test("공고 보기 메뉴 안에서는 열린 상태를 유지하고 검색칸으로 이동하면 탭 변경 없이 닫힌다", async t => {
+  const { BidViewSelector } = await vite.ssrLoadModule("/src/components/bids/bid-view-selector.tsx");
+  const root = await mount(BidViewSelector, { value: "ALL", onValueChange: assert.fail });
+  const search = document.createElement("input");
+  document.body.append(search);
+  t.after(async () => { search.remove(); await act(async () => root.unmount()); });
+  const trigger = button("전체 입찰공고");
+  await event(trigger, "click");
+  await act(async () => button("곧 마감되는 입찰공고").focus());
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await act(async () => search.focus());
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(trigger.textContent, "전체 입찰공고");
+});
+
+test("페이지당 공고 수 메뉴에서 검색칸으로 돌아오면 표시 개수를 바꾸지 않고 검색 추천만 남긴다", async t => {
+  const { FigmaBidList } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-list.tsx");
+  const root = await mount(FigmaBidList, { frameId: "2110:12863" });
+  t.after(async () => { await act(async () => root.unmount()); });
+  const trigger = document.querySelector('[aria-label="페이지당 공고 수"]');
+  await event(trigger, "click");
+  await act(async () => button("20개씩 표시").focus());
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await act(async () => document.querySelector('[aria-label="입찰공고 검색"]').focus());
+  assert.ok(choices("추천 검색어").includes("실내공사"));
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(trigger.textContent, "10개씩 표시");
+});
+
+test("마감 검색 결과에서 필터 안을 이동하면 필터를 유지하고 검색칸에 들어가면 추천만 남긴다", async t => {
+  const { FigmaBidList } = await vite.ssrLoadModule("/src/features/reference-preview/figma-bid-list.tsx");
+  const root = await mount(FigmaBidList, { frameId: "2110:12863" });
+  t.after(async () => { await act(async () => root.unmount()); });
+  const panel = () => document.querySelector('[aria-label="공고 유형 필터"]');
+  await event(button("공사"), "click");
+  await act(async () => button("용역").focus());
+  assert.ok(panel());
+  const input = document.querySelector('[aria-label="입찰공고 검색"]');
+  await act(async () => input.focus());
+  assert.equal(document.activeElement, input);
+  assert.ok(choices("추천 검색어").includes("실내공사"));
+  assert.equal(panel() !== null, false, "검색 추천과 공고 유형 필터가 겹치지 않아야 한다");
 });
 
 test("새 빈 화면은 마감 공고로 열리고 개찰 검색 결과와 구분된다", async () => {

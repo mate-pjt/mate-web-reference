@@ -1,23 +1,57 @@
+import { wholeKrw } from "@/data/company-profile/money";
 import type { ProfileScreenData } from "@/features/company-profile/company-profile-screen";
 import type { BidAlert } from "@/data/bid-alerts/client";
 import type { CompanyRegistrationProfileResponse } from "@/data/company-onboarding/api-types";
 import type { CompanyDocumentBoxItemResponse } from "@/data/company-documents/api-types";
 import type { CompanyPermissionPreset } from "@/data/company-team/api-types";
 export function readReferenceDocuments(): CompanyDocumentBoxItemResponse[] {
-  return [{ documentId: "preview-document", documentType: "BUSINESS_REGISTRATION_CERTIFICATE", versionId: "preview-version", versionNumber: 1, status: "VERIFIED", filename: "사업자등록증명_파인엠이에스.pdf", contentType: "application/pdf", sizeBytes: 182400, pageCount: 1, uploaderDisplayName: "김용찬", uploadedAt: "2026-05-26T09:00:00+09:00", modifiedAt: "2026-05-26T09:00:00+09:00", current: true }];
+  return [{ documentId: "preview-document", verificationEvidence: true, documentType: "BUSINESS_REGISTRATION_CERTIFICATE", versionId: "preview-version", versionNumber: 1, status: "VERIFIED", filename: "사업자등록증명_파인엠이에스.pdf", contentType: "application/pdf", sizeBytes: 182400, pageCount: 1, uploaderDisplayName: "김용찬", uploadedAt: "2026-05-26T09:00:00+09:00", modifiedAt: "2026-05-26T09:00:00+09:00", current: true }];
 }
 export function readReferenceMembers() {
   return (["김용찬", "박메이트", "이메이트", "최메이트"] as const).map((name, i) => ({ id: i + 1, name, email: `mate${i + 1}@example.com`, position: i === 0 ? "대표" : "직원", role: (i === 0 ? "ADMIN" : i === 1 ? "AGENT" : "VIEWER") as CompanyPermissionPreset }));
 }
 export function readReferenceProfile(withUpdates = false): ProfileScreenData {
-  return {
+  const certifications: ProfileScreenData["certifications"] = { items: (["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"] as const).map(type => ({
+    type, status: withUpdates && type !== "SOCIAL_ENTERPRISE" ? "YES" : "NO", snapshotDate: "2026-05-24", version: 1,
+  })) };
+  const profile: ProfileScreenData = {
     presentation: { photo: null, industries: ["지붕판금·건축물조립"], address: "대전광역시 대덕구", year: "2009", month: "2" },
-    basic: { companyId: 1, companyName: "(주)파인엠이에스", businessNumber: "305-81-78663", representativeName: "김용찬", verificationStatus: "VERIFIED", address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null }, telephoneNumber: "042-475-7731", establishedYear: 2009, primaryIndustry: { code: "4991", name: "지붕판금·건축물조립" }, updatedAt: "2026-05-24T09:00:00+09:00" },
+    basic: { companyId: 1, companyName: "(주)파인엠이에스", businessNumber: "305-81-78663", representativeName: "김용찬", verificationStatus: "VERIFIED", address: { zipCode: null, baseAddress: "대전광역시 대덕구", detailAddress: null }, telephoneNumber: "042-475-7731", establishedYear: 2009, primaryIndustry: { code: "4991", name: "지붕판금·건축물조립" }, updatedAt: "2026-11-25T09:00:00+09:00" },
     capabilities: { asOf: null, representativeStatus: "SELECTED", representativeAssessmentId: "preview-capability", industries: [{ industryId: 1, industryCode: "4991", industryName: "금속·창호·지붕·건축물조립", assessments: [{ assessmentId: "preview-capability", version: 1, assessmentSubjectName: "지붕판금·건축물조립", amountKrw: 3470000000, assessmentYear: 2025, representativeLicense: false }] }], unmappedObservationCount: 0 },
-    certifications: { items: (["WOMEN_OWNED", "DISABLED_OWNED", "SOCIAL_ENTERPRISE"] as const).map(type => ({ type, status: "NO", snapshotDate: "2026-05-24", version: 1 })) },
+    certifications,
     preference: "FROM_100_MILLION_TO_500_MILLION",
-    proposals: withUpdates ? [{ proposalId: "preview-proposal", version: 1, status: "PENDING", detectedAt: "2026-05-24T09:00:00+09:00", items: [{ itemId: "preview-update", version: 1, fieldType: "CAPABILITY_AMOUNT", status: "PENDING", target: { assessmentSubjectName: "시공능력평가액" }, beforeValue: { amountKrw: 3470000000 }, afterValue: { amountKrw: 4200000000 } }] }] : [],
+    proposals: [],
   };
+  return withUpdates ? { ...profile, proposals: readReferenceProfileUpdates(profile) } : profile;
+}
+
+// 미리보기의 38.9억 원 제안은 지붕판금·건축물조립 실적에만 해당한다.
+export function previewUpdateAssessment(capabilities: ProfileScreenData["capabilities"]) {
+  return capabilities?.industries.find(industry => industry.industryCode === "4991")
+    ?.assessments.find(item => item.assessmentSubjectName === "지붕판금·건축물조립");
+}
+
+export function readReferenceProfileUpdates({ capabilities, certifications }: ProfileScreenData): ProfileScreenData["proposals"] {
+  const assessment = previewUpdateAssessment(capabilities);
+  const afterValue = { amountKrw: 3890000000, representativeLicense: true, assessmentYear: 2025 };
+  const beforeAmount = assessment && wholeKrw(assessment.amountKrw);
+  const changed = assessment && (
+    beforeAmount !== wholeKrw(afterValue.amountKrw)
+    || assessment.representativeLicense !== afterValue.representativeLicense
+    || assessment.assessmentYear !== afterValue.assessmentYear
+  );
+  return [{ proposalId: "preview-proposal", version: 1, status: "PENDING", detectedAt: "2026-05-24T09:00:00+09:00", items: [
+    ...(changed ? [{
+      itemId: "preview-update", version: 1, fieldType: "CAPABILITY_AMOUNT" as const, status: "PENDING" as const, canSelectCapabilityFields: true,
+      target: { assessmentSubjectName: assessment.assessmentSubjectName },
+      beforeValue: { amountKrw: beforeAmount?.toString() ?? assessment.amountKrw, representativeLicense: assessment.representativeLicense, assessmentYear: assessment.assessmentYear },
+      afterValue,
+    }] : []),
+    ...(certifications?.items ?? []).filter(c => c.type !== "SOCIAL_ENTERPRISE").map(({ type, status }) => ({
+      itemId: type, version: 1, fieldType: "PUBLIC_CERTIFICATION" as const, status: "PENDING" as const,
+      target: { type }, beforeValue: { status }, afterValue: { status: status === "YES" ? "NO" : "YES" },
+    })),
+  ] }];
 }
 export function readReferenceAlerts(length: 6 | 9 = 6): BidAlert[] {
   return Array.from({ length }, (_, index) => ({ bidNoticeId: index + 1, bidNtceNo: "R26BK01532990", bidNtceOrd: "000", noticeName: "함양 구남정사 보수공사", category: "GENERAL", status: "NORMAL", progressState: "OPEN", bidBeginAt: "2026-05-26T09:00:00+09:00", bidCloseAt: "2026-05-26T10:00:00+09:00", openAt: "2026-05-29T11:00:00+09:00", registeredAt: "2026-05-26T09:00:00+09:00" }));

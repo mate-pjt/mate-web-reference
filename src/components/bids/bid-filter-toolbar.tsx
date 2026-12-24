@@ -30,6 +30,7 @@ type FilterKey =
 
 type BidFilterToolbarProps = {
   readonly canImportCompany: boolean;
+  readonly dimmed?: boolean;
   readonly disabled: boolean;
   readonly errorMessage?: string;
   readonly filter: PersonalBidNoticeFilterValues;
@@ -96,6 +97,7 @@ function presetDisplay(max: number | null): AmountDisplay {
 
 export function BidFilterToolbar({
   canImportCompany,
+  dimmed,
   disabled,
   errorMessage,
   filter,
@@ -139,18 +141,24 @@ export function BidFilterToolbar({
   }, [committedIndustryCodes, industrySearch]);
   useEffect(() => {
     if (!openFilter) return;
-    function closeOnPointerDown(event: PointerEvent) {
+    function discardDraft() {
+      setValidationError("");
+      setOpenFilter(undefined);
+    }
+    function closeOutside(event: PointerEvent | FocusEvent) {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
-        setOpenFilter(undefined);
+        discardDraft();
       }
     }
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) setOpenFilter(undefined);
+      if (event.key === "Escape" && !event.defaultPrevented) discardDraft();
     }
-    document.addEventListener("pointerdown", closeOnPointerDown);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
     document.addEventListener("keydown", closeOnEscape);
     return () => {
-      document.removeEventListener("pointerdown", closeOnPointerDown);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [openFilter]);
@@ -270,10 +278,10 @@ export function BidFilterToolbar({
 
   return (
     <div ref={rootRef}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={`flex flex-wrap items-center gap-2 ${dimmed && !openFilter ? "opacity-40" : ""}`}>
         {canImportCompany && (
           <button
-            className="relative mr-[9px] flex h-9 w-[98px] items-center justify-center gap-1 rounded-lg bg-[#222529] text-base font-semibold leading-[22px] text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="relative mr-[9px] flex h-9 w-[98px] items-center justify-center gap-1 rounded-lg bg-grayscale-800 text-base font-semibold leading-[22px] text-white disabled:cursor-not-allowed disabled:opacity-40"
             title="회사 정보로 필터 가져오기"
             disabled={disabled}
             onClick={() => void onImportCompany()}
@@ -532,7 +540,7 @@ export function BidFilterToolbar({
                 <button
                   key={option.value}
                   type="button"
-                  className={`flex-1 rounded-lg text-sm font-medium ${(draft.amountType ?? "ESTIMATED_PRICE") === option.value ? "bg-white text-grayscale-800 shadow-[0_1px_12px_#00000015]" : "text-grayscale-600"}`}
+                  className={`flex-1 rounded-lg text-sm font-medium ${(draft.amountType ?? "ESTIMATED_PRICE") === option.value ? "bg-white text-grayscale-700 shadow-[0_1px_12px_#00000015]" : "text-grayscale-600"}`}
                   onClick={() => setDraft({ ...draft, amountType: option.value })}
                 >
                   {option.label}
@@ -644,7 +652,7 @@ function FilterSlot({
     <div className="relative">
       <button
         aria-expanded={expanded}
-        className={`flex h-9 min-w-[72px] items-center justify-center gap-1 rounded-[8px] px-[10px] outline-none type-body-2 focus-visible:ring-2 focus-visible:ring-primary-400 ${active ? "bg-primary-100 text-primary-400" : "bg-grayscale-50 text-grayscale-800 hover:bg-grayscale-100"}`}
+        className={`flex h-9 min-w-[72px] items-center justify-center gap-1 rounded-[8px] px-[10px] outline-none type-body-2 focus-visible:ring-2 focus-visible:ring-primary-400 ${active ? "bg-primary-100 text-primary-400" : "bg-grayscale-50 text-grayscale-700 hover:bg-grayscale-100"}`}
         disabled={disabled}
         onClick={() => onOpen(expanded ? undefined : name)}
         title={label}
@@ -672,7 +680,7 @@ function Panel({ children, title, titleAction, minHeight = 320 }: { readonly chi
   return (
     <div style={{ minHeight }} className={`flex w-[380px] flex-col rounded-2xl border border-grayscale-200 bg-white p-[23px] ${datePanel ? "max-w-full shadow-[0_0_24px_#f1f3f5] max-[370px]:px-2" : "shadow-[0_4px_30px_0_#00000005]"}`}>
       <div className={`mb-4 flex shrink-0 items-center justify-between ${titleAction ? "h-6" : "h-[22px]"}`}>
-        <h2 className={`text-base font-bold leading-[22px] ${datePanel || amountPanel ? "translate-y-px text-grayscale-700" : "text-grayscale-800"}`}>{title}</h2>
+        <h2 className={`text-base font-bold leading-[22px] ${datePanel || amountPanel ? "translate-y-px text-grayscale-700" : "text-grayscale-700"}`}>{title}</h2>
         {titleAction}
       </div>
       {children}
@@ -827,7 +835,7 @@ function AmountRange({ min, max, ceiling, onExpand, onChange }: {
 }
 
 function AmountInput({ ariaLabel, onChange, value }: { readonly ariaLabel: string; readonly onChange: (value: number | null) => void; readonly value: number | null }) {
-  return <label className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-lg border border-grayscale-200 bg-white px-3 text-sm font-medium text-grayscale-800"><input aria-label={ariaLabel} className="w-full min-w-0 outline-none placeholder:text-grayscale-700" inputMode="numeric" onChange={(event) => { const digits = event.target.value.replace(/\D/g, ""); onChange(digits ? Number(digits) : null); }} placeholder={ariaLabel.replace(" 금액", "")} value={value === null ? "" : value.toLocaleString("ko-KR")} />원</label>;
+  return <label className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-lg border border-grayscale-200 bg-white px-3 text-sm font-medium text-grayscale-700"><input aria-label={ariaLabel} className="w-full min-w-0 outline-none placeholder:text-grayscale-700" inputMode="numeric" onChange={(event) => { const digits = event.target.value.replace(/\D/g, ""); onChange(digits ? Number(digits) : null); }} placeholder={ariaLabel.replace(" 금액", "")} value={value === null ? "" : value.toLocaleString("ko-KR")} />원</label>;
 }
 
 function cloneFilter(filter: PersonalBidNoticeFilterValues): PersonalBidNoticeFilterValues {
@@ -890,9 +898,13 @@ function dateLabel(filter: PersonalBidNoticeFilterValues, view: PublicBidListVie
 function amountLabel(filter: PersonalBidNoticeFilterValues): string {
   if (filter.amountMin === null && filter.amountMax === null) return "금액";
   const type = amountTypeOptions.find((option) => option.value === filter.amountType)?.label ?? "금액";
-  if (filter.amountMax !== null && (filter.amountMin === null || filter.amountMin === 0)) return `${type} ${exactFilterAmount(filter.amountMax)} 이하`;
-  if (filter.amountMin !== null && filter.amountMax === null) return `${type} ${exactFilterAmount(filter.amountMin)} 이상`;
-  return `${type} · ${filter.amountMin?.toLocaleString("ko-KR") ?? "0"} ~ ${filter.amountMax?.toLocaleString("ko-KR") ?? ""}원`;
+  const min = filter.amountMin ?? 0;
+  if (filter.amountMax === null) return `${type} ${exactFilterAmount(min)} 이상`;
+  // 구간 선택은 "5억 원 미만"을 499,999,999원으로 저장한다. 제공하는 구간과 범위가 같을 때만 "미만"으로 줄여 쓴다.
+  const preset = amountPresetOptions.some(option => (option.min ?? 0) === min && option.max === filter.amountMax);
+  const max = preset ? `${exactFilterAmount(filter.amountMax + 1)} 미만` : exactFilterAmount(filter.amountMax);
+  if (min === 0) return `${type} ${max}${preset ? "" : " 이하"}`;
+  return `${type} ${exactFilterAmount(min)} ~ ${max}`;
 }
 
 function exactFilterAmount(value: number): string {

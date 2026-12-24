@@ -48,3 +48,9 @@ export function formatCompanyDocumentSize(sizeBytes: number | null): string {
 export function formatCompanyDocumentDate(value: string | null): string {
   return formatCompanyDate(value).replaceAll("-", ".");
 }
+
+/** 사업자등록증명서에는 만료일이 없다. 서버는 기간이 있을 때만 시작일과 종료일을 함께 준다. */
+export function companyDocumentValidityLabel(validFrom: string | null, validUntil: string | null): string {
+  if (!validUntil) return "무기한";
+  return `${validFrom ?? "시작일 미제공"} ~ ${validUntil}`;
+}

@@ -392,6 +392,8 @@ export class PersonalBidFilterController {
     const interruptedLoading = this.state.listStatus === "loading" &&
       (!this.listAbort || this.listAbort.signal.aborted);
     if (!force && unchanged && !interruptedLoading) {
+      // 같은 주소가 다시 전달돼도 조회 중이거나 실패했다면 화면에는 이전 결과가 남아 있다.
+      if (this.state.listStatus !== "ready") return;
       this.patch({
         effectiveQuery: query,
         listUrlState: this.state.urlState,

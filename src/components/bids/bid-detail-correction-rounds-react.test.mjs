@@ -7,7 +7,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 
-let dom, vite, CorrectionRounds, correctionRoundLabel;
+let dom, vite, CorrectionRounds, correctionRoundLabel, correctionBadgeLabel;
 const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const mocks = {
   "@/lib/fixture-aware-router": 'export function useRouter(){return {push(href){globalThis.__roundTest.pushed.push(href);},replace(){},refresh(){},back(){}};}',
@@ -25,7 +25,7 @@ before(async () => {
   Object.defineProperties(globalThis, { window: { configurable: true, value: dom.window }, document: { configurable: true, value: dom.window.document }, HTMLElement: { configurable: true, value: dom.window.HTMLElement }, MouseEvent: { configurable: true, value: dom.window.MouseEvent }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true } });
   const virtual = id => "virtual:round-test:" + id;
   vite = await createServer({ root: rootPath, appType: "custom", logLevel: "silent", resolve: { alias: [...Object.keys(mocks).map(find => ({ find, replacement: virtual(find) })), { find: "@", replacement: path.join(rootPath, "src") }] }, server: { middlewareMode: true }, plugins: [{ name: "round-tests", enforce: "pre", resolveId(id) { if (id.startsWith("virtual:round-test:")) return "\0" + id; }, load(id) { if (id.startsWith("\0virtual:round-test:")) return mocks[id.slice("\0virtual:round-test:".length)]; } }] });
-  ({ BidDetailCorrectionRounds: CorrectionRounds, correctionRoundLabel } = await vite.ssrLoadModule("/src/components/bids/bid-detail-correction-rounds.tsx"));
+  ({ BidDetailCorrectionRounds: CorrectionRounds, correctionRoundLabel, correctionBadgeLabel } = await vite.ssrLoadModule("/src/components/bids/bid-detail-correction-rounds.tsx"));
 });
 after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__roundTest; });
 
@@ -38,6 +38,9 @@ const click = element => settle(() => element.dispatchEvent(new MouseEvent("clic
 test("labels keep the leading-zero source order and treat 000 as the first notice", () => {
   assert.equal(correctionRoundLabel("000"), "최초 입찰공고");
   assert.equal(correctionRoundLabel("002"), "2차 정정 입찰공고");
+  assert.equal(correctionBadgeLabel("003"), "3차 정정");
+  assert.equal(correctionBadgeLabel("000"), "정정");
+  assert.equal(correctionBadgeLabel("A1"), "정정");
   assert.equal(correctionRoundLabel("A1"), "A1차 입찰공고");
 });
 

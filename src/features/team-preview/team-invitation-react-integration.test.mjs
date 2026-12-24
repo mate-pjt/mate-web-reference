@@ -196,6 +196,7 @@ test("representative selection shows read-only administrator permissions and omi
     await click(button("새 팀원 초대하기"));
     await setInput(input("초대할 팀원명을 입력해 주세요."), "공동 대표");
     await setInput(input("초대할 팀원의 이메일을 입력해 주세요."), "owner@example.com");
+    assert.doesNotMatch(document.querySelector("[role='dialog']").textContent, /대표자는 모든 권한을 제한 없이/);
     await click(button("대표자"));
     const dialog = document.querySelector("[role='dialog']");
     assert.match(dialog.textContent, /대표자는 모든 권한을 제한 없이/);

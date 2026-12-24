@@ -88,7 +88,7 @@ export function TeamMembershipRequestList({
   return (
     <div>
       <div>
-        <h2 className="text-lg font-bold leading-[25px] text-grayscale-900">합류 신청</h2>
+        <h2 className="text-lg font-bold leading-[25px] text-grayscale-800">합류 신청</h2>
         <p className="mt-2 type-body-8 text-grayscale-600">
           신청자가 요청한 대표자 여부와 직급을 확인한 뒤 승인 내용을 확정할 수 있어요.
         </p>
@@ -117,7 +117,7 @@ export function TeamMembershipRequestList({
               <tbody className="type-body-8 text-grayscale-700">
                 {currentResult.content.map((request) => (
                   <tr key={request.requestId}>
-                    <td className="border-b border-grayscale-100 px-4 py-5 type-body-6 text-grayscale-800">
+                    <td className="border-b border-grayscale-100 px-4 py-5 type-body-6 text-grayscale-700">
                       {request.accountName ?? "이름 미제공"}
                     </td>
                     <td className="break-all border-b border-grayscale-100 px-4 py-5">

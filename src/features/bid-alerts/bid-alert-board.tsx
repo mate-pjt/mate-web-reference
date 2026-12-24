@@ -36,16 +36,12 @@ export function BidAlertBoard() {
   return <AuthenticatedAlertBoard key={`${authentication.account.id}:${authentication.companyContext?.companyId ?? "none"}`} token={authentication.accessToken} companyId={authentication.companyContext?.companyId} />;
 }
 type CompanyNotice = "refresh" | "proposal";
-const seoulYearMonth = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric", month: "numeric" });
+const seoulYear = new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" });
 
 async function companyNotice(token: string, companyId: number): Promise<CompanyNotice | undefined> {
   const { permissionCodes } = await getCurrentCompanyPermissions(token, companyId);
   if (!permissionCodes.includes("COMPANY_INFORMATION_VIEW")) return;
-  const getRefreshYear = () => {
-    const { year, month } = Object.fromEntries(seoulYearMonth.formatToParts(new Date()).map(part => [part.type, Number(part.value)]));
-    return month >= 8 ? year : undefined;
-  };
-  const refresh = permissionCodes.includes("COMPANY_INFORMATION_REFRESH_REQUEST") && getRefreshYear() !== undefined;
+  const refresh = permissionCodes.includes("COMPANY_INFORMATION_REFRESH_REQUEST");
   const review = permissionCodes.includes("COMPANY_INFORMATION_CHANGE_REVIEW");
   // 실적 조회가 실패해도 검토할 제안이 있으면 기존 안내를 유지한다.
   const [basic, capabilities, proposals] = await Promise.allSettled([
@@ -53,11 +49,10 @@ async function companyNotice(token: string, companyId: number): Promise<CompanyN
     refresh ? getCompanyConstructionCapabilities(token, companyId) : undefined,
     review ? getCompanyProfileChangeProposals(token, companyId) : undefined,
   ]);
-  const status = basic.status === "fulfilled" ? basic.value?.verificationStatus : undefined;
-  if ((status === "VERIFIED" || status === "UNVERIFIED") && capabilities.status === "fulfilled") {
+  if (basic.status === "fulfilled" && basic.value?.verificationStatus === "VERIFIED" && capabilities.status === "fulfilled") {
     const items = capabilities.value?.industries.flatMap(industry => industry.assessments);
-    const year = getRefreshYear();
-    if (year !== undefined && items?.length && items.every(item => item.assessmentYear !== null && item.assessmentYear < year)) return "refresh";
+    const currentYear = Number(seoulYear.format(new Date()));
+    if (items?.length && items.every(item => item.assessmentYear !== null && item.assessmentYear < currentYear)) return "refresh";
   }
   if (proposals.status === "fulfilled" && proposals.value?.items.some(p => p.items.some(item => item.status === "PENDING"))) return "proposal";
 }
@@ -201,19 +196,19 @@ export function BidAlertBoardView({ items, counts, category, onCategory, onRelea
         })}
       </div>
       <div className="mb-4 mt-6 flex h-[38px] items-center justify-between gap-3">
-        <div>{editing && <button title={hasMoreSelectionHint(preview, shown.length, counts.total)} className="h-[38px] rounded-lg border border-grayscale-200 px-[15px] text-base font-semibold leading-[22px] text-grayscale-800" onClick={() => setSelected(shown.every(i => selected.includes(i.bidNoticeId)) ? [] : shown.map(i => i.bidNoticeId))}><span className="inline-block w-14">전체선택</span></button>}</div>
+        <div>{editing && <button title={hasMoreSelectionHint(preview, shown.length, counts.total)} className="h-[38px] rounded-lg border border-grayscale-200 px-[15px] text-base font-semibold leading-[22px] text-grayscale-700" onClick={() => setSelected(shown.every(i => selected.includes(i.bidNoticeId)) ? [] : shown.map(i => i.bidNoticeId))}><span className="inline-block w-14">전체선택</span></button>}</div>
         <div className="flex gap-2">{editing ? <>
           <button aria-label="선택 해제" className="h-[38px] rounded-lg bg-danger-surface px-4 text-base font-semibold text-danger-emphasis leading-[22px] disabled:opacity-40" disabled={!selected.length || loading} onClick={() => { setError(""); setConfirm("SELECTED"); }}>
             <span className={selectionCoversAll ? "inline-block w-7" : "inline-block whitespace-nowrap"}>{selectionCoversAll ? "해제" : "선택 해제"}</span>
           </button>
           {!selectionCoversAll && <button className="h-[38px] rounded-lg bg-danger-surface px-4 text-base font-semibold text-danger-emphasis leading-[22px] disabled:opacity-40" disabled={loading} onClick={() => { setError(""); setConfirm("ALL"); }}><span className="inline-block whitespace-nowrap">전체 해제</span></button>}
           <button className="h-[38px] rounded-lg bg-primary-400 px-4 text-base font-semibold leading-[22px] text-white" onClick={() => { setEditing(false); setSelected([]); }}><span className="inline-block w-7">완료</span></button>
-        </> : <><Link href={`${preview ? "/preview" : ""}/my/settings/notifications`} className="flex h-[38px] items-center rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-800"><Image src="/icon/24dp/setting.svg" width={16} height={16} alt="" className="mr-1" /><span className="w-7">설정</span></Link><button className="h-[38px] rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-800" onClick={() => setEditing(true)} disabled={!shown.length}><span className="inline-block w-7">편집</span></button></>}</div>
+        </> : <><Link href={`${preview ? "/preview" : ""}/my/settings/notifications`} className="flex h-[38px] items-center rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-700"><Image src="/icon/24dp/setting.svg" width={16} height={16} alt="" className="mr-1" /><span className="w-7">설정</span></Link><button className="h-[38px] rounded-lg bg-grayscale-50 px-4 text-base font-semibold leading-[22px] text-grayscale-700" onClick={() => setEditing(true)} disabled={!shown.length}><span className="inline-block w-7">편집</span></button></>}</div>
       </div>
     </> : null}
     {loading && !items.length ? <p role="status" className="py-24 text-center text-grayscale-600">공고를 불러오고 있어요.</p> : loadError && !shown.length ? <p className="py-20 text-center">목록을 확인하지 못했어요.</p> : !shown.length ? <div className="relative -left-[0.5px] flex min-h-[964px] flex-col items-center justify-center text-center"><Image src="/icon/24dp/question_note.svg" width={80} height={80} alt="" /><h2 className="mt-4 w-[369px] max-w-full text-xl font-bold leading-7">아직 설정된 알림이 없어요!</h2><p className="mt-2 w-[369px] max-w-full text-base font-medium leading-[22px] text-grayscale-600">원하는 공고를 설정하고 정정, 마감, 개찰 완료 소식을<br />실시간으로 받아보세요.</p><Link href={preview ? "/preview/bids" : "/bids"} className="mt-[50px] inline-flex h-12 items-center rounded-xl bg-primary-400 px-[18px] text-base font-semibold leading-[22px] text-white"><span className="w-[115px]">입찰공고 보러가기</span></Link></div> : <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{shown.map(item => <article key={item.bidNoticeId} className={`relative rounded-[20px] border ${editing ? "border-grayscale-200/5" : "border-grayscale-200"} bg-white p-[19px]`}>
       <div className={editing ? "opacity-5" : ""}><div className="flex h-7 items-center justify-between"><span className={`rounded-md px-2 py-1 text-sm font-medium leading-5 ${details[item.bidNoticeId]?.bidType === "SERVICE" ? "bg-[#eeffeb] text-[#24c304]" : details[item.bidNoticeId]?.bidType === "GOODS" ? "bg-[#fff7ec] text-[#ea570b]" : "bg-primary-100 text-primary-400"}`}>{preview ? "공사" : details[item.bidNoticeId]?.bidType ? bidTypeLabels[details[item.bidNoticeId].bidType!] : "유형 미확인"}</span><span className="w-[75px] text-sm font-medium leading-5 text-grayscale-500">{formatDate(item.registeredAt)}</span></div>
-      <Link href={preview ? `/preview/bids/${item.bidNoticeId}` : `/bids/${item.bidNoticeId}`} tabIndex={editing ? -1 : undefined} className="mt-[10px] block truncate text-base font-bold leading-[22px] text-[#222529]">{item.noticeName}</Link>
+      <Link href={preview ? `/preview/bids/${item.bidNoticeId}` : `/bids/${item.bidNoticeId}`} tabIndex={editing ? -1 : undefined} className="mt-[10px] block truncate text-base font-bold leading-[22px] text-grayscale-800">{item.noticeName}</Link>
       <dl className="mt-5 space-y-3 rounded-2xl bg-grayscale-50 p-5 text-sm font-medium leading-5"><CardInfo label="공고번호" value={item.bidNtceNo} title={`${item.bidNtceNo}-${item.bidNtceOrd}`} underline />{details[item.bidNoticeId] && <><CardInfo label="발주기관" value={details[item.bidNoticeId].agency} /><CardInfo label="계약방법" value={details[item.bidNoticeId].contract} /></>}<CardInfo label="투찰마감" value={formatDate(item.bidCloseAt)} />{details[item.bidNoticeId] ? <CardInfo label="추정가격" value={details[item.bidNoticeId].amount} emphasis /> : <CardInfo label="개찰일" value={formatDate(item.openAt)} />}</dl></div>
       {editing && <button role="checkbox" aria-checked={selected.includes(item.bidNoticeId)} aria-label={`${item.noticeName} ${item.bidNoticeId} 선택`} className="absolute inset-0 grid place-items-center rounded-[20px]" onClick={() => toggle(item.bidNoticeId)}><span className={`grid size-10 place-items-center rounded-full ${selected.includes(item.bidNoticeId) ? "bg-primary-400 text-white" : "bg-grayscale-100 text-grayscale-300"}`}><svg viewBox="0 0 24 24" className="size-6" fill="none" aria-hidden><path d="m5 12 4.5 4.5L19 7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span></button>}
     </article>)}</div>}
@@ -221,7 +216,7 @@ export function BidAlertBoardView({ items, counts, category, onCategory, onRelea
     {message && <FigmaToast icon="alarm_none_cancel"><span className="w-[170px] leading-[25px]">{message}</span></FigmaToast>}
   </div>;
 }
-function CardInfo({ label, value, title, emphasis, underline }: { label: string; value: string; title?: string; emphasis?: boolean; underline?: boolean }) { return <div className="flex items-start justify-between gap-3"><dt className="shrink-0 text-grayscale-600">{label}</dt><dd title={title} className={`text-right font-semibold ${emphasis ? "text-primary-400" : "text-grayscale-800"} ${underline ? "underline" : ""}`}>{value}</dd></div>; }
+function CardInfo({ label, value, title, emphasis, underline }: { label: string; value: string; title?: string; emphasis?: boolean; underline?: boolean }) { return <div className="flex items-start justify-between gap-3"><dt className="shrink-0 text-grayscale-600">{label}</dt><dd title={title} className={`text-right font-semibold ${emphasis ? "text-primary-400" : "text-grayscale-700"} ${underline ? "underline" : ""}`}>{value}</dd></div>; }
 
 /** 일괄 해제 실패를 화면 문구로 바꾼다. 400은 서버가 받은 범위(1~1,000개)를 벗어난 선택이다. */
 export function releaseErrorMessage(error: unknown) {

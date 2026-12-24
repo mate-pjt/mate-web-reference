@@ -112,7 +112,7 @@ export function BirthDateField({
 
   return (
     <>
-      <label htmlFor={inputId} className="mb-2 block text-base font-medium leading-[22px] text-grayscale-800">{label}(선택)</label>
+      <label htmlFor={inputId} className="mb-2 block text-base font-medium leading-[22px] text-grayscale-700">{label}(선택)</label>
       <div ref={root} className="relative">
         <div className={`group relative flex items-center gap-2 focus-within:border-primary-400 ${className}`}>
           <span aria-hidden className={`min-w-0 flex-1 truncate ${value ? "" : "text-grayscale-500"}`}>
@@ -175,7 +175,7 @@ export function BirthDateField({
                 <LeftArrowIcon aria-hidden className="size-5 text-grayscale-700" />
               </button>
               <div className="relative rounded focus-within:outline-2 focus-within:outline-primary-300">
-                <span aria-live="polite" className="text-base font-bold leading-[22px] text-grayscale-800">{monthLabel}</span>
+                <span aria-live="polite" className="text-base font-bold leading-[22px] text-grayscale-700">{monthLabel}</span>
                 <select
                   ref={yearSelect}
                   aria-label={`${label} 연도`}

@@ -16,6 +16,7 @@ export type CompanyDocumentStatus =
   | "PURGED";
 
 export type CompanyDocumentBoxItemResponse = {
+  readonly verificationEvidence: boolean;
   readonly documentId: string;
   readonly documentType: string;
   readonly versionId: string;
@@ -40,6 +41,7 @@ export type CompanyDocumentBoxPageResponse = {
 };
 
 export type CompanyDocumentProcessingResponse = {
+  readonly verificationEvidence: boolean;
   readonly documentId: string;
   readonly versionId: string;
   readonly versionNumber: number;

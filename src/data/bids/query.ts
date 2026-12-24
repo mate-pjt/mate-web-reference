@@ -25,8 +25,9 @@ export function serializePublicBidListQuery(
     jointContract: query.jointContract,
     page: String(query.page - 1),
     size: String(query.size),
-    sort: query.sort,
   });
+  // 일반 목록의 게시일 최신순은 서버 기본값을 사용해 이전 버전에서도 요청이 거절되지 않게 한다.
+  if (query.sort !== "noticePublishedAt,desc") params.set("sort", query.sort);
 
   appendOptional(params, "keyword", query.keyword?.trim());
   appendValues(params, "bidTypes", query.bidTypes);
@@ -108,6 +109,7 @@ function validateSort(query: PublicBidListQuery) {
     }
     return;
   }
+  if (query.view === "ALL" && query.sort === "noticePublishedAt,desc") return;
   if (query.sort !== "bidCloseAt,asc") {
     throw new TypeError("sort has an unsupported value for view");
   }

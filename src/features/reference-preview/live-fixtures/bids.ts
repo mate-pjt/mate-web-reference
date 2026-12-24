@@ -105,7 +105,14 @@ function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiRe
   if (params.get("regionOnly") === "true") rows = rows.filter(row => row.participationRegionCount === 1);
   if (params.get("jointContract") && params.get("jointContract") !== "ALL") rows = [];
   const page = Math.max(0, Number(params.get("page")) || 0), size = Math.max(1, Math.min(100, Number(params.get("size")) || 10));
-  rows.sort((a, b) => (params.get("view") === "RESULT" ? (b.openAt ?? "").localeCompare(a.openAt ?? "") : (a.bidCloseAt ?? "").localeCompare(b.bidCloseAt ?? "")) || b.id - a.id);
+  const view = params.get("view") ?? "ALL";
+  rows.sort((a, b) => {
+    if (view === "RESULT") return (b.openAt ?? "").localeCompare(a.openAt ?? "") || b.id - a.id;
+    if (view === "ALL" && params.get("sort") !== "bidCloseAt,asc") {
+      return (b.noticePublishedAt ?? "").localeCompare(a.noticePublishedAt ?? "") || b.id - a.id;
+    }
+    return (a.bidCloseAt ?? "").localeCompare(b.bidCloseAt ?? "") || b.id - a.id;
+  });
   return { items: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), hasNext: (page + 1) * size < rows.length };
 }
 
@@ -227,7 +234,15 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
     if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     if (method === "GET" && path === "/api/v1/bid-notices") return has(scenario, "list-error") ? fail(503, "SERVICE_UNAVAILABLE", "목 목록 조회 실패") : ok(listPage(scenario, url.searchParams));
     if (method === "GET" && path === "/api/v1/regions") return ok({ items: mockRegions });
-    if (method === "GET" && path === "/api/v1/industries/categories") return ok({ categories: [{ code: "CONSTRUCTION", name: "건설", displayMode: "VISIBLE", sortOrder: 1, industryCount: previewIndustries.length }] });
+    if (method === "GET" && path === "/api/v1/industries/categories") return ok({ categories: [
+      ["GENERAL_CONSTRUCTION", "종합건설"],
+      ["SPECIALTY_CONSTRUCTION", "전문건설"],
+      ["ELECTRIC_COMM_FIRE", "전기/통신/소방"],
+      ["FOREST_LANDSCAPE_HERITAGE", "산림/조경/문화재"],
+    ].map(([code, name], index) => ({
+      code, name, displayMode: "VISIBLE", sortOrder: index + 1,
+      industryCount: previewIndustries.filter(item => item.categoryCodes.includes(code)).length,
+    })) });
     if (method === "GET" && path === "/api/v1/industries") {
       const keyword = url.searchParams.get("keyword") ?? "", category = url.searchParams.get("categoryCode");
       const items = previewIndustries.filter(item => (!category || item.categoryCodes.includes(category)) && (!keyword || item.name.includes(keyword) || item.code.includes(keyword)));

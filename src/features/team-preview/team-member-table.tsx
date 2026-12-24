@@ -15,7 +15,7 @@ const roleLabels: Readonly<Record<CompanyPermissionPreset, string>> = {
 const roleTones: Readonly<Record<CompanyPermissionPreset, string>> = {
   ADMIN: "bg-primary-50 text-primary-400",
   AGENT: "bg-success-surface text-success",
-  VIEWER: "bg-grayscale-50 text-grayscale-800",
+  VIEWER: "bg-grayscale-50 text-grayscale-700",
 };
 
 type MemberRow = Pick<CompanyTeamMemberResponse, "membershipId" | "displayName" | "contactEmail" | "positionName" | "positionType" | "role" | "joinedAt" | "lastLoginAt">;
@@ -26,7 +26,7 @@ export function TeamMemberTable<T extends MemberRow>({ members, action }: {
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[1000px] table-fixed border-separate border-spacing-0 whitespace-nowrap text-left text-base font-medium leading-[22px] text-grayscale-800">
+      <table className="w-full min-w-[1000px] table-fixed border-separate border-spacing-0 whitespace-nowrap text-left text-base font-medium leading-[22px] text-grayscale-700">
         <colgroup>{[100, 371, 100, 120, 120, 159, 210].map((width, index) => <col key={index} style={{ width }} />)}</colgroup>
         <thead className="text-grayscale-600">
           <tr>
@@ -35,7 +35,7 @@ export function TeamMemberTable<T extends MemberRow>({ members, action }: {
             ))}
           </tr>
         </thead>
-        <tbody className="text-grayscale-800">
+        <tbody className="text-grayscale-700">
           {members.map(member => (
             <tr key={member.membershipId} className={`h-[60px] ${member.positionType === "REPRESENTATIVE" ? "[&>td]:bg-grayscale-50" : ""}`}>
               <td className="truncate rounded-l-lg pl-4">{member.displayName ?? "이름 미제공"}</td>

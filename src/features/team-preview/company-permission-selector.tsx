@@ -33,6 +33,7 @@ export function CompanyPermissionSelector({
   expanded = false,
   expandedGroupSpacing = false,
   viewingPermissions = false,
+  lockedRoles = false,
   readOnlyMessageHidden = false,
   allSelectedSummary = "모두 선택했어요!",
 }: {
@@ -50,6 +51,8 @@ export function CompanyPermissionSelector({
   readonly expanded?: boolean;
   readonly expandedGroupSpacing?: boolean;
   readonly viewingPermissions?: boolean;
+  /** 대표자처럼 역할을 바꿀 수 없으면 선택하지 않은 역할을 흐리게 표시한다. */
+  readonly lockedRoles?: boolean;
   readonly readOnlyMessageHidden?: boolean;
   readonly allSelectedSummary?: string;
   /** Member editing supports every backend-valid subset, unlike invitation preset minimums. */
@@ -89,7 +92,7 @@ export function CompanyPermissionSelector({
           {definitions.presets.map((definition) => (
             <button
               aria-pressed={preset === definition.role}
-              className={teamRoleChoiceClass(preset === definition.role)}
+              className={`${teamRoleChoiceClass(preset === definition.role)} ${lockedRoles && preset !== definition.role ? "opacity-40" : ""}`}
               disabled={disabled || (definition.role !== "VIEWER" && !canManagePermissions)}
               key={definition.role}
               onClick={() => changePreset(definition.role)}
@@ -119,7 +122,7 @@ export function CompanyPermissionSelector({
                       onCheckedChange={(nextChecked) => toggleExtra(permission.code, nextChecked)}
                     />
                     <div>
-                      <p className="text-base font-bold leading-[22px] text-grayscale-800">{permission.name}</p>
+                      <p className="text-base font-bold leading-[22px] text-grayscale-700">{permission.name}</p>
                       <p className="mt-1 text-sm font-medium leading-5 text-grayscale-600">
                         {minimum ? "선택한 역할의 기본 권한, " : ""}{permission.description}
                       </p>

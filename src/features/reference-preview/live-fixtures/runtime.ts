@@ -24,7 +24,8 @@ export function createLiveFixtureRuntime(scenario: string) {
   const company = createCompanyFixtureHandler(scenario, () => authentication?.account.id);
   const account = createAccountFixtureHandler(scenario, () =>
     Boolean(authentication?.companyContext && company.requiresManagerTransfer(authentication.account.id)));
-  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidsFixtureHandler(scenario, () => authentication?.companyContext != null)];
+  const bids = createBidsFixtureHandler(scenario, () => authentication?.companyContext != null);
+  const handlers = [createNotificationFixtureHandler(scenario), account, company, bids];
   const handler: LiveFixtureHandler = async (url, init) => {
     for (const handle of handlers) {
       const response = await handle(url, init);
@@ -48,8 +49,12 @@ export function createLiveFixtureRuntime(scenario: string) {
     }
     return null;
   };
+  // 공고 목록과 회사 등록은 같은 검색 경로를 쓰지만 업종 예시가 다르다.
+  const bidListHandler: LiveFixtureHandler = (url, init) =>
+    url.pathname === "/api/v1/industries" ? bids(url, init) : handler(url, init);
   return {
     handler,
+    bidListHandler,
     dispose: company.dispose,
     readAuthentication: () => authentication,
     acceptAuthentication: (value: AuthenticationResponse) => {
@@ -61,10 +66,10 @@ export function createLiveFixtureRuntime(scenario: string) {
 }
 
 const sessions = new Map<string, ReturnType<typeof createLiveFixtureRuntime>>();
-export function getLiveFixtureRuntime(scenario: string) {
+export function getLiveFixtureRuntime(scenario: string, screen?: string) {
   let session = sessions.get(scenario);
   if (!session) { session = createLiveFixtureRuntime(scenario); sessions.set(scenario, session); }
-  return session;
+  return screen === "bids" ? { ...session, handler: session.bidListHandler } : session;
 }
 export function resetLiveFixtureRuntime(scenario: string) {
   sessions.get(scenario)?.dispose();

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import Image from "@/components/ui/figma-image";
 
 export function TeamRequestRow({ kind, email, description, actions }: { kind: "invitation" | "request"; email: ReactNode; description: ReactNode; actions: ReactNode }) {
-  return <div className="flex min-h-[78px] items-center gap-4 px-4 text-grayscale-800"><span className={`inline-flex h-8 w-[76px] shrink-0 items-center justify-center rounded-lg text-base font-semibold leading-[22px] ${kind === "request" ? "bg-[#fff9ef] text-[#e89300]" : "bg-primary-50 text-primary-400"}`}>{kind === "request" ? "합류신청" : "초대보냄"}</span><div className="min-w-0"><p className="truncate text-base font-semibold leading-[22px]">{email}</p><div className="mt-1 text-sm font-medium leading-5 text-grayscale-600">{description}</div></div><div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div></div>;
+  return <div className="flex min-h-[78px] items-center gap-4 px-4 text-grayscale-700"><span className={`inline-flex h-8 w-[76px] shrink-0 items-center justify-center rounded-lg text-base font-semibold leading-[22px] ${kind === "request" ? "bg-[#fff9ef] text-[#e89300]" : "bg-primary-50 text-primary-400"}`}>{kind === "request" ? "합류신청" : "초대보냄"}</span><div className="min-w-0"><p className="truncate text-base font-semibold leading-[22px]">{email}</p><div className="mt-1 text-sm font-medium leading-5 text-grayscale-600">{description}</div></div><div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div></div>;
 }
 export const teamRequestButtonClass = "h-[38px] w-[88px] rounded-lg bg-grayscale-50 text-base font-semibold leading-[22px] disabled:opacity-40";
 

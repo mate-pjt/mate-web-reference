@@ -27,6 +27,7 @@ import {
   companyDocumentStatusLabel,
   formatCompanyDocumentDate,
   formatCompanyDocumentSize,
+  companyDocumentValidityLabel,
 } from "./company-document-presentation";
 
 type LoadStatus = "loading" | "ready" | "forbidden" | "not-found" | "error";
@@ -137,7 +138,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
     }
   }
 
-  if (status === "loading") return <StatePanel label="문서 상세와 버전 이력을 불러오고 있어요." loading />;
+  if (status === "loading" || (document && document.documentId !== documentId)) return <StatePanel label="문서 상세와 버전 이력을 불러오고 있어요." loading />;
   if (status === "forbidden") return <StatePanel label="이 회사 문서를 볼 권한이 없어요." />;
   if (status === "not-found") return <StatePanel label="문서를 찾을 수 없어요." />;
   if (status === "error") {
@@ -145,10 +146,10 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   }
   if (!document) return <StatePanel label="문서를 찾을 수 없어요." />;
 
-  return <div className="w-full text-grayscale-900 [--grayscale-900:#343a40] [--grayscale-800:#495057]">
+  return <div className="w-full text-grayscale-800">
     {uploaded && <DocumentReplacementToast />}
     <section className="rounded-[20px] bg-white p-6 shadow-[0_0_24px_#f1f3f5]">
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-4 break-words text-[26px] font-bold leading-9 text-grayscale-900">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={verified => { setUploaded(verified); return load(); }} /></div>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><span className={`inline-flex h-7 items-center rounded-md px-2 text-sm font-semibold leading-5 ${companyDocumentStatusClass(document.status)}`}>{document.status === "VERIFIED" ? "인증" : companyDocumentStatusLabel(document.status)}</span><h1 className="mt-4 break-words text-[26px] font-bold leading-9 text-grayscale-800">{document.filename ?? "회사 문서"}</h1><p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">회사 정보와 실적 조회에 필요한 사업자등록증명 서류</p></div><DocumentActions key={documentId} verificationEvidence={document.verificationEvidence} documentId={documentId} versionId={document.versionId} filename={document.filename ?? undefined} replacesVersionId={versions.find(v => v.current)?.versionId ?? document.versionId} initialReplace={initialReplace} verified={document.status === "VERIFIED"} onChanged={verified => { setUploaded(verified); return load(); }} /></div>
       <dl className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["업로드일", formatCompanyDocumentDate(document.uploadedAt)], ["최종수정", formatCompanyDocumentDate(document.modifiedAt ?? document.updatedAt)], ["파일크기", formatCompanyDocumentSize(document.sizeBytes)], ["업로드한 사람", document.uploaderDisplayName ?? "알 수 없음"]].map(([label, value]) => <div key={label} className="rounded-xl bg-grayscale-50 p-4"><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-5 text-base font-semibold leading-[22px]">{value}</dd></div>)}</dl>
     </section>
     {previewError && <p aria-live="polite" className="mt-4 rounded-lg bg-danger-surface px-4 py-3 text-sm text-danger">{previewError}</p>}
@@ -162,7 +163,7 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
               <ResetIcon aria-hidden className="size-4" />
             </button>}
           </div>
-          <dl className="space-y-4"><Information label="파일형식" value={document.contentType === "application/pdf" ? "PDF 문서" : document.contentType ?? "미제공"} /><Information label="페이지수" value={document.pageCount === null ? "확인 전" : `${document.pageCount} 페이지`} /><Information label="유효기간" value={validityLabel(document.validFrom, document.validUntil)} /></dl>
+          <dl className="space-y-4"><Information label="파일형식" value={document.contentType === "application/pdf" ? "PDF 문서" : document.contentType ?? "미제공"} /><Information label="페이지수" value={document.pageCount === null ? "확인 전" : `${document.pageCount} 페이지`} /><Information label="유효기간" value={companyDocumentValidityLabel(document.validFrom, document.validUntil)} /></dl>
           {(document.canRetry && ["OCR_FAILED", "VERIFICATION_FAILED"].includes(document.status) || processing || processingError) && <div className="mt-4 space-y-3 border-t border-grayscale-100 pt-4 text-sm">
             {document.canRetry && ["OCR_FAILED", "VERIFICATION_FAILED"].includes(document.status) && <ActionButton disabled={retrying} onClick={() => void retryProcessing()}>{retrying ? "재시도 요청 중…" : document.status === "OCR_FAILED" ? "문서 인식 재시도" : "사업자 검증 재시도"}</ActionButton>}
             {processing && <p role="status">문서를 처리하고 있어요. 상태를 자동으로 확인합니다.</p>}
@@ -185,11 +186,6 @@ export function CompanyDocumentDetail({ documentId, initialReplace = false }: { 
   </div>;
 }
 function Information({ label, value }: { readonly label: string; readonly value: string }) { return <div><dt className="text-sm font-medium leading-5 text-grayscale-600">{label}</dt><dd className="mt-1 text-base font-semibold leading-[22px]">{value}</dd></div>; }
-
-function validityLabel(validFrom: string | null, validUntil: string | null): string {
-  if (!validFrom && !validUntil) return "미제공";
-  return `${validFrom ?? "시작일 미제공"} ~ ${validUntil ?? "종료일 미제공"}`;
-}
 
 function documentLoadErrorStatus(cause: unknown): LoadStatus {
   if (cause instanceof CompanyDocumentsApiError && cause.status === 403) return "forbidden";

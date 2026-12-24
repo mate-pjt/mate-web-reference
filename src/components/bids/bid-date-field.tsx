@@ -146,7 +146,7 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
       }}
     >
       <span aria-hidden className={`min-w-0 flex-1 truncate ${value ? "" : "text-grayscale-500"}`}>
-        {value ? value.replaceAll("-", ".") : "날짜를 선택해주세요."}
+        {value ? value.replaceAll("-", ".") : "날짜 선택"}
       </span>
       <CalendarIcon aria-hidden className={`shrink-0 text-grayscale-600 ${iconSize === 16 ? "size-4" : "size-5"}`} />
       <input
@@ -178,7 +178,7 @@ export function BidDateField({ label, value, onChange, className, iconSize }: Bi
             <button type="button" aria-label="이전 달" disabled={year === 1 && month === 1} onClick={() => moveMonth(-1)}>
               <LeftArrowIcon aria-hidden className="size-5 text-grayscale-700" />
             </button>
-            <span aria-live="polite" className="text-base font-bold leading-[22px] text-grayscale-800">{monthLabel}</span>
+            <span aria-live="polite" className="text-base font-bold leading-[22px] text-grayscale-700">{monthLabel}</span>
             <button type="button" aria-label="다음 달" disabled={year === 9999 && month === 12} onClick={() => moveMonth(1)}>
               <RightArrowIcon aria-hidden className="size-5 text-grayscale-500 hover:text-grayscale-700" />
             </button>
