@@ -88,7 +88,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 
 - `GET /api/v1/auth/oauth/google/authorizations?returnTo=...&returnOrigin=...`: 현재 window.location.origin을 returnOrigin에 넣고 브라우저 전체 이동으로 OAuth를 시작한다.
 - `POST /api/v1/auth/oauth/google/session-completions?flowId=...`: callback URL의 flowId와 credentials를 포함해 호출한다. Backend는 같은 시도의 쿠키를 검증하고 표준 refresh cookie와 JSON `AuthenticationResponse`를 발급한 뒤 시도 쿠키를 삭제한다.
-- 네이버(MATEP-296): 로그인 화면에서 "네이버 로그인"을 누르면 `GET /api/v1/auth/oauth/naver/authorizations`로 같은 방식으로 이동한다. Backend는 callback·signup 주소에 `provider=naver`를 붙이고, callback 화면은 이 값일 때 `POST /api/v1/auth/oauth/naver/session-completions`를 호출한다. 가입(`/api/v1/auth/social-signups`)은 Google과 같다. 네이버가 꺼진 서버는 `/auth/callback?error=OAUTH_PROVIDER_NOT_CONFIGURED&provider=naver`로 돌려보낸다.
+- 네이버(MATEP-296): 로그인 화면에서 "네이버 로그인"을 누르면 `GET /api/v1/auth/oauth/naver/authorizations`로 같은 방식으로 이동한다. Backend는 callback·signup 주소에 `provider=naver`를 붙이고, callback 화면은 이 값일 때 `POST /api/v1/auth/oauth/naver/session-completions`를 호출한다. 가입(`/api/v1/auth/social-signups`)은 Google과 같다. 네이버가 꺼진 서버는 `/auth/callback?error=OAUTH_PROVIDER_NOT_CONFIGURED&provider=naver`로 돌려보낸다. 회사 초대 화면(`/auth/company/invitations`)도 같은 두 버튼(`SocialLoginButtons`)을 쓴다. `googleVerifiedEmail`, `GOOGLE_VERIFIED_EMAIL_REQUIRED`는 이름과 달리 네이버 이메일도 다루므로 화면에서는 "로그인 이메일"이라고 쓴다.
 - `POST /api/v1/auth/token/refresh`: 일반 페이지의 session bootstrap에서만 사용한다. callback은 이 endpoint를 호출하지 않는다.
 - `GET /api/v1/auth/social-signups/current?flowId=...`: `verifiedEmail`, `suggestedName`, `profileImageUrl`, `expiresAt`, 현재 필수 약관의 `code`·`version`·`title`을 조회한다. `expiresAt`은 현재 화면에 표시하지 않지만 DTO 계약으로 보존한다.
 - `POST /api/v1/auth/social-signups?flowId=...`: 필수 `name`, 선택 `birthDate`·`mobilePhone`, `agreementAcceptances[{code,version}]`를 보내 Account·identity·agreement·BrowserSession을 생성한다.
@@ -99,7 +99,7 @@ Mate 기획 화면을 실제 Backend API와 연결해 페이지별 데이터 계
 - 일반 session refresh 소유자는 `AuthSessionProvider` 하나다. React 개발 모드의 중복 effect도 module-level bootstrap promise로 한 번만 실행한다.
 - refresh, logout, social signup 완료, OAuth session completion의 실제 cookie mutation fetch는 `mate.browser-session-cookie-mutation` 동일 origin exclusive Web Lock 안에서 시작한다. 여러 탭이 동시에 요청해도 앞 응답의 `Set-Cookie` 반영 후 다음 요청이 시작된다. Web Locks 미지원 브라우저는 현재 탭 안에서 Promise queue로 직렬화하지만 탭 간 보호는 제공하지 못한다.
 - `/auth/callback`과 `/auth/signup`은 일반 refresh bootstrap을 실행하지 않는다. callback은 completion 응답을, signup은 가입 완료 응답을 provider에 직접 반영한다.
-- callback/signup은 단일 소문자 표준 UUID flowId가 없으면 API를 호출하지 않고 Google 로그인 재시작을 안내한다. 중복 query도 거절한다.
+- callback/signup은 단일 소문자 표준 UUID flowId가 없으면 API를 호출하지 않고 로그인 재시작을 안내한다. 중복 query도 거절한다.
 - callback 완료 요청은 해당 component의 flowId별 Promise를 공유해 React Strict Mode의 중복 effect를 막는다. 다른 flow의 응답은 재사용하지 않는다. 완료 응답 유실·실패 시 일회용 요청을 다시 보내지 않고 Google 로그인부터 다시 시작한다.
 - Origin 헤더와 HttpOnly 시도 쿠키는 브라우저가 전송한다. 프론트는 쿠키 원문을 읽거나 별도 가입 토큰을 만들지 않는다.
 - OAuth/signup stable `error` query는 사용자용 문구로 제한해서 표시하며 provider 상세 오류를 그대로 노출하지 않는다.

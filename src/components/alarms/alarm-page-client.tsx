@@ -267,8 +267,8 @@ export function AlarmPageClient() {
   if (status === "loading") return <CenteredState label="받은 소식을 확인하고 있어요." loading />;
   if (status !== "authenticated" || !authentication) {
     return (
-      <CenteredState label="받은 소식을 확인하려면 Google 로그인이 필요해요.">
-        <ButtonLink href="/auth?returnTo=/alarms" size="lg">Google 로그인</ButtonLink>
+      <CenteredState label="받은 소식을 확인하려면 로그인이 필요해요.">
+        <ButtonLink href="/auth?returnTo=/alarms" size="lg">로그인</ButtonLink>
       </CenteredState>
     );
   }

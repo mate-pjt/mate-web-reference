@@ -77,8 +77,10 @@ export function OAuthCallbackClient({
     return (
       <AuthCallbackMessage
         label={label}
+        // 로그인 시도가 없으면 어느 방법이었는지 알 수 없어 특정 로그인 이름을 쓰지 않는다.
+        actionLabel="로그인 다시 시작"
         returnTo={returnTo}
-        description={`로그인 시도를 확인할 수 없어요. ${label} 로그인을 다시 시작해 주세요.`}
+        description="로그인 시도를 확인할 수 없어요. 로그인을 다시 시작해 주세요."
         title="로그인을 다시 시작해 주세요"
       />
     );

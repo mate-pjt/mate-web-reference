@@ -38,7 +38,7 @@ export function NotificationEmailSettings() {
   const { authentication, status: authStatus } = useAuthSession();
   if (authStatus === "loading") return <PageState label="로그인 정보를 확인하고 있어요." loading />;
   if (authStatus !== "authenticated" || !authentication) {
-    return <PageState label="알림 수신 이메일을 설정하려면 Google 로그인이 필요해요."><ButtonLink href="/auth?returnTo=/my/settings/notifications" size="lg">Google 로그인</ButtonLink></PageState>;
+    return <PageState label="알림 수신 이메일을 설정하려면 로그인이 필요해요."><ButtonLink href="/auth?returnTo=/my/settings/notifications" size="lg">로그인</ButtonLink></PageState>;
   }
   return <AccountNotificationEmailSettings key={authentication.account.id} authentication={authentication} />;
 }

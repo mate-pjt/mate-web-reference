@@ -83,10 +83,6 @@ export function beginSocialAuthentication(provider: SocialAuthProvider, returnTo
   );
 }
 
-export function beginGoogleAuthentication(returnTo: string): void {
-  beginSocialAuthentication("google", returnTo);
-}
-
 export function refreshBrowserSession(): Promise<AuthenticationResponse> {
   const fetcher = capturePreviewAwareFetch();
   return withBrowserSessionMutationLock(() =>

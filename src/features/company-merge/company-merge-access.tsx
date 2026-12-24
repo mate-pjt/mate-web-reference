@@ -19,8 +19,8 @@ export function CompanyMergeAccess({
   if (status === "loading") return <CenteredState label="로그인 상태를 확인하고 있어요." loading />;
   if (status !== "authenticated" || !authentication) {
     return (
-      <CenteredState label="회사 합치기 상태를 보려면 Google 로그인이 필요해요.">
-        <ButtonLink href={`/auth?returnTo=${encodeURIComponent(returnTo)}`} size="lg">Google 로그인</ButtonLink>
+      <CenteredState label="회사 합치기 상태를 보려면 로그인이 필요해요.">
+        <ButtonLink href={`/auth?returnTo=${encodeURIComponent(returnTo)}`} size="lg">로그인</ButtonLink>
       </CenteredState>
     );
   }

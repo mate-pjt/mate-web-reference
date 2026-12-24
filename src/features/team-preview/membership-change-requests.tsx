@@ -15,7 +15,7 @@ export function MembershipChangeAccess({ requestId }: { readonly requestId?: num
   const { authentication, status } = useAuthSession();
   const returnTo = `/my/team/change-requests${requestId ? `/${requestId}` : ""}`;
   if (status === "loading") return <p role="status">로그인 상태를 확인하고 있어요.</p>;
-  if (status !== "authenticated" || !authentication) return <div><p>변경 요청을 확인하려면 로그인해 주세요.</p><ButtonLink href={`/auth?returnTo=${encodeURIComponent(returnTo)}`}>Google 로그인</ButtonLink></div>;
+  if (status !== "authenticated" || !authentication) return <div><p>변경 요청을 확인하려면 로그인해 주세요.</p><ButtonLink href={`/auth?returnTo=${encodeURIComponent(returnTo)}`}>로그인</ButtonLink></div>;
   return <main className="mx-auto max-w-4xl space-y-6 px-6 py-12"><nav className="flex gap-5"><Link href="/my">나의 메이트</Link><Link href="/my/team/change-requests">변경 요청 목록</Link>{authentication.companyContext && <Link href="/my/team">팀원 목록</Link>}</nav>
     {requestId ? <MembershipChangeDetail accessToken={authentication.accessToken} requestId={requestId} key={`${authentication.account.id}:${requestId}`} /> : <MembershipChangeList accessToken={authentication.accessToken} companyId={authentication.companyContext?.companyId} key={authentication.account.id} />}
   </main>;

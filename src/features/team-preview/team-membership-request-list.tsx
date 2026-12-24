@@ -109,7 +109,7 @@ export function TeamMembershipRequestList({
               </colgroup>
               <thead className="bg-grayscale-50 type-body-7 text-grayscale-500">
                 <tr>
-                  {['이름', 'Google 확인 이메일', '신청 구분', '신청일', '작업'].map((label) => (
+                  {['이름', '로그인 이메일', '신청 구분', '신청일', '작업'].map((label) => (
                     <th className="border-b border-grayscale-200 px-4 py-4 font-medium" key={label}>{label}</th>
                   ))}
                 </tr>

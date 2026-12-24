@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  beginGoogleAuthentication,
   beginSocialAuthentication,
   completeSocialOAuthSession,
   readSocialAuthProvider,
@@ -206,7 +205,7 @@ test("Google login uses the actual frontend Origin and preserves the return path
     location: { origin: "https://local.mate-bid.com:3000", assign: (url) => { destination = new URL(url); } },
   } });
   try {
-    beginGoogleAuthentication("/bids?page=2");
+    beginSocialAuthentication("google", "/bids?page=2");
     assert.equal(destination.pathname, "/api/v1/auth/oauth/google/authorizations");
     assert.equal(destination.searchParams.get("returnOrigin"), "https://local.mate-bid.com:3000");
     assert.equal(destination.searchParams.get("returnTo"), "/bids?page=2");

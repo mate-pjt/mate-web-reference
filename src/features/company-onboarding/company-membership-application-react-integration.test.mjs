@@ -183,7 +183,7 @@ test("가입 시 회사 선택 후에만 신청 정보를 조회하고 최종 �
     await click(button("다음"));
     assert.match(document.body.textContent, /건축공사업/);
     assert.match(document.body.textContent, /305-81-78663/);
-    assert.match(document.body.textContent, /Google확인 이메일/);
+    assert.match(document.body.textContent, /로그인 이메일/);
     assert.match(document.body.textContent, /shoon@example.com/);
 
     assert.equal(document.querySelector("textarea"), null);
@@ -301,6 +301,7 @@ for (const [result, next] of [
 });
 
 for (const [availability, message] of [
+  ["GOOGLE_VERIFIED_EMAIL_REQUIRED", "Google 또는 네이버 계정의 이메일이 필요해요. 다시 로그인해 주세요."],
   ["ACTIVE_MEMBERSHIP_EXISTS", "이미 소속된 회사가 있어"],
   ["PENDING_INVITATION_EXISTS", "이 회사에서 보낸 초대가 있어요. 초대 이메일을 확인해 주세요."],
   ["UNKNOWN_FUTURE_STATUS", "현재는 소속 신청을 진행할 수 없어요."],

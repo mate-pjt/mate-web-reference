@@ -303,7 +303,7 @@ test("실제 생일·휴대폰과 로그인 정보를 표시한다", async () =>
   try {
     await render(ctx.root, Editor, { memberId: 2, fullPage: true });
     const text = document.body.textContent;
-    assert.match(text, /target@example.test · Google 계정 연동됨/);
+    assert.match(text, /target@example.test · 소셜 계정 연동됨/);
     assert.match(text, /마지막 로그인2026.08.26 오후 11:02/);
     assert.match(text, /가입일2024.03.15/);
     assert.match(text, /생년월일1994.09.28/);
@@ -317,7 +317,7 @@ test("등록하지 않은 프로필은 빈 표시를 쓰고 본인 조회는 권
   }));
   try {
     await render(ctx.root, Editor, { memberId: 2, fullPage: true });
-    assert.doesNotMatch(document.body.textContent, /Google 계정 연동됨|권한 저장하기/);
+    assert.doesNotMatch(document.body.textContent, /소셜 계정 연동됨|권한 저장하기/);
     assert.match(document.body.textContent, /생년월일-핸드폰번호-/);
     assert.match(document.body.textContent, /2개의 권한이 있어요!/);
     assert.ok(document.querySelector("select").disabled);

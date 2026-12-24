@@ -19,8 +19,8 @@ export function CompanyOnboardingAccess({
   }
   if (status !== "authenticated" || !authentication) {
     return (
-      <CenteredState label="회사 등록을 계속하려면 Google 로그인이 필요해요.">
-        <ButtonLink href="/auth?returnTo=/auth/company" size="lg">Google 로그인</ButtonLink>
+      <CenteredState label="회사 등록을 계속하려면 로그인이 필요해요.">
+        <ButtonLink href="/auth?returnTo=/auth/company" size="lg">로그인</ButtonLink>
       </CenteredState>
     );
   }
