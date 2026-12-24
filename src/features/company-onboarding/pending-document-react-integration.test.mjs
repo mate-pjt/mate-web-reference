@@ -1463,8 +1463,9 @@ test("재확인한 실패 서류가 다른 문서이거나 현재 판본이 아�
 });
 
 /** 새 서류 첨부 화면을 열고 파일을 고르는 함수와 함께 돌려준다. */
-async function renderUpload(t, documentBox, ...responses) {
+async function renderUpload(t, documentBox, saved, ...responses) {
   resetBrowser();
+  if (saved) documentSession.saveCompanyDocumentBrowserState(window.sessionStorage, saved);
   const previous = window.location.href;
   window.history.replaceState(null, "", DOCUMENT_PATH);
   t.after(() => window.history.replaceState(null, "", previous));
@@ -1482,7 +1483,9 @@ async function renderUpload(t, documentBox, ...responses) {
     await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
     const count = calls.length;
     await act(async () => {
-      businessButton(documentBox ? "업로드하기" : "정보 불러오기").click();
+      const label = saved ? "같은 요청 다시 확인" : documentBox ? "업로드하기" : "정보 불러오기";
+      // 복구 화면에는 같은 이름의 파일 선택 버튼이 먼저 나온다. 보내는 버튼은 마지막이다.
+      [...document.querySelectorAll("button")].filter(({ textContent }) => textContent === label).at(-1).click();
       await t.waitFor(() => assert.ok(calls.length > count));
     });
     await flushEffects();
@@ -1494,7 +1497,7 @@ async function renderUpload(t, documentBox, ...responses) {
 for (const documentBox of [false, true]) {
   for (const [status, message] of [[415, "올릴 수 없는 파일 형식이에요!"], [413, "파일 크기를 확인해주세요!"]]) {
     test(`${documentBox ? "서류함" : "가입"}에서 서버가 ${status}로 거절하면 같은 파일을 요구하지 않고 다른 파일을 바로 올릴 수 있다`, async t => {
-      const { upload } = await renderUpload(t, documentBox, status, 503);
+      const { upload } = await renderUpload(t, documentBox, null, status, 503);
       const first = await upload("첫서류.pdf", "application/pdf");
       assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
       assert.ok(document.querySelector('[role="dialog"]').textContent.includes(message));
@@ -1509,7 +1512,7 @@ for (const documentBox of [false, true]) {
 }
 
 test("형식 외의 이유로 거절되면 다시 올리거나 사업자번호로 등록할 수 있고 잠금이 남지 않는다", async t => {
-  const { upload } = await renderUpload(t, false, 400);
+  const { upload } = await renderUpload(t, false, null, 400);
   await upload("서류.pdf", "application/pdf");
   assert.match(document.body.textContent, /서류를 접수하지 못했어요/);
   assert.ok(businessButton("재업로드"));
@@ -1519,11 +1522,41 @@ test("형식 외의 이유로 거절되면 다시 올리거나 사업자번호�
 });
 
 test("JFIF 사진은 서버가 받는 jpg 이름으로 보낸다", async t => {
-  const { upload } = await renderUpload(t, false, 503);
+  const { upload } = await renderUpload(t, false, null, 503);
   const request = await upload("사업자등록증명.jfif", "image/jpeg");
   assert.equal(JSON.parse(request.body).originalFilename, "사업자등록증명.jpg");
   assert.equal(JSON.parse(request.body).contentType, "image/jpeg");
 });
+
+/** 브라우저에 남은 요청과 같은 파일로 인정되도록 실제 파일의 비교값을 넣는다. */
+async function pendingFor(kind, name, type) {
+  const bytes = new TextEncoder().encode("첨부");
+  const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+  return { ...pending(kind, ACCOUNT_ID), metadataDigest: await documentSession.digestCompanyDocumentMetadata({
+    documentType: "BUSINESS_REGISTRATION", originalFilename: name, contentType: type, sizeBytes: bytes.length, sha256,
+  }) };
+}
+
+test("이전 화면에서 거절돼 갇힌 JFIF도 같은 파일을 다시 고르면 받는 이름으로 이어서 보낸다", async t => {
+  const { upload } = await renderUpload(t, false, await pendingFor("INITIAL", "사업자등록증명.jfif", "image/jpeg"), 503);
+  const request = await upload("사업자등록증명.jfif", "image/jpeg");
+  assert.equal(request.headers.get("Idempotency-Key"), "committed-key");
+  assert.equal(JSON.parse(request.body).originalFilename, "사업자등록증명.jpg");
+});
+
+for (const [status, reason] of [[415, "방금 올린 파일은 받을 수 없는 형식이에요."], [413, "방금 올린 파일은 10MB를 넘어요."], [400, "방금 올린 파일을 서버가 받지 않았어요."]]) {
+  for (const [current, shown] of [
+    [{ ...failedReplacement, versionId: "version-1", status: "VERIFICATION_REJECTED", failureCode: "BUSINESS_NOT_ACTIVE" }, /번째 서류입니다/],
+    [verifiedCertificate, /이 서류를 새 파일로 교체할까요/],
+  ]) test(`결과를 모르던 교체 요청이 ${status}로 거절되면 이유와 현재 서류를 함께 안내한다 · ${current.status}`, async t => {
+    const { upload } = await renderUpload(t, false, await pendingFor("REPLACEMENT", "교체.pdf", "application/pdf"), status, current);
+    await upload("교체.pdf", "application/pdf");
+    assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
+    assert.ok(document.body.textContent.includes(reason), document.body.textContent);
+    assert.match(document.body.textContent, shown);
+    assert.doesNotMatch(document.body.textContent, /같은 (요청|파일)/);
+  });
+}
 
 test("휴업·폐업으로 거절된 뒤 다시 올리다 실패하면 이전 거절 이유를 제목에 남기지 않는다", async t => {
   const { calls } = await renderCertificate(t, "가입",

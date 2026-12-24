@@ -264,6 +264,7 @@ async function requestDocument(t, saved, failure) {
   if (saved) saveCompanyDocumentBrowserState(storage, saved);
   t.mock.method(globalThis, "fetch", async () => {
     if (failure === "network") throw new TypeError("network");
+    if (failure instanceof Response) return failure;
     return Response.json({ isSuccess: false, code: "FAILED" }, { status: failure });
   });
   const states = [];
@@ -287,15 +288,20 @@ async function requestDocument(t, saved, failure) {
 }
 
 test("서버가 새 요청을 확실히 거절하면 대기 상태를 풀고 보내기 전 상태로 돌아간다", async (t) => {
-  for (const status of [400, 401, 403, 404, 413, 415, 422, 429]) {
+  for (const status of [400, 403, 404, 413, 415, 422, 429]) {
     assert.deepEqual(await requestDocument(t, null, status), { rejected: true, status, left: null, shown: null, review: null }, `새 서류 ${status}`);
   }
   // 이미 있는 서류를 바꾸다 거절되면 다음에도 그 서류의 새 판본으로 올려야 한다.
   assert.deepEqual(await requestDocument(t, RESOLVED, 415), { rejected: true, status: 415, left: RESOLVED, shown: RESOLVED, review: null });
+  // 서버 앞단이 본문 없이 거절해도 상태 코드로 알 수 있다.
+  for (const body of [null, "<html>413</html>"]) {
+    const result = await requestDocument(t, null, new Response(body, { status: 413 }));
+    assert.deepEqual([result.rejected, result.status, result.left], [true, 413, null]);
+  }
 });
 
-test("결과를 알 수 없는 실패와 409는 전과 같이 같은 요청으로 복구한다", async (t) => {
-  for (const failure of ["network", 408, 409, 500, 502, 503]) {
+test("결과를 알 수 없는 실패와 401, 409는 전과 같이 같은 요청으로 복구한다", async (t) => {
+  for (const failure of ["network", 401, 408, 409, 500, 502, 503]) {
     const result = await requestDocument(t, null, failure);
     assert.equal(result.rejected, false, String(failure));
     assert.equal(result.left.state, "PENDING", String(failure));
@@ -326,4 +332,25 @@ test("서버가 받는 확장자가 아니면 파일 형식에 맞는 확장자�
     ["증명.pdf", "application/pdf", "증명.pdf"],
     ["증명.txt", "text/plain", "증명.txt"],
   ]) assert.equal(companyDocumentFilename({ name, type }), expected);
+});
+
+test("서류를 만드는 동안 로그인이 만료되면 서버가 저장했어도 복구할 요청을 남긴다", async (t) => {
+  const { setAuthenticatedFetchSession } = await import("../auth/authenticated-fetch.ts");
+  const session = { accessToken: "mate-token", account: { id: ACCOUNT_ID } };
+  setAuthenticatedFetchSession(session, async () => session, () => {});
+  t.after(() => setAuthenticatedFetchSession(null, async () => session, () => {}));
+  const storage = new MemoryStorage();
+  t.mock.method(globalThis, "fetch", async () => {
+    // 응답을 기다리는 사이 다른 요청이 로그인 만료를 알렸고, 서버는 이 요청을 이미 저장했다.
+    setAuthenticatedFetchSession(null, async () => session, () => {});
+    return Response.json({ isSuccess: true, data: { documentId: "document-1", versionId: "version-1", versionNumber: 1 } }, { status: 201 });
+  });
+  await assert.rejects(openCompanyDocumentUploadSession({
+    accessToken: "mate-token", metadata: METADATA, onStateChange() {}, storage,
+    plan: resolveCompanyDocumentUploadPlan({
+      browserState: null, processing: null, uploadInterrupted: false,
+      ownerAccountId: ACCOUNT_ID, newIdempotencyKey: "saved-key", metadataDigest: DIGEST,
+    }),
+  }));
+  assert.equal(loadCompanyDocumentBrowserState(storage, ACCOUNT_ID)?.idempotencyKey, "saved-key");
 });
