@@ -2903,6 +2903,7 @@ test("등록 화면의 뒤로가기는 첨부가 있을 때만 이탈을 묻고 
   const auth = globalThis.__companyAuth;
   globalThis.__companyAuth = { status: "authenticated", authentication: { account: { id: 42 } } };
   t.after(() => { globalThis.__companyAuth = auth; });
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
   await mounted(t, React.createElement(CompanyDocumentRegistrationClient, { accessToken: "test", accountId: 42 }));
   assert.ok(document.querySelector('a[href="/auth/company/register"]'));
   const file = { name: "보관.pdf", type: "application/pdf", size: 60 };
@@ -2938,6 +2939,7 @@ test("최초 첨부를 연달아 눌러도 한 번만 올리고 판독 상태 �
   const base = "/api/v1/company-documents/" + companyFixtureIds.documentId;
   assert.deepEqual(transport.readLiveFixtureRequests().map(request => request.method + " " + request.path.split("?")[0]), [
     "GET /api/v1/companies/77/documents",
+    "GET /api/v1/company-documents/in-progress",
     "POST /api/v1/company-documents",
     "PUT /preview/live/mock-files/company-upload",
     "POST " + base + "/versions/" + companyFixtureIds.versionId + "/upload-completions",

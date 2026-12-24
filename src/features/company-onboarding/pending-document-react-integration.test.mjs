@@ -397,6 +397,7 @@ test("마이페이지 서류 선택은 오류를 닫고 같은 파일을 삭제�
   const { CompanyDocumentRegistrationClient } = await vite.ssrLoadModule(
     "/src/features/company-onboarding/company-document-registration-client.tsx",
   );
+  t.mock.method(globalThis, "fetch", async () => inProgressResponse());
   const root = createRoot(document.getElementById("root"));
   const url = window.location.href;
   t.after(async () => {
@@ -541,9 +542,22 @@ function renderBusiness(t, ...responses) {
   return renderOnboarding(t, BusinessAccess, ...responses);
 }
 
+const IN_PROGRESS_PATH = "/api/v1/company-documents/in-progress";
+
+/** 등록 화면에 들어올 때마다 부르는 조회다. 값을 넣지 않은 테스트에서는 서버처럼 본문 없는 204로 답한다. */
+let inProgressResponses = [];
+
+async function inProgressResponse() {
+  const response = await inProgressResponses.shift();
+  if (response === undefined) return new Response(null, { status: 204 });
+  if (typeof response === "number") return Response.json({ isSuccess: false }, { status: response });
+  return Response.json({ isSuccess: true, data: response });
+}
+
 async function renderOnboarding(t, initialAccess, ...responses) {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (new URL(url).pathname === IN_PROGRESS_PATH) return inProgressResponse();
     calls.push({ path: new URL(url).pathname, query: new URL(url).searchParams, method: init.method ?? "GET", headers: new Headers(init.headers), body: init.body });
     const response = await responses.shift();
     if (response instanceof Response) return response;
@@ -1533,6 +1547,116 @@ test("JFIF 사진은 서버가 받는 jpg 이름으로 보낸다", async t => {
   const request = await upload("사업자등록증명.jfif", "image/jpeg");
   assert.equal(JSON.parse(request.body).originalFilename, "사업자등록증명.jpg");
   assert.equal(JSON.parse(request.body).contentType, "image/jpeg");
+});
+
+const interruptedUpload = {
+  ...verifiedCertificate, status: "UPLOAD_READY", extractedFields: null, proposalId: null, proposedTelephoneNumber: null,
+};
+
+/** 창을 닫거나 기기를 바꿔 이 탭에는 기록이 없고 서버에만 진행 중 서류가 있는 상태로 연다. */
+async function renderResumed(t, documentBox, inProgress, ...responses) {
+  inProgressResponses = inProgress;
+  t.after(() => { inProgressResponses = []; });
+  return renderUpload(t, documentBox, null, ...responses);
+}
+
+for (const documentBox of [false, true]) {
+  test(`${documentBox ? "서류함" : "가입"}에서 올리다 끊긴 서류가 서버에 남아 있으면 새로 등록하지 않고 그 서류를 바꿔 올린다`, async t => {
+    const { calls, upload } = await renderResumed(t, documentBox, [interruptedUpload], 503);
+    assert.match(document.body.textContent, /이전에 올리던 서류가 끝나지 않았어요/);
+    const request = await upload("새서류.pdf", "application/pdf");
+    assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
+    assert.equal(JSON.parse(request.body).replacesVersionId, "version-1");
+    assert.equal(calls.length, 1);
+  });
+}
+
+test("교체하다 끊긴 서류는 교체 전 판본을 찾아 바꿔 올린다", async t => {
+  const { calls, upload } = await renderResumed(t, false,
+    [{ ...interruptedUpload, versionId: "version-2", versionNumber: 2, current: false }],
+    [{ versionId: "version-2", current: false }, { versionId: "version-1", current: true }], 503);
+  assert.equal(calls[0].path, "/api/v1/company-documents/document-1/versions");
+  const request = await upload("새서류.pdf", "application/pdf");
+  assert.equal(request.method, "POST");
+  assert.equal(JSON.parse(request.body).replacesVersionId, "version-1");
+});
+
+test("교체하던 판본의 업로드 기한이 남아 거절되면 기다리라고 알리고 같은 파일을 요구하지 않는다", async t => {
+  const candidate = { ...interruptedUpload, versionId: "version-2", versionNumber: 2, current: false };
+  const { calls, upload } = await renderResumed(t, false, [candidate],
+    [{ versionId: "version-2", current: false }, { versionId: "version-1", current: true }],
+    "COMPANY_DOCUMENT_VERSION_CONFLICT", candidate, 503);
+  await upload("새서류.pdf", "application/pdf");
+  assert.match(document.body.textContent, /30분/);
+  assert.doesNotMatch(document.body.textContent, /같은 요청 다시 확인/);
+  await click("상태 다시 확인");
+  await flushEffects();
+  const request = await upload("새서류.pdf", "application/pdf");
+  assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
+  assert.equal(JSON.parse(request.body).replacesVersionId, "version-1");
+  assert.equal(calls.filter(call => call.method === "POST").length, 2);
+});
+
+test("회사 확인만 남기고 끊긴 서류는 파일을 다시 올리지 않고 회사 확인으로 이어진다", async t => {
+  const { calls } = await renderResumed(t, false, [verifiedCertificate], "COMPANY_ALREADY_VERIFIED", { content: [existingCompany] }, available);
+  assert.equal(calls[0].path, "/api/v1/company-registration-proposals/proposal-1");
+  assert.ok(calls.every(call => call.method === "GET"));
+  assert.match(document.body.textContent, /소속 신청하기/);
+});
+
+test("이어 갈 회사 확인 정보를 읽지 못하면 새로 올리게 하지 않고 다시 확인하게 한다", async t => {
+  const { calls } = await renderResumed(t, false, [verifiedCertificate],
+    503, verifiedCertificate, "COMPANY_ALREADY_VERIFIED", { content: [existingCompany] }, available);
+  assert.equal(document.querySelector('input[type="file"]'), null);
+  await click("상태 다시 확인");
+  await flushEffects();
+  assert.match(document.body.textContent, /소속 신청하기/);
+  assert.ok(calls.every(call => call.method === "GET"));
+});
+
+test("판독에 실패하고 끊긴 서류는 실패를 알리고 그 서류를 바꿔 올린다", async t => {
+  const { upload } = await renderResumed(t, false, [{ ...interruptedUpload, status: "REUPLOAD_REQUIRED" }], 503);
+  assert.match(document.body.textContent, /문서에서 정보를 확인하지 못했어요/);
+  await click("재업로드");
+  const request = await upload("새서류.pdf", "application/pdf");
+  assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
+});
+
+test("새 등록이 진행 중 서류 때문에 거절되면 그 서류를 찾아 이어 가고 같은 요청을 되풀이하지 않는다", async t => {
+  // 들어올 때 조회가 실패했거나, 그사이 다른 기기에서 등록을 시작한 경우다.
+  const { upload } = await renderResumed(t, false, [503, interruptedUpload], "COMPANY_DOCUMENT_VERSION_CONFLICT", 503);
+  assert.equal((await upload("서류.pdf", "application/pdf")).path, "/api/v1/company-documents");
+  assert.doesNotMatch(document.body.textContent, /같은 요청 다시 확인/);
+  assert.match(document.body.textContent, /이전에 올리던 서류가 끝나지 않았어요/);
+  const request = await upload("서류.pdf", "application/pdf");
+  assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
+});
+
+test("거절된 채 갇혀 있던 등록 요청도 같은 파일을 다시 고르면 진행 중 서류로 이어진다", async t => {
+  inProgressResponses = [interruptedUpload];
+  t.after(() => { inProgressResponses = []; });
+  const { upload } = await renderUpload(t, false, await pendingFor("INITIAL", "서류.pdf", "application/pdf"), "COMPANY_DOCUMENT_VERSION_CONFLICT", 503);
+  await upload("서류.pdf", "application/pdf");
+  assert.match(document.body.textContent, /이전에 올리던 서류가 끝나지 않았어요/);
+  const request = await upload("다른서류.pdf", "application/pdf", "정보 불러오기");
+  assert.equal(request.path, "/api/v1/company-documents/document-1/versions");
+});
+
+test("등록이 거절됐는데 진행 중 서류가 없으면 잠금을 풀고 다시 올리게 한다", async t => {
+  const { upload } = await renderResumed(t, false, [], "COMPANY_DOCUMENT_VERSION_CONFLICT");
+  await upload("서류.pdf", "application/pdf");
+  assert.match(document.body.textContent, /서류를 접수하지 못했어요/);
+  assert.equal(window.sessionStorage.getItem(STORAGE_KEY), null);
+});
+
+test("진행 중 서류를 찾는 동안 파일을 고르면 고른 파일을 지우지 않는다", async t => {
+  let answer;
+  const { calls } = await renderResumed(t, false, [new Promise(resolve => { answer = resolve; })], 503);
+  await selectCertificateFile();
+  await act(async () => { answer(interruptedUpload); await tick(); });
+  assert.match(document.body.textContent, /다른서류.pdf/);
+  assert.equal(businessButton("정보 불러오기").disabled, false);
+  assert.equal(calls.length, 0);
 });
 
 /** 브라우저에 남은 요청과 같은 파일로 인정되도록 실제 파일의 비교값을 넣는다. */

@@ -397,6 +397,7 @@ export function createCompanyFixtureHandler(
       const item = { ...document, filename: document.filename!, contentType: document.contentType!, sizeBytes: document.sizeBytes!, uploadedAt: document.uploadedAt!, modifiedAt: document.modifiedAt! } satisfies CompanyDocumentBoxItemResponse;
       return ok(page(documentDeleted || !documentRegistered ? [] : [item], url));
     }
+    if (path === "/api/v1/company-documents/in-progress" && method === "GET") return new Response(null, { status: 204 });
     if (path === `/api/v1/company-documents/${companyFixtureIds.documentId}`) {
       if (method === "DELETE") {
         if (documentDeleteFailure) { documentDeleteFailure = false; return failure("INTERNAL_SERVER_ERROR", 500); }
