@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { formatProbability } from "./format";
 
 const ZONE_WIDTH = 0.1;
-/** 이름표가 겹치는지 어림할 때 쓰는 가장 좁은 차트 폭(px). 좁은 화면은 이름표가 차지하는 비율이 커서 따로 놓는다. */
-const layouts = [{ width: 700, className: "hidden sm:block" }, { width: 290, className: "sm:hidden" }];
+/** 이름표가 겹치는지 어림할 때 쓰는 화면 크기별 차트 폭(px). 좁을수록 이름표가 차지하는 비율이 커서 따로 놓는다. */
+const layouts = [{ width: 700, className: "hidden lg:block" }, { width: 544, className: "hidden sm:block lg:hidden" }, { width: 264, className: "sm:hidden" }];
 /** 업체가 몇 곳뿐이면 한 곳의 비율이 예정가격 확률의 수십 배가 된다. 이 배수를 넘는 막대는 자르고 값을 적는다. */
 const MAX_COMPANY_BAR = 3;
 
@@ -63,8 +63,8 @@ export function RateDistributionChart({ zones, markers, companyLabel }: { readon
           return (
             <div aria-hidden className={className} key={width} style={{ height: 32 * Math.max(0, ...flags.map((flag) => flag.lane + 1)) }}>
               {flags.map(({ marker, lane, left }) => <span className={`pointer-events-none absolute bottom-0 z-10 w-0.5 -translate-x-1/2 ${markerTone[marker.tone].line}`} key={marker.label} style={{ left: `${left}%`, top: lane * 32 }} />)}
-              {flags.map(({ marker, lane, left, flip }) => (
-                <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: `${left}%`, top: lane * 32 }}>
+              {flags.map(({ marker, lane, left, flip, from: start }) => (
+                <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : start < left ? "rounded-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: `${flip ? left : start}%`, top: lane * 32 }}>
                   {marker.label} {marker.rate.toFixed(4)}%
                 </span>
               ))}
@@ -163,21 +163,20 @@ function describe(zone: RateChartZone, companyLabel: string): string {
   return [`사정률 ${zone.fromRate.toFixed(1)}%`, `예정가격이 나올 확률 ${formatProbability(zone.plannedPriceShare)}`, `${companyLabel} ${formatProbability(zone.companyShare)}`, ...(zone.advantage ? [`평균 대비 ${zone.advantage}`] : []), ...(zone.notes ?? [])].join(", ");
 }
 
-/** 이름표가 다른 이름표나 다른 선과 겹치지 않는 가장 윗줄에 놓는다. 오른쪽이 막히면 왼쪽으로 뒤집는다. */
+/** 이름표가 다른 이름표나 다른 선과 겹치지 않는 가장 윗줄에 놓는다. 오른쪽이 막히면 왼쪽으로 뒤집고, 둘 다 막히면 차트 안으로 당긴다. */
 function placeFlags(markers: readonly RateMarker[], percentOf: (rate: number) => number, chartWidth: number) {
   type Flag = { readonly marker: RateMarker; readonly lane: number; readonly left: number; readonly flip: boolean; readonly from: number; readonly to: number };
   const placed: Flag[] = [];
+  const overlaps = (a: Flag, b: Flag) => a.lane === b.lane && a.from < b.to && b.from < a.to;
   // 선은 자기 이름표에서 아래로만 내려가므로, 더 윗줄에 있는 표의 선만 아랫줄 이름표를 가로지른다.
-  const collides = (a: Flag, b: Flag) => a.lane === b.lane
-    ? a.from < b.to && b.from < a.to
-    : a.lane > b.lane ? b.left > a.from && b.left < a.to : a.left > b.from && a.left < b.to;
+  const crosses = (a: Flag, b: Flag) => (a.lane > b.lane ? b.left > a.from && b.left < a.to : a.lane < b.lane && a.left > b.from && a.left < b.to);
   for (const marker of [...markers].sort((a, b) => a.rate - b.rate)) {
     const left = percentOf(marker.rate);
     const width = ((marker.label.length * 12 + 80) / chartWidth) * 100;
-    const candidates = Array.from({ length: markers.length }, (_, lane) => [false, true].map((flip): Flag => (
-      { marker, lane, left, flip, from: flip ? left - width : left, to: flip ? left : left + width }
-    ))).flat().filter((flag) => flag.from >= 0 && flag.to <= 100);
-    placed.push(candidates.find((flag) => !placed.some((other) => collides(flag, other))) ?? { marker, lane: placed.length, left, flip: left > 50, from: left, to: left });
+    const sides = [{ flip: false, from: left }, { flip: true, from: left - width }].filter(({ from }) => from >= 0 && from + width <= 100);
+    const free = markers.flatMap((_, lane) => (sides.length ? sides : [{ flip: false, from: 100 - width }]).map((side): Flag => ({ marker, lane, left, ...side, to: side.from + width })))
+      .filter((flag) => !placed.some((other) => overlaps(flag, other)));
+    placed.push(free.find((flag) => !placed.some((other) => crosses(flag, other))) ?? free[0]);
   }
   return placed;
 }

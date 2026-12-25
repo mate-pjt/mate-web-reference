@@ -9,7 +9,7 @@ import { RateDistributionChart, RateDistributionTable, type RateChartZone, type 
 /** 끝난 개찰을 1,365가지 추첨으로 다시 계산해, 어떤 금액이 유리했는지와 이번 결과가 운이었는지를 보여 준다. */
 export function OpeningAnalysis({ competition }: { readonly competition: OpeningCompetition }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 break-keep">
       <Verdict competition={competition} />
       <Comparison competition={competition} />
       <Facts competition={competition} />

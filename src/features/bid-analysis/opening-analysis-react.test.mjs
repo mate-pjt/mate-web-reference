@@ -93,7 +93,9 @@ test("손가락으로 누른 구간은 설명을 열고, 다시 누르거나 그
 test("분포는 그래프와 표로 같은 값을 보여 주고, 평균 대비는 구간에 넣은 업체 수로 나눈다", async () => {
   const zone = { fromRate: 100, companyCount: 2, plannedPriceCombinationCount: 273, firstPlaceCombinationCount: 100 };
   const rateZones = [zone, { ...zone, fromRate: 100.1, companyCount: 0, firstPlaceCombinationCount: 0 }];
-  await mount({ respond: ({ status, competition }) => ({ status, competition: { ...competition, companyCount: 100, rateZones } }) });
+  await mount({ respond: ({ status, competition }) => ({ status, competition: { ...competition, companyCount: 100, rateZones, mostFavorable: { ...competition.mostFavorable, bidRate: 100.1 } } }) });
+  // 좁은 화면에서는 한가운데(100.1%) 이름표가 좌우 어느 쪽에도 다 들어가지 않는다. 왼쪽으로 당기고, 다른 이름표가 덮지 않게 줄을 나눈다.
+  assert.deepEqual([...document.querySelectorAll('[class="sm:hidden"] .whitespace-nowrap')].map(({ style }) => [style.top, parseFloat(style.left) < 40]), [["0px", true], ["32px", false], ["64px", false]]);
   const [bar, emptyBar] = [...document.querySelectorAll("figure button")].map((button) => button.getAttribute("aria-label"));
   // 100곳 중 2곳이 1,365가지 중 100가지를 차지했다: (100 ÷ 1,365) ÷ (2 ÷ 100) = 3.66배
   assert.match(bar, /예정가격이 나올 확률 20\.0%, 업체가 넣은 비율 2\.0%, 평균 대비 3\.7배/);
