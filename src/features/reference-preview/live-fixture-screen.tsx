@@ -32,6 +32,7 @@ import { AgencyListScreen } from "@/features/bid-analysis/agency-list-screen";
 import { AgencyScreen } from "@/features/bid-analysis/agency-screen";
 import { CompanyRankingScreen } from "@/features/bid-analysis/company-ranking-screen";
 import { PerformanceScreen } from "@/features/bid-analysis/performance-screen";
+import { ScorecardScreen } from "@/features/bid-analysis/scorecard-screen";
 
 /** Runs the actual page/controller and API mapper against an isolated in-memory transport. */
 export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: string; scenario: string; query?: string }) {
@@ -118,6 +119,7 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
             ["투찰 분석 · 우리 회사 투찰 성적", "analysis?state=analysis"],
             ["투찰 분석 · 업체 랭킹과 업체 찾기", "analysis/companies?state=analysis"],
             ["투찰 분석 · 발주기관", "analysis/agencies?state=analysis"],
+            ["투찰 분석 · AI 성적표", "analysis/scorecard?state=analysis"],
             ["회사 정보 · 변경 제안 있음", "my/company?state=company-updates"],
             ["팀원 · 초대와 합류 요청", "my/team/requests?state=team-mixed"],
             ["회사 통합 · 대표자와 팀원 검토", "my/company-merge/3?companyId=77&state=merge"],
@@ -147,5 +149,5 @@ function LiveAnalysisScreen({ screen, keyword }: { readonly screen: string; read
   const [, section, id] = screen.split("/");
   if (section === "companies") return id ? <PerformanceScreen target={Number(id)} /> : <CompanyRankingScreen />;
   if (section === "agencies") return id ? <AgencyScreen agencyId={Number(id)} /> : <AgencyListScreen initialKeyword={keyword} key={keyword} />;
-  return <PerformanceScreen target={null} />;
+  return section === "scorecard" ? <ScorecardScreen /> : <PerformanceScreen target={null} />;
 }

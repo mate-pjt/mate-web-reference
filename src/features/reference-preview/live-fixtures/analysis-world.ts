@@ -13,8 +13,8 @@ export type WorldOpening = {
   readonly plannedPriceRate: number; readonly bids: readonly WorldBid[];
   /** 예비가격 15개의 사정률. 번호 순서대로고, drawnNumbers의 네 번호가 뽑혔다. */
   readonly reserveRates: readonly number[]; readonly drawnNumbers: readonly number[];
-  /** 업체가 아니라 AI 투찰가를 한 곳 더 넣어 본 결과다. */
-  readonly forecast: WorldResult | null;
+  /** 업체가 아니라 AI 투찰가를 한 곳 더 넣어 본 결과다. 지난 개찰만 보고 예측한 1순위 확률을 함께 둔다. */
+  readonly forecast: (WorldResult & { readonly predictedProbability: number }) | null;
 };
 
 export const MY_BIDDER_ID = 1;
@@ -93,14 +93,15 @@ function createWorld() {
     const candidates = Array.from({ length: Math.floor((bounds.to - bounds.from) / CANDIDATE_STEP) }, (_, step) => bounds.from + (step + 0.5) * CANDIDATE_STEP);
     const past = openings.filter((opening) => opening.agency.bidType === agency.bidType && opening.agency.range === agency.range);
     const scores = candidates.map((_, step) => past.reduce((sum, opening) => sum + (candidateChances.get(opening)?.[step] ?? 0), 0));
-    const forecastRate = index >= OPENING_COUNT || past.length < LEARNING_OPENINGS ? null : candidates[scores.indexOf(Math.max(...scores))];
+    const bestScore = Math.max(...scores);
+    const forecastRate = index >= OPENING_COUNT || past.length < LEARNING_OPENINGS ? null : candidates[scores.indexOf(bestScore)];
     const day = new Date(index < OPENING_COUNT ? Date.UTC(2026, 9, 19 + Math.floor((index / OPENING_COUNT) * 47)) : Date.UTC(2026, 1, 2 + index - OPENING_COUNT));
     // 토요일과 일요일의 개찰은 다음 월요일로 옮긴다.
     if (day.getUTCDay() % 6 === 0) day.setUTCDate(day.getUTCDate() + (day.getUTCDay() ? 2 : 1));
     const opening: WorldOpening = {
       bidNoticeId: FIRST_NOTICE_ID + index, openedOn: day.toISOString().slice(0, 10), agency, plannedPriceRate, reserveRates, drawnNumbers, bids,
       noticeName: `2026년 ${agency.agencyName} ${pick(works[agency.bidType])}`, baseAmount: Math.round(Math.exp(17.5 + random() * 3) / 10_000) * 10_000,
-      forecast: forecastRate === null ? null : resultAt(forecastRate),
+      forecast: forecastRate === null ? null : { ...resultAt(forecastRate), predictedProbability: bestScore / past.length },
     };
     candidateChances.set(opening, candidates.map((rate) => evaluate(rate, sorted)));
     openings.push(opening);

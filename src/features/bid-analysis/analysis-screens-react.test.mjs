@@ -6,7 +6,7 @@ const { mount: mountScreen, load, click, tap, type, submit, text, requests, memb
 
 const screens = {
   performance: ["performance-screen", "PerformanceScreen"], ranking: ["company-ranking-screen", "CompanyRankingScreen"],
-  agencies: ["agency-list-screen", "AgencyListScreen"], agency: ["agency-screen", "AgencyScreen"],
+  agencies: ["agency-list-screen", "AgencyListScreen"], agency: ["agency-screen", "AgencyScreen"], scorecard: ["scorecard-screen", "ScorecardScreen"],
 };
 async function mount(name, { props, account = member, respond } = {}) {
   const [file, component] = screens[name];
@@ -253,6 +253,33 @@ test("기관의 투찰이 모두 나올 수 없는 구간에 있으면 몰린 �
   assert.ok(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100) < 3, `더해서 ${shares.reduce((sum, share) => sum + share, 0)}%`);
 });
 
+test("AI 성적표는 로그인하지 않아도 볼 수 있고 빗나간 결과도 보여 준다", async () => {
+  await mount("scorecard", { account: null });
+  assert.deepEqual(requests, ["/api/v1/bid-notices/forecast-scorecard"]);
+  assert.match(text(), /개찰 160건에서 참여 업체 평균보다 1\.6배 유리했어요/);
+  assert.match([...rowsOf("최근 채점한 공고")].map((row) => row.textContent).join(), /하한선 미달/);
+  // 배율이 1보다 작으면 유리했다고 적지 않고, 막대 이름이 겹치지 않게 최근 6주만 보여 준다.
+  for (const [averageMultiple, verdict] of [[0.8, /참여 업체 평균의 0\.8배로 불리했어요/], [1.04, /참여 업체 평균의 1\.0배로 비슷했어요/]]) {
+    await mount("scorecard", { respond: async (_url, read) => { const card = await read(); return { ...card, byWeek: card.byWeek.slice(-6), summary: { ...card.summary, averageMultiple, expectedFirstPlaceCount: 1215.26 } }; } });
+    assert.match(text(), verdict);
+    assert.match(text(), /AI 투찰가1,215\.3번/);
+    assert.doesNotMatch(text(), /최근 6주만 보여 줘요/);
+  }
+  let card;
+  await mount("scorecard", { respond: async (_url, read) => { card = await read(); } });
+  assert.match(text(), /최근 6주만 보여 줘요/);
+  // 예측은 개찰 뒤에 다시 계산한 횟수와 견준다. 실제 1순위에는 유찰된 개찰이 없다는 것도 적는다.
+  const counts = [...rowsOf("예측한 1순위 횟수와 개찰 뒤 횟수")].map((row) => [...row.cells].slice(2).map((cell) => Number.parseFloat(cell.textContent)));
+  assert.deepEqual(counts, card.calibration.map((row) => [row.predictedCount, row.expectedCount, row.actualCount].map((count) => Number(count.toFixed(1)))));
+  const expected = Number(/AI 투찰가([\d.]+)번/.exec(text())[1]);
+  assert.ok(Math.abs(counts.reduce((sum, row) => sum + row[1], 0) - expected) < 0.3, `${counts} / ${expected}`);
+  assert.match(text(), /유찰된 개찰은 결과 자료에 없어서/);
+  // 휴대폰에서 감추는 열은 공고명 아래에 적는다.
+  assert.match(rowsOf("최근 채점한 공고")[0].cells[0].textContent, /AI [\d,]+원\s[\d.]+% \([+-][\d.]+%\)\s예정가격 [\d.]+% \([+-][\d.]+%\)$/);
+  await mount("scorecard", { respond: () => ({ summary: null, byType: [], byWeek: [], calibration: [], recent: [] }) });
+  assert.match(text(), /아직 채점한 개찰이 없어요/);
+});
+
 test("공고 목록은 개찰 전에는 AI 투찰가를, 개찰 뒤에는 그 결과를 적고 아직 읽지 못한 공고는 비워 둔다", async () => {
   const bid = (id, status = "NORMAL") => ({ rowKey: `${id}`, id, noticeNumber: `R${id}`, noticeOrder: "000", displayTitle: `공고${id}`, status, bidType: "CONSTRUCTION", participationRegions: [], estimatedPrice: null, row: { kind: "NOTICE", baseAmount: null } });
   const forecast = (id, result = null) => [id, { bidNoticeId: id, forecast: { bidAmount: 584755084, result }, myCompanyResult: null }];
@@ -269,10 +296,15 @@ test("공고 목록은 개찰 전에는 AI 투찰가를, 개찰 뒤에는 그 �
 });
 
 test("불러오지 못하면 다시 시도할 수 있다", async () => {
-  let failing = true;
-  await mount("performance", { props: { target: null }, respond: () => { if (failing) throw new Error("offline"); } });
-  assert.match(text(), /투찰 성적을 불러오지 못했어요/);
-  failing = false;
-  await click("다시 시도");
-  assert.match(text(), /92번 투찰해서/);
+  for (const [name, props, message, loaded] of [
+    ["performance", { target: null }, /투찰 성적을 불러오지 못했어요/, /92번 투찰해서/],
+    ["scorecard", {}, /AI 성적표를 불러오지 못했어요/, /1\.6배 유리했어요/],
+  ]) {
+    let failing = true;
+    await mount(name, { props, respond: () => { if (failing) throw new Error("offline"); } });
+    assert.match(text(), message);
+    failing = false;
+    await click("다시 시도");
+    assert.match(text(), loaded);
+  }
 });

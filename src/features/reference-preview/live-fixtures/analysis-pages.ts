@@ -2,11 +2,14 @@ import type { AgencyAnalysis, AgencySummary } from "@/data/bid-analysis/agency-t
 import { bidPriceAt } from "@/data/bid-analysis/bid-price";
 import type { BidderRanking, BidPerformance, PerformanceOpening, RankedBidder } from "@/data/bid-analysis/performance-types";
 import { chancePlannedPriceAtMost } from "@/data/bid-analysis/reserve-price-draw";
+import type { ForecastScorecard } from "@/data/bid-analysis/scorecard-types";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
 import { businessNumberOf, MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening, type WorldResult } from "./analysis-world";
 
 const MINIMUM_RANKED_BIDS = 25;
 const ENOUGH_OPENINGS = 20;
+/** 이날부터는 개찰 전에 예측했고, 그 전 개찰은 지난 자료로 다시 예측했다고 본다. */
+const FORECAST_STARTED_ON = "2026-11-23";
 
 type Scored = { readonly opening: WorldOpening; readonly bid: WorldResult };
 type Entry = Scored & { readonly bid: WorldBid };
@@ -21,7 +24,7 @@ const expectedCount = (entries: readonly Scored[]) => sum(entries.map(({ bid }) 
 const averageCount = (entries: readonly Scored[]) => sum(entries.map((entry) => 1 / competitorsOf(entry)));
 const multipleOf = (entries: readonly Scored[]) => round(expectedCount(entries) / Math.max(averageCount(entries), 1e-9), 2);
 const amountAt = (opening: WorldOpening, rate: number) => bidPriceAt(worldRuleOf(opening), rate).bidAmount;
-const isFirst = ({ bid }: Entry) => bid.openingRank === 1;
+const isFirst = ({ bid }: Scored) => bid.openingRank === 1;
 const groupBy = <T, K>(values: readonly T[], keyOf: (value: T) => K) => values.reduce((groups, value) => groups.set(keyOf(value), [...(groups.get(keyOf(value)) ?? []), value]), new Map<K, T[]>());
 
 const openingsOf = (params: URLSearchParams) => {
@@ -135,8 +138,31 @@ function agencyAnalysisOf(openings: readonly WorldOpening[], { agencyId, agencyN
   };
 }
 
+function scorecardOf(openings: readonly WorldOpening[]): ForecastScorecard {
+  const entries = openings.flatMap((opening) => (opening.forecast ? [{ opening, bid: opening.forecast, predicted: opening.forecast.predictedProbability }] : []));
+  const winners = entries.flatMap(({ opening }) => opening.bids.filter(({ openingRank }) => openingRank === 1).map((bid) => ({ opening, bid })));
+  const mondayOf = (day: string) => { const date = new Date(`${day}T00:00:00Z`); date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7)); return date.toISOString().slice(0, 10); };
+  return {
+    summary: {
+      ...periodOf(entries.map(({ opening }) => opening)), openingCount: entries.length, backtestOpeningCount: entries.filter(({ opening }) => opening.openedOn < FORECAST_STARTED_ON).length,
+      expectedFirstPlaceCount: round(expectedCount(entries)), averageFirstPlaceCount: round(averageCount(entries)), averageMultiple: multipleOf(entries), firstPlaceCount: entries.filter(isFirst).length,
+      actualFirstPlaceMultiple: multipleOf(winners), companyCountErrorRatio: 1.7, companyCountCoverage: 0.85,
+    },
+    byType: [...groupBy(entries, ({ opening }) => opening.agency.bidType)].map(([bidType, group]) => ({
+      bidType, openingCount: group.length, averageMultiple: multipleOf(group), belowMinimumShare: group.filter(({ bid }) => bid.position === "BELOW_MINIMUM").length / group.length, topTenShare: group.filter(({ bid }) => bid.openingRank !== null && bid.openingRank <= 10).length / group.length,
+    })).sort((a, b) => b.openingCount - a.openingCount),
+    byWeek: [...groupBy(entries, ({ opening }) => mondayOf(opening.openedOn))].map(([weekStart, group]) => ({ weekStart, openingCount: group.length, averageMultiple: multipleOf(group) })),
+    calibration: ([[0, 0.01], [0.01, 0.03], [0.03, 0.06], [0.06, null]] as const).map(([fromProbability, toProbability]) => {
+      const group = entries.filter(({ predicted }) => predicted >= fromProbability && (toProbability === null || predicted < toProbability));
+      return { fromProbability, toProbability, openingCount: group.length, predictedCount: round(sum(group.map(({ predicted }) => predicted))), expectedCount: round(expectedCount(group)), actualCount: group.filter(isFirst).length };
+    }).filter(({ openingCount }) => openingCount > 0),
+    recent: entries.slice(-10).reverse().map(({ opening, bid }) => ({ bidNoticeId: opening.bidNoticeId, openedOn: opening.openedOn, noticeName: opening.noticeName, companyCount: opening.bids.length, forecastRate: round(bid.rate), forecastAmount: amountAt(opening, bid.rate), plannedPriceRate: round(opening.plannedPriceRate), position: bid.position, openingRank: bid.openingRank, sameAmountCompanyCount: 1, averageMultiple: round(bid.probability * competitorsOf({ opening, bid }), 2) })),
+  };
+}
+
 /** 투찰 분석 메뉴의 응답을 가상의 개찰 세계에서 센다. analysis-empty 화면에서는 우리 회사가 아직 한 번도 투찰하지 않았다. */
 export const createAnalysisPagesFixtureHandler = (scenario: string, hasCompany: () => boolean): LiveFixtureHandler => async (url, init) => {
+  if (url.pathname === "/api/v1/bid-notices/forecast-scorecard") return ok(scorecardOf(readAnalysisWorld().openings));
   if (!url.pathname.startsWith("/api/v1/bid-analysis/")) return null;
   const path = url.pathname, params = url.searchParams, openings = openingsOf(params);
   const bidder = /^\/api\/v1\/bid-analysis\/(?:my-company|bidders\/(\d+))\/(performance|openings)$/.exec(path);

@@ -16,6 +16,11 @@ export function formatCount(value: number): string {
   return won.format(value);
 }
 
+/** 확률을 더한 횟수처럼 소수가 있는 횟수를 적는다. 예: 1,215.3번 */
+export function formatTimes(value: number): string {
+  return `${value.toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}번`;
+}
+
 /** 사정률은 현장에서 100% 기준과 0% 기준을 섞어 쓴다. 둘을 함께 적는다. 예: 99.6649% (-0.3351%) */
 export function formatRate(rate: number, digits = 4): string {
   return `${rate.toFixed(digits)}% (${formatRateGap(rate, digits)})`;
