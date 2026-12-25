@@ -163,6 +163,19 @@ test("업체 목록은 개찰 순위로 시작하고, 1순위 확률이 높은 �
   }
 });
 
+test("투찰 성적을 모은 업체는 어느 표에서든 이름을 눌러 그 성적으로 가고, 모으지 않은 업체는 이름만 보인다", async () => {
+  const hrefOf = (cell) => cell.querySelector("a")?.getAttribute("href") ?? null;
+  await mount({ respond: withCompetition(({ firstPlace, mostFavorable }) => ({ firstPlace: { ...firstPlace, bidderId: 31 }, mostFavorable: { ...mostFavorable, bidderId: null } })) });
+  assert.deepEqual(lastRows().map(({ cells }) => hrefOf(cells[1])).filter(Boolean), ["/analysis/companies/31"]);
+  await click("사정률 99.8%");
+  assert.ok(document.querySelector('section[aria-label="구간 자세히 보기"] td a[href^="/analysis/companies/"]'));
+  await click("업체별 순위");
+  // 미리보기 자료에서 지점은 투찰 성적이 없다.
+  const companies = lastRows().map(({ cells }) => [cells[1].textContent.endsWith("대전지점"), hrefOf(cells[1])]);
+  assert.ok(companies.some(([isBranch]) => isBranch) && companies.some(([isBranch]) => !isBranch));
+  for (const [isBranch, href] of companies) assert.equal(/^\/analysis\/companies\/\d+$/.test(href), !isBranch);
+});
+
 test("우리 회사 줄은 금액으로 찾고, 같은 금액이 더 있으면 업체명과 대표자명까지 같을 때만 표시한다", async () => {
   const { isSameCompany } = await load("/src/features/bid-analysis/format.ts");
   const alone = { companyName: null, ceoName: null, bidAmount: 100, sameAmountCompanyCount: 1 };

@@ -12,7 +12,7 @@ import { useMemberSection } from "./use-member-section";
 export function PerformanceScreen({ target }: { readonly target: BidderTarget }) {
   const [filter, setFilter] = useState<AnalysisFilter>({ months: 6, bidType: "ALL" });
   return (
-    <AnalysisShell description="넣은 금액이 얼마나 유리했는지, 결과가 운이었는지 알려드려요." filter={<AnalysisFilters onChange={setFilter} value={filter} />} title={target === null ? "우리 회사 투찰 성적" : "업체 투찰 성적"}>
+    <AnalysisShell current={target === null ? "performance" : "companies"} description="넣은 금액이 얼마나 유리했는지, 결과가 운이었는지 알려드려요." filter={<AnalysisFilters onChange={setFilter} value={filter} />} title={target === null ? "우리 회사 투찰 성적" : "업체 투찰 성적"}>
       <SignedInOnly message={`로그인하면 ${target === null ? "우리 회사" : "이 업체"}의 투찰 성적을 볼 수 있어요.`} returnTo={target === null ? "/analysis" : `/analysis/companies/${target}`}>
         <Performance filter={filter} target={target} />
       </SignedInOnly>

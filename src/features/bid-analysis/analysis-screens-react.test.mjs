@@ -2,16 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { screenTests } from "./react-test-kit.mjs";
 
-const { mount: mountScreen, load, click, tap, text, requests, member } = screenTests("analysis-screens-tests");
+const { mount: mountScreen, load, click, tap, type, submit, text, requests, member } = screenTests("analysis-screens-tests");
 
-async function mount({ target = null, account = member, respond } = {}) {
+const screens = {
+  performance: ["performance-screen", "PerformanceScreen"], ranking: ["company-ranking-screen", "CompanyRankingScreen"],
+  agencies: ["agency-list-screen", "AgencyListScreen"], agency: ["agency-screen", "AgencyScreen"],
+};
+async function mount(name, { props, account = member, respond } = {}) {
+  const [file, component] = screens[name];
   const { createAnalysisPagesFixtureHandler } = await load("/src/features/reference-preview/live-fixtures/analysis-pages.ts");
-  await mountScreen({ screen: "/src/features/bid-analysis/performance-screen.tsx", component: "PerformanceScreen", props: { target }, account, handler: createAnalysisPagesFixtureHandler("analysis", () => true), respond });
+  await mountScreen({ screen: `/src/features/bid-analysis/${file}.tsx`, component, props, account, handler: createAnalysisPagesFixtureHandler("analysis", () => true), respond });
 }
 const rowsOf = (caption) => [...document.querySelectorAll("table")].find((table) => table.caption?.textContent === caption).querySelectorAll("tbody tr");
 
 test("우리 회사 성적은 금액이 유리했는지와 결과가 운이었는지를 나눠 말한다", async () => {
-  await mount();
+  await mount("performance", { props: { target: null } });
   assert.match(text(), /92번 투찰해서 2번 1순위가 됐어요/);
   assert.match(text(), /참여 업체 평균보다 1\.3배 유리한 금액을 골라 왔어요\. 실제 1순위도 이 금액으로 기대할 수 있는 만큼 나왔어요/);
   assert.match(text(), /다시 계산할 수 없는 투찰 3번은 뺐어요/);
@@ -20,7 +25,7 @@ test("우리 회사 성적은 금액이 유리했는지와 결과가 운이었�
 });
 
 test("1순위만 보기는 첫 쪽부터 다시 읽는다", async () => {
-  await mount();
+  await mount("performance", { props: { target: null } });
   await click("2");
   assert.match(requests.at(-1), /page=1&size=10$/);
   await click("1순위만 보기");
@@ -29,7 +34,7 @@ test("1순위만 보기는 첫 쪽부터 다시 읽는다", async () => {
 });
 
 test("기간이나 업무를 바꾸면 그 조건으로 다시 계산한다", async () => {
-  await mount({ target: 5 });
+  await mount("performance", { props: { target: 5 } });
   await click("물품");
   assert.ok(requests.includes("/api/v1/bid-analysis/bidders/5/performance?months=6&bidType=GOODS"));
   await click("3개월");
@@ -37,7 +42,7 @@ test("기간이나 업무를 바꾸면 그 조건으로 다시 계산한다", as
 });
 
 test("미리보기에서도 기간을 바꾸면 그 기간의 개찰만 센다", async () => {
-  await mount();
+  await mount("performance", { props: { target: null } });
   await click("12개월");
   assert.match(text(), /개찰 2026\.02\.\d\d~2026\.12\.04/);
   await click("3개월");
@@ -70,7 +75,7 @@ test("다른 업체의 성적은 긴 업체명 대신 이 업체라고 적고, �
   const errors = t.mock.method(console, "error", () => {});
   // 물품은 한 공고를 여러 분류로 개찰해서 같은 공고가 여러 번 나올 수 있다.
   const oneNotice = (rows) => rows.map((row) => ({ ...row, bidNoticeId: 9 }));
-  await mount({ target: 5, respond: async (url, read) => {
+  await mount("performance", { props: { target: 5 }, respond: async (url, read) => {
     const answer = await read();
     return url.includes("/performance") ? { ...answer, agencies: [], history: oneNotice(answer.history) } : { ...answer, openings: oneNotice(answer.openings) };
   } });
@@ -81,7 +86,7 @@ test("다른 업체의 성적은 긴 업체명 대신 이 업체라고 적고, �
 });
 
 test("흐름 그래프의 설명은 손가락으로 눌러 열고, 다시 누르거나 바깥을 누르면 닫힌다", async () => {
-  await mount();
+  await mount("performance", { props: { target: null } });
   const chart = document.querySelector('[role="img"][aria-label*="사정률 흐름"]');
   chart.getBoundingClientRect = () => ({ left: 0, width: 940 });
   const isOpen = () => chart.nextElementSibling.textContent.includes("개찰일");
@@ -97,7 +102,7 @@ test("흐름 그래프의 설명은 손가락으로 눌러 열고, 다시 누르
 });
 
 test("금액을 잘못 넣은 투찰이 섞여도 흐름 그래프의 눈금은 늘어나지 않는다", async () => {
-  await mount({ respond: async (url, read) => {
+  await mount("performance", { props: { target: null }, respond: async (url, read) => {
     if (!url.includes("/performance")) return undefined;
     const performance = await read();
     return { ...performance, history: performance.history.map((point, index) => (index ? point : { ...point, bidRate: 214748.3647 })) };
@@ -108,23 +113,123 @@ test("금액을 잘못 넣은 투찰이 섞여도 흐름 그래프의 눈금은 
 
 test("등록한 회사가 없거나 투찰이 없으면 숫자 대신 할 일을 알려 준다", async () => {
   const empty = { bidder: null, from: "2026-10-19", to: "2026-12-04", summary: null, rateZones: [], rateBands: [], history: [], agencies: [], rivals: [] };
-  await mount({ respond: () => empty });
+  await mount("performance", { props: { target: null }, respond: () => empty });
   assert.match(text(), /회사를 등록하면 그동안의 투찰 성적을 바로 볼 수 있어요/);
-  await mount({ respond: () => ({ ...empty, bidder: { companyName: "(주)새회사", mainRegion: null } }) });
+  await mount("performance", { props: { target: null }, respond: () => ({ ...empty, bidder: { companyName: "(주)새회사", mainRegion: null } }) });
   assert.match(text(), /이 기간에는 분석할 투찰이 없어요/);
 });
 
 test("로그인하지 않으면 분석 자료를 부르지 않고 로그인하도록 안내한다", async () => {
-  await mount({ account: null });
-  assert.match(text(), /로그인하면 우리 회사의 투찰 성적을 볼 수 있어요/);
-  await mount({ account: null, target: 5 });
-  assert.match(text(), /로그인하면 이 업체의 투찰 성적을 볼 수 있어요/);
-  assert.deepEqual(requests, []);
+  for (const [name, props, message = /로그인하면/] of [["performance", { target: null }, /로그인하면 우리 회사의 투찰 성적을/], ["performance", { target: 5 }, /로그인하면 이 업체의 투찰 성적을/], ["ranking"], ["agencies"], ["agency", { agencyId: 1 }]]) {
+    await mount(name, { props, account: null });
+    assert.match(text(), message);
+    assert.deepEqual(requests, [], name);
+  }
+});
+
+test("업체 랭킹은 1순위 확률의 합으로 줄을 세우고, 찾는 업체의 번호를 주소에 싣지 않는다", async () => {
+  await mount("ranking");
+  assert.match(text(), /25번 이상 투찰한 업체를 평균 대비 배율로 줄 세웠어요/);
+  const shown = rowsOf("업체 랭킹").length;
+  await click(/(\d+위까지 보기)/.exec(text())[1]);
+  assert.ok(rowsOf("업체 랭킹").length > shown);
+  await type("업체명 또는 사업자등록번호", "우람");
+  await submit();
+  assert.equal(requests.at(-1), "/api/v1/bid-analysis/bidder-searches");
+  assert.match(text(), /우람기업/);
+  await type("업체명 또는 사업자등록번호", "000-00-00005");
+  await submit();
+  assert.equal(requests.at(-1), "/api/v1/bid-analysis/bidder-searches");
+  assert.deepEqual([...document.querySelectorAll("form + ul a")].map((link) => link.getAttribute("href")), ["/analysis/companies/5"]);
+});
+
+test("미리보기의 업체 찾기도 서버처럼 최근 1년의 투찰을 세고, 응답에 사업자번호를 담지 않는다", async () => {
+  const { createLiveFixtureRuntime } = await load("/src/features/reference-preview/live-fixtures/runtime.ts");
+  const { handler } = createLiveFixtureRuntime("analysis");
+  const read = async (path, init = {}) => (await (await handler(new URL(path, "http://localhost"), init)).json()).data;
+  const search = (keyword) => read("/api/v1/bid-analysis/bidder-searches", { method: "POST", body: JSON.stringify({ keyword }) });
+  const countIn = async (bidderId, months) => (await read(`/api/v1/bid-analysis/bidders/${bidderId}/performance?months=${months}`)).summary?.openingCount ?? 0;
+  const found = await search("우람");
+  let olderBids = 0;
+  for (const bidder of found) {
+    assert.deepEqual(Object.keys(bidder), ["bidderId", "companyName", "mainRegion", "bidCount"]);
+    assert.equal(bidder.bidCount, await countIn(bidder.bidderId, 12));
+    olderBids += bidder.bidCount - await countIn(bidder.bidderId, 3);
+  }
+  assert.ok(olderBids > 0, "석 달만 세면 빠지는 투찰이 있어야 한다");
+  const { content: [company] } = await read("/api/v1/companies/search?keyword=x&page=0&size=10");
+  assert.deepEqual((await search(company.businessNumber)).map(({ companyName }) => companyName), [company.companyName]);
+});
+
+test("순위에 오른 업체가 세 곳까지면 빈 표를 그리지 않는다", async () => {
+  await mount("ranking", { respond: async (url, read) => { const ranking = await read(); return { ...ranking, bidders: ranking.bidders.slice(0, 2) }; } });
+  assert.match(text(), /업체 랭킹 TOP 2/);
+  assert.doesNotMatch(text(), /보여 드릴 자료가 없어요/);
+});
+
+test("공고 상세에서 온 기관은 처음부터 그 이름으로 찾고, 로그인하고 돌아와도 잊지 않는다", async () => {
+  const props = { initialKeyword: "한빛시" };
+  await mount("agencies", { props });
+  assert.deepEqual(requests, ["/api/v1/bid-analysis/agencies?months=6&keyword=%ED%95%9C%EB%B9%9B%EC%8B%9C"]);
+  assert.match(text(), /'한빛시' 검색 결과/);
+  await mount("agencies", { props, account: null });
+  const returnTo = new URL(document.querySelector('a[href^="/auth"]').href, "http://localhost").searchParams.get("returnTo");
+  assert.equal(new URL(returnTo, "http://localhost").searchParams.get("keyword"), "한빛시");
+});
+
+test("발주기관은 이름으로 찾고, 예정가격이 버릇 없이 나왔는지 말해 준다", async () => {
+  await mount("agencies");
+  await type("기관명", "교육청");
+  await submit();
+  assert.match(requests.at(-1), /agencies\?months=6&keyword=%EA%B5%90%EC%9C%A1%EC%B2%AD$/);
+  assert.equal(rowsOf("발주기관").length, 1);
+  await mount("agency", { props: { agencyId: 1 } });
+  assert.match(text(), /한빛시의 예정가격은 평균 99\.895% \(-0\.105%\)였어요/);
+  assert.match(text(), /높게 나오거나 낮게 나오는 버릇은 없어요/);
+  assert.match(text(), /예정가격이 나올 수 없는 구간에 넣은 투찰 0\.58%는 뺐어요/);
+  await click("실제 예정가격");
+  assert.match(text(), /개찰이 많아질수록 아래 막대가 위 막대와 같은 모양이 돼요/);
+  await click("표로 보기");
+  const dates = [...rowsOf("개찰별 예정가격")].map((row) => row.children[1].textContent);
+  assert.deepEqual(dates, dates.toSorted().toReversed());
+  assert.equal(document.querySelector('[role="img"][aria-label*="사정률 흐름"]'), null);
+  await click("물품");
+  assert.match(text(), /이 기간에는 분석할 개찰이 없어요/);
+});
+
+test("개찰이 적은 기관에서도 예정가격 절반이 나오는 범위가 그래프 밖으로 나가지 않는다", async () => {
+  await mount("agency", { props: { agencyId: 1 }, respond: async (url, read) => {
+    const analysis = await read();
+    return { ...analysis, history: [{ ...analysis.history[0], plannedPriceRate: 99.7, firstPlaceRate: 99.5 }] };
+  } });
+  const { top, height } = document.querySelector('[role="img"][aria-label*="사정률 흐름"] > .bg-primary-100').style;
+  assert.ok(parseFloat(top) >= 0 && parseFloat(top) + parseFloat(height) <= 100, `위에서 ${top}, 높이 ${height}`);
+});
+
+test("평균이 두 번은 나와야 평균선을 긋고 범례에 적는다", async () => {
+  for (const [openingCount, lineCount] of [[20, 0], [21, 1]]) {
+    await mount("agency", { props: { agencyId: 1 }, respond: async (url, read) => { const analysis = await read(); return { ...analysis, history: analysis.history.slice(-openingCount) }; } });
+    const chart = document.querySelector('[role="img"][aria-label*="사정률 흐름"]');
+    assert.equal(chart.querySelectorAll("path").length, lineCount);
+    assert.equal(chart.closest("figure").querySelector("figcaption").textContent.includes("최근 20건 평균"), lineCount === 1);
+  }
+});
+
+test("기관의 투찰이 모두 나올 수 없는 구간에 있으면 몰린 곳을 꼽지 않고, 실제 예정가격의 비율은 구간을 모두 더해 100%다", async () => {
+  await mount("agency", { props: { agencyId: 1 }, respond: async (url, read) => {
+    const { summary, zones, ...analysis } = await read();
+    return { ...analysis, summary: { ...summary, openingCount: summary.openingCount * 2 }, zones: zones.map((zone) => ({ ...zone, companyShare: 0 })) };
+  } });
+  assert.match(text(), /예정가격이 나올 수 있는 구간에 넣은 투찰이 없어요/);
+  assert.doesNotMatch(text(), /가장 많이 몰렸어요/);
+  await click("실제 예정가격");
+  const shares = [...document.querySelectorAll('button[aria-label^="사정률 "]')].map((bar) => Number(/실제로 나온 비율 ([\d.]+)%/.exec(bar.getAttribute("aria-label"))[1]));
+  assert.ok(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100) < 3, `더해서 ${shares.reduce((sum, share) => sum + share, 0)}%`);
 });
 
 test("불러오지 못하면 다시 시도할 수 있다", async () => {
   let failing = true;
-  await mount({ respond: () => { if (failing) throw new Error("offline"); } });
+  await mount("performance", { props: { target: null }, respond: () => { if (failing) throw new Error("offline"); } });
   assert.match(text(), /투찰 성적을 불러오지 못했어요/);
   failing = false;
   await click("다시 시도");

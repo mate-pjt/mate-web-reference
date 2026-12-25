@@ -6,7 +6,7 @@ import { COMBINATION_COUNT, reservePriceIntervals } from "@/data/bid-analysis/re
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 import { readReferenceBidDetail, readReferenceResult } from "@/data/reference-preview/bids";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
-import { findWorldOpening, worldRuleOf, type WorldOpening } from "./analysis-world";
+import { findWorldOpening, readAnalysisWorld, worldRuleOf, type WorldOpening } from "./analysis-world";
 
 // 공고 조건만 교육 자료의 공사 예시와 같고, 예비가격과 업체는 모두 지어낸 값이다. A값과 순공사원가가 있어서 공사 공고에만 붙인다.
 const analysisRule: BidPriceRule = { baseAmount: 656_260_000, lowerLimitRate: 89.745, aValue: 42_208_397, pureConstructionCost: 548_051_654 };
@@ -52,7 +52,10 @@ function seededRandom(seed: number) {
   };
 }
 
-type OpeningSource = { readonly rule: BidPriceRule; readonly random: () => number; readonly prices: readonly number[]; readonly drawCounts: readonly number[]; readonly amounts: readonly number[]; readonly nameOf: (index: number) => string };
+/** 투찰 성적 미리보기에도 있는 업체만 그 성적으로 이어 준다. */
+const bidderIdOf = (name: string) => readAnalysisWorld().bidders.find(({ companyName }) => companyName.endsWith(name.replace("(주)", "")))?.bidderId ?? null;
+
+type OpeningSource = { readonly rule: BidPriceRule; readonly random: () => number; readonly prices: readonly number[]; readonly drawCounts: readonly number[]; readonly amounts: readonly number[]; readonly companyOf: (index: number) => { readonly bidderId: number | null; readonly companyName: string } };
 
 /** 교육 자료와 같은 조건의 공사에 많은 업체가 참여한 개찰 */
 function exampleOpening(): OpeningSource {
@@ -69,7 +72,7 @@ function exampleOpening(): OpeningSource {
   const names = "가온 나래 다온 라온 마루 바른 새론 아람 자람 한빛 해솔 누리 도담 미르 보람 소담 온새 이든 우람 초록 푸른 하람 예솔 참빛 늘봄".split(" ")
     .flatMap((first) => "건설 토건 종합건설 이엔씨 산업개발 상하수도 설비 개발 기업 엔지니어링 이앤지 환경건설".split(" ").map((last) => first + last));
   const nameOf = (index: number) => (index === mine ? MY_COMPANY : `${index % 3 ? "(주)" : ""}${names[(index * 137) % names.length]}${index >= names.length ? " 대전지점" : ""}`);
-  return { rule, random, prices, drawCounts, amounts, nameOf };
+  return { rule, random, prices, drawCounts, amounts, companyOf: (index) => ({ bidderId: bidderIdOf(nameOf(index)), companyName: nameOf(index) }) };
 }
 
 /** 투찰 분석 메뉴에 나온 개찰. 표에서 본 업체와 금액이 공고 상세에서도 그대로 나온다. */
@@ -78,11 +81,11 @@ function menuOpening(opening: WorldOpening): OpeningSource {
   return {
     rule, random, prices: opening.reserveRates.map((rate) => Math.round((rate / 100) * rule.baseAmount)),
     drawCounts: opening.reserveRates.map((_, index) => (opening.drawnNumbers.includes(index + 1) ? usualCount + 1 + Math.floor(random() * 3) : Math.floor(random() * (usualCount + 1)))),
-    amounts: opening.bids.map(({ rate }) => bidPriceAt(rule, rate).bidAmount), nameOf: (index) => opening.bids[index].bidder.companyName,
+    amounts: opening.bids.map(({ rate }) => bidPriceAt(rule, rate).bidAmount), companyOf: (index) => opening.bids[index].bidder,
   };
 }
 
-function createOpening({ rule, random, prices, drawCounts, amounts, nameOf }: OpeningSource) {
+function createOpening({ rule, random, prices, drawCounts, amounts, companyOf }: OpeningSource) {
   const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
   const drawn = prices.map((_, index) => index).sort((a, b) => drawCounts[b] - drawCounts[a] || a - b).slice(0, 4);
   const plannedPrice = plannedPriceOf(drawn.map((index) => prices[index]));
@@ -95,9 +98,9 @@ function createOpening({ rule, random, prices, drawCounts, amounts, nameOf }: Op
     const sameAmountCompanyCount = amounts.filter((amount) => amount === bidAmount).length;
     const firstPlaceProbability = combinationCount / COMBINATION_COUNT / sameAmountCompanyCount;
     const position = bidAmount < minimumAmount ? "BELOW_MINIMUM" : bidAmount > plannedPrice ? "ABOVE_PLANNED_PRICE" : "ELIGIBLE";
+    const { bidderId, companyName } = companyOf(index);
     return {
-      openingRank: null, belowMinimumOrder: null, bidAmount, bidRate: rateOf(bidAmount), position, combinationCount, sameAmountCompanyCount,
-      companyName: nameOf(index),
+      openingRank: null, bidderId, belowMinimumOrder: null, bidAmount, bidRate: rateOf(bidAmount), position, combinationCount, sameAmountCompanyCount, companyName,
       ceoName: pick([..."김이박최정강조윤장임"]) + pick([..."다하서지도시예준민유"]) + pick([..."온람윤우연진솔호별결"]),
       firstPlaceProbability: round(firstPlaceProbability, 6), averageMultiple: round(firstPlaceProbability * amounts.length, 2),
       resultRemark: { ELIGIBLE: "정상", BELOW_MINIMUM: "낙찰하한선 미달", ABOVE_PLANNED_PRICE: "예가초과" }[position],

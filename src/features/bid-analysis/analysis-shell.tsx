@@ -9,8 +9,17 @@ import type { AnalysisFilter } from "@/data/bid-analysis/performance-reader";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { SegmentedChoice } from "./number-field";
 
-/** 투찰 분석 화면이 함께 쓰는 제목과 틀이다. */
-export function AnalysisShell({ title, description, filter, children }: {
+const sections = [
+  { key: "performance", label: "투찰 성적", href: "/analysis" },
+  { key: "companies", label: "업체 랭킹", href: "/analysis/companies" },
+  { key: "agencies", label: "발주기관", href: "/analysis/agencies" },
+] as const;
+
+export type AnalysisSection = (typeof sections)[number]["key"];
+
+/** 투찰 분석 메뉴의 화면이 함께 쓰는 제목과 탭이다. */
+export function AnalysisShell({ current, title, description, filter, children }: {
+  readonly current: AnalysisSection;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly filter: ReactNode;
@@ -20,7 +29,14 @@ export function AnalysisShell({ title, description, filter, children }: {
     <div className="min-h-[calc(100dvh-56px)] flex-1 bg-grayscale-50 px-6 pb-20 pt-[30px]">
       <main className="mx-auto max-w-[1180px] break-keep">
         <FigmaPageHeading description={description} title={title} />
-        <div className="mb-6 mt-8">{filter}</div>
+        <div className="mb-6 mt-8 flex flex-wrap items-center justify-between gap-4">
+          <nav aria-label="투찰 분석" className="flex flex-wrap gap-2">
+            {sections.map((section) => (
+              <Link aria-current={section.key === current ? "page" : undefined} className={`flex h-[45px] items-center rounded-xl px-[18px] text-lg font-bold leading-[25px] ${section.key === current ? "bg-grayscale-800 text-white" : "bg-white text-grayscale-700"}`} href={section.href} key={section.key}>{section.label}</Link>
+            ))}
+          </nav>
+          {filter}
+        </div>
         <div className="space-y-4">{children}</div>
       </main>
       <PageTopButton />
@@ -28,7 +44,7 @@ export function AnalysisShell({ title, description, filter, children }: {
   );
 }
 
-/** 기간과 업무를 고른다. */
+/** 기간과 업무를 고른다. 모든 분석 화면이 같은 조건을 쓴다. */
 export function AnalysisFilters({ value, onChange }: { readonly value: AnalysisFilter; readonly onChange: (value: AnalysisFilter) => void }) {
   return (
     <div className="flex flex-wrap gap-2">

@@ -658,6 +658,18 @@ async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount,
   return { root, card, detail, render, calls: h.baseCalls };
 }
 
+test("발주기관 카드는 개찰 분석을 모은 이름, 곧 수요기관 이름으로 기관 분석에 이어진다", async () => {
+  const { root, detail, render } = await mountDetailAmount({});
+  const { noticeAgency, demandAgency } = detail.agencies;
+  const link = () => [...document.querySelectorAll("a")].find(a => a.textContent === "이 기관의 개찰 분석 보기")?.getAttribute("href");
+  try {
+    for (const [notice, demand, expected] of [["조달청", "한빛시", "한빛시"], ["한빛시", null, "한빛시"], [null, null, undefined]]) {
+      await render({ ...detail, agencies: { noticeAgency: { ...noticeAgency, name: notice }, demandAgency: { ...demandAgency, name: demand } } });
+      assert.equal(link(), expected && `/analysis/agencies?keyword=${encodeURIComponent(expected)}`);
+    }
+  } finally { await settle(() => root.unmount()); }
+});
+
 test("용역·물품 상세는 고른 분류의 공개된 기초금액을 보여 준다", async () => {
   for (const { bidType, items, selected, expected } of [
     { items: [baseAmountItem("0", 98126000)], selected: "0", expected: /^98,126,000원/ },

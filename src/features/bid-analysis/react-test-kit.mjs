@@ -93,5 +93,9 @@ export function screenTests(cacheName) {
       await act(async () => { setter.call(input, value); input.dispatchEvent(new window.Event("input", { bubbles: true })); });
       await settle();
     },
+    async submit() {
+      await act(async () => document.querySelector("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })));
+      await settle();
+    },
   };
 }

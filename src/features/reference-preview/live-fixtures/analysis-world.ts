@@ -14,6 +14,8 @@ export type WorldOpening = {
 };
 
 export const MY_BIDDER_ID = 1;
+/** 업체를 찾을 때 쓰는 가상의 사업자번호. 우리 회사는 회사 화면의 번호이고, 나머지는 실제 번호와 겹치지 않게 000으로 시작한다. 서버처럼 응답에는 담지 않는다. */
+export const businessNumberOf = ({ bidderId }: WorldBidder) => (bidderId === MY_BIDDER_ID ? "3058178663" : String(bidderId).padStart(10, "0"));
 /** 가상 개찰의 투찰 조건. A값과 순공사원가 규칙이 없는 개찰로 꾸민다. */
 export const worldRuleOf = ({ baseAmount }: WorldOpening): BidPriceRule => ({ baseAmount, lowerLimitRate: 89.745, aValue: 0, pureConstructionCost: null });
 /** 어느 미리보기에서 열어도 같은 공고가 나오게, 피그마 목록의 공고 2,719건 뒤에서 번호를 시작한다. */

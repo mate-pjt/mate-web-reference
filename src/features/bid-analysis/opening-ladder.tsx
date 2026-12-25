@@ -7,6 +7,7 @@ import { CloseIcon } from "@/components/icons";
 import { Pagination } from "@/components/ui/pagination";
 import { loadOpeningLadder, type OpeningKey } from "@/data/bid-analysis/opening-reader";
 import type { OpeningCompany, OpeningPlannedPrice } from "@/data/bid-analysis/opening-types";
+import { CompanyName } from "./company-name";
 import { formatCount, formatOpeningPosition, formatPlannedPrice, formatProbability, formatWon, isSameCompany } from "./format";
 
 /** 구간 하나를 낮은 금액부터 펼친다. 예정가격 후보마다 그 가격이 뽑혔을 때의 1순위 업체를 함께 적는다. */
@@ -86,7 +87,7 @@ function CompanyItem({ company, isMine }: { readonly company: OpeningCompany; re
   return (
     <li className="rounded-lg bg-white px-3 py-2">
       <p className="flex justify-between gap-3"><span>{company.bidRate.toFixed(4)}%</span>{formatWon(company.bidAmount)}</p>
-      <p className="flex justify-between gap-3"><span className="truncate">{company.companyName ?? "업체명 미제공"}{isMine ? <MineTag /> : null}</span><span className="shrink-0"><span className="font-medium text-grayscale-600">{formatOpeningPosition(company)}</span> {formatCount(company.combinationCount)}가지</span></p>
+      <p className="flex justify-between gap-3"><span className="truncate"><CompanyName company={company} />{isMine ? <MineTag /> : null}</span><span className="shrink-0"><span className="font-medium text-grayscale-600">{formatOpeningPosition(company)}</span> {formatCount(company.combinationCount)}가지</span></p>
     </li>
   );
 }
@@ -99,7 +100,7 @@ function CompanyRow({ company, isMine }: { readonly company: OpeningCompany; rea
   return (
     <tr className="h-11 [&>td]:bg-white">
       <td>{company.bidRate.toFixed(4)}%</td>
-      <td className="truncate" title={company.companyName ?? undefined}>{company.companyName ?? "업체명 미제공"}{isMine ? <MineTag /> : null}</td>
+      <td className="truncate" title={company.companyName ?? undefined}><CompanyName company={company} />{isMine ? <MineTag /> : null}</td>
       <td className="text-right">{formatWon(company.bidAmount)}</td>
       <td className="text-right font-medium text-grayscale-600">{formatOpeningPosition(company)}</td>
       <td className="text-right">{formatCount(company.combinationCount)}가지 <span className="font-medium text-grayscale-600">({formatProbability(company.firstPlaceProbability)})</span></td>
