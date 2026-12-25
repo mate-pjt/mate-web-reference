@@ -5,11 +5,12 @@ import { BidDetailCard, BidDetailState } from "@/components/bids/bid-detail-layo
 import { useBidSection } from "@/components/bids/use-bid-section";
 import { InfoIcon } from "@/components/icons";
 import { fieldClass } from "@/components/ui/reference-controls";
-import { loadOpeningSummary } from "@/data/bid-analysis/opening-reader";
+import { loadMyCompanyOpening, loadOpeningSummary } from "@/data/bid-analysis/opening-reader";
 import type { OpeningAnalysisStatus } from "@/data/bid-analysis/opening-types";
 import type { BidResultSectionApiResponse } from "@/data/bids/detail-api-types";
 import { CombinationGuideDialog } from "./combination-guide-dialog";
 import { OpeningAnalysis } from "./opening-analysis-card";
+import { useMemberSection } from "./use-member-section";
 
 const unavailableReason: Partial<Record<OpeningAnalysisStatus, string>> = {
   RESERVE_PRICE_MISSING: "예비가격 15개가 공개되지 않아 추첨을 다시 계산할 수 없어요. 예비가격 추첨을 하지 않는 공고일 수도 있어요.",
@@ -20,11 +21,16 @@ const unavailableReason: Partial<Record<OpeningAnalysisStatus, string>> = {
 } satisfies Record<Exclude<OpeningAnalysisStatus, "AVAILABLE">, string>;
 
 /** 개찰 결과 아래의 분석 카드. 분류나 재입찰로 회차가 여러 개면 하나를 골라 본다. */
-export function OpeningAnalysisSection({ bidNoticeId, results }: { readonly bidNoticeId: number; readonly results: BidResultSectionApiResponse["results"] }) {
+export function OpeningAnalysisSection({ bidNoticeId, results }: {
+  readonly bidNoticeId: number;
+  readonly results: BidResultSectionApiResponse["results"];
+}) {
   const [bidResultId, setBidResultId] = useState(results[0].bidResultId);
   const [guideOpen, setGuideOpen] = useState(false);
-  const summary = useBidSection(`${bidResultId}:analysis`, (signal) => loadOpeningSummary(bidNoticeId, bidResultId, signal));
+  const openingKey = { bidNoticeId, bidResultId };
+  const summary = useBidSection(`${bidResultId}:analysis`, (signal) => loadOpeningSummary(openingKey, signal));
   const data = summary.data;
+  const myCompany = useMemberSection(`${bidResultId}:my-company`, (accessToken, signal) => loadMyCompanyOpening(accessToken, openingKey, signal), data?.status === "AVAILABLE");
   return (
     <BidDetailCard title={(
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -40,8 +46,9 @@ export function OpeningAnalysisSection({ bidNoticeId, results }: { readonly bidN
           {results.map((result) => <option key={result.bidResultId} value={result.bidResultId}>분류 {result.bidClsfcNo} · 재입찰 회차 {result.rbidNo}</option>)}
         </select>
       ) : null}
+      {myCompany.error ? <div className="mb-6"><BidDetailState label="우리 회사 결과를 불러오지 못했어요." onRetry={myCompany.retry} /></div> : null}
       {data?.competition
-        ? <OpeningAnalysis competition={data.competition} key={bidResultId} />
+        ? <OpeningAnalysis competition={data.competition} draw={data.draw} key={bidResultId} mine={myCompany.data?.company ?? null} openingKey={openingKey} />
         : data
           ? <BidDetailState label={unavailableReason[data.status] ?? "이 회차는 개찰 분석을 보여 드릴 수 없어요."} />
           : <BidDetailState label={summary.error ? "개찰 분석을 불러오지 못했어요." : "개찰을 분석하고 있어요."} onRetry={summary.error ? summary.retry : undefined} />}

@@ -1,19 +1,52 @@
 "use client";
 
 import { useState } from "react";
-import { COMBINATION_COUNT, type OpeningCompetition } from "@/data/bid-analysis/opening-types";
-import { formatCount, formatMultiple, formatOpeningResult, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
+import { TabMenu } from "@/components/ui/tab-menu";
+import type { OpeningKey } from "@/data/bid-analysis/opening-reader";
+import { COMBINATION_COUNT, type OpeningCompany, type OpeningCompetition, type OpeningDraw } from "@/data/bid-analysis/opening-types";
+import { formatCount, formatMultiple, formatOpeningPosition, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
 import { CombinationBar } from "./combination-bar";
+import { OpeningAmountPanel } from "./opening-amount-panel";
+import { OpeningCompanyPanel } from "./opening-company-panel";
+import { OpeningLadder } from "./opening-ladder";
+import { OpeningReservePrices } from "./opening-reserve-prices";
 import { RateDistributionChart, RateDistributionTable, type RateChartZone, type RateMarker } from "./rate-distribution-chart";
 
+const tabs = [
+  { value: "distribution", label: "사정률 분포" },
+  { value: "companies", label: "업체별 순위" },
+  { value: "reserve-prices", label: "예비가격 15개" },
+  { value: "amount", label: "금액 바꿔 보기" },
+];
+
 /** 끝난 개찰을 1,365가지 추첨으로 다시 계산해, 어떤 금액이 유리했는지와 이번 결과가 운이었는지를 보여 준다. */
-export function OpeningAnalysis({ competition }: { readonly competition: OpeningCompetition }) {
+export function OpeningAnalysis({ competition, draw, mine, openingKey }: {
+  readonly competition: OpeningCompetition;
+  readonly draw: OpeningDraw | null;
+  /** 우리 회사가 참여했으면 그 결과 */
+  readonly mine: OpeningCompany | null;
+  readonly openingKey: OpeningKey;
+}) {
+  const [tab, setTab] = useState("distribution");
+  const [asTable, setAsTable] = useState(false);
+  const availableTabs = draw ? tabs : tabs.filter((item) => item.value !== "reserve-prices");
   return (
     <div className="flex flex-col gap-6 break-keep">
-      <Verdict competition={competition} />
-      <Comparison competition={competition} />
+      <Verdict competition={competition} mine={mine} />
+      <Comparison competition={competition} mine={mine} />
       <Facts competition={competition} />
-      <Distribution competition={competition} />
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="max-w-full overflow-x-auto"><TabMenu ariaLabel="개찰 분석 보기" className="!w-[520px]" items={availableTabs} onValueChange={setTab} value={tab} /></div>
+          {tab === "distribution" ? <button className="text-sm font-semibold leading-5 text-primary-500" onClick={() => setAsTable(!asTable)} type="button">{asTable ? "그래프로 보기" : "표로 보기"}</button> : null}
+        </div>
+        <div className="mt-6">
+          {tab === "distribution" ? <Distribution asTable={asTable} competition={competition} mine={mine} openingKey={openingKey} /> : null}
+          {tab === "companies" ? <OpeningCompanyPanel mine={mine} mostCombinationCount={competition.mostFavorable.combinationCount} openingKey={openingKey} /> : null}
+          {tab === "reserve-prices" && draw ? <OpeningReservePrices draw={draw} mine={mine} openingKey={openingKey} plannedPriceRate={competition.plannedPriceRate} /> : null}
+          {tab === "amount" ? <OpeningAmountPanel competition={competition} key={mine?.bidAmount} mine={mine} openingKey={openingKey} /> : null}
+        </div>
+      </div>
       <p className="text-sm font-medium leading-5 text-grayscale-600">
         예비가격은 무작위로 뽑혀요. 이 숫자는 이번 개찰에서 얼마나 유리했는지를 알려 줄 뿐, 다음 개찰의 예정가격을 알려 주지는 않아요.
       </p>
@@ -21,62 +54,71 @@ export function OpeningAnalysis({ competition }: { readonly competition: Opening
   );
 }
 
-function Verdict({ competition }: { readonly competition: OpeningCompetition }) {
+function Verdict({ competition, mine }: { readonly competition: OpeningCompetition; readonly mine: OpeningCompany | null }) {
   const best = competition.mostFavorable;
   const first = competition.firstPlace;
+  const shortfall = mine && mine.position === "BELOW_MINIMUM" ? Math.ceil(competition.minimumAmount - mine.bidAmount) : 0;
+  const isAverage = mine !== null && formatMultiple(mine.averageMultiple) === formatMultiple(1);
   return (
     <div>
-      <p className="text-xl font-bold leading-7 text-grayscale-800">이번 개찰에서 가장 유리했던 금액은 <strong className="font-bold text-primary-400">{formatWon(best.bidAmount)}</strong>이에요.</p>
+      <p className="text-xl font-bold leading-7 text-grayscale-800">
+        {isAverage ? "우리 회사는 참여 업체 평균과 비슷한 금액을 넣었어요." : mine
+          ? mine.averageMultiple > 1
+            ? <>우리 회사는 평균보다 <strong className="font-bold text-primary-400">{formatMultiple(mine.averageMultiple)}</strong> 유리한 금액을 넣었어요.</>
+            : <>우리 회사 금액은 평균보다 불리했어요. 1순위 확률이 평균의 <strong className="font-bold text-primary-400">{formatMultiple(mine.averageMultiple)}</strong>예요.</>
+          : <>이번 개찰에서 가장 유리했던 금액은 <strong className="font-bold text-primary-400">{formatWon(best.bidAmount)}</strong>이에요.</>}
+      </p>
       <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">
-        예비가격을 뽑는 {formatCount(COMBINATION_COUNT)}가지 방법 중 {formatCount(best.combinationCount)}가지에서 1순위가 되는 금액이에요.
-        {first ? ` 실제 1순위 금액은 ${formatCount(first.combinationCount)}가지였어요.` : null}
+        예비가격을 뽑는 {formatCount(COMBINATION_COUNT)}가지 방법 중 {formatCount((mine ?? best).combinationCount)}가지에서 1순위가 되는 금액이에요.{" "}
+        {shortfall > 0 ? `이번 추첨에서는 하한선에 ${formatWon(shortfall)} 모자랐어요.` : !mine && first ? `실제 1순위 금액은 ${formatCount(first.combinationCount)}가지였어요.` : null}
       </p>
     </div>
   );
 }
 
-/** 실제 1순위와 가장 유리했던 금액을 견준다. 좁은 화면에서는 표 대신 카드로 쌓는다. */
-function Comparison({ competition }: { readonly competition: OpeningCompetition }) {
+/** 실제 1순위와 가장 유리했던 금액을 견준다. 참여한 회사면 우리 금액을 함께 둔다. 좁은 화면에서는 표 대신 카드로 쌓는다. */
+function Comparison({ competition, mine }: { readonly competition: OpeningCompetition; readonly mine: OpeningCompany | null }) {
   const rows = [
-    competition.firstPlace ? { label: "실제 1순위", company: competition.firstPlace } : null,
-    { label: "가장 유리한 금액", company: competition.mostFavorable },
+    mine ? { label: "우리 회사", company: mine, mine: true } : null,
+    competition.firstPlace ? { label: "실제 1순위", company: competition.firstPlace, mine: false } : null,
+    { label: "가장 유리한 금액", company: competition.mostFavorable, mine: false },
   ].filter((row) => row !== null);
   // 같은 금액이 여럿이면 확률을 나눠 가지므로, 확률이 가장 높은 금액의 조합 수가 가장 많다고 볼 수 없다.
   const max = Math.max(...rows.map(({ company }) => company.combinationCount));
   return (
     <>
-      <ul className="space-y-2 text-sm font-semibold leading-5 text-grayscale-700 md:hidden">
-        {rows.map(({ label, company }) => (
-          <li className="rounded-lg bg-grayscale-50 p-4" key={label}>
-            <p className="flex justify-between gap-3"><span className="text-grayscale-600">{label}</span><span>{formatOpeningResult(company)}</span></p>
-            <p className="mt-2 truncate font-medium">{company.companyName ?? "업체명 미제공"}</p>
-            <p className="mt-1 text-base font-semibold leading-[22px] text-grayscale-800">{formatWon(company.bidAmount)}</p>
-            <p className="mt-1 font-medium">사정률 {formatRate(company.bidRate)}</p>
-            <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
-          </li>
-        ))}
-      </ul>
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[980px] table-fixed border-separate border-spacing-0 text-sm font-semibold leading-5 text-grayscale-700">
-          <colgroup><col className="w-32" /><col /><col className="w-32" /><col className="w-48" /><col className="w-32" /><col className="w-56" /><col className="w-20" /></colgroup>
-          <thead className="h-[46px] text-grayscale-600">
-            <tr>{["구분", "업체명", "투찰금액", "사정률", "이번 결과", "1순위 조합", "평균 대비"].map((label, index) => <th className={`px-3 font-medium ${index > 1 && index !== 5 ? "text-right" : "text-left"}`} key={label} scope="col">{label}</th>)}</tr>
-          </thead>
-          <tbody>
-            {rows.map(({ label, company }) => (
-              <tr className="h-14 odd:[&>td]:bg-grayscale-50 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg" key={label}>
-                <td className="px-3 text-grayscale-600">{label}</td>
-                <td className="truncate px-3" title={company.companyName ?? undefined}>{company.companyName ?? "업체명 미제공"}</td>
-                <td className="px-3 text-right">{formatWon(company.bidAmount)}</td>
-                <td className="px-3 text-right">{formatRate(company.bidRate)}</td>
-                <td className="px-3 text-right">{formatOpeningResult(company)}</td>
-                <td className="px-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /></td>
-                <td className="px-3 text-right">{formatMultiple(company.averageMultiple)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <ul className="space-y-2 text-sm font-semibold leading-5 text-grayscale-700 md:hidden">
+      {rows.map(({ label, company, mine: isMine }) => (
+        <li className={`rounded-lg p-4 ${isMine ? "bg-primary-100" : "bg-grayscale-50"}`} key={label}>
+          <p className="flex justify-between gap-3"><span className={isMine ? "text-primary-500" : "text-grayscale-600"}>{label}</span><span>{formatOpeningPosition(company)}</span></p>
+          <p className="mt-2 truncate font-medium">{company.companyName ?? "업체명 미제공"}</p>
+          <p className="mt-1 text-base font-semibold leading-[22px] text-grayscale-800">{formatWon(company.bidAmount)}</p>
+          <p className="mt-1 font-medium">사정률 {formatRate(company.bidRate)}</p>
+          <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
+        </li>
+      ))}
+    </ul>
+    <div className="hidden overflow-x-auto md:block">
+      <table className="w-full min-w-[980px] table-fixed border-separate border-spacing-0 text-sm font-semibold leading-5 text-grayscale-700">
+        <colgroup><col className="w-32" /><col /><col className="w-32" /><col className="w-48" /><col className="w-32" /><col className="w-56" /><col className="w-20" /></colgroup>
+        <thead className="h-[46px] text-grayscale-600">
+          <tr>{["구분", "업체명", "투찰금액", "사정률", "이번 결과", "1순위 조합", "평균 대비"].map((label, index) => <th className={`px-3 font-medium ${index > 1 && index !== 5 ? "text-right" : "text-left"}`} key={label} scope="col">{label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(({ label, company, mine: isMine }) => (
+            <tr className={`h-14 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg ${isMine ? "[&>td]:bg-primary-100" : "odd:[&>td]:bg-grayscale-50"}`} key={label}>
+              <td className={`px-3 ${isMine ? "text-primary-500" : "text-grayscale-600"}`}>{label}</td>
+              <td className="truncate px-3" title={company.companyName ?? undefined}>{company.companyName ?? "업체명 미제공"}</td>
+              <td className="px-3 text-right">{formatWon(company.bidAmount)}</td>
+              <td className="px-3 text-right">{formatRate(company.bidRate)}</td>
+              <td className="px-3 text-right">{formatOpeningPosition(company)}</td>
+              <td className="px-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /></td>
+              <td className="px-3 text-right">{formatMultiple(company.averageMultiple)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
     </>
   );
 }
@@ -103,8 +145,13 @@ function Facts({ competition }: { readonly competition: OpeningCompetition }) {
   );
 }
 
-function Distribution({ competition }: { readonly competition: OpeningCompetition }) {
-  const [asTable, setAsTable] = useState(false);
+function Distribution({ asTable, competition, mine, openingKey }: {
+  readonly asTable: boolean;
+  readonly competition: OpeningCompetition;
+  readonly mine: OpeningCompany | null;
+  readonly openingKey: OpeningKey;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
   const zones: RateChartZone[] = competition.rateZones.map((zone) => ({
     fromRate: zone.fromRate,
     plannedPriceShare: zone.plannedPriceCombinationCount / COMBINATION_COUNT,
@@ -115,21 +162,19 @@ function Distribution({ competition }: { readonly competition: OpeningCompetitio
   const markers: RateMarker[] = [
     { label: "예정가격", rate: competition.plannedPriceRate, tone: "planned" as const },
     ...(competition.firstPlace ? [{ label: "1순위", rate: competition.firstPlace.bidRate, tone: "first" as const }] : []),
+    ...(mine ? [{ label: "우리 회사", rate: mine.bidRate, tone: "mine" as const }] : []),
     { label: "가장 유리한 금액", rate: competition.mostFavorable.bidRate, tone: "recommended" as const },
   ];
   const outside = competition.companyCountBelowZones + competition.companyCountAboveZones;
   if (zones.length === 0) return <p className="rounded-xl bg-grayscale-50 p-6 text-sm font-medium leading-5 text-grayscale-600">사정률 분포를 그릴 자료가 없어요.</p>;
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h3 className="text-base font-bold leading-[22px] text-grayscale-800">사정률 분포</h3>
-        <button className="text-sm font-semibold leading-5 text-primary-500" onClick={() => setAsTable(!asTable)} type="button">{asTable ? "그래프로 보기" : "표로 보기"}</button>
-      </div>
-      {asTable ? <RateDistributionTable companyLabel="업체가 넣은 비율" zones={zones} /> : <RateDistributionChart companyLabel="업체가 넣은 비율" markers={markers} zones={zones} />}
+      {asTable ? <RateDistributionTable companyLabel="업체가 넣은 비율" zones={zones} /> : <RateDistributionChart companyLabel="업체가 넣은 비율" markers={markers} onSelect={(rate) => setSelected(rate === selected ? null : rate)} selectedRate={selected} zones={zones} />}
       <p className="mt-3 text-sm font-medium leading-5 text-grayscale-600">
-        {asTable ? "평균 대비는 구간에 넣은 업체 한 곳의 1순위 조합을 전체 평균과 비교한 배율이에요." : "막대는 두 비율만 비교해요. 실제로 유리했던 정도는 구간을 누르거나 표로 보면 나오는 평균 대비 배율로 확인해요."}
+        {asTable ? "평균 대비는 구간에 넣은 업체 한 곳의 1순위 조합을 전체 평균과 비교한 배율이에요." : "막대는 두 비율만 비교해요. 구간을 누르면 실제로 유리했던 정도(평균 대비)와 그 구간의 업체를 볼 수 있어요."}
         {outside > 0 ? ` 예정가격이 나올 수 없는 구간에 넣은 업체 ${formatCount(outside)}곳은 뺐어요.` : null}
       </p>
+      {selected !== null ? <OpeningLadder fromRate={selected} key={selected} mine={mine} onClose={() => setSelected(null)} openingKey={openingKey} /> : null}
     </div>
   );
 }
