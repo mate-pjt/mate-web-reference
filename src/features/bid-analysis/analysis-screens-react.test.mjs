@@ -44,32 +44,26 @@ test("미리보기에서도 기간을 바꾸면 그 기간의 개찰만 센다",
   assert.match(text(), /92번 투찰해서.*개찰 2026\.10\.19~2026\.12\.04|개찰 2026\.10\.19~2026\.12\.04.*92번 투찰해서/s);
 });
 
-test("미리보기에서 공고별 결과의 공고를 누르면 같은 공고와 같은 투찰 결과가 열린다", async () => {
-  const [pages, analysis, bids] = await Promise.all(["analysis-pages", "bid-analysis", "bids"].map((name) => load(`/src/features/reference-preview/live-fixtures/${name}.ts`)));
-  const read = async (handler, path) => (await (await handler(new URL(path, "http://localhost"), {})).json()).data;
-  const { openings } = await read(pages.createAnalysisPagesFixtureHandler("analysis", () => true), "/api/v1/bid-analysis/my-company/openings?months=12&page=0&size=100");
-  const handler = analysis.createBidAnalysisFixtureHandler("analysis"), notices = bids.createBidsFixtureHandler("analysis");
+// 다른 미리보기를 보다가 위쪽 메뉴로 들어와도 그 미리보기의 상태가 이어진다.
+for (const scenario of ["analysis", "figma"]) test(`${scenario} 미리보기에서 공고별 결과의 공고를 누르면 같은 공고와 같은 투찰 결과가 열린다`, async () => {
+  const [{ createLiveFixtureRuntime }, bids] = await Promise.all(["runtime", "bids"].map((name) => load(`/src/features/reference-preview/live-fixtures/${name}.ts`)));
+  const { handler } = createLiveFixtureRuntime(scenario);
+  const read = async (path) => (await (await handler(new URL(path, "http://localhost"), {})).json()).data;
+  const { openings } = await read("/api/v1/bid-analysis/my-company/openings?months=12&page=0&size=100");
   assert.ok(openings.length > 90);
   for (const opening of openings) {
-    const { detail } = bids.createBidsFixtureData("analysis", opening.bidNoticeId).detailProps;
+    const { detail } = bids.createBidsFixtureData(scenario, opening.bidNoticeId).detailProps, noticePath = `bid-notices/${opening.bidNoticeId}`;
     assert.deepEqual([detail.id, detail.header.noticeName, detail.schedule.openAt.slice(0, 10)], [opening.bidNoticeId, opening.noticeName, opening.openedOn]);
-    const { company } = await read(handler, `/api/v1/bid-analysis/bid-notices/${opening.bidNoticeId}/bid-results/1/my-company`);
+    const { company } = await read(`/api/v1/bid-analysis/${noticePath}/bid-results/1/my-company`);
     assert.deepEqual([company.bidAmount, company.openingRank, company.belowMinimumOrder], [opening.bidAmount, opening.openingRank, opening.belowMinimumOrder]);
     assert.ok(Math.abs(company.firstPlaceProbability - opening.firstPlaceProbability) < 0.002);
     // 가장 높은 예비가격은 공고에 적힌 범위의 맨 위 구간에 있다.
-    const { draw } = await read(handler, `/api/v1/bid-analysis/bid-notices/${opening.bidNoticeId}/bid-results/1/analysis`);
-    const { items: [amount] } = await read(notices, `/api/v1/bid-notices/${opening.bidNoticeId}/base-amounts`);
+    const { draw } = await read(`/api/v1/bid-analysis/${noticePath}/bid-results/1/analysis`);
+    const { items: [amount] } = await read(`/api/v1/${noticePath}/base-amounts`);
     assert.equal(Math.ceil(Math.max(...draw.reservePrices.map(({ rate }) => rate)) - 100), amount.reservePriceRangeEndRate);
   }
-});
-
-test("피그마 미리보기의 공고는 번호가 겹쳐도 투찰 분석의 개찰로 답하지 않는다", async () => {
-  const { createLiveFixtureRuntime } = await load("/src/features/reference-preview/live-fixtures/runtime.ts");
-  const read = async (scenario, path) => (await (await createLiveFixtureRuntime(scenario).handler(new URL(path, "http://localhost"), {})).json()).data;
-  assert.equal((await read("analysis", "/api/v1/bid-notices/100/bid-results")).results.length, 1);
-  assert.equal((await read("figma", "/api/v1/bid-notices/100/bid-results")).results.length, 0);
-  assert.equal((await read("figma", "/api/v1/bid-analysis/bid-notices/100/bid-results/1/analysis")).status, "RESERVE_PRICE_MISSING");
-  assert.equal((await read("figma", "/api/v1/bid-analysis/bid-notices/100/bid-results/1/my-company")).company, null);
+  // 피그마 목록의 공고에는 투찰 분석의 개찰이 섞이지 않는다.
+  if (scenario === "figma") for (const bidNoticeId of [100, 2719]) assert.equal((await read(`/api/v1/bid-notices/${bidNoticeId}/bid-results`)).results.length, 0);
 });
 
 test("다른 업체의 성적은 긴 업체명 대신 이 업체라고 적고, 견줄 자료가 없는 표는 비었다고 알린다", async (t) => {

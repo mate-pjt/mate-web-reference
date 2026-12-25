@@ -16,7 +16,8 @@ export type WorldOpening = {
 export const MY_BIDDER_ID = 1;
 /** 가상 개찰의 투찰 조건. A값과 순공사원가 규칙이 없는 개찰로 꾸민다. */
 export const worldRuleOf = ({ baseAmount }: WorldOpening): BidPriceRule => ({ baseAmount, lowerLimitRate: 89.745, aValue: 0, pureConstructionCost: null });
-const FIRST_NOTICE_ID = 100;
+/** 어느 미리보기에서 열어도 같은 공고가 나오게, 피그마 목록의 공고 2,719건 뒤에서 번호를 시작한다. */
+const FIRST_NOTICE_ID = 10_000;
 const OPENING_COUNT = 220;
 /** 조회 기간을 바꾸면 결과도 달라지게, 열두 달을 골라야 보이는 개찰을 몇 건 더 둔다. */
 const OLDER_OPENING_COUNT = 30;
@@ -104,6 +105,5 @@ function lowerBound(sorted: readonly number[], target: number): number {
 
 let world: ReturnType<typeof createWorld> | undefined;
 export const readAnalysisWorld = () => (world ??= createWorld());
-/** 투찰 분석 메뉴에 나온 공고면 그 개찰을 돌려준다. 예시 공고와, 번호가 겹치는 피그마 목록의 공고면 undefined다. */
-export const findWorldOpening = (scenario: string, bidNoticeId: number) =>
-  bidNoticeId < FIRST_NOTICE_ID || /figma/i.test(scenario) ? undefined : readAnalysisWorld().openings.find((opening) => opening.bidNoticeId === bidNoticeId);
+/** 투찰 분석 메뉴에 나온 공고면 그 개찰을, 다른 미리보기의 공고면 undefined를 돌려준다. */
+export const findWorldOpening = (bidNoticeId: number) => (bidNoticeId < FIRST_NOTICE_ID ? undefined : readAnalysisWorld().openings.find((opening) => opening.bidNoticeId === bidNoticeId));

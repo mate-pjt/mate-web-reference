@@ -14,8 +14,8 @@ const analysisRule: BidPriceRule = { baseAmount: 656_260_000, lowerLimitRate: 89
 const isConstruction = (detail: PublicBidDetailApiResponse) => detail.header.bidType === "CONSTRUCTION";
 
 /** 투찰 분석 메뉴의 표에서 누른 공고. 그 개찰의 이름, 기관, 금액, 날짜로 답한다. 예시 공고면 undefined다. */
-export function readMenuNotice(scenario: string, bidNoticeId: number): PublicBidDetailApiResponse | undefined {
-  const opening = findWorldOpening(scenario, bidNoticeId);
+export function readMenuNotice(bidNoticeId: number): PublicBidDetailApiResponse | undefined {
+  const opening = findWorldOpening(bidNoticeId);
   if (!opening) return undefined;
   const example = readReferenceBidDetail(), { agencyName: name, bidType } = opening.agency, { baseAmount, lowerLimitRate } = worldRuleOf(opening);
   const daysBefore = (days: number, time: string) => `${new Date(Date.parse(opening.openedOn) - days * 86_400_000).toISOString().slice(0, 10)}T${time}:00+09:00`;
@@ -200,7 +200,7 @@ export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHa
     if (planned) return ok(priceConditions(scenario, Number(planned[1])));
     const matched = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
     if (!matched) return null;
-    const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams, menuNotice = findWorldOpening(scenario, bidNoticeId);
+    const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams, menuNotice = findWorldOpening(bidNoticeId);
     const opening = () => {
       const key = menuNotice ? bidNoticeId : 0, known = created.get(key) ?? createOpening(menuNotice ? menuOpening(menuNotice) : exampleOpening());
       created.set(key, known);
