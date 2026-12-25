@@ -1,5 +1,5 @@
 import { bidPriceAt, bidPriceFrom, rateOfBidAmount, type BidPriceRule } from "@/data/bid-analysis/bid-price";
-import type { BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
+import { bidPriceRuleOf, drawRangeOf, type BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
 import type { BidForecastResult } from "@/data/bid-analysis/forecast-types";
 import type { BidNoticeAnalysis, OpeningPosition } from "@/data/bid-analysis/notice-analysis";
 import { createForecastFixture } from "./bid-forecast";
@@ -190,19 +190,20 @@ function pageOf<T>(rows: readonly T[], params: URLSearchParams) {
 const usesAnalysisNotice = (scenario: string, bidNoticeId: number) =>
   (scenario.includes("analysis") || scenario.includes("price")) && isConstruction(readReferenceBidDetail(bidNoticeId));
 
+/** 참고 화면에 없는 예비가격 범위는 ±3%로 꾸미고, 공사의 A값은 모르는 것으로 둔다. */
 function priceConditions(scenario: string, bidNoticeId: number): BidPriceConditions {
   const detail = readReferenceBidDetail(bidNoticeId), { amount } = detail;
   const notice = {
-    businessType: detail.header.bidType, estimatedPrice: amount.estimatedPrice, baseAmount: amount.basePrice, lowerLimitRate: amount.lowerBoundRate, reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null,
+    businessType: detail.header.bidType, estimatedPrice: amount.estimatedPrice, baseAmount: amount.basePrice, lowerLimitRate: amount.lowerBoundRate, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3,
     aValue: isConstruction(detail) ? null : 0, pureConstructionCost: isConstruction(detail) ? amount.pureConstructionCost : null,
   };
-  return usesAnalysisNotice(scenario, bidNoticeId) ? { ...notice, ...analysisRule, estimatedPrice: 596_600_000, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3 } : notice;
+  return usesAnalysisNotice(scenario, bidNoticeId) ? { ...notice, ...analysisRule, estimatedPrice: 596_600_000 } : notice;
 }
 
 function forecastResult(scenario: string, bidNoticeId: number): BidForecastResult {
-  if (!usesAnalysisNotice(scenario, bidNoticeId)) return { status: "NOT_ENOUGH_OPENINGS", forecast: null };
   if (scenario.includes("preparing")) return { status: "PREPARING", forecast: null };
-  return { status: "AVAILABLE", forecast: createForecastFixture(analysisRule, 3) };
+  const conditions = priceConditions(scenario, bidNoticeId), rule = bidPriceRuleOf(conditions), range = drawRangeOf(conditions);
+  return rule && range ? { status: "AVAILABLE", forecast: createForecastFixture(rule, range) } : { status: "BASE_AMOUNT_MISSING", forecast: null };
 }
 
 const samplePositions: readonly OpeningPosition[] = [
@@ -212,13 +213,12 @@ const samplePositions: readonly OpeningPosition[] = [
   { position: "ELIGIBLE", openingRank: 1, belowMinimumOrder: null, sameAmountCompanyCount: 1 },
 ];
 
-/** 목록과 알림 카드에 붙는 값. 미리보기에서는 같은 공고가 개찰 전과 뒤 목록에 모두 나와서 결과를 늘 함께 준다. */
-function noticeAnalysis(bidNoticeId: number): BidNoticeAnalysis {
-  const { amount } = readReferenceBidDetail(bidNoticeId);
-  const rule = amount.basePrice && amount.lowerBoundRate ? { baseAmount: amount.basePrice, lowerLimitRate: amount.lowerBoundRate, aValue: 0, pureConstructionCost: amount.pureConstructionCost } : null;
+/** 목록과 알림 카드에 붙는 값. AI 투찰가는 공고 상세와 같다. 미리보기에서는 같은 공고가 개찰 전과 뒤 목록에 모두 나와서 결과를 늘 함께 준다. */
+function noticeAnalysis(scenario: string, bidNoticeId: number): BidNoticeAnalysis {
+  const { forecast } = forecastResult(scenario, bidNoticeId);
   return {
     bidNoticeId, myCompanyResult: bidNoticeId % 3 ? null : samplePositions[(bidNoticeId + 2) % samplePositions.length],
-    forecast: rule ? { bidAmount: bidPriceAt(rule, 99.4 + (bidNoticeId % 5) * 0.35).bidAmount, result: samplePositions[bidNoticeId % samplePositions.length] } : null,
+    forecast: forecast && { bidAmount: forecast.recommended.bidAmount, result: samplePositions[bidNoticeId % samplePositions.length] },
   };
 }
 
@@ -226,7 +226,7 @@ function noticeAnalysis(bidNoticeId: number): BidNoticeAnalysis {
 export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
   const created = new Map<number, ReturnType<typeof createOpening>>();
   return async (url) => {
-    if (url.pathname === "/api/v1/bid-analysis/bid-notices") return ok((url.searchParams.get("ids") ?? "").split(",").map(Number).map(noticeAnalysis));
+    if (url.pathname === "/api/v1/bid-analysis/bid-notices") return ok((url.searchParams.get("ids") ?? "").split(",").map((id) => noticeAnalysis(scenario, Number(id))));
     const planned = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/(bid-price-conditions|forecast)$/.exec(url.pathname);
     if (planned) return ok(planned[2] === "forecast" ? forecastResult(scenario, Number(planned[1])) : priceConditions(scenario, Number(planned[1])));
     const matched = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);

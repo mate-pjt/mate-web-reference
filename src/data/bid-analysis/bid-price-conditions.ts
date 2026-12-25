@@ -21,6 +21,11 @@ export function drawRangeOf({ reservePriceRangeBeginRate: begin, reservePriceRan
   return (end === 2 || end === 3) && begin === -end ? end : null;
 }
 
+/** 두 조건의 값이 모두 같은지 본다. */
+export function isSameConditions(one: BidPriceConditions, other: BidPriceConditions): boolean {
+  return (Object.keys(one) as (keyof BidPriceConditions)[]).every((key) => one[key] === other[key]);
+}
+
 /** 투찰금액을 계산할 값이 모두 있으면 계산 규칙으로 바꾼다. 공사인데 A값을 모르면 실제 하한선보다 낮은 금액이 나오므로 null이다. */
 export function bidPriceRuleOf({ businessType, baseAmount, lowerLimitRate, aValue, pureConstructionCost }: BidPriceConditions): BidPriceRule | null {
   if (!baseAmount || !lowerLimitRate || (businessType === "CONSTRUCTION" && aValue === null)) return null;

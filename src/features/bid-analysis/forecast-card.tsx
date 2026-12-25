@@ -107,7 +107,7 @@ function TopZones({ zones, onSelect }: { readonly zones: readonly ForecastTopZon
     <div>
       <div className="mb-2 flex items-center justify-between gap-3">
         <h3 className="text-base font-bold leading-[22px] text-grayscale-800">추천 구간 TOP {zones.length}</h3>
-        <button aria-expanded={showsAll} className="text-sm font-semibold leading-5 text-primary-500" onClick={() => setShowsAll(!showsAll)} type="button">{showsAll ? "접기" : "모두 보기"}</button>
+        {zones.length > SHORT_TOP_ZONES ? <button aria-expanded={showsAll} className="text-sm font-semibold leading-5 text-primary-500" onClick={() => setShowsAll(!showsAll)} type="button">{showsAll ? "접기" : "모두 보기"}</button> : null}
       </div>
       <div className="relative overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 whitespace-nowrap text-right text-sm font-semibold leading-5 text-grayscale-700 max-sm:[&_:is(td,th)]:px-1.5 max-sm:[&_:is(td,th)]:py-2 sm:min-w-[720px] sm:table-fixed">

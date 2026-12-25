@@ -7,6 +7,7 @@ import { useHoveredIndex } from "./use-hovered-index";
 
 const GRID_STEPS = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2];
 const MAX_GRID_LINES = 4;
+const middleOf = (cell: ForecastChance) => cell.fromRate + CHANCE_WIDTH / 2;
 
 /** 어느 사정률에 넣으면 1순위가 될 확률이 높은지 곡선으로 보여 준다. 누르면 그 사정률을 고른다. */
 export function ChanceCurveChart({ chances, averageProbability, markers, amountAt, onSelect }: {
@@ -16,7 +17,7 @@ export function ChanceCurveChart({ chances, averageProbability, markers, amountA
   readonly amountAt: (rate: number) => number;
   readonly onSelect: (rate: number) => void;
 }) {
-  const { index: hovered, indexAt, handlers: { onClick: openCell, ...handlers } } = useHoveredIndex(chances.length);
+  const { index: hovered, handlers } = useHoveredIndex(chances.length, (index) => onSelect(Number(middleOf(chances[index]).toFixed(4))));
   const from = chances[0].fromRate;
   const span = chances.length * CHANCE_WIDTH;
   const percentOf = (rate: number) => Math.min(Math.max(((rate - from) / span) * 100, 0), 100);
@@ -26,7 +27,6 @@ export function ChanceCurveChart({ chances, averageProbability, markers, amountA
   const heightOf = (probability: number) => 100 - (probability / top) * 100;
   const line = chances.map((cell, index) => `${index ? "L" : "M"}${index + 0.5} ${heightOf(cell.firstPlaceProbability).toFixed(2)}`).join("");
   const active = hovered === null ? undefined : chances[hovered];
-  const middleOf = (cell: ForecastChance) => cell.fromRate + CHANCE_WIDTH / 2;
   const ticks = Array.from({ length: Math.floor(span * 2) + 1 }, (_, index) => Math.ceil(from * 2) / 2 + index / 2).filter((rate) => rate <= from + span);
   return (
     <figure>
@@ -39,7 +39,6 @@ export function ChanceCurveChart({ chances, averageProbability, markers, amountA
         <div
           aria-label={`사정률별 1순위 확률 그래프. 참여 업체 평균은 ${formatProbability(averageProbability)}이고 가장 높은 곳은 ${formatProbability(highest)}예요.`}
           className="relative h-[220px] cursor-pointer border-b border-grayscale-400"
-          onClick={(event) => { openCell(event); onSelect(Number(middleOf(chances[indexAt(event)]).toFixed(4))); }}
           {...handlers}
           role="img"
         >
@@ -62,7 +61,7 @@ export function ChanceCurveChart({ chances, averageProbability, markers, amountA
                 <dl className="mt-2 space-y-1 text-grayscale-600">
                   {[["투찰금액", formatWon(amountAt(middleOf(active)))], ["1순위 확률", formatProbability(active.firstPlaceProbability)], ["평균 대비", formatMultiple(active.firstPlaceProbability / averageProbability)]].map(([label, value]) => <div className="flex justify-between gap-3" key={label}><dt>{label}</dt><dd className="font-semibold text-grayscale-800">{value}</dd></div>)}
                 </dl>
-                <p className="mt-2 text-grayscale-600">누르면 계산기에 넣어요</p>
+                <p className="mt-2 text-grayscale-600"><span className="hidden [@media(hover:none)]:inline">한 번 더 </span>누르면 계산기에 넣어요</p>
               </div>
             </>
           ) : null}

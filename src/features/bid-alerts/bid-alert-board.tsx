@@ -16,9 +16,9 @@ import { getCurrentCompanyPermissions } from "@/data/company-team/client";
 
 import { alertCategories, readAlertBatch, type AlertCursors } from "@/data/bid-alerts/pagination";
 import { loadPublicBidDetail } from "@/data/bids/detail-reader";
-import { loadBidNoticeAnalyses, type BidNoticeAnalysis } from "@/data/bid-analysis/notice-analysis";
-import { useBidSection } from "@/components/bids/use-bid-section";
+import type { BidNoticeAnalysis } from "@/data/bid-analysis/notice-analysis";
 import { formatExpectedPosition, formatOpeningPosition } from "@/features/bid-analysis/format";
+import { useNoticeAnalyses } from "@/features/bid-analysis/use-notice-analyses";
 import { bidTypeLabels, formatAmount, formatDate, contractMethodLabels } from "@/components/bids/bid-detail-presentation";
 type CardDetails = { bidType?: "CONSTRUCTION" | "GOODS" | "SERVICE"; agency: string; contract: string; amount: string };
 
@@ -90,8 +90,7 @@ function AlertPage({ token, hasCompany, category, onCategory, notice }: { token:
   const request = useRef<AbortController | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const keys = category === "ALL" ? alertCategories : [category];
-  const openedIds = items.filter(item => item.category === "RESULT_COMPLETED").map(item => item.bidNoticeId);
-  const analyses = useBidSection(`alert-analysis:${openedIds.join(",")}`, signal => loadBidNoticeAnalyses(token, openedIds, signal), openedIds.length > 0);
+  const openings = useNoticeAnalyses(items.filter(item => item.category === "RESULT_COMPLETED").map(item => item.bidNoticeId));
 
   useEffect(() => {
     const controller = new AbortController(); request.current = controller;
@@ -157,7 +156,7 @@ function AlertPage({ token, hasCompany, category, onCategory, notice }: { token:
     // 이미 읽은 페이지에서 카드가 빠지면 다음 페이지 위치가 어긋나므로, 더 읽을 공고가 남았을 때만 목록을 다시 읽는다.
     if (hasMore) reload();
   }
-  return <MyPageShell current="alerts" visible={hasCompany ? undefined : MENU_WITHOUT_COMPANY} onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} hasMore={hasMore} details={details} analyses={analyses.data ?? undefined} loadError={Boolean(error)} notice={notice} />{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
+  return <MyPageShell current="alerts" visible={hasCompany ? undefined : MENU_WITHOUT_COMPANY} onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} hasMore={hasMore} details={details} analyses={openings.analyses} loadError={Boolean(error)} notice={notice} />{openings.failed ? <div role="alert" className="mt-6 text-center text-sm text-danger">우리 회사와 AI 투찰가의 개찰 결과를 불러오지 못했어요.<ActionButton className="ml-3" tone="secondary" onClick={openings.retry}>다시 시도</ActionButton></div> : null}{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
     {logoutOpen && <ReferenceDialog variant="notice" offsetY={2} title="정말 로그아웃하시겠어요?" onClose={() => setLogoutOpen(false)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => void logout().then(() => router.push("/")).catch(() => setLogoutError("로그아웃에 실패했어요. 다시 시도해 주세요."))}>로그아웃하기</button><ActionButton onClick={() => setLogoutOpen(false)}>취소</ActionButton></>}>안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요!{logoutError && <p role="alert" className="mt-3 text-danger">{logoutError}</p>}</ReferenceDialog>}
   </MyPageShell>;
 }

@@ -120,7 +120,7 @@ function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiRe
 
 function mockAlert(scenario: string, id: number): BidAlert {
   const row = { ...readReferenceAlerts()[(id - 1) % 6], bidNoticeId: id };
-  if (scenario === "bid-alerts-opened" && id <= 3) return { ...row, progressState: "RESULT_AVAILABLE", category: "RESULT_COMPLETED" };
+  if (scenario === "bid-alerts-analysis" && id <= 3) return { ...row, progressState: "RESULT_AVAILABLE", category: "RESULT_COMPLETED" };
   const cancelled = cancelledNoticeState(scenario, id);
   return cancelled ? { ...row, ...cancelled, category: "CANCELLED" } : row;
 }

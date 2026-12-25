@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { screenTests } from "./react-test-kit.mjs";
 
-const { mount: mountScreen, load, click, type, text, requests, member } = screenTests("bid-price-section-tests");
+const { mount: mountScreen, update, load, click, tap, type, text, requests, member } = screenTests("bid-price-section-tests");
 
 /** 개찰 전 공고의 AI 투찰가와 계산기를 함께 띄운다. */
-async function mount({ account, scenario = "price", respond } = {}) {
+async function mount({ account, session, scenario = "price", respond } = {}) {
   const { createBidAnalysisFixtureHandler } = await load("/src/features/reference-preview/live-fixtures/bid-analysis.ts");
-  await mountScreen({ screen: "/src/features/bid-analysis/bid-price-section.tsx", component: "BidPriceSection", props: { bidNoticeId: 2 }, account, handler: createBidAnalysisFixtureHandler(scenario), respond });
+  await mountScreen({ screen: "/src/features/bid-analysis/bid-price-section.tsx", component: "BidPriceSection", props: { bidNoticeId: 2 }, account, session, handler: createBidAnalysisFixtureHandler(scenario), respond });
 }
 const paidAmount = () => document.querySelector('p[aria-live="polite"]').textContent;
 const field = (label) => document.querySelector(`input[aria-label="${label}"]`);
@@ -21,12 +21,65 @@ test("추천 금액과 확률을 먼저 보여 주고 계산기는 같은 사정
   assert.match(text(), /하한선 미달 가능성/);
 });
 
-test("추천 구간을 누르면 계산기가 그 구간의 금액으로 바뀐다", async () => {
+test("추천 구간을 누르면 계산기의 조건을 고친 뒤에도 표에 적힌 금액이 나온다", async () => {
   await mount({ account: member });
-  await click("2위 구간을 계산기에 넣기");
   const second = [...document.querySelectorAll("tbody tr")][1].children[2].textContent;
-  assert.equal(paidAmount(), second);
   assert.notEqual(second, "601,976,177원");
+  await click("2위 구간을 계산기에 넣기");
+  assert.equal(paidAmount(), second);
+  await type("기초금액", "500000000");
+  await click("±2%");
+  assert.notEqual(paidAmount(), second);
+  await click("2위 구간을 계산기에 넣기");
+  assert.equal(paidAmount(), second);
+  assert.equal(field("기초금액").value, "656,260,000");
+  assert.equal(button("±3%").getAttribute("aria-pressed"), "true");
+});
+
+test("공고와 다른 조건을 넣으면 예상 1순위 확률을 감추고, 되돌리면 다시 보여 준다", async () => {
+  await mount({ account: member });
+  const chance = /예상 1순위 확률0\.\d+%/, hidden = /공고와 다른 조건을 넣어서 예상 1순위 확률은 알 수 없어요/;
+  assert.match(text(), chance);
+  for (const [change, restore] of [[() => click("±2%"), () => click("±3%")], [() => type("기초금액", "500000000"), () => type("기초금액", "656260000")], [() => type("A값", "0"), () => type("A값", "42208397")]]) {
+    await change();
+    assert.doesNotMatch(text(), chance);
+    assert.match(text(), hidden);
+    await restore();
+    assert.match(text(), chance);
+    assert.doesNotMatch(text(), hidden);
+  }
+});
+
+test("그래프는 마우스로 누르면 바로, 손가락으로는 설명을 연 칸을 다시 누르면 계산기에 넣는다", async () => {
+  await mount({ account: member });
+  const chart = document.querySelector('[role="img"][aria-label^="사정률별 1순위 확률"]');
+  chart.getBoundingClientRect = () => ({ left: 0, width: 940 });
+  const state = () => [/누르면 계산기에 넣어요/.test(chart.textContent), paidAmount()];
+  await tap(chart);
+  assert.deepEqual(state(), [true, "601,976,177원"]);
+  await tap(chart);
+  const [isOpen, lowest] = state();
+  assert.ok(!isOpen && lowest !== "601,976,177원");
+  await click("계산기에 넣기");
+  assert.equal(paidAmount(), "601,976,177원");
+  await tap(chart, ["pointerdown", "click"], "mouse");
+  assert.equal(paidAmount(), lowest);
+});
+
+test("추천 구간이 세 개뿐이면 모두 보기를 두지 않는다", async () => {
+  const cut = ({ status, forecast }) => ({ status, forecast: { ...forecast, topZones: forecast.topZones.slice(0, 3) } });
+  await mount({ account: member, respond: async (url, read) => (url.endsWith("/forecast") ? cut(await read()) : undefined) });
+  assert.match(text(), /추천 구간 TOP 3/);
+  assert.equal(button("모두 보기"), undefined);
+});
+
+test("다른 공고로 옮기면 계산기에 적은 사정률과 조건을 버린다", async () => {
+  await mount({ account: member });
+  await type("사정률", "99.5");
+  await type("기초금액", "500000000");
+  await update({ bidNoticeId: 6 });
+  assert.equal(paidAmount(), "601,976,177원");
+  assert.equal(field("기초금액").value, "656,260,000");
 });
 
 test("확률이 비슷하면서 하한선 미달이 훨씬 적은 금액이 있으면 함께 알려 준다", async () => {
@@ -52,6 +105,15 @@ test("로그인하지 않아도 계산기는 쓰고, AI 투찰가는 로그인�
   assert.equal(paidAmount(), "593,289,009원");
   await type("사정률", "99.5");
   assert.equal(paidAmount(), "590,344,206원");
+});
+
+test("로그인 정보를 확인하지 못하면 알리고 다시 확인할 수 있으며, 계산기는 그대로 쓴다", async () => {
+  let refreshed = 0;
+  await mount({ session: { status: "error", refreshAuthentication: async () => { refreshed += 1; throw new Error("offline"); } } });
+  assert.match(text(), /로그인 정보를 확인하지 못했어요/);
+  assert.equal(paidAmount(), "593,289,009원");
+  await click("다시 시도");
+  assert.equal(refreshed, 1);
 });
 
 test("공사의 A값을 모르면 계산하지 않고 기다리고, 0이라고 적은 것과는 구분한다", async () => {
@@ -144,8 +206,13 @@ test("쓸 적격심사 기준을 모르면 칸을 비워 두고, 모두 넣어�
 });
 
 test("만들 수 없는 공고는 이유를 말하고, 기초금액이 없으면 계산기가 입력을 기다린다", async () => {
-  await mount({ account: member, scenario: "default" });
+  await mount({ account: member, respond: (url) => (url.endsWith("/forecast") ? { status: "NOT_ENOUGH_OPENINGS", forecast: null } : undefined) });
   assert.match(text(), /조건이 비슷한 개찰 결과가 모자라서 AI 투찰가를 만들 수 없어요/);
+  // 미리보기의 공사 공고는 기초금액은 있고 A값을 모른다.
+  await mount({ account: member, scenario: "default" });
+  assert.match(text(), /A값이 공개되면 AI 투찰가를 보여드려요/);
+  await mount({ account: member, respond: async (url, read) => (url.endsWith("/forecast") ? { status: "BASE_AMOUNT_MISSING", forecast: null } : { ...(await read()), reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null }) });
+  assert.match(text(), /예비가격 범위가 공개되면 AI 투찰가를 보여드려요/);
   await mount({ account: member, respond: (url) => (url.endsWith("/forecast") ? { status: "BASE_AMOUNT_MISSING", forecast: null } : { businessType: "SERVICE", baseAmount: null, estimatedPrice: null, lowerLimitRate: null, aValue: null, pureConstructionCost: null, reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null }) });
   assert.match(text(), /기초금액이 공개되면 AI 투찰가를 보여드려요/);
   assert.match(text(), /기초금액, 투찰률을 넣으면 투찰금액을 계산해 드려요/);
@@ -162,4 +229,13 @@ test("공고 금액을 읽지 못하면 두 카드 모두 알리고, 다시 시�
   assert.deepEqual(requests, ["/api/v1/bid-notices/2/bid-price-conditions"]);
   assert.match(text(), /이 공고는 601,976,177원에 넣는 걸 추천해요/);
   assert.equal(paidAmount(), "601,976,177원");
+});
+
+test("미리보기의 공고 목록은 상세와 같은 AI 투찰가를 적고, A값을 모르는 공사는 비운다", async () => {
+  const { createBidAnalysisFixtureHandler } = await load("/src/features/reference-preview/live-fixtures/bid-analysis.ts");
+  const handler = createBidAnalysisFixtureHandler("default");
+  const read = async (path) => (await (await handler(new URL(`/api/v1/bid-analysis/bid-notices${path}`, "http://localhost"))).json()).data;
+  const listed = await read("?ids=1,2,3,4");
+  assert.deepEqual(listed.map(({ forecast }) => forecast !== null), [false, false, true, true]);
+  for (const { bidNoticeId, forecast } of listed) assert.equal(forecast?.bidAmount, (await read(`/${bidNoticeId}/forecast`)).forecast?.recommended.bidAmount);
 });

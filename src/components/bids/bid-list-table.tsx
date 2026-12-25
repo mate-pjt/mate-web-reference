@@ -161,7 +161,7 @@ export function BidListTable({
                     <Cell align="right" emphasized>{row.estimatedPrice}</Cell>
                   </>
                 )}
-                {analyses ? <Cell align="right">{presentForecast(row.cancelled ? undefined : analyses.get(bids[index].id), showsResult)}</Cell> : null}
+                {analyses ? <Cell align="right">{row.cancelled ? "-" : presentForecast(analyses.get(bids[index].id), showsResult)}</Cell> : null}
               </tr>
             ))}
           </tbody>
@@ -175,9 +175,10 @@ export function BidListTable({
   );
 }
 
-/** 개찰 전에는 추천 금액을, 개찰 뒤에는 그 금액이 몇 위였는지를 적는다. 취소된 공고처럼 투찰할 수 없으면 비운다. */
+/** 개찰 전에는 추천 금액을, 개찰 뒤에는 그 금액이 몇 위였는지를 적는다. AI 투찰가가 없으면 -를 적고, 아직 읽지 못했으면 비워 둔다. */
 function presentForecast(analysis: BidNoticeAnalysis | undefined, showsResult: boolean): string {
-  if (!analysis?.forecast) return "-";
+  if (!analysis) return "";
+  if (!analysis.forecast) return "-";
   if (!showsResult) return formatWon(analysis.forecast.bidAmount);
   return analysis.forecast.result ? formatExpectedPosition({ ...analysis.forecast.result, belowMinimumOrder: null }) : "-";
 }

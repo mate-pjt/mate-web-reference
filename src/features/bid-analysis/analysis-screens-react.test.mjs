@@ -253,14 +253,16 @@ test("기관의 투찰이 모두 나올 수 없는 구간에 있으면 몰린 �
   assert.ok(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100) < 3, `더해서 ${shares.reduce((sum, share) => sum + share, 0)}%`);
 });
 
-test("공고 목록은 개찰 전에는 AI 투찰가를, 개찰 뒤에는 그 결과를 적고 취소된 공고는 비운다", async () => {
+test("공고 목록은 개찰 전에는 AI 투찰가를, 개찰 뒤에는 그 결과를 적고 아직 읽지 못한 공고는 비워 둔다", async () => {
   const bid = (id, status = "NORMAL") => ({ rowKey: `${id}`, id, noticeNumber: `R${id}`, noticeOrder: "000", displayTitle: `공고${id}`, status, bidType: "CONSTRUCTION", participationRegions: [], estimatedPrice: null, row: { kind: "NOTICE", baseAmount: null } });
   const forecast = (id, result = null) => [id, { bidNoticeId: id, forecast: { bidAmount: 584755084, result }, myCompanyResult: null }];
   const table = async (props) => {
     await mountScreen({ screen: "/src/components/bids/bid-list-table.tsx", component: "BidListTable", props: { bids: [bid(1), bid(2, "CANCELLED"), bid(3)], listHref: "/bids", onPageChange() {}, onReset() {}, page: 1, totalPages: 1, totalResults: 3, view: "ALL", ...props } });
     return [...document.querySelectorAll("tr")].map((row) => row.lastElementChild.textContent);
   };
-  assert.deepEqual(await table({ analyses: new Map([forecast(1), forecast(2)]) }), ["AI 투찰가(원)", "584,755,084원", "-", "-"]);
+  // 2번은 취소된 공고, 3번은 읽지 못한 공고다.
+  assert.deepEqual(await table({ analyses: new Map([forecast(1), forecast(2)]) }), ["AI 투찰가(원)", "584,755,084원", "-", ""]);
+  assert.deepEqual(await table({ analyses: new Map([[1, { bidNoticeId: 1, forecast: null, myCompanyResult: null }]]) }), ["AI 투찰가(원)", "-", "-", ""]);
   const first = { position: "ELIGIBLE", openingRank: 1, belowMinimumOrder: null, sameAmountCompanyCount: 1 }, below = { position: "BELOW_MINIMUM", openingRank: null, belowMinimumOrder: 3, sameAmountCompanyCount: 1 };
   assert.deepEqual(await table({ view: "RESULT", analyses: new Map([forecast(1, first), forecast(3, below)]) }), ["AI 투찰가 결과", "1위", "-", "하한선 미달"]);
   assert.equal((await table({}))[0], "추정가격(원)");

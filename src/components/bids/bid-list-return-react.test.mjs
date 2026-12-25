@@ -121,6 +121,20 @@ for (const [name, session, expected] of [["로그인하지 않은 사람", guest
   });
 }
 
+test("AI 투찰가를 못 읽으면 목록은 그대로 두고 다시 시도할 수 있다", async () => {
+  fixture(member());
+  const readFilter = globalThis.fetch, failed = /AI 투찰가를 불러오지 못했어요/;
+  let readAnalyses = () => { throw new Error("offline"); };
+  globalThis.fetch = async (url, init) => (String(url).includes("/bid-analysis/") ? readAnalyses(new URL(url, "http://localhost").searchParams.get("ids").split(",").map(Number)) : readFilter(url, init));
+  const page = await open(serverProps());
+  assert.match(page.host.textContent, failed);
+  assert.equal(page.host.querySelector("b").textContent, "CONSTRUCTION-1");
+  readAnalyses = ids => Response.json({ isSuccess: true, data: ids.map(bidNoticeId => ({ bidNoticeId, forecast: null, myCompanyResult: null })) });
+  await page.click("다시 시도");
+  assert.doesNotMatch(page.host.textContent, failed);
+  await page.leave();
+});
+
 test("맞춤 공고에서 단건을 보고 뒤로 오면 필터를 다시 확인하는 동안에도 목록이 그대로 보인다", async () => {
   const h = fixture(member()), props = serverProps();
   let page = await open(props);

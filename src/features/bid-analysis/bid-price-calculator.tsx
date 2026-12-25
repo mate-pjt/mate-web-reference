@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { DownArrowIcon, InfoIcon } from "@/components/icons";
 import { BidDetailCard } from "@/components/bids/bid-detail-layout";
 import { bidPriceAt, chanceBelowMinimum, type BidPriceRule, type BidPriceSteps } from "@/data/bid-analysis/bid-price";
-import { bidPriceRuleOf, drawRangeOf, type BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
+import { bidPriceRuleOf, drawRangeOf, isSameConditions, type BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
 import { plannedPriceBounds, type ReservePriceRange } from "@/data/bid-analysis/reserve-price-draw";
 import { BidPriceTermsDialog } from "./bid-price-terms-dialog";
 import { CopyAmountButton } from "./copy-amount-button";
@@ -13,21 +13,25 @@ import { NumberField, SegmentedChoice } from "./number-field";
 import { QualificationPanel } from "./qualification-panel";
 
 /** 기초금액부터 순공사원가까지 실무 순서대로 넣으면 투찰금액과 대입한 식을 함께 보여 준다. */
-export function BidPriceCalculator({ conditions, rate, onRateChange, firstPlaceChanceAt }: {
+export function BidPriceCalculator({ conditions, values, onValuesChange, rate, onRateChange, firstPlaceChanceAt }: {
+  /** 공고의 조건 */
   readonly conditions: BidPriceConditions;
+  /** 칸에 적힌 조건. 공고의 조건에서 시작한다. */
+  readonly values: BidPriceConditions;
+  readonly onValuesChange: (values: BidPriceConditions) => void;
   /** 100% 기준 사정률. 칸을 비우면 null이다. */
   readonly rate: number | null;
   readonly onRateChange: (rate: number | null) => void;
-  /** AI 예측이 있을 때 이 사정률의 1순위 확률(0~1) */
+  /** AI 예측이 있을 때 이 사정률의 1순위 확률(0~1). 공고의 조건으로 계산할 때만 쓴다. */
   readonly firstPlaceChanceAt?: (rate: number) => number | null;
 }) {
-  const [values, setValues] = useState(conditions);
-  const [range, setRange] = useState(() => drawRangeOf(conditions));
+  const range = drawRangeOf(values);
+  const changed = !isSameConditions(values, conditions);
   const [fromZero, setFromZero] = useState(false);
   const [showsScore, setShowsScore] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const isConstruction = conditions.businessType === "CONSTRUCTION";
-  const change = <Key extends keyof BidPriceConditions>(key: Key) => (value: BidPriceConditions[Key]) => setValues({ ...values, [key]: value });
+  const change = <Key extends keyof BidPriceConditions>(key: Key) => (value: BidPriceConditions[Key]) => onValuesChange({ ...values, [key]: value });
   // 확률을 계산할 수 없는 범위면 공고의 범위를, 그것도 모르면 가장 흔한 ±3%를 밀대의 폭으로 쓴다.
   const { reservePriceRangeBeginRate: begin, reservePriceRangeEndRate: end } = conditions;
   const bounds = range === null ? { from: 100 + (begin ?? -3), to: 100 + (end ?? 3) } : plannedPriceBounds(range);
@@ -69,7 +73,7 @@ export function BidPriceCalculator({ conditions, rate, onRateChange, firstPlaceC
         {isConstruction ? <NumberField label="순공사원가" onChange={change("pureConstructionCost")} placeholder="없으면 비워 두세요" unit="원" value={values.pureConstructionCost} /> : null}
         <div>
           <p className="mb-2 h-6 text-sm font-medium leading-6 text-grayscale-600">예비가격 범위</p>
-          <SegmentedChoice<ReservePriceRange> label="예비가격 범위" onChange={setRange} options={[{ value: 2, label: "±2%" }, { value: 3, label: "±3%" }]} value={range} />
+          <SegmentedChoice<ReservePriceRange> label="예비가격 범위" onChange={(chosen) => onValuesChange({ ...values, reservePriceRangeBeginRate: -chosen, reservePriceRangeEndRate: chosen })} options={[{ value: 2, label: "±2%" }, { value: 3, label: "±3%" }]} value={range} />
         </div>
       </div>
       {showsScore ? <QualificationPanel estimatedPrice={conditions.estimatedPrice} isConstruction={isConstruction} onApply={(lowerLimitRate) => { change("lowerLimitRate")(lowerLimitRate); setShowsScore(false); }} /> : null}
@@ -83,9 +87,10 @@ export function BidPriceCalculator({ conditions, rate, onRateChange, firstPlaceC
       </div>
       {rule && usableRate !== null ? (
         <CalculatedBid rate={usableRate} rule={rule}>
-          {range !== null ? <Chances firstPlaceChance={firstPlaceChanceAt?.(usableRate) ?? null} range={range} rate={usableRate} rule={rule} />
+          {range !== null ? <Chances firstPlaceChance={changed ? null : firstPlaceChanceAt?.(usableRate) ?? null} range={range} rate={usableRate} rule={rule} />
             : begin !== null && end !== null ? <Note>이 공고의 예비가격은 기초금액의 {100 + begin}~{100 + end}%에서 나와요. 하한선 미달 가능성은 ±2%와 ±3%일 때만 계산할 수 있어요.</Note>
               : <Note>예비가격 범위를 고르면 하한선 미달 가능성을 알려드려요.</Note>}
+          {changed && firstPlaceChanceAt ? <p className="mt-2 text-sm font-medium leading-5 text-grayscale-600">공고와 다른 조건을 넣어서 예상 1순위 확률은 알 수 없어요.</p> : null}
         </CalculatedBid>
       ) : (
         <div className="mt-6 rounded-xl bg-grayscale-50 p-6 text-center font-medium text-grayscale-600">
