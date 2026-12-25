@@ -7,6 +7,7 @@ import type { OpeningCompany, OpeningCompetition, OpeningDraw } from "@/data/bid
 import { COMBINATION_COUNT } from "@/data/bid-analysis/reserve-price-draw";
 import { formatCount, formatMultiple, formatOpeningPosition, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
 import { CombinationBar } from "./combination-bar";
+import { CompanyName } from "./company-name";
 import { OpeningAmountPanel } from "./opening-amount-panel";
 import { OpeningCompanyPanel } from "./opening-company-panel";
 import { OpeningLadder } from "./opening-ladder";
@@ -91,7 +92,7 @@ function Comparison({ competition, mine }: { readonly competition: OpeningCompet
       {rows.map(({ label, company, mine: isMine }) => (
         <li className={`rounded-lg p-4 ${isMine ? "bg-primary-100" : "bg-grayscale-50"}`} key={label}>
           <p className="flex justify-between gap-3"><span className={isMine ? "text-primary-500" : "text-grayscale-600"}>{label}</span><span>{formatOpeningPosition(company)}</span></p>
-          <p className="mt-2 truncate font-medium">{company.companyName ?? "업체명 미제공"}</p>
+          <p className="mt-2 truncate font-medium"><CompanyName company={company} /></p>
           <p className="mt-1 text-base font-semibold leading-[22px] text-grayscale-800">{formatWon(company.bidAmount)}</p>
           <p className="mt-1 font-medium">사정률 {formatRate(company.bidRate)}</p>
           <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} highest={highest} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
@@ -108,7 +109,7 @@ function Comparison({ competition, mine }: { readonly competition: OpeningCompet
           {rows.map(({ label, company, mine: isMine }) => (
             <tr className={`h-14 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg ${isMine ? "[&>td]:bg-primary-100" : "odd:[&>td]:bg-grayscale-50"}`} key={label}>
               <td className={`px-3 ${isMine ? "text-primary-500" : "text-grayscale-600"}`}>{label}</td>
-              <td className="truncate px-3" title={company.companyName ?? undefined}>{company.companyName ?? "업체명 미제공"}</td>
+              <td className="truncate px-3" title={company.companyName ?? undefined}><CompanyName company={company} /></td>
               <td className="px-3 text-right">{formatWon(company.bidAmount)}</td>
               <td className="px-3 text-right">{formatRate(company.bidRate)}</td>
               <td className="px-3 text-right">{formatOpeningPosition(company)}</td>

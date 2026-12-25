@@ -123,7 +123,7 @@ function Openings({ target, filter }: { readonly target: BidderTarget; readonly 
 
 function Agencies({ agencies }: { readonly agencies: readonly PerformanceAgency[] }) {
   return <AnalysisTable<PerformanceAgency> caption="자주 투찰한 기관" columns={[
-    { label: "기관명", align: "left", cell: (agency) => agency.agencyName },
+    { label: "기관명", align: "left", cell: (agency) => <Link className="hover:text-primary-400" href={`/analysis/agencies/${agency.agencyId}`}>{agency.agencyName}</Link> },
     { label: "투찰", width: "w-20", cell: (agency) => `${formatCount(agency.bidCount)}번` },
     { label: "1순위", width: "w-20", cell: (agency) => `${formatCount(agency.firstPlaceCount)}번` },
     { label: "평균 대비", width: "w-24", cell: (agency) => formatMultiple(agency.averageMultiple) },

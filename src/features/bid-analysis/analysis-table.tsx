@@ -7,7 +7,7 @@ export type AnalysisColumn<Row> = {
   /** Tailwind 폭 클래스. 비우면 남는 폭을 쓴다. */
   readonly width?: string;
   readonly align?: "left" | "center" | "right";
-  /** 휴대폰에서는 감춘다. 감춘 내용은 공고명 아래에 적는다. */
+  /** 휴대폰에서는 감춘다. 감춘 내용은 첫 칸 아래에 적는다. */
   readonly wideOnly?: boolean;
   readonly cell: (row: Row) => ReactNode;
 };

@@ -74,3 +74,21 @@ export type PerformanceOpening = PerformanceHistoryPoint & {
   readonly firstPlaceProbability: number;
   readonly averageMultiple: number;
 };
+
+export type BidderSummary = { readonly bidderId: number; readonly companyName: string; readonly mainRegion: string | null; readonly bidCount: number };
+
+export type BidderRanking = {
+  readonly from: string;
+  readonly to: string;
+  /** 순위에 들기 위한 최소 투찰 수 */
+  readonly minimumBidCount: number;
+  readonly bidders: readonly RankedBidder[];
+};
+
+export type RankedBidder = BidderSummary & {
+  readonly rank: number;
+  readonly averageMultiple: number;
+  readonly expectedFirstPlaceCount: number;
+  readonly averageFirstPlaceCount: number;
+  readonly firstPlaceCount: number;
+};

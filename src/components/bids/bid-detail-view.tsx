@@ -61,6 +61,8 @@ function BidDetailContent({ detail, returnTo, preview = false, previewAlert, sup
     SERVICE: "bg-[#eeffeb] text-[#24c304]",
     GOODS: "bg-[#fff7ec] text-[#ea570b]",
   }[detail.header.bidType];
+  // 개찰 분석은 수요기관 이름으로 모은다. 수요기관이 없는 공고만 공고기관 이름을 쓴다.
+  const analyzedAgency = detail.agencies.demandAgency.name || detail.agencies.noticeAgency.name;
   const lastCollectedAt = latestDate([
     detail.amount.baseAmountCollectionState.lastSuccessfulAt,
     detail.amount.aValueCollectionState.lastSuccessfulAt,
@@ -196,6 +198,7 @@ function BidDetailContent({ detail, returnTo, preview = false, previewAlert, sup
                 { label: "이메일", value: detail.agencies.noticeAgency.officerEmail ?? detail.agencies.demandAgency.officerEmail ?? "미제공" },
               ]} /></div>
               {detail.agencies.demandAgency.name && detail.agencies.demandAgency.name !== detail.agencies.noticeAgency.name ? <p className="mt-4 text-sm text-grayscale-600">수요기관 · {detail.agencies.demandAgency.name}</p> : null}
+              {analyzedAgency ? <Link className="mt-4 inline-block text-sm font-semibold leading-5 text-primary-500" href={`/analysis/agencies?keyword=${encodeURIComponent(analyzedAgency)}`}>이 기관의 개찰 분석 보기</Link> : null}
             </BidDetailCard>
             {detail.header.status === "MODIFIED" && (
               <BidDetailCard title="자격사항" className="group-has-[[data-bid-results=true]]/detail:hidden">

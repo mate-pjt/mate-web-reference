@@ -3,6 +3,8 @@ export type BidAmountPosition = "ELIGIBLE" | "BELOW_MINIMUM" | "ABOVE_PLANNED_PR
 
 export type OpeningCompany = {
   readonly openingRank: number | null;
+  /** 투찰 성적을 볼 때 쓰는 업체 ID. 아직 성적을 모으지 않은 업체면 null이다. */
+  readonly bidderId: number | null;
   readonly companyName: string | null;
   readonly ceoName: string | null;
   readonly bidAmount: number;
