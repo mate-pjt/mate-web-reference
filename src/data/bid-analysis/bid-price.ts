@@ -26,13 +26,13 @@ export type BidPriceSteps = {
 const RATE_SCALE = 1_000_000;
 const PERCENT = BigInt(100 * RATE_SCALE);
 const CONSTRUCTION_COST_RULE_LIMIT = 10_000_000_000;
-/** 예정가격 100억 원 미만 공사는 순공사원가의 이 비율보다 낮게 투찰하면 탈락한다. */
-const CONSTRUCTION_COST_SHARE = 0.98;
 
 const scaled = (rate: number) => BigInt(Math.round(rate * RATE_SCALE));
 // 0.01원 단위인 예정가격을 정수로 계산하려고 금액을 100배 한다.
 const hundredths = (amount: number) => BigInt(Math.round(amount * 100));
 const ceilDivide = (value: bigint, divisor: bigint) => (value + divisor - BigInt(1)) / divisor;
+/** 98%를 원 단위로 올려도 투찰금액을 넘지 않는, 원 단위의 가장 큰 순공사원가다. */
+const largestCostWithin = (amount: number) => (BigInt(Math.floor(amount)) * BigInt(100)) / BigInt(98);
 
 /** 사정률(%)을 정했을 때 넣어야 하는 금액을 구한다. 사정률은 소수 여섯째 자리까지 쓴다. */
 export function bidPriceAt(rule: BidPriceRule, rate: number): BidPriceSteps {
@@ -47,7 +47,7 @@ export function bidPriceFrom(rule: BidPriceRule, plannedPrice: number): BidPrice
   return { plannedPrice, lowerLimitAmount, constructionCostAmount, bidAmount: Math.max(lowerLimitAmount, constructionCostAmount ?? 0) };
 }
 
-/** 예정가격에 든 순공사원가와 그 98%를 공식 기준대로 각각 원 단위로 올린다. */
+/** 예정가격 100억 원 미만 공사는 순공사원가의 98%보다 낮게 투찰하면 탈락한다. 예정가격에 든 순공사원가와 그 98%를 공식 기준대로 각각 원 단위로 올린다. */
 function constructionCostAt(rule: BidPriceRule, plannedPrice: number): number | null {
   if (rule.pureConstructionCost === null) return null;
   const cost = ceilDivide(BigInt(Math.round(rule.pureConstructionCost)) * hundredths(plannedPrice), hundredths(rule.baseAmount));
@@ -71,8 +71,7 @@ export function openedBidAmountAt(rule: BidPriceRule, rate: number): number {
  * 98%는 원 단위로 올린 금액이라 원래 값이 하나로 정해지지 않는다. 그중 가장 큰 값을 쓰면 실제 예정가격에서는 실린 금액이 그대로 나오고, 다른 예정가격에서는 몇 원까지 높을 수 있다.
  */
 export function pureConstructionCostOf(constructionCostAmount: number, plannedPrice: number, baseAmount: number): number {
-  const costInPlannedPrice = (BigInt(Math.round(constructionCostAmount)) * BigInt(100)) / BigInt(98);
-  return Number((costInPlannedPrice * hundredths(baseAmount)) / hundredths(plannedPrice));
+  return Number((largestCostWithin(constructionCostAmount) * hundredths(baseAmount)) / hundredths(plannedPrice));
 }
 
 /**
@@ -83,7 +82,7 @@ export function pureConstructionCostOf(constructionCostAmount: number, plannedPr
 export function rateOfBidAmount(rule: BidPriceRule, amount: number): number {
   const plannedPrice = (amount - rule.aValue) / (rule.lowerLimitRate / 100) + rule.aValue;
   const rateAtLowerLimit = (plannedPrice / rule.baseAmount) * 100;
-  return rule.pureConstructionCost === null ? rateAtLowerLimit : Math.min(rateAtLowerLimit, (amount / (rule.pureConstructionCost * CONSTRUCTION_COST_SHARE)) * 100);
+  return rule.pureConstructionCost === null ? rateAtLowerLimit : Math.min(rateAtLowerLimit, (Number(largestCostWithin(amount)) / rule.pureConstructionCost) * 100);
 }
 
 /**

@@ -58,6 +58,13 @@ test("끝난 개찰은 예정가격의 0.01원 단위까지 살려, 실제 사�
   assert.equal(openedBidAmountAt(opening, 99.99), 93_090_690);
 });
 
+test("탈락선에 1원 모자란 금액의 사정률은 예정가격보다 높지 않다", () => {
+  const opening = rule({ baseAmount: 11_000_000, lowerLimitRate: 90, pureConstructionCost: 10_450_000 });
+  assert.equal(bidPriceFrom(opening, 10_999_994).bidAmount, 10_240_996);
+  // 98%를 올린 것까지 되돌리지 않으면 예정가격의 99.9999%보다 높은 100.0000%가 된다.
+  assert.equal(rateOfBidAmount(opening, 10_240_995).toFixed(4), "99.9999");
+});
+
 test("하한선 미달 확률은 100억 원 아래와 위의 하한선을 따로 견줘 구한다", () => {
   const ordinary = rule({ aValue: 1_000_000 });
   assert.equal(chanceBelowMinimum(ordinary, 3, bidPriceAt(ordinary, 99.5).bidAmount).toFixed(6), (1 - chancePlannedPriceAtMost(3, 99.5)).toFixed(6));

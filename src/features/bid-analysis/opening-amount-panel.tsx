@@ -33,8 +33,8 @@ export function OpeningAmountPanel({ openingKey, competition, mine }: {
   const rate = rateOfBidAmount(rule, amount);
   const outcome = useBidSection(`${openingKey.bidResultId}:amount:${askedAmount}:${mine?.bidAmount}`, (signal) => loadOpeningAmountOutcome(openingKey, askedAmount, mine?.bidAmount ?? null, signal), askedAmount > 0);
   const choose = (next: number) => { setChosenAmount(next); setText(null); };
-  // 실제 사정률은 반올림해 실려 있어 곱해서는 예정가격이 꼭 맞게 나오지 않는다. 그 사정률을 고르면 공개된 하한선을 그대로 쓴다.
-  const amountAt = (next: number) => next === competition.plannedPriceRate ? competition.minimumAmount : openedBidAmountAt(rule, next);
+  // 실제 사정률은 반올림해 실려 있어 곱해서는 예정가격이 꼭 맞게 나오지 않는다. 그 사정률을 고르면 공개된 하한선을 원 단위로 올려 쓴다.
+  const amountAt = (next: number) => next === competition.plannedPriceRate ? Math.ceil(competition.minimumAmount) : openedBidAmountAt(rule, next);
   return (
     <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
       <div>
