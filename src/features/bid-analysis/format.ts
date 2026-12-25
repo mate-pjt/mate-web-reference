@@ -16,6 +16,11 @@ export function formatCount(value: number): string {
   return won.format(value);
 }
 
+/** 확률을 더한 횟수처럼 소수가 있는 횟수를 적는다. 예: 1,215.3번 */
+export function formatTimes(value: number): string {
+  return `${value.toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}번`;
+}
+
 /** 사정률은 현장에서 100% 기준과 0% 기준을 섞어 쓴다. 둘을 함께 적는다. 예: 99.6649% (-0.3351%) */
 export function formatRate(rate: number, digits = 4): string {
   return `${rate.toFixed(digits)}% (${formatRateGap(rate, digits)})`;
@@ -38,6 +43,12 @@ export function formatProbability(value: number): string {
 export function formatMultiple(value: number): string {
   if (value === 0) return "0배";
   return `${value.toFixed(value < 0.1 ? 2 : 1)}배`;
+}
+
+/** 배율이 참여 업체 평균보다 나은지 고른다. 화면에 적는 숫자로 견주어, 1.1배라고 적고 비슷하다고 말하지 않게 한다. */
+export function compareWithAverage(multiple: number): "BETTER" | "SIMILAR" | "WORSE" {
+  if (formatMultiple(multiple) === formatMultiple(1)) return "SIMILAR";
+  return multiple > 1 ? "BETTER" : "WORSE";
 }
 
 /** 목록에서 우리 회사 줄을 찾는다. 응답에 사업자번호가 없어서 금액으로 찾고, 같은 금액을 낸 곳이 더 있으면 업체명과 대표자명까지 같은 줄만 고른다. */

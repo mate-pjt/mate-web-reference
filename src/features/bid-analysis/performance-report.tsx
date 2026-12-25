@@ -9,7 +9,7 @@ import { loadPerformanceOpenings, type AnalysisFilter, type BidderTarget } from 
 import type { BidPerformance, PerformanceAgency, PerformanceHistoryPoint, PerformanceOpening, PerformanceRateBand, PerformanceRival, PerformanceSummary } from "@/data/bid-analysis/performance-types";
 import { AnalysisTable, NoticeNameCell } from "./analysis-table";
 import { ComparisonBars } from "./comparison-bars";
-import { formatCount, formatExpectedPosition, formatMultiple, formatOpeningPosition, formatProbability, formatRate, formatWon } from "./format";
+import { compareWithAverage, formatCount, formatExpectedPosition, formatMultiple, formatOpeningPosition, formatProbability, formatRate, formatWon } from "./format";
 import { SegmentedChoice } from "./number-field";
 import { RateDistributionChart } from "./rate-distribution-chart";
 import { RateHistoryChart } from "./rate-history-chart";
@@ -76,7 +76,11 @@ function Overview({ summary, who }: { readonly summary: PerformanceSummary; read
 
 /** 금액을 얼마나 잘 골랐는지와 실제 결과가 운이었는지를 한 문장으로 말한다. */
 function verdictOf({ averageMultiple, expectedFirstPlaceCount, firstPlaceCount }: PerformanceSummary): string {
-  const amount = averageMultiple >= 1.1 ? `참여 업체 평균보다 ${averageMultiple.toFixed(1)}배 유리한 금액을 골라 왔어요.` : averageMultiple <= 0.9 ? "참여 업체 평균보다 불리한 금액을 넣어 왔어요." : "참여 업체 평균과 비슷한 금액을 넣어 왔어요.";
+  const amount = {
+    BETTER: `참여 업체 평균보다 ${formatMultiple(averageMultiple)} 유리한 금액을 골라 왔어요.`,
+    SIMILAR: "참여 업체 평균과 비슷한 금액을 넣어 왔어요.",
+    WORSE: "참여 업체 평균보다 불리한 금액을 넣어 왔어요.",
+  }[compareWithAverage(averageMultiple)];
   // 기대 횟수의 우연한 흔들림은 대략 제곱근만큼이다.
   const spread = Math.sqrt(Math.max(expectedFirstPlaceCount, 1));
   const luck = firstPlaceCount > expectedFirstPlaceCount + spread ? "실제 1순위는 이 금액으로 기대할 수 있는 횟수보다 많았어요." : firstPlaceCount < expectedFirstPlaceCount - spread ? "실제 1순위는 기대보다 적었어요. 금액보다 추첨 운이 나빴어요." : "실제 1순위도 이 금액으로 기대할 수 있는 만큼 나왔어요.";

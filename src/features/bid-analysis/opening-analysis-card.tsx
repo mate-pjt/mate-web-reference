@@ -5,7 +5,7 @@ import { TabMenu } from "@/components/ui/tab-menu";
 import type { OpeningKey } from "@/data/bid-analysis/opening-reader";
 import type { OpeningCompany, OpeningCompetition, OpeningDraw } from "@/data/bid-analysis/opening-types";
 import { COMBINATION_COUNT } from "@/data/bid-analysis/reserve-price-draw";
-import { formatCount, formatExpectedPosition, formatMultiple, formatOpeningPosition, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
+import { compareWithAverage, formatCount, formatExpectedPosition, formatMultiple, formatOpeningPosition, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
 import { CombinationBar } from "./combination-bar";
 import { CompanyName } from "./company-name";
 import { OpeningAmountPanel } from "./opening-amount-panel";
@@ -62,7 +62,7 @@ function Verdict({ competition, mine }: { readonly competition: OpeningCompetiti
   const best = competition.mostFavorable;
   const first = competition.firstPlace;
   const shortfall = mine && mine.position === "BELOW_MINIMUM" ? Math.ceil(competition.minimumAmount - mine.bidAmount) : 0;
-  const isAverage = mine !== null && formatMultiple(mine.averageMultiple) === formatMultiple(1);
+  const isAverage = mine !== null && compareWithAverage(mine.averageMultiple) === "SIMILAR";
   return (
     <div>
       <p className="text-xl font-bold leading-7 text-grayscale-800">

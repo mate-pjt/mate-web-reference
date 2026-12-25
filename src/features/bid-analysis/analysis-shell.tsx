@@ -13,16 +13,17 @@ const sections = [
   { key: "performance", label: "투찰 성적", href: "/analysis" },
   { key: "companies", label: "업체 랭킹", href: "/analysis/companies" },
   { key: "agencies", label: "발주기관", href: "/analysis/agencies" },
+  { key: "scorecard", label: "AI 성적표", href: "/analysis/scorecard" },
 ] as const;
 
 export type AnalysisSection = (typeof sections)[number]["key"];
 
-/** 투찰 분석 메뉴의 화면이 함께 쓰는 제목과 탭이다. */
+/** 투찰 분석 메뉴의 네 화면이 함께 쓰는 제목과 탭이다. */
 export function AnalysisShell({ current, title, description, filter, children }: {
   readonly current: AnalysisSection;
   readonly title: ReactNode;
   readonly description: ReactNode;
-  readonly filter: ReactNode;
+  readonly filter?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
