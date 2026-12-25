@@ -121,8 +121,7 @@ function BidDetailContent({ detail, returnTo, preview = false, previewAlert, sup
               </div>
             </section>
 
-            {!preview ? <BidDetailResults bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
-            {!preview && detail.header.status !== "CANCELLED" ? <BidPriceSection bidNoticeId={detail.id} /> : null}
+            {!preview ? <BidDetailResults beforeResults={detail.header.status !== "CANCELLED" ? <BidPriceSection bidNoticeId={detail.id} /> : null} bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
             {!preview ? <BidDetailCorrectionRounds bidNoticeId={detail.id} returnTo={returnTo} /> : null}
             <BidDetailCard title="기본정보">
               <BidDetailInfoGrid

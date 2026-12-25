@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 
-/** 금액과 비율을 적는 칸. 쓰는 동안에는 적은 그대로 두고, 칸을 벗어나면 정한 자릿수로 맞춰 보여 준다. */
+/** 금액과 비율을 적는 칸. 쓰는 동안에는 적은 그대로 두고, 칸을 벗어나거나 바깥에서 값이 바뀌면 정한 자릿수로 맞춰 보여 준다. */
 export function NumberField({ label, unit, value, onChange, decimals = 0, signed = false, aside, placeholder }: {
   readonly label: string;
   readonly unit: string;
@@ -15,16 +15,18 @@ export function NumberField({ label, unit, value, onChange, decimals = 0, signed
   readonly aside?: ReactNode;
   readonly placeholder?: string;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ readonly text: string; readonly value: number | null } | null>(null);
   const format = (next: number) => next.toLocaleString("ko-KR", { maximumFractionDigits: decimals });
   const change = (text: string) => {
     const negative = signed && text.trim().startsWith("-") ? "-" : "";
     const [whole, ...fraction] = text.replace(/[^\d.]/g, "").split(".");
     const point = decimals > 0 && fraction.length > 0 ? `.${fraction.join("").slice(0, decimals)}` : "";
     const digits = whole.slice(0, 15);
-    setDraft(negative + (digits ? Number(digits).toLocaleString("ko-KR") : "") + point);
-    onChange(digits || point.length > 1 ? Number(`${negative}${digits || 0}${point}`) : null);
+    const next = digits || point.length > 1 ? Number(`${negative}${digits || 0}${point}`) : null;
+    setDraft({ text: negative + (digits ? Number(digits).toLocaleString("ko-KR") : "") + point, value: next });
+    onChange(next);
   };
+  const shown = draft?.value === value ? draft.text : value === null ? "" : format(value);
   return (
     <div className="min-w-0">
       <div className="mb-2 flex h-6 items-center justify-between gap-2">
@@ -32,7 +34,7 @@ export function NumberField({ label, unit, value, onChange, decimals = 0, signed
         {aside}
       </div>
       <label className="flex h-12 items-center gap-1 rounded-lg border border-grayscale-200 bg-white px-3 focus-within:border-primary-400">
-        <input aria-label={label} className="min-w-0 flex-1 bg-transparent text-right text-base font-semibold leading-[22px] text-grayscale-800 outline-none placeholder:font-medium placeholder:text-grayscale-500" inputMode={signed ? "text" : "decimal"} onBlur={() => setDraft(null)} onChange={(event) => change(event.target.value)} placeholder={placeholder} value={draft ?? (value === null ? "" : format(value))} />
+        <input aria-label={label} className="min-w-0 flex-1 bg-transparent text-right text-base font-semibold leading-[22px] text-grayscale-800 outline-none placeholder:font-medium placeholder:text-grayscale-500" inputMode={signed ? "text" : "decimal"} onBlur={() => setDraft(null)} onChange={(event) => change(event.target.value)} placeholder={placeholder} value={shown} />
         <span aria-hidden className="text-sm font-medium leading-5 text-grayscale-600">{unit}</span>
       </label>
     </div>

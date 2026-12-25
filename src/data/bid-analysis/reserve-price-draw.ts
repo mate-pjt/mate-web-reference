@@ -34,6 +34,7 @@ export function plannedPriceBounds(range: ReservePriceRange): RateInterval {
  * 뽑힌 네 칸마다 균등분포 네 개의 합이 되므로, 1,365가지 조합의 누적분포를 평균한다.
  */
 export function chancePlannedPriceAtMost(range: ReservePriceRange, rate: number): number {
+  if (rate >= plannedPriceBounds(range).to) return 1;
   const intervals = reservePriceIntervals(range);
   const target = rate * DRAWN_COUNT;
   let total = 0;
@@ -55,7 +56,7 @@ export function chancePlannedPriceAtMost(range: ReservePriceRange, rate: number)
     }
     total += volume / (24 * widths[0] * widths[1] * widths[2] * widths[3]);
   });
-  return Math.min(Math.max(total / COMBINATION_COUNT, 0), 1);
+  return total / COMBINATION_COUNT;
 }
 
 /** 0부터 size-1까지에서 4개를 고르는 모든 조합을 차례로 넘긴다. */

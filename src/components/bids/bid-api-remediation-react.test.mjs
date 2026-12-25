@@ -15,7 +15,7 @@ const mocks = {
   "next/image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
   "@/components/ui/figma-image": 'import React from "react"; export default function Image({src,alt}) { return React.createElement("img", {src,alt}); }',
   "next/link": 'import React from "react"; export default function Link({children,...p}) { return React.createElement("a",p,children); }',
-  "@/components/icons": 'import React from "react"; export function CheckIcon(){return null;} export function RightArrowIcon() { return null; } export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function ShareIcon(){return null;} export function ShortcutIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;} export function InfoIcon(){return null;}',
+  "@/components/icons": 'import React from "react"; export function CheckIcon(){return null;} export function RightArrowIcon() { return null; } export function LimitIcon(){return null;} export function ClipIcon(){return null;} export function ShareIcon(){return null;} export function ShortcutIcon(){return null;} export function CompanyIcon(){return null;} export function DownArrowIcon(){return null;} export function CloseIcon(){return null;} export function InfoIcon(){return null;}',
   "@/components/ui/figma-page": 'import React from "react"; export function FigmaPageHeading(){return null;} export function PageTopButton(){return null;} export function FigmaToast({children}){return React.createElement("p",null,children);}',
   "@/components/ui/file-preview": 'export function FilePreview(){return null;}',
   "@/components/ui/pagination": 'export function Pagination(){return null;}',
@@ -26,7 +26,7 @@ const mocks = {
   "@/data/bid-alerts/client": 'export function getBidAlerts(...args){return globalThis.__bidTest.list(...args);} export function getBidAlertStatus(...args){return globalThis.__bidTest.status(...args);} export function setBidAlert(...args){return globalThis.__bidTest.write(...args);}',
   "@/data/bids/detail-reader": 'export async function loadBidNoticeCorrectionRounds(){return {items:[]};} export function loadPublicBidDetail(...args){return globalThis.__bidTest.detail(...args);} export function loadBidAttachments(...args){return globalThis.__bidTest.attachmentsLoad ? globalThis.__bidTest.attachmentsLoad(...args) : Promise.resolve({attachments:[]});} export function loadBidBaseAmounts(...args){return globalThis.__bidTest.baseLoad ? globalThis.__bidTest.baseLoad(...args) : Promise.resolve(globalThis.__bidTest.base);} export function loadBidResults(){return Promise.resolve(globalThis.__bidTest.results);} export function loadRelatedBidNotices(){return Promise.resolve(globalThis.__bidTest.related);} export function loadBidPurchaseItems(){return globalThis.__bidTest.purchaseLoad ? globalThis.__bidTest.purchaseLoad() : Promise.resolve(globalThis.__bidTest.purchase);} export function loadBidConstructionCapabilityLimits(){return globalThis.__bidTest.capability();} export function bidAttachmentContentUrl(bid,id,disposition){return `/content/${bid}/${id}?disposition=${disposition}`;}',
   "@/data/bids/api-client": 'export function fetchBidApiData(...args){return globalThis.__bidTest.participants(...args);}',
-  "@/features/bid-analysis/bid-price-section": 'export function BidPriceSection(){return null;}',
+  "@/features/bid-analysis/bid-price-section": 'import React from "react"; export function BidPriceSection(){return React.createElement("div",{"data-testid":"bid-price-section"});}',
   "@/data/company-team/client": 'export async function getCurrentCompanyPermissions(token,companyId){return {companyId,membershipId:1,permissionCodes:["COMPANY_INFORMATION_VIEW","COMPANY_INFORMATION_CHANGE_REVIEW"]};}',
   "@/data/company-profile/client": 'export function getCompanyProfileChangeProposals(...args){return globalThis.__bidTest.proposals(...args);}',
 };
@@ -317,6 +317,24 @@ test("같은 1순위 낙찰자는 실제 낙찰금액과 개찰금액을 구분�
   } finally { await settle(() => root.unmount()); }
 });
 
+test("개찰 결과가 늦게 와도 결과 전에만 보이는 카드와 그 카드가 연 창을 걷어내고 스크롤 잠금을 푼다", async () => {
+  const h = globalThis.__bidTest = fixture(), late = deferred();
+  const { participants, result } = awardedResult();
+  h.results = late.promise;
+  h.participants = async () => ({ participants, totalElements: 5, hasNext: false });
+  const { ReferenceDialog } = await vite.ssrLoadModule("/src/components/ui/reference-dialog.tsx");
+  const beforeResults = React.createElement(ReferenceDialog, { title: "용어 설명", onClose() {} });
+  const root = await mount(DetailResults, { bidNoticeId: 1, beforeResults });
+  try {
+    assert.ok(document.querySelector('[role="dialog"]'));
+    assert.equal(document.body.style.overflow, "hidden");
+    await settle(() => late.resolve({ bidNoticeId: 1, sectionCollectionState: { status: "SUCCEEDED", freshness: "CURRENT" }, results: [result], classificationStates: [], completeness: "RESULTS_AVAILABLE" }));
+    assert.equal(document.querySelector("h2").textContent, "낙찰결과");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.equal(document.body.style.overflow, "");
+  } finally { await settle(() => root.unmount()); }
+});
+
 test("상위 업체 표에 일반 비고 또는 미제공 값이 있으면 비고로 안내하고 원문을 유지한다", async () => {
   for (const remark of ["적격심사 대상", null]) {
     const { participants, result } = awardedResult();
@@ -600,6 +618,7 @@ test("실제 정정 공고는 개찰 결과가 나올 때만 별도 자격 안�
       const qualification = headings.find(h => h.textContent === "자격사항")?.closest("section");
       assert.equal(Boolean(qualification), status === "MODIFIED");
       assert.equal(Boolean(document.querySelector('[data-bid-results="true"]')), published);
+      assert.equal(Boolean(document.querySelector('[data-testid="bid-price-section"]')), !published);
       if (qualification) {
         // JSDOM에서는 중첩 스타일 대신 실제 카드와 결과가 같은 상세 그룹의 숨김 조건을 만족하는지 확인한다.
         assert.equal(qualification.matches('[class~="group/detail"]:has([data-bid-results="true"]) [class~="group-has-[[data-bid-results=true]]/detail:hidden"]'), published);

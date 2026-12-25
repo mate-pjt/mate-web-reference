@@ -105,16 +105,21 @@ export function BidDetailSections(props: Props) {
   );
 }
 
-export function BidDetailResults({ bidNoticeId, selectedBidClsfcNo }: { bidNoticeId: number; selectedBidClsfcNo?: string }) {
+export function BidDetailResults({ bidNoticeId, selectedBidClsfcNo, beforeResults }: {
+  bidNoticeId: number;
+  selectedBidClsfcNo?: string;
+  /** 개찰 결과가 나오기 전에만 보여 줄 카드. 결과가 늦게 와도 열린 창까지 함께 걷어낸다. */
+  beforeResults?: ReactNode;
+}) {
   const results = useBidSection<BidResultSectionApiResponse>(
     `${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}:results`,
     signal => loadBidResults(bidNoticeId, selectedBidClsfcNo, signal),
   );
-  if (!results.loading && !results.error && results.data?.results.length === 0 && !collectionStatusText(results.data.sectionCollectionState)) return null;
+  const nothingToShow = !results.loading && !results.error && results.data?.results.length === 0 && !collectionStatusText(results.data.sectionCollectionState);
   return (
     <>
-      <ResultCard resource={results} />
-      {results.data?.results.length ? <OpeningAnalysisSection bidNoticeId={bidNoticeId} key={`${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}`} results={results.data.results} /> : null}
+      {nothingToShow ? null : <ResultCard resource={results} />}
+      {results.data?.results.length ? <OpeningAnalysisSection bidNoticeId={bidNoticeId} key={`${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}`} results={results.data.results} /> : beforeResults}
     </>
   );
 }

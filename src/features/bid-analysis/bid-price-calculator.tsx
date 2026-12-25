@@ -3,9 +3,9 @@
 import { useState, type ReactNode } from "react";
 import { DownArrowIcon, InfoIcon } from "@/components/icons";
 import { BidDetailCard } from "@/components/bids/bid-detail-layout";
-import { bidPriceAt, type BidPriceRule, type BidPriceSteps } from "@/data/bid-analysis/bid-price";
+import { bidPriceAt, chanceBelowMinimum, type BidPriceRule, type BidPriceSteps } from "@/data/bid-analysis/bid-price";
 import { drawRangeOf, type BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
-import { chancePlannedPriceAtMost, plannedPriceBounds, type ReservePriceRange } from "@/data/bid-analysis/reserve-price-draw";
+import { plannedPriceBounds, type ReservePriceRange } from "@/data/bid-analysis/reserve-price-draw";
 import { BidPriceTermsDialog } from "./bid-price-terms-dialog";
 import { CopyAmountButton } from "./copy-amount-button";
 import { formatCount, formatProbability, formatRate, formatWon } from "./format";
@@ -15,9 +15,9 @@ import { QualificationPanel } from "./qualification-panel";
 /** 기초금액부터 순공사원가까지 실무 순서대로 넣으면 투찰금액과 대입한 식을 함께 보여 준다. */
 export function BidPriceCalculator({ conditions, rate, onRateChange }: {
   readonly conditions: BidPriceConditions;
-  /** 100% 기준 사정률 */
-  readonly rate: number;
-  readonly onRateChange: (rate: number) => void;
+  /** 100% 기준 사정률. 칸을 비우면 null이다. */
+  readonly rate: number | null;
+  readonly onRateChange: (rate: number | null) => void;
 }) {
   const [values, setValues] = useState(conditions);
   const [range, setRange] = useState(() => drawRangeOf(conditions));
@@ -29,9 +29,13 @@ export function BidPriceCalculator({ conditions, rate, onRateChange }: {
   // 확률을 계산할 수 없는 범위면 공고의 범위를, 그것도 모르면 가장 흔한 ±3%를 밀대의 폭으로 쓴다.
   const { reservePriceRangeBeginRate: begin, reservePriceRangeEndRate: end } = conditions;
   const bounds = range === null ? { from: 100 + (begin ?? -3), to: 100 + (end ?? 3) } : plannedPriceBounds(range);
-  const rule: BidPriceRule | null = values.baseAmount && values.lowerLimitRate
+  // 공사인데 A값을 모르면 실제 하한선보다 낮은 금액이 나온다. A값이 없는 공사는 사용자가 0을 적는다.
+  const needsAValue = isConstruction && values.aValue === null;
+  const rule: BidPriceRule | null = values.baseAmount && values.lowerLimitRate && !needsAValue
     ? { baseAmount: values.baseAmount, lowerLimitRate: values.lowerLimitRate, aValue: values.aValue ?? 0, pureConstructionCost: values.pureConstructionCost }
     : null;
+  const usableRate = rate !== null && rate > 0 ? rate : null;
+  const missing = [!values.baseAmount && "기초금액", usableRate === null && "사정률", !values.lowerLimitRate && "투찰률", needsAValue && "A값"].filter(Boolean);
   return (
     <BidDetailCard title={(
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -48,10 +52,10 @@ export function BidPriceCalculator({ conditions, rate, onRateChange }: {
           aside={<SegmentedChoice label="사정률 적는 방식" onChange={(value) => setFromZero(value === "zero")} options={[{ value: "hundred", label: "100% 기준" }, { value: "zero", label: "0% 기준" }]} size="inline" value={fromZero ? "zero" : "hundred"} />}
           decimals={4}
           label="사정률"
-          onChange={(value) => onRateChange((value ?? 0) + (fromZero ? 100 : 0))}
+          onChange={(value) => onRateChange(value === null ? null : value + (fromZero ? 100 : 0))}
           signed={fromZero}
           unit="%"
-          value={Number((fromZero ? rate - 100 : rate).toFixed(4))}
+          value={rate === null ? null : Number((fromZero ? rate - 100 : rate).toFixed(4))}
         />
         <NumberField
           aside={<button aria-expanded={showsScore} className="flex items-center gap-0.5 text-sm font-semibold leading-5 text-primary-500" onClick={() => setShowsScore(!showsScore)} type="button">점수로 계산<DownArrowIcon aria-hidden className={`size-4 ${showsScore ? "rotate-180" : ""}`} /></button>}
@@ -70,21 +74,25 @@ export function BidPriceCalculator({ conditions, rate, onRateChange }: {
       </div>
       {showsScore ? <QualificationPanel estimatedPrice={conditions.estimatedPrice} isConstruction={isConstruction} onApply={(lowerLimitRate) => { change("lowerLimitRate")(lowerLimitRate); setShowsScore(false); }} /> : null}
       <div className="mt-6">
-        <input aria-label="사정률 밀대" className="block w-full accent-primary-400" max={bounds.to} min={bounds.from} onChange={(event) => onRateChange(Number(event.target.value))} step={0.001} type="range" value={rate} />
+        <input aria-label="사정률 밀대" className="block w-full accent-primary-400" max={bounds.to} min={bounds.from} onChange={(event) => onRateChange(Number(event.target.value))} step={0.001} type="range" value={rate ?? 100} />
         <div className="mt-1 flex justify-between text-xs font-medium leading-[17px] text-grayscale-600">
           <span>{bounds.from.toFixed(2)}%</span>
           {range === null ? null : <span>예정가격이 나올 수 있는 범위</span>}
           <span>{bounds.to.toFixed(2)}%</span>
         </div>
       </div>
-      {rule ? (
-        <CalculatedBid rate={rate} rule={rule}>
-          {isConstruction && values.aValue === null ? <Note tone="warning">A값을 비워 두어 0원으로 계산했어요. 공고에 A값이 있으면 하한선은 이보다 높아요.</Note> : null}
-          {range !== null ? <MissChance range={range} rate={rate} />
+      {rule && usableRate !== null ? (
+        <CalculatedBid rate={usableRate} rule={rule}>
+          {range !== null ? <MissChance range={range} rate={usableRate} rule={rule} />
             : begin !== null && end !== null ? <Note>이 공고의 예비가격은 기초금액의 {100 + begin}~{100 + end}%에서 나와요. 하한선 미달 가능성은 ±2%와 ±3%일 때만 계산할 수 있어요.</Note>
               : <Note>예비가격 범위를 고르면 하한선 미달 가능성을 알려드려요.</Note>}
         </CalculatedBid>
-      ) : <p className="mt-6 rounded-xl bg-grayscale-50 p-6 text-center text-base font-medium leading-[22px] text-grayscale-600">기초금액과 투찰률을 넣으면 투찰금액을 계산해 드려요.</p>}
+      ) : (
+        <div className="mt-6 rounded-xl bg-grayscale-50 p-6 text-center font-medium text-grayscale-600">
+          <p className="text-base leading-[22px]">{missing.join(", ")}을 넣으면 투찰금액을 계산해 드려요.</p>
+          {needsAValue ? <p className="mt-1 text-sm leading-5">공고문에 A값이 없으면 0을 넣어 주세요. A값을 모르고 계산하면 하한선보다 낮은 금액이 나와요.</p> : null}
+        </div>
+      )}
     </BidDetailCard>
   );
 }
@@ -133,15 +141,16 @@ function Step({ label, formula, value }: { readonly label: string; readonly form
   );
 }
 
-/** 예정가격 추첨의 정확한 확률로 이 사정률이 얼마나 위험한지 알려 준다. */
-function MissChance({ range, rate }: { readonly range: ReservePriceRange; readonly rate: number }) {
+/** 예정가격 추첨의 정확한 확률로 이 금액이 얼마나 위험한지 알려 준다. */
+function MissChance({ rule, range, rate }: { readonly rule: BidPriceRule; readonly range: ReservePriceRange; readonly rate: number }) {
   const bounds = plannedPriceBounds(range);
-  if (rate < bounds.from) return <Note tone="warning">예정가격이 {bounds.from.toFixed(4)}%보다 낮게 나올 수 없어서, 이 금액은 반드시 하한선 미달이에요.</Note>;
-  if (rate > bounds.to) return <Note tone="warning">예정가격이 {bounds.to.toFixed(4)}%보다 높게 나올 수 없어요. 더 낮게 써도 하한선 미달이 되지 않아요.</Note>;
+  const chance = chanceBelowMinimum(rule, range, bidPriceAt(rule, rate).bidAmount);
+  if (rate < bounds.from && chance === 1) return <Note tone="warning">예정가격이 {bounds.from.toFixed(4)}%보다 낮게 나올 수 없어서, 이 금액은 반드시 하한선 미달이에요.</Note>;
+  if (rate > bounds.to && chance === 0) return <Note tone="warning">예정가격이 {bounds.to.toFixed(4)}%보다 높게 나올 수 없어요. 더 낮게 써도 하한선 미달이 되지 않아요.</Note>;
   return (
     <dl className="mt-4 flex items-baseline gap-2 border-t border-grayscale-200 pt-4">
       <dt className="text-sm font-medium leading-5 text-grayscale-600">하한선 미달 가능성</dt>
-      <dd className="text-base font-semibold leading-[22px] text-grayscale-800">{formatProbability(1 - chancePlannedPriceAtMost(range, rate))}</dd>
+      <dd className="text-base font-semibold leading-[22px] text-grayscale-800">{formatProbability(chance)}</dd>
     </dl>
   );
 }

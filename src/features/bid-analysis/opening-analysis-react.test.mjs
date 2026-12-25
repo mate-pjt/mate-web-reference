@@ -186,6 +186,16 @@ test("금액을 바꿔 볼 때 참여한 회사는 실제로 낸 금액을 빼�
   assert.match(text(), /사정률 50\.2023% \(-49\.7977%\)/);
 });
 
+test("순공사원가의 98%가 탈락선이 된 공사는 그 기준으로 사정률과 금액을 바꾼다", async () => {
+  // 예정가격이 기초금액과 같게 정해졌고, 그때 순공사원가의 98%가 낙찰하한가보다 높다.
+  await mount({ respond: withCompetition(({ baseAmount }) => ({ plannedPrice: baseAmount, plannedPriceRate: 100, constructionCostAmount: 620_000_000 })) });
+  await click("금액 바꿔 보기");
+  await type("투찰금액", "620000000");
+  assert.match(text(), /사정률 100\.0000%/);
+  await type("사정률 밀대", "99");
+  assert.equal(document.querySelector("#opening-amount").value, "613,800,001");
+});
+
 test("금액을 바꾸는 동안에는 묻지 않고, 멈춘 금액만 계산한다", async () => {
   await mount();
   await click("금액 바꿔 보기");

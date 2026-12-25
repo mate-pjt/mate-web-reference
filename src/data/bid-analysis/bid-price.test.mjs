@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bidPriceAt, bidPriceFrom, rateOfBidAmount } from "./bid-price.ts";
+import { bidPriceAt, bidPriceFrom, chanceBelowMinimum, rateOfBidAmount } from "./bid-price.ts";
+import { chancePlannedPriceAtMost } from "./reserve-price-draw.ts";
 
 const rule = (overrides) => ({ baseAmount: 250_326_000, lowerLimitRate: 89.745, aValue: 0, pureConstructionCost: null, ...overrides });
 
@@ -24,8 +25,21 @@ test("개찰에서 정해진 예정가격은 0.01원까지 그대로 계산한�
 });
 
 test("순공사원가의 98%가 하한가보다 높으면 그 금액으로 투찰한다", () => {
-  const steps = bidPriceAt(rule({ baseAmount: 100_000_000, pureConstructionCost: 95_000_000 }), 100);
+  const costBound = rule({ baseAmount: 100_000_000, pureConstructionCost: 95_000_000 });
+  const steps = bidPriceAt(costBound, 100);
   assert.equal(steps.lowerLimitAmount, 89_745_000);
   assert.equal(steps.bidAmount, 93_100_000);
+  // 그 금액을 사정률로 되돌리면 하한율로 계산한 103.7%가 아니라 다시 100%다.
+  assert.equal(rateOfBidAmount(costBound, steps.bidAmount).toFixed(4), "100.0000");
   assert.equal(bidPriceAt(rule({ baseAmount: 10_000_000_000, pureConstructionCost: 9_900_000_000 }), 100).constructionCostAmount, null);
+});
+
+test("하한선 미달 확률은 100억 원 아래와 위의 하한선을 따로 견줘 구한다", () => {
+  const ordinary = rule({ aValue: 1_000_000 });
+  assert.equal(chanceBelowMinimum(ordinary, 3, bidPriceAt(ordinary, 99.5).bidAmount).toFixed(6), (1 - chancePlannedPriceAtMost(3, 99.5)).toFixed(6));
+  // 예정가격이 100억 원보다 낮으면 순공사원가 98%(예정가격의 93.1%)가, 100억 원부터는 예정가격의 90%가 하한선이다.
+  const acrossLimit = rule({ baseAmount: 10_000_000_000, lowerLimitRate: 90, pureConstructionCost: 9_500_000_000 });
+  assert.equal(chanceBelowMinimum(acrossLimit, 2, bidPriceAt(acrossLimit, 100).bidAmount), 1);
+  // 99.5%를 노린 금액은 예정가격이 100억 원을 넘으면 늘 안전해서, 99.5~100% 사이로 정해질 때만 미달이다.
+  assert.equal(chanceBelowMinimum(acrossLimit, 2, bidPriceAt(acrossLimit, 99.5).bidAmount).toFixed(6), (0.5 - chancePlannedPriceAtMost(2, 99.5)).toFixed(6));
 });

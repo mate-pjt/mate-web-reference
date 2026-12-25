@@ -10,6 +10,8 @@ async function mount({ scenario = "price", respond } = {}) {
   await mountScreen({ screen: "/src/features/bid-analysis/bid-price-section.tsx", component: "BidPriceSection", props: { bidNoticeId: 2 }, handler: createBidAnalysisFixtureHandler(scenario), respond });
 }
 const paidAmount = () => document.querySelector('p[aria-live="polite"]').textContent;
+const field = (label) => document.querySelector(`input[aria-label="${label}"]`);
+const button = (name) => [...document.querySelectorAll("button")].find((item) => item.textContent === name);
 
 test("로그인하지 않아도 공고의 금액으로 투찰금액을 계산하고, 사정률을 바꾸면 다시 계산한다", async () => {
   await mount();
@@ -20,12 +22,36 @@ test("로그인하지 않아도 공고의 금액으로 투찰금액을 계산하
   assert.equal(paidAmount(), "590,344,206원");
 });
 
-test("공사의 A값을 모르면 0원으로 계산했다고 알리고, 넣으면 알림이 사라진다", async () => {
+test("공사의 A값을 모르면 계산하지 않고 기다리고, 0이라고 적은 것과는 구분한다", async () => {
   await mount({ respond: async (_url, read) => ({ ...(await read()), aValue: null }) });
-  assert.match(text(), /A값을 비워 두어 0원으로 계산했어요/);
+  assert.match(text(), /A값을 넣으면 투찰금액을 계산해 드려요\.공고문에 A값이 없으면 0을 넣어 주세요/);
+  assert.equal(button("금액 복사"), undefined);
+  assert.doesNotMatch(text(), /하한선 미달 가능성/);
+  await type("A값", "0");
+  // 656,260,000 × 89.745% = 588,960,537
+  assert.equal(paidAmount(), "588,960,537원");
   await type("A값", "42208397");
   assert.equal(paidAmount(), "593,289,009원");
-  assert.doesNotMatch(text(), /A값을 비워 두어/);
+});
+
+test("0% 기준으로 바꾸면 적던 칸도 따라 바뀌고, 사정률을 비우거나 0% 이하로 적으면 계산하지 않는다", async () => {
+  await mount();
+  await type("사정률", "99.5");
+  // 버튼을 눌러도 칸이 포커스를 잃지 않는 브라우저가 있다. 이 테스트의 click도 포커스를 옮기지 않는다.
+  await click("0% 기준");
+  assert.equal(field("사정률").value, "-0.5");
+  await type("사정률", "-0.25");
+  assert.equal(field("사정률").value, "-0.25");
+  await click("100% 기준");
+  assert.equal(field("사정률").value, "99.75");
+  // (656,260,000 × 99.75% − 42,208,397) × 89.745% + 42,208,397 = 591,816,606.8
+  assert.equal(paidAmount(), "591,816,607원");
+  await type("사정률", "");
+  assert.match(text(), /사정률을 넣으면 투찰금액을 계산해 드려요/);
+  await click("0% 기준");
+  await type("사정률", "-105");
+  assert.match(text(), /사정률을 넣으면 투찰금액을 계산해 드려요/);
+  assert.equal(button("금액 복사"), undefined);
 });
 
 test("예정가격이 나올 수 없는 사정률이면 확률 대신 이유를 알려 준다", async () => {
@@ -47,17 +73,35 @@ test("확률을 계산할 수 없는 예비가격 범위면 공고의 범위를 
 test("적격심사 점수로 구한 투찰률을 계산기에 넣는다", async () => {
   await mount();
   await click("점수로 계산");
-  assert.match(text(), /투찰률이 .*% 이상이면 통과해요/);
-  await type("가격이 아닌 점수", "28");
-  const rate = /투찰률이 ([\d.]+)% 이상이면/.exec(text())[1];
+  await type("가격이 아닌 점수", "19");
+  // 추정가격 3억~10억 원 공사: 90 − (80 − (95 − 19)) ÷ 20 − 0.005 = 89.795
+  assert.match(text(), /가격에서 76점을 받아야 해요\. 통과하려면 투찰률이 89\.795% 이상이어야 해요/);
   await click("이 투찰률 쓰기");
-  assert.ok(text().includes(`× ${rate}%`), `${rate}%로 다시 계산해야 한다`);
+  assert.match(text(), /× 89\.795%/);
+});
+
+test("쓸 적격심사 기준을 모르면 칸을 비워 두고, 모두 넣어야 투찰률을 쓸 수 있다", async () => {
+  await mount({ respond: async (_url, read) => ({ ...(await read()), businessType: "SERVICE", aValue: 0, pureConstructionCost: null }) });
+  await click("점수로 계산");
+  const labels = ["가격 배점", "계수", "기준 비율", "통과 점수", "가격이 아닌 점수"];
+  assert.deepEqual(labels.map((label) => field(label).value), ["", "", "", "", ""]);
+  for (const [index, value] of ["60", "0", "88", "85"].entries()) await type(labels[index], value);
+  assert.match(text(), /모두 넣어 주세요/);
+  assert.equal(button("이 투찰률 쓰기").disabled, true);
+  await type("가격이 아닌 점수", "40");
+  assert.match(text(), /계수는 0보다 커야 해요/);
+  await type("계수", "4");
+  assert.equal(button("이 투찰률 쓰기").disabled, false);
+  await click("이 투찰률 쓰기");
+  assert.match(text(), /× 84\.245%/);
 });
 
 test("기초금액이 없으면 입력을 기다리고, 공사가 아니면 A값을 묻지 않는다", async () => {
+  await mount();
+  assert.ok(field("A값"));
   await mount({ respond: () => ({ businessType: "SERVICE", baseAmount: null, estimatedPrice: null, lowerLimitRate: null, aValue: null, pureConstructionCost: null, reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null }) });
-  assert.match(text(), /기초금액과 투찰률을 넣으면 투찰금액을 계산해 드려요/);
-  assert.doesNotMatch(text(), /A값공고문/);
+  assert.match(text(), /기초금액, 투찰률을 넣으면 투찰금액을 계산해 드려요/);
+  assert.equal(field("A값"), null);
 });
 
 test("공고 금액을 불러오지 못하면 다시 시도할 수 있다", async () => {

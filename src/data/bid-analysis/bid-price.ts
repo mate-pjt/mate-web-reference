@@ -1,3 +1,5 @@
+import { chancePlannedPriceAtMost, type ReservePriceRange } from "./reserve-price-draw.ts";
+
 /** 투찰금액 계산에 쓰는 공고의 값이다. 금액은 원, 비율은 %다. */
 export type BidPriceRule = {
   readonly baseAmount: number;
@@ -24,6 +26,8 @@ export type BidPriceSteps = {
 const RATE_SCALE = 1_000_000;
 const PERCENT = BigInt(100 * RATE_SCALE);
 const CONSTRUCTION_COST_RULE_LIMIT = 10_000_000_000;
+/** 예정가격 100억 원 미만 공사는 순공사원가의 이 비율보다 낮게 투찰하면 탈락한다. */
+export const CONSTRUCTION_COST_SHARE = 0.98;
 
 const scaled = (rate: number) => BigInt(Math.round(rate * RATE_SCALE));
 // 0.01원 단위인 예정가격을 정수로 계산하려고 금액을 100배 한다.
@@ -50,8 +54,27 @@ function constructionCostAt(rule: BidPriceRule, plannedPrice: number): number | 
   return Number(ceilDivide(cost * BigInt(98), BigInt(100)));
 }
 
-/** 투찰금액이 어떤 사정률을 노린 금액인지 되돌려 구한다. 실제 예정가격의 사정률보다 낮으면 하한선 미달이다. */
+/**
+ * 투찰금액이 어떤 사정률을 노린 금액인지 되돌려 구한다. 실제 예정가격의 사정률보다 낮으면 하한선 미달이다.
+ *
+ * 순공사원가 98%가 낙찰하한가보다 높으면 그 기준으로 되돌린다. 예정가격이 100억 원 이상이면 이 기준이 없으므로 순공사원가를 null로 넘긴다.
+ */
 export function rateOfBidAmount(rule: BidPriceRule, amount: number): number {
   const plannedPrice = (amount - rule.aValue) / (rule.lowerLimitRate / 100) + rule.aValue;
-  return (plannedPrice / rule.baseAmount) * 100;
+  const rateAtLowerLimit = (plannedPrice / rule.baseAmount) * 100;
+  return rule.pureConstructionCost === null ? rateAtLowerLimit : Math.min(rateAtLowerLimit, (amount / (rule.pureConstructionCost * CONSTRUCTION_COST_SHARE)) * 100);
+}
+
+/**
+ * 이 금액이 하한선 미달이 될 확률(0~1)을 정확히 계산한다.
+ *
+ * 순공사원가 98% 기준은 예정가격 100억 원 미만에만 있다. 추첨 범위에 100억 원이 들면 예정가격이 낮은 쪽의 하한선이 더 높을 수 있어서, 100억 원 아래와 위에서 안전한 예정가격을 따로 센다.
+ */
+export function chanceBelowMinimum(rule: BidPriceRule, range: ReservePriceRange, amount: number): number {
+  const chanceAtMost = (rate: number) => chancePlannedPriceAtMost(range, rate);
+  const limitRate = (CONSTRUCTION_COST_RULE_LIMIT / rule.baseAmount) * 100;
+  const safeRate = rateOfBidAmount({ ...rule, pureConstructionCost: null }, amount);
+  const safeRateUnderLimit = rateOfBidAmount(rule, amount);
+  if (safeRateUnderLimit >= limitRate) return 1 - chanceAtMost(safeRate);
+  return 1 - chanceAtMost(safeRateUnderLimit) - Math.max(chanceAtMost(safeRate) - chanceAtMost(limitRate), 0);
 }
