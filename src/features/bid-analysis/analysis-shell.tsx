@@ -1,0 +1,52 @@
+"use client";
+
+import type { ReactNode } from "react";
+import Link from "@/components/ui/fixture-link";
+import { FigmaPageHeading, PageTopButton } from "@/components/ui/figma-page";
+import { ActionButton } from "@/components/ui/reference-controls";
+import type { AnalysisBidType, AnalysisMonths } from "@/data/bid-analysis/performance-types";
+import type { AnalysisFilter } from "@/data/bid-analysis/performance-reader";
+import { useAuthSession } from "@/features/auth/session/auth-session-provider";
+import { SegmentedChoice } from "./number-field";
+
+/** 투찰 분석 화면이 함께 쓰는 제목과 틀이다. */
+export function AnalysisShell({ title, description, filter, children }: {
+  readonly title: ReactNode;
+  readonly description: ReactNode;
+  readonly filter: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="min-h-[calc(100dvh-56px)] flex-1 bg-grayscale-50 px-6 pb-20 pt-[30px]">
+      <main className="mx-auto max-w-[1180px] break-keep">
+        <FigmaPageHeading description={description} title={title} />
+        <div className="mb-6 mt-8">{filter}</div>
+        <div className="space-y-4">{children}</div>
+      </main>
+      <PageTopButton />
+    </div>
+  );
+}
+
+/** 기간과 업무를 고른다. */
+export function AnalysisFilters({ value, onChange }: { readonly value: AnalysisFilter; readonly onChange: (value: AnalysisFilter) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <SegmentedChoice<AnalysisMonths> label="기간" onChange={(months) => onChange({ ...value, months })} options={[{ value: 3, label: "3개월" }, { value: 6, label: "6개월" }, { value: 12, label: "12개월" }]} size="tab" value={value.months} />
+      <SegmentedChoice<AnalysisBidType> label="업무" onChange={(bidType) => onChange({ ...value, bidType })} options={[{ value: "ALL", label: "전체" }, { value: "CONSTRUCTION", label: "공사" }, { value: "SERVICE", label: "용역" }, { value: "GOODS", label: "물품" }]} size="tab" value={value.bidType} />
+    </div>
+  );
+}
+
+/** 로그인한 사람에게만 보여 주는 분석을 감싼다. */
+export function SignedInOnly({ returnTo, message, children }: { readonly returnTo: string; readonly message: string; readonly children: ReactNode }) {
+  const { status, refreshAuthentication } = useAuthSession();
+  if (status === "authenticated") return children;
+  return (
+    <section className="flex min-h-60 flex-col items-center justify-center gap-5 rounded-[20px] bg-white p-6 text-center text-base font-medium leading-[22px] text-grayscale-700">
+      {status === "unauthenticated" ? <><p>{message}</p><Link className="inline-flex min-h-10 items-center rounded-lg bg-primary-400 px-5 py-2 text-sm font-medium text-white hover:bg-primary-500" href={`/auth?returnTo=${encodeURIComponent(returnTo)}`}>로그인하기</Link></>
+        : status === "error" ? <><p>로그인 정보를 확인하지 못했어요.</p><ActionButton onClick={() => void refreshAuthentication().catch(() => undefined)} tone="secondary">다시 시도</ActionButton></>
+          : <p role="status">로그인 정보를 확인하고 있어요.</p>}
+    </section>
+  );
+}

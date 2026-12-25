@@ -8,7 +8,8 @@ import { emptyPersonalBidNoticeFilter, readPublicBidListUrlState, buildPublicBid
 import { previewIndustries, previewRegions, readReferenceBidDetail, readReferenceBids, readReferenceResult } from "@/data/reference-preview/bids";
 import { createFigmaBidSummaryRows, mockFigmaBidListHref } from "./figma-bid-list";
 import { withFigmaDetailValues } from "./figma-bid-detail";
-import { withAnalysisNotice } from "./bid-analysis";
+import { findWorldOpening } from "./analysis-world";
+import { readMenuNotice, withAnalysisNotice } from "./bid-analysis";
 import { BID_ATTACHMENT_FIXTURE_NAME } from "@/data/reference-preview/bid-attachment-fixture";
 import { readReferenceAlerts } from "@/data/reference-preview/reader";
 
@@ -132,6 +133,8 @@ function alertCounts(rows: BidAlert[]): AlertCounts {
 }
 
 function mockBidDetail(scenario: string, id: number) {
+  const menuNotice = readMenuNotice(id);
+  if (menuNotice) return menuNotice;
   const source = has(scenario, "analysis") || has(scenario, "price") ? withAnalysisNotice(readReferenceBidDetail(id)) : readReferenceBidDetail(id);
   if (has(scenario, "detail-source")) return withFigmaDetailValues(source);
   if (scenario.startsWith("bid-alerts-")) {
@@ -309,7 +312,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
     const match = /^\/api\/v1\/bid-notices\/(\d+)(?:\/(.*))?$/.exec(path);
     if (!match || method !== "GET") return null;
     const id = Number(match[1]), suffix = match[2] ?? "";
-    if (id < 1 || id > (has(scenario, "figma") ? 2719 : 36)) return fail(404, "BID_NOTICE_NOT_FOUND", "공고가 없어요.");
+    if (id < 1 || (id > (has(scenario, "figma") ? 2719 : 36) && !readMenuNotice(id))) return fail(404, "BID_NOTICE_NOT_FOUND", "공고가 없어요.");
     const source = mockBidDetail(scenario, id);
     const detail = source;
     if (!suffix) return ok(detail);
@@ -317,10 +320,11 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
     if (suffix === "attachments") return has(scenario, "attachment-list-error") ? fail(503, "SERVICE_UNAVAILABLE", "목 첨부 목록 조회 실패") : ok({ bidNoticeId: id, attachments: has(scenario, "detail-source") ? [1, 2, 3].map(attachmentId => ({ attachmentId, fileOrder: attachmentId, fileName: BID_ATTACHMENT_FIXTURE_NAME, previewType: "HWPX" })) : [] });
     if (suffix === "correction-rounds") return ok(correctionRounds(scenario, detail));
     if (suffix === "construction-capability-limits") return ok({ bidNoticeId: id, limits: [] });
+    const priceRange = findWorldOpening(id)?.agency.range ?? 3;
     if (suffix === "base-amounts") return ok({
       bidNoticeId: id, businessType: source.header.bidType, scope: "NOTICE", requestedBidClsfcNo: null,
       publicationStatus: "PUBLISHED", classificationCatalogAvailability: "PROVIDED", lastCompleteSnapshotAt: mockNow, sectionCollectionState: mockCollected,
-      items: [{ bidClsfcNo: null, observedAt: mockNow, availability: "PROVIDED", baseAmount: source.amount.basePrice, evaluationBaseAmount: null, pureConstructionCost: source.amount.pureConstructionCost, availableAmount: null, baseAmountOpenedAt: mockNow, sourceInputAt: mockNow, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3, difficultyCoefficient: null, otherGeneralExpenseBaseRate: null, generalManagementBaseRate: null, profitBaseRate: null, laborCostBaseRate: null, environmentConservationCost: null, subcontractPaymentGuaranteeFee: null, remark1: null, remark2: null }],
+      items: [{ bidClsfcNo: null, observedAt: mockNow, availability: "PROVIDED", baseAmount: source.amount.basePrice, evaluationBaseAmount: null, pureConstructionCost: source.amount.pureConstructionCost, availableAmount: null, baseAmountOpenedAt: mockNow, sourceInputAt: mockNow, reservePriceRangeBeginRate: -priceRange, reservePriceRangeEndRate: priceRange, difficultyCoefficient: null, otherGeneralExpenseBaseRate: null, generalManagementBaseRate: null, profitBaseRate: null, laborCostBaseRate: null, environmentConservationCost: null, subcontractPaymentGuaranteeFee: null, remark1: null, remark2: null }],
     } satisfies BidBaseAmountSectionApiResponse);
     if (suffix === "purchase-items") {
       const goods = source.header.bidType === "GOODS";
