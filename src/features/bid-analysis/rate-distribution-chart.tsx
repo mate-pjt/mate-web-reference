@@ -21,16 +21,17 @@ export type RateChartZone = {
   readonly notes?: readonly string[];
 };
 
-export type RateMarker = { readonly label: string; readonly rate: number; readonly tone: "planned" | "first" | "recommended" };
+export type RateMarker = { readonly label: string; readonly rate: number; readonly tone: "planned" | "first" | "mine" | "recommended" };
 
 const markerTone = {
   planned: { flag: "bg-primary-400 text-white", line: "bg-primary-400" },
   first: { flag: "border border-grayscale-300 bg-white text-grayscale-700", line: "bg-grayscale-500" },
+  mine: { flag: "bg-grayscale-800 text-white", line: "bg-grayscale-800" },
   recommended: { flag: "border border-primary-400 bg-primary-100 text-primary-500", line: "bg-primary-400" },
 } as const;
 
 /** 위에는 예정가격이 나올 확률, 아래에는 업체들이 넣은 비율을 같은 눈금으로 그려 어디에 몰렸는지 비교한다. */
-export function RateDistributionChart({ zones, markers, companyLabel }: { readonly zones: readonly RateChartZone[]; readonly markers: readonly RateMarker[]; readonly companyLabel: string }) {
+export function RateDistributionChart({ zones, markers, companyLabel, selectedRate, onSelect }: { readonly zones: readonly RateChartZone[]; readonly markers: readonly RateMarker[]; readonly companyLabel: string; readonly selectedRate: number | null; readonly onSelect: (fromRate: number) => void }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
   const closesOnTap = useRef(false);
@@ -79,14 +80,16 @@ export function RateDistributionChart({ zones, markers, companyLabel }: { readon
           ))}
           <div className="absolute inset-0 flex" onMouseLeave={() => setHovered(null)} ref={plot}>
             {zones.map((zone, index) => {
-              const emphasized = hovered === index;
+              const isSelected = selectedRate !== null && Math.abs(selectedRate - zone.fromRate) < 0.001;
+              const emphasized = isSelected || hovered === index;
               return (
                 <button
                   aria-label={describe(zone, companyLabel)}
-                  className={`flex h-full min-w-0 flex-1 flex-col px-px outline-none ${emphasized ? "bg-primary-100" : ""} cursor-default focus-visible:bg-primary-200`}
+                  aria-pressed={isSelected}
+                  className={`flex h-full min-w-0 flex-1 flex-col px-px outline-none ${emphasized ? "bg-primary-100" : ""} focus-visible:bg-primary-200`}
                   key={zone.fromRate}
                   onBlur={() => setHovered(null)}
-                  onClick={() => { setHovered(closesOnTap.current ? null : index); closesOnTap.current = false; }}
+                  onClick={() => { onSelect(zone.fromRate); setHovered(closesOnTap.current ? null : index); closesOnTap.current = false; }}
                   onFocus={() => setHovered(index)}
                   onMouseEnter={() => setHovered(index)}
                   onPointerDown={(event) => { closesOnTap.current = event.pointerType !== "mouse" && hovered === index; }}
@@ -138,15 +141,15 @@ export function RateDistributionTable({ zones, companyLabel }: { readonly zones:
     <div className="max-h-[376px] overflow-y-auto">
       <table className="w-full text-right text-sm font-medium leading-5 text-grayscale-700">
         <thead className="sticky top-0 h-[46px] bg-white text-grayscale-600">
-          <tr><th className="px-2 sm:px-3 text-left font-medium" scope="col">사정률 구간</th><th className="px-2 sm:px-3 font-medium" scope="col">예정가격이 나올 확률</th><th className="px-2 sm:px-3 font-medium" scope="col">{companyLabel}</th>{zones[0]?.advantage ? <th className="px-2 sm:px-3 font-medium" scope="col">평균 대비</th> : null}</tr>
+          <tr><th className="px-1 sm:px-3 text-left font-medium" scope="col">사정률 구간</th><th className="px-1 sm:px-3 font-medium" scope="col">예정가격이 나올 확률</th><th className="px-1 sm:px-3 font-medium" scope="col">{companyLabel}</th>{zones[0]?.advantage ? <th className="px-1 sm:px-3 font-medium" scope="col">평균 대비</th> : null}</tr>
         </thead>
         <tbody>
           {zones.map((zone) => (
             <tr className="h-11 odd:[&>td]:bg-grayscale-50 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg" key={zone.fromRate}>
-              <td className="px-2 sm:px-3 text-left">{zone.fromRate.toFixed(1)}~{(zone.fromRate + ZONE_WIDTH).toFixed(1)}%</td>
-              <td className="px-2 sm:px-3">{formatProbability(zone.plannedPriceShare)}</td>
-              <td className="px-2 sm:px-3">{formatProbability(zone.companyShare)}</td>
-              {zone.advantage ? <td className="whitespace-nowrap px-2 sm:px-3">{zone.advantage}</td> : null}
+              <td className="px-1 sm:px-3 text-left">{zone.fromRate.toFixed(1)}~{(zone.fromRate + ZONE_WIDTH).toFixed(1)}%</td>
+              <td className="px-1 sm:px-3">{formatProbability(zone.plannedPriceShare)}</td>
+              <td className="px-1 sm:px-3">{formatProbability(zone.companyShare)}</td>
+              {zone.advantage ? <td className="whitespace-nowrap px-1 sm:px-3">{zone.advantage}</td> : null}
             </tr>
           ))}
         </tbody>

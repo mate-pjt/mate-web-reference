@@ -1,6 +1,6 @@
 import { bidPriceAt, bidPriceFrom, rateOfBidAmount, type BidPriceRule } from "@/data/bid-analysis/bid-price";
 import { everyDrawOutcome, firstPlaceCombinations, openingOutcomeAt, plannedPriceOf } from "./opening-calculation";
-import { COMBINATION_COUNT, type OpeningCompany, type OpeningSummary } from "@/data/bid-analysis/opening-types";
+import { COMBINATION_COUNT, type BidAmountOutcome, type MyCompanyOpening, type OpeningCompany, type OpeningLadderRow, type OpeningPlannedPrice, type OpeningSummary } from "@/data/bid-analysis/opening-types";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 import { readReferenceBidDetail, readReferenceResult } from "@/data/reference-preview/bids";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
@@ -74,12 +74,19 @@ function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
     ...companies.filter((company) => company.position === "ABOVE_PLANNED_PRICE"),
     ...companies.filter((company) => company.position === "BELOW_MINIMUM").sort((a, b) => b.bidAmount - a.bidAmount).map((company, index) => ({ ...company, belowMinimumOrder: index + 1 })),
   ];
-  const mostFavorable = byRank.reduce((best, company) => (company.firstPlaceProbability > best.firstPlaceProbability ? company : best));
+  const byProbability = [...byRank].sort((a, b) => b.firstPlaceProbability - a.firstPlaceProbability);
 
   const zoneOf = (rate: number) => Math.floor(rate * 10 + 1e-6);
   const plannedZones = outcomes.map((outcome) => zoneOf(priceRateOf(outcome.plannedPrice)));
   const [lowestZone, highestZone] = [Math.min(...plannedZones), Math.max(...plannedZones)];
   const steps = bidPriceFrom(rule, plannedPrice);
+  const plannedPriceRow = (outcome: (typeof outcomes)[number]): OpeningPlannedPrice => {
+    const firstPlaces = byRank.filter((company) => company.bidAmount === outcome.firstPlaceAmount);
+    return {
+      price: outcome.plannedPrice, rate: priceRateOf(outcome.plannedPrice), combinationCount: outcome.combinationCount, isActual: outcome.plannedPrice === plannedPrice, minimumAmount: outcome.minimumAmount,
+      firstPlaceAmount: outcome.firstPlaceAmount, firstPlaceCompanyCount: firstPlaces.length, firstPlaceCompanyName: firstPlaces.length === 1 ? firstPlaces[0].companyName : null,
+    };
+  };
   const summary: OpeningSummary = {
     status: "AVAILABLE",
     competition: {
@@ -87,7 +94,7 @@ function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
       minimumAmount, minimumAmountBasis: steps.lowerLimitAmount >= minimumAmount ? "LOWER_LIMIT" : "PURE_CONSTRUCTION_COST",
       lowerLimitAmount: steps.lowerLimitAmount, constructionCostAmount: steps.constructionCostAmount,
       companyCount: COMPANY_COUNT, belowMinimumCompanyCount: byRank.filter((company) => company.position === "BELOW_MINIMUM").length,
-      firstPlace: byRank[0], mostFavorable,
+      firstPlace: byRank[0], mostFavorable: byProbability[0],
       rateZones: Array.from({ length: highestZone - lowestZone + 1 }, (_, index) => {
         const zone = lowestZone + index;
         const combinations = (belongs: (outcome: (typeof outcomes)[number]) => boolean) => outcomes.filter(belongs).reduce((sum, outcome) => sum + outcome.combinationCount, 0);
@@ -100,8 +107,38 @@ function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
       companyCountBelowZones: companies.filter((company) => zoneOf(company.bidRate) < lowestZone).length,
       companyCountAboveZones: companies.filter((company) => zoneOf(company.bidRate) > highestZone).length,
     },
+    draw: {
+      reservePrices: prices.map((price, index) => ({ number: index + 1, price, rate: priceRateOf(price), isDrawn: drawn.includes(index), drawCount: drawCounts[index] })),
+      averageRate: priceRateOf(prices.reduce((sum, price) => sum + price, 0) / prices.length),
+      lowerCombinationCount: outcomes.filter((outcome) => outcome.plannedPrice < plannedPrice).reduce((sum, outcome) => sum + outcome.combinationCount, 0),
+      sameCombinationCount: outcomes.find((outcome) => outcome.plannedPrice === plannedPrice)?.combinationCount ?? 0,
+      lowestRate: priceRateOf(outcomes[0].plannedPrice), highestRate: priceRateOf(outcomes[outcomes.length - 1].plannedPrice),
+    },
   };
-  return { summary, byRank, plannedPrice };
+  const ladder = (fromRate: number): OpeningLadderRow[] => [
+    ...outcomes.filter((outcome) => zoneOf(priceRateOf(outcome.plannedPrice)) === zoneOf(fromRate)).map((outcome) => ({ at: outcome.minimumAmount, plannedPrice: plannedPriceRow(outcome), company: null })),
+    ...byRank.filter((company) => zoneOf(company.bidRate) === zoneOf(fromRate)).map((company) => ({ at: company.bidAmount, plannedPrice: null, company })),
+  ].sort((a, b) => a.at - b.at || Number(a.plannedPrice === null) - Number(b.plannedPrice === null)).map(({ plannedPrice: candidate, company }) => ({ plannedPrice: candidate, company }));
+  const amountOutcome = (bidAmount: number, replacedAmount: number): BidAmountOutcome => {
+    const replaced = amounts.indexOf(replacedAmount);
+    const others = amounts.filter((_, index) => index !== replaced);
+    const withMine = [...others, bidAmount];
+    const combinationCount = firstPlaceCombinations(everyDrawOutcome(rule, prices, withMine), bidAmount);
+    const sameAmountCompanyCount = withMine.filter((amount) => amount === bidAmount).length;
+    const probability = combinationCount / COMBINATION_COUNT / sameAmountCompanyCount;
+    const position = bidAmount < minimumAmount ? "BELOW_MINIMUM" : bidAmount > plannedPrice ? "ABOVE_PLANNED_PRICE" : "ELIGIBLE";
+    return {
+      bidAmount, bidRate: rateOf(bidAmount), position, combinationCount, sameAmountCompanyCount, firstPlaceProbability: round(probability, 6),
+      expectedRank: position === "ELIGIBLE" ? others.filter((amount) => amount >= minimumAmount && amount < bidAmount).length + 1 : null,
+      belowMinimumOrder: position === "BELOW_MINIMUM" ? others.filter((amount) => amount < minimumAmount && amount > bidAmount).length + 1 : null,
+      averageMultiple: round(probability * withMine.length, 2),
+    };
+  };
+  const drawOutcome = (numbers: readonly number[]) => {
+    const price = plannedPriceOf(numbers.map((number) => prices[number - 1]));
+    return outcomes.filter((outcome) => outcome.plannedPrice === price).map(plannedPriceRow)[0];
+  };
+  return { summary, byRank, byProbability, ladder, amountOutcome, drawOutcome, plannedPrice, mine: byRank.find((company) => company.companyName === MY_COMPANY) ?? null };
 }
 
 function pageOf<T>(rows: readonly T[], params: URLSearchParams) {
@@ -114,17 +151,28 @@ export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHa
   let created: ReturnType<typeof createOpening> | undefined;
   const opening = () => (created ??= createOpening(analysisRule, 17, 99.8735));
   return async (url) => {
-    const matched = /^\/api\/v1\/bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
+    const matched = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
     if (!matched) return null;
-    const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results";
-    if (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId))) return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null } satisfies OpeningSummary) : null;
-    if (suffix === "analysis") return ok(scenario.includes("a-value") ? { status: "A_VALUE_UNKNOWN", competition: null } satisfies OpeningSummary : opening().summary);
+    const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams;
+    if (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId))) {
+      return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null, draw: null } satisfies OpeningSummary)
+        : suffix === "my-company" ? ok({ company: null } satisfies MyCompanyOpening) : null;
+    }
+    if (suffix === "analysis") return ok(scenario.includes("a-value") ? { status: "A_VALUE_UNKNOWN", competition: null, draw: null } : opening().summary);
+    if (suffix === "analysis/companies") {
+      const { rows, ...page } = pageOf(params.get("sort") === "PROBABILITY" ? opening().byProbability : opening().byRank, params);
+      return ok({ ...page, companies: rows });
+    }
+    if (suffix === "analysis/ladder") return ok(pageOf(opening().ladder(Number(params.get("fromRate"))), params));
+    if (suffix === "analysis/amount-outcome") return ok(opening().amountOutcome(Number(params.get("amount")), Number(params.get("replacedAmount"))));
+    if (suffix === "analysis/draw-outcome") return ok(opening().drawOutcome((params.get("numbers") ?? "").split(",").map(Number)));
+    if (suffix === "my-company") return ok({ company: scenario.includes("other") ? null : opening().mine } satisfies MyCompanyOpening);
     const participants = opening().byRank.map((company) => ({
       rank: company.openingRank === null ? null : String(company.openingRank), companyName: company.companyName, ceoName: company.ceoName, bidAt: "2026-10-23T09:00:00+09:00",
       bidRate: round((company.bidAmount / opening().plannedPrice) * 100, 3), bidAmount: company.bidAmount, resultRemark: company.resultRemark,
     }));
     if (suffix === "participants") {
-      const { rows, ...page } = pageOf(participants, url.searchParams);
+      const { rows, ...page } = pageOf(participants, params);
       return ok({ ...page, bidNoticeId, participants: rows });
     }
     const reference = readReferenceResult().result, [first] = participants;

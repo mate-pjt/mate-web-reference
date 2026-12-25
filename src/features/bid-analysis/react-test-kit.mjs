@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, beforeEach } from "node:test";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import React, { act } from "react";
+import { createServer } from "vite";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const mocks = {
+  "@/features/auth/session/auth-session-provider": "export const useAuthSession = () => ({ authentication: globalThis.__screen.account, status: globalThis.__screen.account ? 'authenticated' : 'unauthenticated' });",
+  "@/data/bids/api-client": "export const fetchBidApiData = (path, init) => globalThis.__screen.request(path, init);",
+  "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon };',
+  "@/components/ui/reference-dialog": 'import React from "react"; export const ReferenceDialog = ({ title, children }) => React.createElement("section", { role: "dialog" }, title, children);',
+};
+
+/** 개찰 분석 화면 테스트의 준비물. 화면이 부르는 API는 미리보기와 같은 합성 자료가 답하고, 요청은 requests에 쌓인다. */
+export function screenTests(cacheName) {
+  let dom, vite, createRoot, mounted;
+  const requests = [];
+  before(async () => {
+    dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
+    Object.defineProperties(globalThis, {
+      window: { configurable: true, value: dom.window }, document: { configurable: true, value: dom.window.document },
+      HTMLElement: { configurable: true, value: dom.window.HTMLElement }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
+    });
+    ({ createRoot } = await import("react-dom/client"));
+    vite = await createServer({
+      root, cacheDir: path.join(tmpdir(), `mate-${cacheName}`), appType: "custom", logLevel: "silent", server: { middlewareMode: true },
+      resolve: { alias: [...Object.keys(mocks).map((find) => ({ find, replacement: `virtual:screen:${find}` })), { find: "@", replacement: path.join(root, "src") }] },
+      plugins: [{
+        name: "screen-mocks", enforce: "pre",
+        resolveId: (id) => (id.startsWith("virtual:screen:") ? `\0${id}` : null),
+        load: (id) => (id.startsWith("\0virtual:screen:") ? mocks[id.slice("\0virtual:screen:".length)] : null),
+      }],
+    });
+  });
+  after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__screen; });
+  beforeEach(() => { requests.length = 0; });
+
+  const settle = () => act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setTimeout(resolve)); });
+  return {
+    requests,
+    member: { accessToken: "test-token", account: { id: 1 } },
+    text: () => document.body.textContent,
+    /** 화면을 띄운다. respond가 값을 돌려주면 합성 자료 대신 그 값으로 답한다. 합성 자료의 일부만 바꿀 때는 read()로 읽는다. */
+    async mount({ screen, component, props = {}, account = null, handler, respond = () => undefined }) {
+      globalThis.__screen = {
+        account,
+        request: async (url, init = {}) => {
+          requests.push(url);
+          // 실제 서버처럼 로그인 API는 토큰이 있어야 답한다.
+          const token = new Headers(init.headers).get("Authorization");
+          if (url.startsWith("/api/v1/bid-analysis/") && (!account || token !== `Bearer ${account.accessToken}`)) throw new Error(`401 ${url}`);
+          const read = async () => JSON.parse(JSON.stringify((await (await handler(new URL(url, "http://localhost"), init)).json()).data));
+          const custom = await respond(url, read);
+          return custom !== undefined ? custom : read();
+        },
+      };
+      const Component = (await vite.ssrLoadModule(screen))[component];
+      const host = document.createElement("div");
+      document.body.replaceChildren(host);
+      if (mounted) await act(async () => mounted.unmount());
+      mounted = createRoot(host);
+      await act(async () => mounted.render(React.createElement(Component, props)));
+      await settle();
+    },
+    load: (module) => vite.ssrLoadModule(module),
+    wait: (milliseconds) => act(async () => { await new Promise((resolve) => setTimeout(resolve, milliseconds)); }),
+    async click(name) {
+      const element = [...document.querySelectorAll("button")].find((button) => button.textContent === name || button.getAttribute("aria-label")?.startsWith(name));
+      assert.ok(element, `${name} 버튼이 없어요`);
+      await act(async () => element.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+      await settle();
+    },
+    /** 손가락으로 누른다. iOS Safari는 버튼을 눌러도 포커스를 주지 않아 누름과 클릭만 온다. */
+    async tap(element, types = ["pointerdown", "click"]) {
+      await act(async () => { for (const type of types) element.dispatchEvent(new window.PointerEvent(type, { bubbles: true, pointerType: "touch" })); });
+      await settle();
+    },
+    async choose(label, value) {
+      const select = document.querySelector(`select[aria-label="${label}"]`);
+      await act(async () => { select.value = value; select.dispatchEvent(new window.Event("change", { bubbles: true })); });
+      await settle();
+    },
+    async type(label, value) {
+      const input = document.querySelector(`input[aria-label="${label}"]`) ?? [...document.querySelectorAll("label")].find((item) => item.textContent.startsWith(label))?.control;
+      assert.ok(input, `${label} 입력칸이 없어요`);
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      await act(async () => { setter.call(input, value); input.dispatchEvent(new window.Event("input", { bubbles: true })); });
+      await settle();
+    },
+  };
+}

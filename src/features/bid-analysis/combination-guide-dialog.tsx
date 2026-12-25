@@ -18,7 +18,7 @@ export function CombinationGuideDialog({ onClose }: { readonly onClose: () => vo
           <span className={`grid h-8 place-items-center rounded-lg text-sm font-semibold leading-5 ${EXAMPLE_DRAW.includes(number) ? "bg-primary-400 text-white" : "bg-white text-grayscale-600"}`} key={number}>{number}</span>
         ))}
       </div>
-      <ol className="space-y-5">
+      <ol className="space-y-5 break-keep">
         {steps.map((step, index) => (
           <li className="flex gap-3" key={step.title}>
             <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-primary-100 text-sm font-semibold leading-5 text-primary-500">{index + 1}</span>
@@ -29,7 +29,7 @@ export function CombinationGuideDialog({ onClose }: { readonly onClose: () => vo
           </li>
         ))}
       </ol>
-      <p className="mt-6 rounded-xl bg-grayscale-50 p-4 text-sm font-medium leading-5 text-grayscale-700">조합이 많아도 이번 추첨에서 떨어질 수 있고, 적어도 1순위가 될 수 있어요. 한 번의 결과보다 여러 공고에서 유리한 금액을 꾸준히 넣는 게 중요해요.</p>
+      <p className="mt-6 break-keep rounded-xl bg-grayscale-50 p-4 text-sm font-medium leading-5 text-grayscale-700">조합이 많아도 이번 추첨에서 떨어질 수 있고, 적어도 1순위가 될 수 있어요. 한 번의 결과보다 여러 공고에서 유리한 금액을 꾸준히 넣는 게 중요해요.</p>
     </ReferenceDialog>
   );
 }

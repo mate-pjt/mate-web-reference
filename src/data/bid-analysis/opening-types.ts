@@ -43,7 +43,61 @@ export type OpeningCompetition = {
   readonly companyCountAboveZones: number;
 };
 
+export type OpeningReservePrice = {
+  readonly number: number;
+  readonly price: number;
+  readonly rate: number;
+  readonly isDrawn: boolean;
+  /** 투찰한 업체들이 이 번호를 고른 횟수 */
+  readonly drawCount: number | null;
+};
+
+export type OpeningDraw = {
+  readonly reservePrices: readonly OpeningReservePrice[];
+  readonly averageRate: number;
+  /** 실제보다 낮은 예정가격이 나오는 조합 수와 똑같은 예정가격이 나오는 조합 수 */
+  readonly lowerCombinationCount: number;
+  readonly sameCombinationCount: number;
+  readonly lowestRate: number;
+  readonly highestRate: number;
+};
+
 export type OpeningAnalysisStatus =
   "AVAILABLE" | "RESERVE_PRICE_MISSING" | "PARTICIPANT_MISSING" | "LOWER_LIMIT_MISSING" | "A_VALUE_UNKNOWN" | "RESULT_MISMATCH";
 
-export type OpeningSummary = { readonly status: OpeningAnalysisStatus; readonly competition: OpeningCompetition | null };
+export type OpeningSummary = {
+  readonly status: OpeningAnalysisStatus;
+  readonly competition: OpeningCompetition | null;
+  readonly draw: OpeningDraw | null;
+};
+
+/** 추첨으로 나올 수 있는 예정가격 하나와, 그 가격이 뽑혔을 때의 탈락선과 1순위 */
+export type OpeningPlannedPrice = {
+  readonly price: number;
+  readonly rate: number;
+  readonly combinationCount: number;
+  readonly isActual: boolean;
+  readonly minimumAmount: number;
+  readonly firstPlaceAmount: number | null;
+  /** 1순위 금액을 낸 업체 수. 2 이상이면 추첨으로 한 곳을 고르므로 업체명이 없다. */
+  readonly firstPlaceCompanyCount: number;
+  readonly firstPlaceCompanyName: string | null;
+};
+
+/** 사정률 구간 하나를 낮은 금액부터 늘어놓은 줄. 예정가격 후보와 업체 중 하나만 있다. */
+export type OpeningLadderRow = { readonly plannedPrice: OpeningPlannedPrice | null; readonly company: OpeningCompany | null };
+
+/** 회사가 없거나 이 개찰에서 가격으로 겨루지 않았으면 company가 null이다. */
+export type MyCompanyOpening = { readonly company: OpeningCompany | null };
+
+export type BidAmountOutcome = {
+  readonly bidAmount: number;
+  readonly bidRate: number;
+  readonly position: BidAmountPosition;
+  readonly expectedRank: number | null;
+  readonly belowMinimumOrder: number | null;
+  readonly combinationCount: number;
+  readonly sameAmountCompanyCount: number;
+  readonly firstPlaceProbability: number;
+  readonly averageMultiple: number;
+};
