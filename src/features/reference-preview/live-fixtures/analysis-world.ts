@@ -104,5 +104,6 @@ function lowerBound(sorted: readonly number[], target: number): number {
 
 let world: ReturnType<typeof createWorld> | undefined;
 export const readAnalysisWorld = () => (world ??= createWorld());
-/** 투찰 분석 메뉴에 나온 공고면 그 개찰을, 예시 공고면 undefined를 돌려준다. */
-export const findWorldOpening = (bidNoticeId: number) => (bidNoticeId < FIRST_NOTICE_ID ? undefined : readAnalysisWorld().openings.find((opening) => opening.bidNoticeId === bidNoticeId));
+/** 투찰 분석 메뉴에 나온 공고면 그 개찰을 돌려준다. 예시 공고와, 번호가 겹치는 피그마 목록의 공고면 undefined다. */
+export const findWorldOpening = (scenario: string, bidNoticeId: number) =>
+  bidNoticeId < FIRST_NOTICE_ID || /figma/i.test(scenario) ? undefined : readAnalysisWorld().openings.find((opening) => opening.bidNoticeId === bidNoticeId);

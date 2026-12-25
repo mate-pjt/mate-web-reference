@@ -48,7 +48,7 @@ test("미리보기에서 공고별 결과의 공고를 누르면 같은 공고�
   const [pages, analysis, bids] = await Promise.all(["analysis-pages", "bid-analysis", "bids"].map((name) => load(`/src/features/reference-preview/live-fixtures/${name}.ts`)));
   const read = async (handler, path) => (await (await handler(new URL(path, "http://localhost"), {})).json()).data;
   const { openings } = await read(pages.createAnalysisPagesFixtureHandler("analysis", () => true), "/api/v1/bid-analysis/my-company/openings?months=12&page=0&size=100");
-  const handler = analysis.createBidAnalysisFixtureHandler("analysis");
+  const handler = analysis.createBidAnalysisFixtureHandler("analysis"), notices = bids.createBidsFixtureHandler("analysis");
   assert.ok(openings.length > 90);
   for (const opening of openings) {
     const { detail } = bids.createBidsFixtureData("analysis", opening.bidNoticeId).detailProps;
@@ -56,7 +56,20 @@ test("미리보기에서 공고별 결과의 공고를 누르면 같은 공고�
     const { company } = await read(handler, `/api/v1/bid-analysis/bid-notices/${opening.bidNoticeId}/bid-results/1/my-company`);
     assert.deepEqual([company.bidAmount, company.openingRank, company.belowMinimumOrder], [opening.bidAmount, opening.openingRank, opening.belowMinimumOrder]);
     assert.ok(Math.abs(company.firstPlaceProbability - opening.firstPlaceProbability) < 0.002);
+    // 가장 높은 예비가격은 공고에 적힌 범위의 맨 위 구간에 있다.
+    const { draw } = await read(handler, `/api/v1/bid-analysis/bid-notices/${opening.bidNoticeId}/bid-results/1/analysis`);
+    const { items: [amount] } = await read(notices, `/api/v1/bid-notices/${opening.bidNoticeId}/base-amounts`);
+    assert.equal(Math.ceil(Math.max(...draw.reservePrices.map(({ rate }) => rate)) - 100), amount.reservePriceRangeEndRate);
   }
+});
+
+test("피그마 미리보기의 공고는 번호가 겹쳐도 투찰 분석의 개찰로 답하지 않는다", async () => {
+  const { createLiveFixtureRuntime } = await load("/src/features/reference-preview/live-fixtures/runtime.ts");
+  const read = async (scenario, path) => (await (await createLiveFixtureRuntime(scenario).handler(new URL(path, "http://localhost"), {})).json()).data;
+  assert.equal((await read("analysis", "/api/v1/bid-notices/100/bid-results")).results.length, 1);
+  assert.equal((await read("figma", "/api/v1/bid-notices/100/bid-results")).results.length, 0);
+  assert.equal((await read("figma", "/api/v1/bid-analysis/bid-notices/100/bid-results/1/analysis")).status, "RESERVE_PRICE_MISSING");
+  assert.equal((await read("figma", "/api/v1/bid-analysis/bid-notices/100/bid-results/1/my-company")).company, null);
 });
 
 test("다른 업체의 성적은 긴 업체명 대신 이 업체라고 적고, 견줄 자료가 없는 표는 비었다고 알린다", async (t) => {
