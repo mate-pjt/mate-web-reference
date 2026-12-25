@@ -44,7 +44,7 @@ export type ScorecardByMonth = {
   readonly month: string;
   readonly openingCount: number;
   readonly averageMultiple: number;
-  /** AI 투찰가의 1순위 확률이 실제 1순위 업체의 금액보다 높았던 비율(0~1). 1순위가 나온 개찰이 없으면 null이다. */
+  /** 1순위가 나온 개찰 가운데 AI 투찰가의 1순위 확률이 실제 1순위 업체의 확률보다 높았던 비율(0~1). 1순위가 나온 개찰이 없으면 null이다. */
   readonly betterThanFirstPlaceShare: number | null;
   readonly belowMinimumShare: number;
   readonly topTenShare: number;

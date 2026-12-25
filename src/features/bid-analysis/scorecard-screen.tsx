@@ -87,7 +87,7 @@ function ByMonth({ rows }: { readonly rows: readonly ScorecardByMonth[] }) {
         { label: "하한선 미달", cell: (row) => formatProbability(row.belowMinimumShare) },
         { label: "10위 안", cell: (row) => formatProbability(row.topTenShare) },
       ]} keyOf={(row) => row.month} minWidth="sm:min-w-[640px]" rows={rows} />
-      <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">‘1순위보다 유리’는 AI 투찰가의 1순위 확률이 실제 1순위 업체가 넣은 금액보다 높았던 개찰의 비율이에요.</p>
+      <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">‘1순위보다 유리’는 1순위가 나온 개찰 가운데 AI 투찰가의 1순위 확률이 실제 1순위 업체의 확률보다 높았던 비율이에요.</p>
     </>
   );
 }
