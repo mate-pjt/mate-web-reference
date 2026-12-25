@@ -4,12 +4,10 @@ import type { BidderRanking, BidPerformance, PerformanceOpening, RankedBidder } 
 import { chancePlannedPriceAtMost } from "@/data/bid-analysis/reserve-price-draw";
 import type { ForecastScorecard } from "@/data/bid-analysis/scorecard-types";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
-import { businessNumberOf, MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening, type WorldResult } from "./analysis-world";
+import { businessNumberOf, FORECAST_STARTED_ON, mondayOf, MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening, type WorldResult } from "./analysis-world";
 
 const MINIMUM_RANKED_BIDS = 25;
 const ENOUGH_OPENINGS = 20;
-/** 이날부터는 개찰 전에 예측했고, 그 전 개찰은 지난 자료로 다시 예측했다고 본다. */
-const FORECAST_STARTED_ON = "2026-11-23";
 
 type Scored = { readonly opening: WorldOpening; readonly bid: WorldResult };
 type Entry = Scored & { readonly bid: WorldBid };
@@ -24,7 +22,8 @@ const expectedCount = (entries: readonly Scored[]) => sum(entries.map(({ bid }) 
 const averageCount = (entries: readonly Scored[]) => sum(entries.map((entry) => 1 / competitorsOf(entry)));
 const multipleOf = (entries: readonly Scored[]) => round(expectedCount(entries) / Math.max(averageCount(entries), 1e-9), 2);
 const amountAt = (opening: WorldOpening, rate: number) => bidPriceAt(worldRuleOf(opening), rate).bidAmount;
-const isFirst = ({ bid }: Scored) => bid.openingRank === 1;
+const isWinner = ({ openingRank }: WorldResult) => openingRank === 1;
+const isFirst = ({ bid }: Scored) => isWinner(bid);
 const groupBy = <T, K>(values: readonly T[], keyOf: (value: T) => K) => values.reduce((groups, value) => groups.set(keyOf(value), [...(groups.get(keyOf(value)) ?? []), value]), new Map<K, T[]>());
 
 const openingsOf = (params: URLSearchParams) => {
@@ -140,8 +139,15 @@ function agencyAnalysisOf(openings: readonly WorldOpening[], { agencyId, agencyN
 
 function scorecardOf(openings: readonly WorldOpening[]): ForecastScorecard {
   const entries = openings.flatMap((opening) => (opening.forecast ? [{ opening, bid: opening.forecast, predicted: opening.forecast.predictedProbability }] : []));
-  const winners = entries.flatMap(({ opening }) => opening.bids.filter(({ openingRank }) => openingRank === 1).map((bid) => ({ opening, bid })));
-  const mondayOf = (day: string) => { const date = new Date(`${day}T00:00:00Z`); date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7)); return date.toISOString().slice(0, 10); };
+  const winners = entries.flatMap(({ opening }) => opening.bids.filter(isWinner).map((bid) => ({ opening, bid })));
+  const scoreOf = (group: readonly Scored[]) => ({
+    openingCount: group.length, averageMultiple: multipleOf(group),
+    belowMinimumShare: group.filter(({ bid }) => bid.position === "BELOW_MINIMUM").length / group.length, topTenShare: group.filter(({ bid }) => bid.openingRank !== null && bid.openingRank <= 10).length / group.length,
+  });
+  const betterShareOf = (group: readonly Scored[]) => {
+    const won = group.flatMap(({ opening, bid }) => opening.bids.filter(isWinner).map((winner) => bid.probability > winner.probability));
+    return won.length ? won.filter(Boolean).length / won.length : null;
+  };
   return {
     summary: {
       ...periodOf(entries.map(({ opening }) => opening)), openingCount: entries.length, backtestOpeningCount: entries.filter(({ opening }) => opening.openedOn < FORECAST_STARTED_ON).length,
@@ -149,8 +155,9 @@ function scorecardOf(openings: readonly WorldOpening[]): ForecastScorecard {
       actualFirstPlaceMultiple: multipleOf(winners), companyCountErrorRatio: 1.7, companyCountCoverage: 0.85,
     },
     byType: [...groupBy(entries, ({ opening }) => opening.agency.bidType)].map(([bidType, group]) => ({
-      bidType, openingCount: group.length, averageMultiple: multipleOf(group), belowMinimumShare: group.filter(({ bid }) => bid.position === "BELOW_MINIMUM").length / group.length, topTenShare: group.filter(({ bid }) => bid.openingRank !== null && bid.openingRank <= 10).length / group.length,
+      bidType, ...scoreOf(group),
     })).sort((a, b) => b.openingCount - a.openingCount),
+    byMonth: [...groupBy(entries, ({ opening }) => opening.openedOn.slice(0, 7))].map(([month, group]) => ({ month, ...scoreOf(group), betterThanFirstPlaceShare: betterShareOf(group) })),
     byWeek: [...groupBy(entries, ({ opening }) => mondayOf(opening.openedOn))].map(([weekStart, group]) => ({ weekStart, openingCount: group.length, averageMultiple: multipleOf(group) })),
     calibration: ([[0, 0.01], [0.01, 0.03], [0.03, 0.06], [0.06, null]] as const).map(([fromProbability, toProbability]) => {
       const group = entries.filter(({ predicted }) => predicted >= fromProbability && (toProbability === null || predicted < toProbability));

@@ -4,12 +4,12 @@ import { BidDetailCard, BidDetailState } from "@/components/bids/bid-detail-layo
 import { bidTypeLabels } from "@/components/bids/bid-detail-presentation";
 import { useBidSection } from "@/components/bids/use-bid-section";
 import { loadForecastScorecard } from "@/data/bid-analysis/scorecard-reader";
-import type { ForecastScorecard, ScorecardByType, ScorecardCalibration, ScorecardOpening, ScorecardSummary } from "@/data/bid-analysis/scorecard-types";
+import type { ForecastScorecard, ScorecardByMonth, ScorecardByType, ScorecardCalibration, ScorecardOpening, ScorecardSummary } from "@/data/bid-analysis/scorecard-types";
 import { AnalysisShell } from "./analysis-shell";
 import { AnalysisTable, NoticeNameCell } from "./analysis-table";
 import { ColumnBars } from "./column-bars";
 import { ComparisonBars } from "./comparison-bars";
-import { formatCount, formatExpectedPosition, formatMultiple, formatProbability, formatRate, formatTimes, formatWon } from "./format";
+import { compareWithAverage, formatCount, formatExpectedPosition, formatMultiple, formatProbability, formatRate, formatTimes, formatWon } from "./format";
 
 /** 휴대폰에서도 막대 이름이 겹치지 않을 만큼만 최근 주를 보여 준다. */
 const SHOWN_WEEKS = 6;
@@ -30,6 +30,7 @@ function Scorecard({ scorecard }: { readonly scorecard: ForecastScorecard }) {
   return (
     <>
       <Summary summary={summary} />
+      <BidDetailCard title="달마다 어땠나요?"><ByMonth rows={scorecard.byMonth} /></BidDetailCard>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <BidDetailCard title="주마다 얼마나 앞섰나요?"><ColumnBars bars={scorecard.byWeek.slice(-SHOWN_WEEKS).map((week) => ({ key: week.weekStart, label: week.weekStart.slice(5).replace("-", "."), value: week.averageMultiple, text: formatMultiple(week.averageMultiple), note: `${formatCount(week.openingCount)}건` }))} caption={`점선은 참여 업체 평균(1배)이에요. 날짜는 그 주의 월요일이에요.${scorecard.byWeek.length > SHOWN_WEEKS ? ` 최근 ${SHOWN_WEEKS}주만 보여 줘요.` : ""}`} reference={1} /></BidDetailCard>
         <BidDetailCard title="업무마다 다른가요?"><ByType rows={scorecard.byType} /></BidDetailCard>
@@ -46,11 +47,12 @@ function Scorecard({ scorecard }: { readonly scorecard: ForecastScorecard }) {
 
 function Summary({ summary }: { readonly summary: ScorecardSummary }) {
   const multiple = <strong className="font-bold text-primary-400">{formatMultiple(summary.averageMultiple)}</strong>;
+  const verdict = { BETTER: <>보다 {multiple} 유리했어요.</>, SIMILAR: "과 비슷했어요.", WORSE: <>의 {multiple}로 불리했어요.</> }[compareWithAverage(summary.averageMultiple)];
   return (
     <section className="grid gap-8 rounded-[20px] bg-white p-6 shadow-[0_0_20px_rgba(0,0,0,0.02)] lg:grid-cols-[1fr_460px]">
       <div>
-        <p className="text-xl font-bold leading-7 text-grayscale-800">개찰 {formatCount(summary.openingCount)}건에서 참여 업체 평균{summary.averageMultiple >= 1.1 ? <>보다 {multiple} 유리했어요.</> : <>의 {multiple}로 {summary.averageMultiple <= 0.9 ? "불리했어요." : "비슷했어요."}</>}</p>
-        <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{summary.from.replaceAll("-", ".")}~{summary.to.replaceAll("-", ".")}에 열린 개찰 가운데 AI 투찰가를 넣어 볼 수 있던 개찰을 모두 채점했어요.{summary.actualFirstPlaceMultiple === null ? null : ` 실제 1순위 업체들이 넣은 금액은 평균보다 ${formatMultiple(summary.actualFirstPlaceMultiple)} 유리했어요.`}</p>
+        <p className="text-xl font-bold leading-7 text-grayscale-800">개찰 {formatCount(summary.openingCount)}건에서 참여 업체 평균{verdict}</p>
+        <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{summary.from.replaceAll("-", ".")}~{summary.to.replaceAll("-", ".")}에 열린 개찰 가운데 AI 투찰가를 넣어 볼 수 있던 개찰을 모두 채점했어요.{summary.actualFirstPlaceMultiple === null ? null : ` 실제 1순위 업체들이 넣은 금액의 1순위 확률은 참여 업체 평균의 ${formatMultiple(summary.actualFirstPlaceMultiple)}였어요.`}</p>
         <div className="mt-6 rounded-xl bg-grayscale-50 p-6 text-sm font-medium leading-5 text-grayscale-700">
           <p className="text-base font-semibold leading-[22px] text-grayscale-800">이렇게 채점해요</p>
           <ol className="mt-3 list-decimal space-y-2 pl-5">
@@ -71,6 +73,22 @@ function Summary({ summary }: { readonly summary: ScorecardSummary }) {
         <p className="mt-5 text-sm font-medium leading-5 text-grayscale-600">실제 1순위는 AI 투찰가가 이번 추첨에서 혼자 1순위였던 횟수예요. 같은 금액을 낸 업체가 있으면 세지 않아요. 추첨 운에 따라 달라지고, 모두 하한선에 못 미쳐 유찰된 개찰은 결과 자료에 없어서 확률로 센 횟수보다 적게 나오는 편이에요.</p>
       </div>
     </section>
+  );
+}
+
+function ByMonth({ rows }: { readonly rows: readonly ScorecardByMonth[] }) {
+  return (
+    <>
+      <AnalysisTable<ScorecardByMonth> caption="월별 AI 성적" columns={[
+        { label: "월", align: "left", cell: (row) => <>{row.month.replace("-", ".")}<span className="block font-medium text-grayscale-600 sm:hidden">{formatCount(row.openingCount)}건</span></> },
+        { label: "개찰", wideOnly: true, cell: (row) => `${formatCount(row.openingCount)}건` },
+        { label: "평균 대비", cell: (row) => formatMultiple(row.averageMultiple) },
+        { label: "1순위보다 유리", cell: (row) => (row.betterThanFirstPlaceShare === null ? "-" : formatProbability(row.betterThanFirstPlaceShare)) },
+        { label: "하한선 미달", cell: (row) => formatProbability(row.belowMinimumShare) },
+        { label: "10위 안", cell: (row) => formatProbability(row.topTenShare) },
+      ]} keyOf={(row) => row.month} minWidth="sm:min-w-[640px]" rows={rows} />
+      <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">‘1순위보다 유리’는 AI 투찰가의 1순위 확률이 실제 1순위 업체가 넣은 금액보다 높았던 개찰의 비율이에요.</p>
+    </>
   );
 }
 

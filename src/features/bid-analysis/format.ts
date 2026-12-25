@@ -45,6 +45,12 @@ export function formatMultiple(value: number): string {
   return `${value.toFixed(value < 0.1 ? 2 : 1)}배`;
 }
 
+/** 배율이 참여 업체 평균보다 나은지 고른다. 화면에 적는 숫자로 견주어, 1.1배라고 적고 비슷하다고 말하지 않게 한다. */
+export function compareWithAverage(multiple: number): "BETTER" | "SIMILAR" | "WORSE" {
+  if (formatMultiple(multiple) === formatMultiple(1)) return "SIMILAR";
+  return multiple > 1 ? "BETTER" : "WORSE";
+}
+
 /** 목록에서 우리 회사 줄을 찾는다. 응답에 사업자번호가 없어서 금액으로 찾고, 같은 금액을 낸 곳이 더 있으면 업체명과 대표자명까지 같은 줄만 고른다. */
 export function isSameCompany(company: OpeningCompany, mine: OpeningCompany | null): boolean {
   if (mine === null || company.bidAmount !== mine.bidAmount) return false;

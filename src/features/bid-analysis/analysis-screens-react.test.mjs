@@ -256,28 +256,58 @@ test("기관의 투찰이 모두 나올 수 없는 구간에 있으면 몰린 �
 test("AI 성적표는 로그인하지 않아도 볼 수 있고 빗나간 결과도 보여 준다", async () => {
   await mount("scorecard", { account: null });
   assert.deepEqual(requests, ["/api/v1/bid-notices/forecast-scorecard"]);
-  assert.match(text(), /개찰 160건에서 참여 업체 평균보다 1\.6배 유리했어요/);
+  assert.match(text(), /개찰 150건에서 참여 업체 평균보다 1\.4배 유리했어요/);
   assert.match([...rowsOf("최근 채점한 공고")].map((row) => row.textContent).join(), /하한선 미달/);
-  // 배율이 1보다 작으면 유리했다고 적지 않고, 막대 이름이 겹치지 않게 최근 6주만 보여 준다.
-  for (const [averageMultiple, verdict] of [[0.8, /참여 업체 평균의 0\.8배로 불리했어요/], [1.04, /참여 업체 평균의 1\.0배로 비슷했어요/]]) {
-    await mount("scorecard", { respond: async (_url, read) => { const card = await read(); return { ...card, byWeek: card.byWeek.slice(-6), summary: { ...card.summary, averageMultiple, expectedFirstPlaceCount: 1215.26 } }; } });
-    assert.match(text(), verdict);
-    assert.match(text(), /AI 투찰가1,215\.3번/);
-    assert.doesNotMatch(text(), /최근 6주만 보여 줘요/);
-  }
+  assert.doesNotMatch(text(), /최근 6주만 보여 줘요/);
+  // 막대 이름이 겹치지 않게 최근 6주만 보여 준다.
   let card;
-  await mount("scorecard", { respond: async (_url, read) => { card = await read(); } });
+  await mount("scorecard", { respond: async (_url, read) => {
+    card = await read();
+    return { ...card, byWeek: [{ weekStart: "2026-10-19", openingCount: 7, averageMultiple: 1 }, ...card.byWeek], summary: { ...card.summary, expectedFirstPlaceCount: 1215.26 } };
+  } });
   assert.match(text(), /최근 6주만 보여 줘요/);
+  assert.doesNotMatch(text(), /10\.19/);
+  assert.match(text(), /AI 투찰가1,215\.3번/);
   // 예측은 개찰 뒤에 다시 계산한 횟수와 견준다. 실제 1순위에는 유찰된 개찰이 없다는 것도 적는다.
   const counts = [...rowsOf("예측한 1순위 횟수와 개찰 뒤 횟수")].map((row) => [...row.cells].slice(2).map((cell) => Number.parseFloat(cell.textContent)));
   assert.deepEqual(counts, card.calibration.map((row) => [row.predictedCount, row.expectedCount, row.actualCount].map((count) => Number(count.toFixed(1)))));
-  const expected = Number(/AI 투찰가([\d.]+)번/.exec(text())[1]);
-  assert.ok(Math.abs(counts.reduce((sum, row) => sum + row[1], 0) - expected) < 0.3, `${counts} / ${expected}`);
+  assert.ok(Math.abs(counts.reduce((sum, row) => sum + row[1], 0) - card.summary.expectedFirstPlaceCount) < 0.3, `${counts} / ${card.summary.expectedFirstPlaceCount}`);
   assert.match(text(), /유찰된 개찰은 결과 자료에 없어서/);
   // 휴대폰에서 감추는 열은 공고명 아래에 적는다.
   assert.match(rowsOf("최근 채점한 공고")[0].cells[0].textContent, /AI [\d,]+원\s[\d.]+% \([+-][\d.]+%\)\s예정가격 [\d.]+% \([+-][\d.]+%\)$/);
-  await mount("scorecard", { respond: () => ({ summary: null, byType: [], byWeek: [], calibration: [], recent: [] }) });
+  await mount("scorecard", { respond: () => ({ summary: null, byType: [], byMonth: [], byWeek: [], calibration: [], recent: [] }) });
   assert.match(text(), /아직 채점한 개찰이 없어요/);
+});
+
+test("AI 성적표의 말은 화면에 적은 배율과 어긋나지 않는다", async () => {
+  // 1.06배는 1.1배로, 0.94배는 0.9배로 적는다.
+  for (const [averageMultiple, verdict] of [
+    [0.94, /참여 업체 평균의 0\.9배로 불리했어요/], [0.96, /참여 업체 평균과 비슷했어요/], [1.04, /참여 업체 평균과 비슷했어요/], [1.06, /참여 업체 평균보다 1\.1배 유리했어요/],
+  ]) {
+    await mount("scorecard", { respond: async (_url, read) => { const card = await read(); return { ...card, summary: { ...card.summary, averageMultiple, actualFirstPlaceMultiple: 0.8 } }; } });
+    assert.match(text(), verdict);
+    // 실제로 1순위가 된 금액도 확률은 평균보다 낮았을 수 있다.
+    assert.match(text(), /실제 1순위 업체들이 넣은 금액의 1순위 확률은 참여 업체 평균의 0\.8배였어요/);
+  }
+  await mount("performance", { props: { target: null }, respond: async (_url, read) => { const report = await read(); if (report.summary) return { ...report, summary: { ...report.summary, averageMultiple: 1.06 } }; } });
+  assert.match(text(), /참여 업체 평균보다 1\.1배 유리한 금액을 골라 왔어요/);
+});
+
+test("AI 성적표는 달마다의 성적을 견주고, 1순위가 나온 개찰이 없던 달의 비율은 비워 둔다", async () => {
+  let card;
+  const month = { month: "2026-09", openingCount: 1234, averageMultiple: 1.58, betterThanFirstPlaceShare: 0.248, belowMinimumShare: 0.186, topTenShare: 0.347 };
+  await mount("scorecard", { respond: async (_url, read) => { card = await read(); return { ...card, byMonth: [month, { ...month, month: "2026-10", openingCount: 2, betterThanFirstPlaceShare: null }] }; } });
+  const cells = [...rowsOf("월별 AI 성적")].map((row) => [...row.cells].map((cell) => cell.textContent));
+  assert.deepEqual(cells, [["2026.091,234건", "1,234건", "1.6배", "24.8%", "18.6%", "34.7%"], ["2026.102건", "2건", "1.6배", "-", "18.6%", "34.7%"]]);
+  // 미리보기의 달과 업무는 같은 개찰을 나눠 센 것이다.
+  for (const rows of [card.byMonth, card.byType]) assert.equal(rows.reduce((sum, { openingCount }) => sum + openingCount, 0), card.summary.openingCount);
+});
+
+test("미리보기에서 개찰 뒤에 예측한 공고는 같은 주의 개찰을 배우지 않는다", async () => {
+  const { FORECAST_STARTED_ON, mondayOf, readAnalysisWorld } = await load("/src/features/reference-preview/live-fixtures/analysis-world.ts");
+  const weeks = Map.groupBy(readAnalysisWorld().openings.filter(({ openedOn, forecast }) => forecast && openedOn < FORECAST_STARTED_ON), ({ openedOn, agency }) => `${mondayOf(openedOn)} ${agency.bidType} ${agency.range}`);
+  assert.ok([...weeks.values()].some((openings) => new Set(openings.map(({ openedOn }) => openedOn)).size > 3));
+  for (const [week, openings] of weeks) assert.equal(new Set(openings.map(({ forecast }) => `${forecast.rate} ${forecast.predictedProbability}`)).size, 1, week);
 });
 
 test("공고 목록은 개찰 전에는 AI 투찰가를, 개찰 뒤에는 그 결과를 적고 아직 읽지 못한 공고는 비워 둔다", async () => {
@@ -298,7 +328,7 @@ test("공고 목록은 개찰 전에는 AI 투찰가를, 개찰 뒤에는 그 �
 test("불러오지 못하면 다시 시도할 수 있다", async () => {
   for (const [name, props, message, loaded] of [
     ["performance", { target: null }, /투찰 성적을 불러오지 못했어요/, /92번 투찰해서/],
-    ["scorecard", {}, /AI 성적표를 불러오지 못했어요/, /1\.6배 유리했어요/],
+    ["scorecard", {}, /AI 성적표를 불러오지 못했어요/, /1\.4배 유리했어요/],
   ]) {
     let failing = true;
     await mount(name, { props, respond: () => { if (failing) throw new Error("offline"); } });

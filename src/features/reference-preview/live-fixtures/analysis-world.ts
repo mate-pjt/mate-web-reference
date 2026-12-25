@@ -22,6 +22,13 @@ export const MY_BIDDER_ID = 1;
 export const businessNumberOf = ({ bidderId }: WorldBidder) => (bidderId === MY_BIDDER_ID ? "3058178663" : String(bidderId).padStart(10, "0"));
 /** 가상 개찰의 투찰 조건. A값과 순공사원가 규칙이 없는 개찰로 꾸민다. */
 export const worldRuleOf = ({ baseAmount }: WorldOpening): BidPriceRule => ({ baseAmount, lowerLimitRate: 89.745, aValue: 0, pureConstructionCost: null });
+/** 이날부터는 개찰 전에 예측했고, 그 전 개찰은 개찰이 끝난 뒤에 예측했다고 본다. */
+export const FORECAST_STARTED_ON = "2026-11-23";
+export const mondayOf = (day: string) => {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return date.toISOString().slice(0, 10);
+};
 /** 어느 미리보기에서 열어도 같은 공고가 나오게, 피그마 목록의 공고 2,719건 뒤에서 번호를 시작한다. */
 const FIRST_NOTICE_ID = 10_000;
 const OPENING_COUNT = 220;
@@ -91,15 +98,18 @@ function createWorld() {
     const bids = rates.map(({ bidder, rate }) => ({ bidder, ...resultAt(rate) }));
     const bounds = plannedPriceBounds(agency.range);
     const candidates = Array.from({ length: Math.floor((bounds.to - bounds.from) / CANDIDATE_STEP) }, (_, step) => bounds.from + (step + 0.5) * CANDIDATE_STEP);
-    const past = openings.filter((opening) => opening.agency.bidType === agency.bidType && opening.agency.range === agency.range);
-    const scores = candidates.map((_, step) => past.reduce((sum, opening) => sum + (candidateChances.get(opening)?.[step] ?? 0), 0));
-    const bestScore = Math.max(...scores);
-    const forecastRate = index >= OPENING_COUNT || past.length < LEARNING_OPENINGS ? null : candidates[scores.indexOf(bestScore)];
     const day = new Date(index < OPENING_COUNT ? Date.UTC(2026, 9, 19 + Math.floor((index / OPENING_COUNT) * 47)) : Date.UTC(2026, 1, 2 + index - OPENING_COUNT));
     // 토요일과 일요일의 개찰은 다음 월요일로 옮긴다.
     if (day.getUTCDay() % 6 === 0) day.setUTCDate(day.getUTCDate() + (day.getUTCDay() ? 2 : 1));
+    const openedOn = day.toISOString().slice(0, 10);
+    // 서버처럼, 개찰이 끝난 뒤에 예측할 때는 그 주가 시작하기 전까지 열린 개찰만 배운다.
+    const learnedUntil = openedOn < FORECAST_STARTED_ON ? mondayOf(openedOn) : openedOn;
+    const past = openings.filter((opening) => opening.openedOn < learnedUntil && opening.agency.bidType === agency.bidType && opening.agency.range === agency.range);
+    const scores = candidates.map((_, step) => past.reduce((sum, opening) => sum + (candidateChances.get(opening)?.[step] ?? 0), 0));
+    const bestScore = Math.max(...scores);
+    const forecastRate = index >= OPENING_COUNT || past.length < LEARNING_OPENINGS ? null : candidates[scores.indexOf(bestScore)];
     const opening: WorldOpening = {
-      bidNoticeId: FIRST_NOTICE_ID + index, openedOn: day.toISOString().slice(0, 10), agency, plannedPriceRate, reserveRates, drawnNumbers, bids,
+      bidNoticeId: FIRST_NOTICE_ID + index, openedOn, agency, plannedPriceRate, reserveRates, drawnNumbers, bids,
       noticeName: `2026년 ${agency.agencyName} ${pick(works[agency.bidType])}`, baseAmount: Math.round(Math.exp(17.5 + random() * 3) / 10_000) * 10_000,
       forecast: forecastRate === null ? null : { ...resultAt(forecastRate), predictedProbability: bestScore / past.length },
     };
