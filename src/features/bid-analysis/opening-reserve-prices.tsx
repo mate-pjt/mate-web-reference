@@ -5,7 +5,8 @@ import { BidDetailState } from "@/components/bids/bid-detail-layout";
 import { useBidSection } from "@/components/bids/use-bid-section";
 import { ActionButton } from "@/components/ui/reference-controls";
 import { loadOpeningDrawOutcome, type OpeningKey } from "@/data/bid-analysis/opening-reader";
-import { COMBINATION_COUNT, type OpeningCompany, type OpeningDraw, type OpeningPlannedPrice, type OpeningReservePrice } from "@/data/bid-analysis/opening-types";
+import type { OpeningCompany, OpeningDraw, OpeningPlannedPrice, OpeningReservePrice } from "@/data/bid-analysis/opening-types";
+import { COMBINATION_COUNT } from "@/data/bid-analysis/reserve-price-draw";
 import { copulaOf, formatCount, formatPlannedPrice, formatProbability, formatRate, formatRateGap, formatWon } from "./format";
 
 const DRAWN_COUNT = 4;

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { BidDetailState } from "@/components/bids/bid-detail-layout";
 import { useBidSection } from "@/components/bids/use-bid-section";
-import { bidPriceAt, rateOfBidAmount } from "@/data/bid-analysis/bid-price";
+import { type BidPriceRule, openedBidAmountAt, pureConstructionCostOf, rateOfBidAmount } from "@/data/bid-analysis/bid-price";
 import { loadOpeningAmountOutcome, type OpeningKey } from "@/data/bid-analysis/opening-reader";
 import type { BidAmountOutcome, OpeningCompany, OpeningCompetition } from "@/data/bid-analysis/opening-types";
 import { formatCount, formatMultiple, formatProbability, formatRate, formatWon } from "./format";
@@ -17,7 +17,7 @@ export function OpeningAmountPanel({ openingKey, competition, mine }: {
   readonly competition: OpeningCompetition;
   readonly mine: OpeningCompany | null;
 }) {
-  const rule = { baseAmount: competition.baseAmount, lowerLimitRate: competition.lowerLimitRate, aValue: competition.aValue, pureConstructionCost: null };
+  const rule = ruleOf(competition);
   const zones = competition.rateZones;
   // 직접 고르기 전에는 null이다. 우리 회사 결과가 늦게 와도 이미 넣은 금액은 지우지 않고, 처음 보여 줄 금액만 바뀐다.
   const [chosenAmount, setChosenAmount] = useState<number | null>(null);
@@ -33,6 +33,8 @@ export function OpeningAmountPanel({ openingKey, competition, mine }: {
   const rate = rateOfBidAmount(rule, amount);
   const outcome = useBidSection(`${openingKey.bidResultId}:amount:${askedAmount}:${mine?.bidAmount}`, (signal) => loadOpeningAmountOutcome(openingKey, askedAmount, mine?.bidAmount ?? null, signal), askedAmount > 0);
   const choose = (next: number) => { setChosenAmount(next); setText(null); };
+  // 실제 사정률은 반올림해 실려 있어 곱해서는 예정가격이 꼭 맞게 나오지 않는다. 그 사정률을 고르면 공개된 하한선을 원 단위로 올려 쓴다.
+  const amountAt = (next: number) => next === competition.plannedPriceRate ? Math.ceil(competition.minimumAmount) : openedBidAmountAt(rule, next);
   return (
     <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
       <div>
@@ -42,12 +44,16 @@ export function OpeningAmountPanel({ openingKey, competition, mine }: {
           <span className="absolute right-4 top-4 text-base font-semibold leading-6 text-grayscale-600">원</span>
         </div>
         <p className="mt-5 text-sm font-medium leading-5 text-grayscale-600">사정률 {amount > 0 ? formatRate(rate) : "-"}</p>
-        {zones.length > 0 ? <RateSlider from={zones[0].fromRate} onChange={(next) => choose(bidPriceAt(rule, next).lowerLimitAmount)} rate={rate} to={zones[zones.length - 1].fromRate + 0.1} /> : null}
+        {zones.length > 0 ? <RateSlider from={zones[0].fromRate} onChange={(next) => choose(amountAt(next))} rate={rate} to={zones[zones.length - 1].fromRate + 0.1} /> : null}
         <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">{mine ? "다른 업체 금액은 그대로 두고 우리 회사 금액만 바꿔 계산해요." : "참여업체 금액은 그대로 두고 한 곳이 더 참여했다고 보고 계산해요."}</p>
       </div>
       {!outcome.data ? <BidDetailState label={outcome.error ? "이 금액을 계산하지 못했어요." : amount > 0 ? "다시 계산하고 있어요." : "금액을 입력해 주세요."} onRetry={outcome.error ? outcome.retry : undefined} /> : <Outcome outcome={outcome.data} />}
     </div>
   );
+}
+
+function ruleOf({ baseAmount, lowerLimitRate, aValue, plannedPrice, constructionCostAmount }: OpeningCompetition): BidPriceRule {
+  return { baseAmount, lowerLimitRate, aValue, pureConstructionCost: constructionCostAmount === null ? null : pureConstructionCostOf(constructionCostAmount, plannedPrice, baseAmount) };
 }
 
 /** 예정가격이 나올 수 있던 범위 안에서 금액을 옮긴다. 범위를 벗어난 금액이면 가까운 끝에 멈춰 있다. */

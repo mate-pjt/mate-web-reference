@@ -28,6 +28,7 @@ import {
 } from "./bid-detail-presentation";
 import { BidBaseAmountsProvider, BidClassificationBaseAmount, BidDetailItemSection, BidDetailResults, BidDetailSections } from "./bid-detail-sections";
 import { BidDetailShareButton } from "./bid-detail-share-button";
+import { BidPriceSection } from "@/features/bid-analysis/bid-price-section";
 
 type BidDetailViewProps = {
   readonly detail: PublicBidDetailApiResponse;
@@ -120,7 +121,7 @@ function BidDetailContent({ detail, returnTo, preview = false, previewAlert, sup
               </div>
             </section>
 
-            {!preview ? <BidDetailResults bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
+            {!preview ? <BidDetailResults beforeResults={detail.header.status !== "CANCELLED" ? <BidPriceSection bidNoticeId={detail.id} /> : null} bidNoticeId={detail.id} selectedBidClsfcNo={selectedBidClsfcNo} /> : null}
             {!preview ? <BidDetailCorrectionRounds bidNoticeId={detail.id} returnTo={returnTo} /> : null}
             <BidDetailCard title="기본정보">
               <BidDetailInfoGrid

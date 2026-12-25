@@ -1,6 +1,3 @@
-/** 예비가격 15개 중 4개를 뽑는 방법의 수 */
-export const COMBINATION_COUNT = 1365;
-
 /** 개찰 분석 API의 응답이다. 금액은 원, 비율은 %, 확률은 0~1이다. */
 export type BidAmountPosition = "ELIGIBLE" | "BELOW_MINIMUM" | "ABOVE_PLANNED_PRICE";
 
