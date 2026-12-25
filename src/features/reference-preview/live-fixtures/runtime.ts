@@ -5,6 +5,7 @@ import { createAccountFixtureHandler } from "./account";
 import { createCompanyFixtureHandler } from "./company";
 import { createBidsFixtureHandler } from "./bids";
 import { createBidAnalysisFixtureHandler } from "./bid-analysis";
+import { createAnalysisPagesFixtureHandler } from "./analysis-pages";
 
 function initialAuthentication(scenario: string): AuthenticationResponse | null {
   if (scenario.split("-").includes("guest")) return null;
@@ -25,8 +26,9 @@ export function createLiveFixtureRuntime(scenario: string) {
   const company = createCompanyFixtureHandler(scenario, () => authentication?.account.id);
   const account = createAccountFixtureHandler(scenario, () =>
     Boolean(authentication?.companyContext && company.requiresManagerTransfer(authentication.account.id)));
-  const bids = createBidsFixtureHandler(scenario, () => authentication?.companyContext != null);
-  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidAnalysisFixtureHandler(scenario), bids];
+  const hasCompany = () => authentication?.companyContext != null;
+  const bids = createBidsFixtureHandler(scenario, hasCompany);
+  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidAnalysisFixtureHandler(scenario), createAnalysisPagesFixtureHandler(scenario, hasCompany), bids];
   const handler: LiveFixtureHandler = async (url, init) => {
     for (const handle of handlers) {
       const response = await handle(url, init);

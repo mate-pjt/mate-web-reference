@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { formatProbability } from "./format";
+import { useCloseOutside } from "./use-hovered-index";
 
 const ZONE_WIDTH = 0.1;
 /** 이름표가 겹치는지 어림할 때 쓰는 화면 크기별 차트 폭(px). 좁을수록 이름표가 차지하는 비율이 커서 따로 놓는다. */
@@ -31,16 +32,18 @@ const markerTone = {
 } as const;
 
 /** 위에는 예정가격이 나올 확률, 아래에는 업체들이 넣은 비율을 같은 눈금으로 그려 어디에 몰렸는지 비교한다. */
-export function RateDistributionChart({ zones, markers, companyLabel, selectedRate, onSelect }: { readonly zones: readonly RateChartZone[]; readonly markers: readonly RateMarker[]; readonly companyLabel: string; readonly selectedRate: number | null; readonly onSelect: (fromRate: number) => void }) {
+export function RateDistributionChart({ zones, markers, companyLabel, isMine = false, selectedRate = null, onSelect }: {
+  readonly zones: readonly RateChartZone[];
+  readonly markers: readonly RateMarker[];
+  readonly companyLabel: string;
+  /** 아래 막대가 여러 업체가 아니라 우리 회사(또는 보고 있는 업체)면 다른 그래프처럼 진한 회색으로 그린다. */
+  readonly isMine?: boolean;
+  readonly selectedRate?: number | null;
+  readonly onSelect?: (fromRate: number) => void;
+}) {
   const [hovered, setHovered] = useState<number | null>(null);
-  const plot = useRef<HTMLDivElement>(null);
+  const plot = useCloseOutside(setHovered);
   const closesOnTap = useRef(false);
-  // 손가락으로 연 설명은 마우스처럼 벗어나는 순간이 없다. 같은 구간을 다시 누르거나 그래프 바깥을 누르면 닫는다.
-  useEffect(() => {
-    const closeOutside = (event: PointerEvent) => { if (!plot.current?.contains(event.target as Node)) setHovered(null); };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, []);
   const from = zones[0].fromRate;
   const span = zones.length * ZONE_WIDTH;
   const percentOf = (rate: number) => Math.min(Math.max(((rate - from) / span) * 100, 0), 100);
@@ -56,7 +59,7 @@ export function RateDistributionChart({ zones, markers, companyLabel, selectedRa
     <figure>
       <figcaption className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium leading-5 text-grayscale-700">
         <span className="flex items-center gap-1.5"><i aria-hidden className="size-2.5 rounded-sm bg-primary-400" />예정가격이 나올 확률</span>
-        <span className="flex items-center gap-1.5"><i aria-hidden className="size-2.5 rounded-sm bg-grayscale-500" />{companyLabel}</span>
+        <span className="flex items-center gap-1.5"><i aria-hidden className={`size-2.5 rounded-sm ${isMine ? "bg-grayscale-800" : "bg-grayscale-500"}`} />{companyLabel}</span>
       </figcaption>
       <div className="relative mt-4">
         {layouts.map(({ width, className }) => {
@@ -85,11 +88,11 @@ export function RateDistributionChart({ zones, markers, companyLabel, selectedRa
               return (
                 <button
                   aria-label={describe(zone, companyLabel)}
-                  aria-pressed={isSelected}
-                  className={`flex h-full min-w-0 flex-1 flex-col px-px outline-none ${emphasized ? "bg-primary-100" : ""} focus-visible:bg-primary-200`}
+                  aria-pressed={onSelect ? isSelected : undefined}
+                  className={`flex h-full min-w-0 flex-1 flex-col px-px outline-none ${emphasized ? "bg-primary-100" : ""} ${onSelect ? "cursor-pointer" : "cursor-default"} focus-visible:bg-primary-200`}
                   key={zone.fromRate}
                   onBlur={() => setHovered(null)}
-                  onClick={() => { onSelect(zone.fromRate); setHovered(closesOnTap.current ? null : index); closesOnTap.current = false; }}
+                  onClick={() => { onSelect?.(zone.fromRate); setHovered(closesOnTap.current ? null : index); closesOnTap.current = false; }}
                   onFocus={() => setHovered(index)}
                   onMouseEnter={() => setHovered(index)}
                   onPointerDown={(event) => { closesOnTap.current = event.pointerType !== "mouse" && hovered === index; }}
@@ -99,7 +102,7 @@ export function RateDistributionChart({ zones, markers, companyLabel, selectedRa
                     <span className={`w-full max-w-6 rounded-t ${emphasized ? "bg-primary-600" : "bg-primary-400"}`} style={{ height: `${(zone.plannedPriceShare / plannedPeak) * 100}%` }} />
                   </span>
                   <span className="flex min-h-0 w-full flex-1 justify-center">
-                    <span className={`flex w-full max-w-6 items-end justify-center rounded-b ${emphasized ? "bg-grayscale-700" : "bg-grayscale-500"}`} style={{ height: `${companyPeak ? Math.min(zone.companyShare / companyPeak, 1) * 100 : 0}%` }}>
+                    <span className={`flex w-full max-w-6 items-end justify-center rounded-b ${isMine ? "bg-grayscale-800" : emphasized ? "bg-grayscale-700" : "bg-grayscale-500"}`} style={{ height: `${companyPeak ? Math.min(zone.companyShare / companyPeak, 1) * 100 : 0}%` }}>
                       {zone.companyShare > companyPeak ? <span className="whitespace-nowrap border-t-2 border-dashed border-white bg-white pt-0.5 text-xs font-medium leading-[17px] text-grayscale-600">{Math.round(zone.companyShare * 100)}%</span> : null}
                     </span>
                   </span>

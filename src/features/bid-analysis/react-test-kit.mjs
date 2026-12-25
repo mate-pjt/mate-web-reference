@@ -13,6 +13,8 @@ const mocks = {
   "@/data/bids/api-client": "export const fetchBidApiData = (path, init) => globalThis.__screen.request(path, init);",
   "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon, Icon as DownArrowIcon };',
   "@/components/ui/reference-dialog": 'import React from "react"; export const ReferenceDialog = ({ title, children }) => React.createElement("section", { role: "dialog" }, title, children);',
+  "@/components/ui/fixture-link": 'import React from "react"; export default ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children);',
+  "@/components/ui/figma-page": 'import React from "react"; export const FigmaPageHeading = ({ title, description }) => React.createElement("header", null, title, description); export const PageTopButton = () => null;',
 };
 
 /** 투찰 분석 화면 테스트의 준비물. 화면이 부르는 API는 미리보기와 같은 합성 자료가 답하고, 요청은 requests에 쌓인다. */

@@ -18,6 +18,7 @@ import { isLiveFixturePath } from "@/data/reference-preview/live-transport";
 const navigationItems = [
   { href: "/", label: "홈" },
   { href: "/bids", label: "입찰공고" },
+  { href: "/analysis", label: "투찰 분석" },
   { href: "/qna", label: "자주  묻는  질문" },
   { href: "/news", label: "메이트 소식" },
 ] as const;
@@ -66,7 +67,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
           <nav aria-label="주요 메뉴" className="flex flex-wrap items-center">
             {navigationItems.map((item) => {
               const label = item.href === "/qna" ? homePage ? "자주  묻는 질문" : !bidListPage && !qnaPage ? "자주 묻는 질문" : item.label : item.label;
-              const textWidth = item.href === "/" ? 16 : item.href === "/bids" ? 63 : item.href === "/qna" ? label === "자주  묻는  질문" ? 110 : label === "자주  묻는 질문" ? 106 : 102 : 82;
+              const textWidth = item.href === "/" ? 16 : item.href === "/bids" ? 63 : item.href === "/analysis" ? 67 : item.href === "/qna" ? label === "자주  묻는  질문" ? 110 : label === "자주  묻는 질문" ? 106 : 102 : 82;
               const isCurrent =
                 item.href === "/"
                   ? (pathname === "/" || pathname === "/preview/home" || homeFrame)
@@ -78,7 +79,7 @@ function SiteHeaderContent({ fixture }: { fixture: boolean }) {
                   className={`whitespace-pre px-3.5 py-1 type-heading-9 transition-colors hover:text-grayscale-700 ${
                     isCurrent && !(item.href === "/news" && newsArticlePage) && !(item.href === "/bids" && bidDetailPage) ? item.href === "/" || qnaPage || newsListPage ? "text-grayscale-700" : "text-grayscale-800" : "text-grayscale-500"
                   }`}
-                  href={preview && item.href === "/" ? "/preview/home" : preview ? `/preview${item.href}` : item.href}
+                  href={!preview ? item.href : item.href === "/" ? "/preview/home" : item.href === "/analysis" ? "/preview/live/analysis?state=analysis" : `/preview${item.href}`}
                   key={item.href}
                 >
                   <span className="block" style={{ minWidth: textWidth }}>{label}</span>

@@ -28,6 +28,7 @@ import AuthLayout from "@/app/auth/layout";
 import { BidListClient } from "@/components/bids/bid-list-client";
 import { BidDetailView } from "@/components/bids/bid-detail-view";
 import { BidAlertBoard } from "@/features/bid-alerts/bid-alert-board";
+import { PerformanceScreen } from "@/features/bid-analysis/performance-screen";
 
 /** Runs the actual page/controller and API mapper against an isolated in-memory transport. */
 export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: string; scenario: string; query?: string }) {
@@ -84,6 +85,7 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
     : article ? <NewsArticleScreen article={article} />
     : screen === "bids" ? <BidListClient {...bidData.listProps} />
     : /^bids\/\d+$/.test(screen) ? <BidDetailView {...bidData.detailProps} />
+    : /^analysis(\/companies\/\d+)?$/.test(screen) ? <PerformanceScreen target={Number(screen.split("/")[2]) || null} />
     : screen === "my/alerts" ? <BidAlertBoard />
     : screen === "my/settings/notifications" ? <NotificationEmailSettings />
     : screen === "my/settings" ? <SettingsScreen />
@@ -109,6 +111,7 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
             ["공고 알림 · 취소 공고 조회와 해제", "my/alerts?state=bid-alerts-cancelled"],
             ["공고 상세 · 투찰가 계산기", "bids/2?state=price"],
             ["공고 상세 · 개찰 분석", "bids/2?state=result-analysis"],
+            ["투찰 분석 · 우리 회사 투찰 성적", "analysis?state=analysis"],
             ["회사 정보 · 변경 제안 있음", "my/company?state=company-updates"],
             ["팀원 · 초대와 합류 요청", "my/team/requests?state=team-mixed"],
             ["회사 통합 · 대표자와 팀원 검토", "my/company-merge/3?companyId=77&state=merge"],

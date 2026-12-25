@@ -1,0 +1,98 @@
+import type { BidAmountPosition } from "@/data/bid-analysis/opening-types";
+import { COMBINATION_COUNT, forEachCombination, reservePriceIntervals, type ReservePriceRange } from "@/data/bid-analysis/reserve-price-draw";
+
+type BidType = "CONSTRUCTION" | "SERVICE" | "GOODS";
+export type WorldBidder = { readonly bidderId: number; readonly companyName: string; readonly mainRegion: string; readonly usualRate: number; readonly spread: number; readonly activity: number };
+export type WorldAgency = { readonly agencyId: number; readonly agencyName: string; readonly bidType: BidType; readonly range: ReservePriceRange; readonly usualCompanyCount: number };
+export type WorldBid = { readonly bidder: WorldBidder; readonly rate: number; readonly position: BidAmountPosition; readonly openingRank: number | null; readonly belowMinimumOrder: number | null; readonly probability: number };
+export type WorldOpening = {
+  readonly bidNoticeId: number; readonly openedOn: string; readonly noticeName: string; readonly agency: WorldAgency; readonly baseAmount: number;
+  readonly plannedPriceRate: number; readonly drawnNumbers: readonly number[]; readonly bids: readonly WorldBid[];
+};
+
+export const MY_BIDDER_ID = 1;
+const OPENING_COUNT = 220;
+/** 평소와 달리 멀리 벗어난 금액을 넣는 비율과 그 폭(%p). 실제 개찰에도 이런 투찰이 섞여 있다. */
+const FAR_BIDS = { share: 0.1, spread: 1.2 };
+
+const firstNames = "가온 나래 다온 라온 마루 바른 새론 아람 자람 한빛 해솔 누리 도담 미르 보람 소담 온새 이든 우람 초록 푸른 하람 예솔 참빛 늘봄".split(" ");
+const lastNames = "건설 토건 종합건설 이엔씨 산업개발 상하수도 설비 개발 기업 엔지니어링 이앤지 환경건설".split(" ");
+const regions = "대전광역시 충청남도 충청북도 세종특별자치시 경상남도 전북특별자치도 경기도 서울특별시".split(" ");
+const agencies: readonly WorldAgency[] = ([
+  ["한빛시", "CONSTRUCTION", 3, 130], ["가람군", "CONSTRUCTION", 3, 95], ["새솔시 상수도사업본부", "CONSTRUCTION", 3, 70], ["누리도 교육청", "CONSTRUCTION", 3, 110],
+  ["가온국토관리소", "CONSTRUCTION", 2, 150], ["새솔대학교", "SERVICE", 2, 40], ["한빛시 시설관리공단", "SERVICE", 3, 32], ["누리산림관리소", "SERVICE", 2, 26],
+  ["가람군 보건소", "GOODS", 3, 14], ["누리도 소방본부", "GOODS", 3, 18],
+] as const).map(([agencyName, bidType, range, usualCompanyCount], index) => ({ agencyId: index + 1, agencyName, bidType, range, usualCompanyCount }));
+const works: Record<BidType, readonly string[]> = {
+  CONSTRUCTION: ["하수관로 정비공사", "도로 보수공사", "체육관 환경개선공사", "배수지 방수공사", "교실 바닥 교체공사", "소하천 정비공사"],
+  SERVICE: ["청사 청소용역", "시설물 정밀점검 용역", "조경 유지관리 용역", "설계용역"],
+  GOODS: ["관급자재 구매", "비상용품 구매", "차량 부품 구매"],
+};
+
+/** 가상의 업체와 기관이 두 달 동안 겨룬 개찰을 만든다. 분석 화면의 모든 숫자를 이 한 세계에서 세어 서로 어긋나지 않게 한다. */
+function createWorld() {
+  let state = 212;
+  const random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+  const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+  const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
+  const bidders: WorldBidder[] = Array.from({ length: firstNames.length * lastNames.length }, (_, index) => ({
+    bidderId: index + 1,
+    companyName: index + 1 === MY_BIDDER_ID ? "(주)파인엠이에스" : `${index % 3 ? "(주)" : ""}${firstNames[index % firstNames.length]}${lastNames[(index * 7) % lastNames.length]}`,
+    mainRegion: index + 1 === MY_BIDDER_ID ? "대전광역시" : pick(regions),
+    usualRate: 99.92 + normal() * 0.35, spread: 0.2 + random() * 0.5, activity: index + 1 === MY_BIDDER_ID ? 0.35 : random() ** 3 + 0.05,
+  }));
+  const openings: WorldOpening[] = [];
+  for (let index = 0; index < OPENING_COUNT; index += 1) {
+    const agency = agencies[Math.floor(random() ** 1.5 * agencies.length)];
+    const reserveRates = reservePriceIntervals(agency.range).map(({ from, to }) => from + (to - from) * random()).map((rate) => ({ rate, order: random() })).sort((a, b) => a.order - b.order).map(({ rate }) => rate);
+    const drawnNumbers = reserveRates.map((_, number) => ({ number: number + 1, order: random() })).sort((a, b) => a.order - b.order).slice(0, 4).map(({ number }) => number);
+    const averageOf = (rates: readonly number[]) => rates.reduce((sum, rate) => sum + rate, 0) / rates.length;
+    const plannedPriceRate = averageOf(drawnNumbers.map((number) => reserveRates[number - 1]));
+    const plannedRates: number[] = [];
+    forEachCombination(reserveRates.length, (combination) => plannedRates.push(averageOf(combination.map((position) => reserveRates[position]))));
+    plannedRates.sort((a, b) => a - b);
+    const wanted = Math.max(Math.round(agency.usualCompanyCount * Math.exp(normal() * 0.45)), 3);
+    const rates = bidders.map((bidder) => ({ bidder, order: random() / bidder.activity })).sort((a, b) => a.order - b.order).slice(0, wanted)
+      .map(({ bidder }) => ({ bidder, rate: bidder.usualRate + normal() * (random() < FAR_BIDS.share ? FAR_BIDS.spread : bidder.spread) })).sort((a, b) => a.rate - b.rate);
+    const evaluate = (rate: number, others: readonly number[]) => {
+      const below = others[lowerBound(others, rate) - 1] ?? -Infinity;
+      return (lowerBound(plannedRates, rate) - lowerBound(plannedRates, below)) / COMBINATION_COUNT;
+    };
+    const sorted = rates.map(({ rate }) => rate);
+    const missed = lowerBound(sorted, plannedPriceRate);
+    const bidAt = (bidder: WorldBidder, rate: number, probability: number): WorldBid => {
+      const eligible = rate >= plannedPriceRate;
+      const place = lowerBound(sorted, rate);
+      return { bidder, rate, probability, position: eligible ? "ELIGIBLE" : "BELOW_MINIMUM", openingRank: eligible ? place - missed + 1 : null, belowMinimumOrder: eligible ? null : Math.max(missed - place, 1) };
+    };
+    const bids = rates.map(({ bidder, rate }) => bidAt(bidder, rate, evaluate(rate, sorted)));
+    const day = new Date(Date.UTC(2026, 9, 19 + Math.floor((index / OPENING_COUNT) * 47)));
+    // 토요일과 일요일의 개찰은 다음 월요일로 옮긴다.
+    if (day.getUTCDay() % 6 === 0) day.setUTCDate(day.getUTCDate() + (day.getUTCDay() ? 2 : 1));
+    openings.push({
+      bidNoticeId: 100 + index, openedOn: day.toISOString().slice(0, 10), agency, plannedPriceRate, drawnNumbers, bids,
+      noticeName: `2026년 ${agency.agencyName} ${pick(works[agency.bidType])}`, baseAmount: Math.round(Math.exp(17.5 + random() * 3) / 10_000) * 10_000,
+    });
+  }
+  return { bidders, agencies, openings };
+}
+
+/** 정렬된 값에서 target 이상이 처음 나오는 자리 */
+function lowerBound(sorted: readonly number[], target: number): number {
+  let low = 0;
+  let high = sorted.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (sorted[middle] < target) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+let world: ReturnType<typeof createWorld> | undefined;
+export const readAnalysisWorld = () => (world ??= createWorld());
