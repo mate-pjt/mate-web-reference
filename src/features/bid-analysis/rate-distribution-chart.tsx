@@ -63,8 +63,8 @@ export function RateDistributionChart({ zones, markers, companyLabel }: { readon
           return (
             <div aria-hidden className={className} key={width} style={{ height: 32 * Math.max(0, ...flags.map((flag) => flag.lane + 1)) }}>
               {flags.map(({ marker, lane, left }) => <span className={`pointer-events-none absolute bottom-0 z-10 w-0.5 -translate-x-1/2 ${markerTone[marker.tone].line}`} key={marker.label} style={{ left: `${left}%`, top: lane * 32 }} />)}
-              {flags.map(({ marker, lane, left, flip, from: start }) => (
-                <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : start < left ? "rounded-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: `${flip ? left : start}%`, top: lane * 32 }}>
+              {flags.map(({ marker, lane, left, width, flip, from: start }) => (
+                <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : start < left ? "rounded-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: flip ? `${left}%` : `min(${left}%, 100% - ${width}px)`, top: lane * 32 }}>
                   {marker.label} {marker.rate.toFixed(4)}%
                 </span>
               ))}
@@ -165,16 +165,16 @@ function describe(zone: RateChartZone, companyLabel: string): string {
 
 /** 이름표가 다른 이름표나 다른 선과 겹치지 않는 가장 윗줄에 놓는다. 오른쪽이 막히면 왼쪽으로 뒤집고, 둘 다 막히면 차트 안으로 당긴다. */
 function placeFlags(markers: readonly RateMarker[], percentOf: (rate: number) => number, chartWidth: number) {
-  type Flag = { readonly marker: RateMarker; readonly lane: number; readonly left: number; readonly flip: boolean; readonly from: number; readonly to: number };
+  type Flag = { readonly marker: RateMarker; readonly lane: number; readonly left: number; readonly width: number; readonly flip: boolean; readonly from: number; readonly to: number };
   const placed: Flag[] = [];
   const overlaps = (a: Flag, b: Flag) => a.lane === b.lane && a.from < b.to && b.from < a.to;
   // 선은 자기 이름표에서 아래로만 내려가므로, 더 윗줄에 있는 표의 선만 아랫줄 이름표를 가로지른다.
   const crosses = (a: Flag, b: Flag) => (a.lane > b.lane ? b.left > a.from && b.left < a.to : a.lane < b.lane && a.left > b.from && a.left < b.to);
   for (const marker of [...markers].sort((a, b) => a.rate - b.rate)) {
-    const left = percentOf(marker.rate);
-    const width = ((marker.label.length * 12 + 80) / chartWidth) * 100;
-    const sides = [{ flip: false, from: left }, { flip: true, from: left - width }].filter(({ from }) => from >= 0 && from + width <= 100);
-    const free = markers.flatMap((_, lane) => (sides.length ? sides : [{ flip: false, from: 100 - width }]).map((side): Flag => ({ marker, lane, left, ...side, to: side.from + width })))
+    const [left, width] = [percentOf(marker.rate), marker.label.length * 12 + 80];
+    const share = (width / chartWidth) * 100;
+    const sides = [{ flip: false, from: left }, { flip: true, from: left - share }].filter(({ from }) => from >= 0 && from + share <= 100);
+    const free = markers.flatMap((_, lane) => (sides.length ? sides : [{ flip: false, from: 100 - share }]).map((side): Flag => ({ marker, lane, left, width, ...side, to: side.from + share })))
       .filter((flag) => !placed.some((other) => overlaps(flag, other)));
     placed.push(free.find((flag) => !placed.some((other) => crosses(flag, other))) ?? free[0]);
   }
