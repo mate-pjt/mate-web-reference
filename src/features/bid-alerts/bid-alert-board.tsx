@@ -16,6 +16,9 @@ import { getCurrentCompanyPermissions } from "@/data/company-team/client";
 
 import { alertCategories, readAlertBatch, type AlertCursors } from "@/data/bid-alerts/pagination";
 import { loadPublicBidDetail } from "@/data/bids/detail-reader";
+import { loadBidNoticeAnalyses, type BidNoticeAnalysis } from "@/data/bid-analysis/notice-analysis";
+import { useBidSection } from "@/components/bids/use-bid-section";
+import { formatExpectedPosition, formatOpeningPosition } from "@/features/bid-analysis/format";
 import { bidTypeLabels, formatAmount, formatDate, contractMethodLabels } from "@/components/bids/bid-detail-presentation";
 type CardDetails = { bidType?: "CONSTRUCTION" | "GOODS" | "SERVICE"; agency: string; contract: string; amount: string };
 
@@ -87,6 +90,8 @@ function AlertPage({ token, hasCompany, category, onCategory, notice }: { token:
   const request = useRef<AbortController | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const keys = category === "ALL" ? alertCategories : [category];
+  const openedIds = items.filter(item => item.category === "RESULT_COMPLETED").map(item => item.bidNoticeId);
+  const analyses = useBidSection(`alert-analysis:${openedIds.join(",")}`, signal => loadBidNoticeAnalyses(token, openedIds, signal), openedIds.length > 0);
 
   useEffect(() => {
     const controller = new AbortController(); request.current = controller;
@@ -152,14 +157,16 @@ function AlertPage({ token, hasCompany, category, onCategory, notice }: { token:
     // 이미 읽은 페이지에서 카드가 빠지면 다음 페이지 위치가 어긋나므로, 더 읽을 공고가 남았을 때만 목록을 다시 읽는다.
     if (hasMore) reload();
   }
-  return <MyPageShell current="alerts" visible={hasCompany ? undefined : MENU_WITHOUT_COMPANY} onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} hasMore={hasMore} details={details} loadError={Boolean(error)} notice={notice} />{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
+  return <MyPageShell current="alerts" visible={hasCompany ? undefined : MENU_WITHOUT_COMPANY} onLogout={() => { setLogoutError(""); setLogoutOpen(true); }}><BidAlertBoardView items={items} counts={counts} category={category} onCategory={onCategory} onRelease={release} loading={loading} hasMore={hasMore} details={details} analyses={analyses.data ?? undefined} loadError={Boolean(error)} notice={notice} />{error ? <div role="alert" className="mt-6 text-center text-sm text-danger">{error}<ActionButton className="ml-3" tone="secondary" onClick={() => pageError ? void more() : reload()}>다시 시도</ActionButton></div> : null}{hasMore && !error ? <ActionButton className="mx-auto mt-8 block" tone="secondary" disabled={loading} onClick={() => void more()}>더 보기</ActionButton> : null}
     {logoutOpen && <ReferenceDialog variant="notice" offsetY={2} title="정말 로그아웃하시겠어요?" onClose={() => setLogoutOpen(false)} footer={<><button className="bg-grayscale-50 text-grayscale-600" onClick={() => void logout().then(() => router.push("/")).catch(() => setLogoutError("로그아웃에 실패했어요. 다시 시도해 주세요."))}>로그아웃하기</button><ActionButton onClick={() => setLogoutOpen(false)}>취소</ActionButton></>}>안전하게 로그아웃한 뒤, 첫 화면으로 돌아갈게요!{logoutError && <p role="alert" className="mt-3 text-danger">{logoutError}</p>}</ReferenceDialog>}
   </MyPageShell>;
 }
-export function BidAlertBoardView({ items, counts, category, onCategory, onRelease, loading = false, hasMore = false, preview = false, details = {}, frameId, loadError = false, notice = frameId === "2302:26429" ? "refresh" : undefined }: {
+export function BidAlertBoardView({ items, counts, category, onCategory, onRelease, loading = false, hasMore = false, preview = false, details = {}, analyses, frameId, loadError = false, notice = frameId === "2302:26429" ? "refresh" : undefined }: {
   items: readonly BidAlert[]; counts: AlertCounts; category: AlertCategory | "ALL"; onCategory: (v: AlertCategory | "ALL") => void;
   onRelease: (target: BidAlertReleaseTarget) => Promise<void>; loading?: boolean; hasMore?: boolean; preview?: boolean; frameId?: string; loadError?: boolean;
   details?: Record<number, CardDetails>;
+  /** 개찰이 끝난 공고의 우리 회사와 AI 투찰가 결과 */
+  analyses?: ReadonlyMap<number, BidNoticeAnalysis>;
   notice?: CompanyNotice;
 }) {
   const initialEdit = ["2290:26111", "2293:24928", "2293:25410"].includes(frameId ?? "");
@@ -209,12 +216,16 @@ export function BidAlertBoardView({ items, counts, category, onCategory, onRelea
     {loading && !items.length ? <p role="status" className="py-24 text-center text-grayscale-600">공고를 불러오고 있어요.</p> : loadError && !shown.length ? <p className="py-20 text-center">목록을 확인하지 못했어요.</p> : !shown.length ? <div className="relative -left-[0.5px] flex min-h-[964px] flex-col items-center justify-center text-center"><Image src="/icon/24dp/question_note.svg" width={80} height={80} alt="" /><h2 className="mt-4 w-[369px] max-w-full text-xl font-bold leading-7">아직 설정된 알림이 없어요!</h2><p className="mt-2 w-[369px] max-w-full text-base font-medium leading-[22px] text-grayscale-600">원하는 공고를 설정하고 정정, 마감, 개찰 완료 소식을<br />실시간으로 받아보세요.</p><Link href={preview ? "/preview/bids" : "/bids"} className="mt-[50px] inline-flex h-12 items-center rounded-xl bg-primary-400 px-[18px] text-base font-semibold leading-[22px] text-white"><span className="w-[115px]">입찰공고 보러가기</span></Link></div> : <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{shown.map(item => <article key={item.bidNoticeId} className={`relative rounded-[20px] border ${editing ? "border-grayscale-200/5" : "border-grayscale-200"} bg-white p-[19px]`}>
       <div className={editing ? "opacity-5" : ""}><div className="flex h-7 items-center justify-between"><span className={`rounded-md px-2 py-1 text-sm font-medium leading-5 ${details[item.bidNoticeId]?.bidType === "SERVICE" ? "bg-[#eeffeb] text-[#24c304]" : details[item.bidNoticeId]?.bidType === "GOODS" ? "bg-[#fff7ec] text-[#ea570b]" : "bg-primary-100 text-primary-400"}`}>{preview ? "공사" : details[item.bidNoticeId]?.bidType ? bidTypeLabels[details[item.bidNoticeId].bidType!] : "유형 미확인"}</span><span className="w-[75px] text-sm font-medium leading-5 text-grayscale-500">{formatDate(item.registeredAt)}</span></div>
       <Link href={preview ? `/preview/bids/${item.bidNoticeId}` : `/bids/${item.bidNoticeId}`} tabIndex={editing ? -1 : undefined} className="mt-[10px] block truncate text-base font-bold leading-[22px] text-grayscale-800">{item.noticeName}</Link>
-      <dl className="mt-5 space-y-3 rounded-2xl bg-grayscale-50 p-5 text-sm font-medium leading-5"><CardInfo label="공고번호" value={item.bidNtceNo} title={`${item.bidNtceNo}-${item.bidNtceOrd}`} underline />{details[item.bidNoticeId] && <><CardInfo label="발주기관" value={details[item.bidNoticeId].agency} /><CardInfo label="계약방법" value={details[item.bidNoticeId].contract} /></>}<CardInfo label="투찰마감" value={formatDate(item.bidCloseAt)} />{details[item.bidNoticeId] ? <CardInfo label="추정가격" value={details[item.bidNoticeId].amount} emphasis /> : <CardInfo label="개찰일" value={formatDate(item.openAt)} />}</dl></div>
+      <dl className="mt-5 space-y-3 rounded-2xl bg-grayscale-50 p-5 text-sm font-medium leading-5"><CardInfo label="공고번호" value={item.bidNtceNo} title={`${item.bidNtceNo}-${item.bidNtceOrd}`} underline />{details[item.bidNoticeId] && <><CardInfo label="발주기관" value={details[item.bidNoticeId].agency} /><CardInfo label="계약방법" value={details[item.bidNoticeId].contract} /></>}<CardInfo label="투찰마감" value={formatDate(item.bidCloseAt)} />{details[item.bidNoticeId] ? <CardInfo label="추정가격" value={details[item.bidNoticeId].amount} emphasis /> : <CardInfo label="개찰일" value={formatDate(item.openAt)} />}<OpeningResults analysis={analyses?.get(item.bidNoticeId)} /></dl></div>
       {editing && <button role="checkbox" aria-checked={selected.includes(item.bidNoticeId)} aria-label={`${item.noticeName} ${item.bidNoticeId} 선택`} className="absolute inset-0 grid place-items-center rounded-[20px]" onClick={() => toggle(item.bidNoticeId)}><span className={`grid size-10 place-items-center rounded-full ${selected.includes(item.bidNoticeId) ? "bg-primary-400 text-white" : "bg-grayscale-100 text-grayscale-300"}`}><svg viewBox="0 0 24 24" className="size-6" fill="none" aria-hidden><path d="m5 12 4.5 4.5L19 7" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span></button>}
     </article>)}</div>}
     {confirm && <ReferenceDialog variant="notice" icon="alarm_none_cancel" footerGap={48} panelClassName="[&>div:last-child]:gap-2!" title={confirm === "ALL" ? "모든 공고 알림을 해제할까요?" : "공고 알림을 해제할까요?"} onClose={() => { if (!busy) setConfirm(false); }} footer={<><button className="bg-grayscale-50 text-grayscale-600" disabled={busy || (confirm === "SELECTED" && !selected.length) || loading} onClick={() => void release()}><span className="relative -left-[0.5px] -top-[0.5px] inline-block min-w-[63px] whitespace-nowrap">{busy ? "해제 중…" : "해제하기"}</span></button><ActionButton disabled={busy} onClick={() => setConfirm(false)}><span className="relative -left-[0.5px] -top-[0.5px] inline-block w-[63px]">유지하기</span></ActionButton></>}>{confirm === "ALL" ? "다른 분류를 포함해 이 계정의 모든 공고 알림이 해제돼요. 화면에 불러오지 않은 공고도 포함돼요. " : ""}앞으로 정정, 마감, 개찰 완료 소식을 받지 않게 돼요.{error && <p className="mt-3 text-danger" role="alert">{error}</p>}</ReferenceDialog>}
     {message && <FigmaToast icon="alarm_none_cancel"><span className="w-[170px] leading-[25px]">{message}</span></FigmaToast>}
   </div>;
+}
+function OpeningResults({ analysis }: { analysis?: BidNoticeAnalysis }) {
+  const mine = analysis?.myCompanyResult, expected = analysis?.forecast?.result;
+  return <>{mine ? <CardInfo label="우리 회사" value={formatOpeningPosition(mine)} /> : null}{expected ? <CardInfo label="AI 투찰가" value={formatExpectedPosition(expected)} /> : null}</>;
 }
 function CardInfo({ label, value, title, emphasis, underline }: { label: string; value: string; title?: string; emphasis?: boolean; underline?: boolean }) { return <div className="flex items-start justify-between gap-3"><dt className="shrink-0 text-grayscale-600">{label}</dt><dd title={title} className={`text-right font-semibold ${emphasis ? "text-primary-400" : "text-grayscale-700"} ${underline ? "underline" : ""}`}>{value}</dd></div>; }
 

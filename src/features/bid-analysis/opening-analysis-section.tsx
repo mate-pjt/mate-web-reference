@@ -5,7 +5,7 @@ import { BidDetailCard, BidDetailState } from "@/components/bids/bid-detail-layo
 import { useBidSection } from "@/components/bids/use-bid-section";
 import { InfoIcon } from "@/components/icons";
 import { fieldClass } from "@/components/ui/reference-controls";
-import { loadMyCompanyOpening, loadOpeningSummary } from "@/data/bid-analysis/opening-reader";
+import { loadMyCompanyOpening, loadOpeningForecast, loadOpeningSummary } from "@/data/bid-analysis/opening-reader";
 import type { OpeningAnalysisStatus } from "@/data/bid-analysis/opening-types";
 import type { BidResultSectionApiResponse } from "@/data/bids/detail-api-types";
 import { CombinationGuideDialog } from "./combination-guide-dialog";
@@ -28,6 +28,7 @@ export function OpeningAnalysisSection({ bidNoticeId, results }: { readonly bidN
   const summary = useBidSection(`${bidResultId}:analysis`, (signal) => loadOpeningSummary(openingKey, signal));
   const data = summary.data;
   const myCompany = useMemberSection(`${bidResultId}:my-company`, (accessToken, signal) => loadMyCompanyOpening(accessToken, openingKey, signal), data?.status === "AVAILABLE");
+  const forecast = useBidSection(`${bidResultId}:forecast`, (signal) => loadOpeningForecast(openingKey, signal), data?.status === "AVAILABLE");
   return (
     <BidDetailCard title={(
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -44,8 +45,9 @@ export function OpeningAnalysisSection({ bidNoticeId, results }: { readonly bidN
         </select>
       ) : null}
       {myCompany.error ? <div className="mb-6"><BidDetailState label="우리 회사 결과를 불러오지 못했어요." onRetry={myCompany.retry} /></div> : null}
+      {forecast.error ? <div className="mb-6"><BidDetailState label="AI 투찰가의 결과를 불러오지 못했어요." onRetry={forecast.retry} /></div> : null}
       {data?.competition
-        ? <OpeningAnalysis competition={data.competition} draw={data.draw} key={bidResultId} mine={myCompany.data?.company ?? null} openingKey={openingKey} />
+        ? <OpeningAnalysis competition={data.competition} draw={data.draw} forecast={forecast.data?.forecast ?? null} key={bidResultId} mine={myCompany.data?.company ?? null} openingKey={openingKey} />
         : data
           ? <BidDetailState label={unavailableReason[data.status] ?? "이 회차는 개찰 분석을 보여 드릴 수 없어요."} />
           : <BidDetailState label={summary.error ? "개찰 분석을 불러오지 못했어요." : "개찰을 분석하고 있어요."} onRetry={summary.error ? summary.retry : undefined} />}

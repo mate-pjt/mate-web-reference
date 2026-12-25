@@ -23,7 +23,8 @@ test("로그인하지 않으면 가장 유리했던 금액과 실제 1순위를 
   assert.match(text(), /이번 개찰에서 가장 유리했던 금액은 587,451,356원이에요/);
   assert.match(text(), /1,365가지 방법 중 48가지에서 1순위가 되는 금액이에요\. 실제 1순위 금액은 2가지였어요/);
   assert.match(text(), /하한선 미달 373곳 \(73\.3%\)/);
-  assert.deepEqual(requests, ["/api/v1/bid-notices/2/bid-results/7/analysis"]);
+  assert.deepEqual(requests, ["/api/v1/bid-notices/2/bid-results/7/analysis", "/api/v1/bid-notices/2/bid-results/7/analysis/forecast"]);
+  assert.match(text(), /AI 투찰가개찰 전 자료로 예측한 금액601,976,177원/);
   assert.match(text(), /실제 1순위.*594,951,032원100\.2822% \(\+0\.2822%\)1위2가지/);
 });
 
@@ -56,6 +57,7 @@ test("막대 길이는 조합 수가 아니라 확률로 견준다. 같은 금�
   const withCount = (company, combinationCount, sameAmountCompanyCount, chance = combinationCount / 1365 / sameAmountCompanyCount) => ({ ...company, combinationCount, sameAmountCompanyCount, firstPlaceProbability: chance, averageMultiple: chance * 509 });
   await mount({
     respond: async (url, read) => {
+      if (url.endsWith("/forecast")) return { forecast: null };
       const { status, competition, draw, companies, ...page } = await read();
       if (url.includes("/companies")) return { ...page, companies: [withCount(companies[0], 60, 3), withCount(companies[1], 30, 1)] };
       return { status, draw, competition: { ...competition, firstPlace: withCount(competition.firstPlace, 60, 3), mostFavorable: withCount(competition.mostFavorable, 30, 1) } };
@@ -64,6 +66,14 @@ test("막대 길이는 조합 수가 아니라 확률로 견준다. 같은 금�
   for (const tab of ["사정률 분포", "업체별 순위"]) {
     await click(tab);
     assert.deepEqual(lastRows().map(({ cells }) => [cells[5].querySelector("[style]").style.width.replace(/(\.\d\d)\d+/, "$1"), cells[5].textContent]), [["66.66%", "60가지 (1.5%)"], ["100%", "30가지 (2.2%)"]]);
+  }
+});
+
+test("AI 투찰가가 가장 유리해도 막대는 넘치지 않고, 같은 금액을 낸 업체가 있으면 순위를 하나로 정하지 않는다", async () => {
+  for (const [expectedRank, sameAmountCompanyCount, place] of [[1, 1, "1위"], [1, 2, "1위 추첨"], [3, 2, "공동 3위"]]) {
+    await mount({ respond: async (url, read) => (url.endsWith("/forecast") ? { forecast: { ...(await read()).forecast, position: "ELIGIBLE", expectedRank, belowMinimumOrder: null, sameAmountCompanyCount, firstPlaceProbability: 0.07033 } } : undefined) });
+    const [expected, , best] = lastRows().map(({ cells }) => [cells[4].textContent, cells[5].querySelector("[style]").style.width]);
+    assert.deepEqual([expected, best[1]], [[place, "100%"], "50%"]);
   }
 });
 
@@ -124,14 +134,16 @@ test("분석을 불러오지 못하면 다시 시도할 수 있다", async () =>
   assert.match(text(), /587,451,356원/);
 });
 
-test("우리 회사 결과를 못 읽어도 분석은 보여 주고 그 부분만 다시 시도한다", async () => {
-  let failing = true;
-  await mount({ account: member, respond: (url) => { if (failing && url.endsWith("/my-company")) throw new Error("offline"); } });
-  assert.match(text(), /우리 회사 결과를 불러오지 못했어요.*가장 유리했던 금액은 587,451,356원/);
-  failing = false;
+test("우리 회사 결과나 AI 투찰가를 못 읽어도 분석은 보여 주고 그 부분만 다시 시도한다", async () => {
+  const failing = new Set(["/my-company", "/analysis/forecast"]);
+  await mount({ account: member, respond: (url) => { if ([...failing].some((path) => url.endsWith(path))) throw new Error("offline"); } });
+  assert.match(text(), /우리 회사 결과를 불러오지 못했어요.*AI 투찰가의 결과를 불러오지 못했어요.*가장 유리했던 금액은 587,451,356원/);
+  failing.clear();
   await click("다시 시도");
   assert.match(text(), /우리 회사는 평균보다 6\.3배 유리한 금액을 넣었어요/);
+  await click("다시 시도");
   assert.doesNotMatch(text(), /불러오지 못했어요/);
+  assert.match(text(), /AI 투찰가개찰 전 자료로 예측한 금액/);
 });
 
 test("회차가 여러 개면 고른 회차의 분석을 새로 읽는다", async () => {

@@ -1,5 +1,8 @@
 import { bidPriceAt, bidPriceFrom, rateOfBidAmount, type BidPriceRule } from "@/data/bid-analysis/bid-price";
 import type { BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
+import type { BidForecastResult } from "@/data/bid-analysis/forecast-types";
+import type { BidNoticeAnalysis, OpeningPosition } from "@/data/bid-analysis/notice-analysis";
+import { createForecastFixture } from "./bid-forecast";
 import { everyDrawOutcome, firstPlaceCombinations, openingOutcomeAt, plannedPriceOf } from "./opening-calculation";
 import type { BidAmountOutcome, MyCompanyOpening, OpeningCompany, OpeningLadderRow, OpeningPlannedPrice, OpeningSummary } from "@/data/bid-analysis/opening-types";
 import { COMBINATION_COUNT, reservePriceIntervals } from "@/data/bid-analysis/reserve-price-draw";
@@ -35,7 +38,8 @@ export function withAnalysisNotice(detail: PublicBidDetailApiResponse): PublicBi
 }
 
 const COMPANY_COUNT = 509;
-/** 미리보기 계정의 회사도 이 개찰에 참여한 것으로 꾸민다. */
+/** 참여 업체를 대신하지 않고 한 곳이 더 들어온다고 볼 때 넘기는 값 */
+const NOT_A_BID = -1;
 const MY_COMPANY = "(주)파인엠이에스";
 
 const ok = (data: unknown) => Response.json({ isSuccess: true, data });
@@ -195,12 +199,36 @@ function priceConditions(scenario: string, bidNoticeId: number): BidPriceConditi
   return usesAnalysisNotice(scenario, bidNoticeId) ? { ...notice, ...analysisRule, estimatedPrice: 596_600_000, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3 } : notice;
 }
 
+function forecastResult(scenario: string, bidNoticeId: number): BidForecastResult {
+  if (!usesAnalysisNotice(scenario, bidNoticeId)) return { status: "NOT_ENOUGH_OPENINGS", forecast: null };
+  if (scenario.includes("preparing")) return { status: "PREPARING", forecast: null };
+  return { status: "AVAILABLE", forecast: createForecastFixture(analysisRule, 3) };
+}
+
+const samplePositions: readonly OpeningPosition[] = [
+  { position: "ELIGIBLE", openingRank: 4, belowMinimumOrder: null, sameAmountCompanyCount: 1 },
+  { position: "BELOW_MINIMUM", openingRank: null, belowMinimumOrder: 9, sameAmountCompanyCount: 1 },
+  { position: "ELIGIBLE", openingRank: 27, belowMinimumOrder: null, sameAmountCompanyCount: 1 },
+  { position: "ELIGIBLE", openingRank: 1, belowMinimumOrder: null, sameAmountCompanyCount: 1 },
+];
+
+/** 목록과 알림 카드에 붙는 값. 미리보기에서는 같은 공고가 개찰 전과 뒤 목록에 모두 나와서 결과를 늘 함께 준다. */
+function noticeAnalysis(bidNoticeId: number): BidNoticeAnalysis {
+  const { amount } = readReferenceBidDetail(bidNoticeId);
+  const rule = amount.basePrice && amount.lowerBoundRate ? { baseAmount: amount.basePrice, lowerLimitRate: amount.lowerBoundRate, aValue: 0, pureConstructionCost: amount.pureConstructionCost } : null;
+  return {
+    bidNoticeId, myCompanyResult: bidNoticeId % 3 ? null : samplePositions[(bidNoticeId + 2) % samplePositions.length],
+    forecast: rule ? { bidAmount: bidPriceAt(rule, 99.4 + (bidNoticeId % 5) * 0.35).bidAmount, result: samplePositions[bidNoticeId % samplePositions.length] } : null,
+  };
+}
+
 /** 투찰 분석 메뉴의 공고와, 이름에 analysis가 든 상태의 공사 예시 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
 export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
   const created = new Map<number, ReturnType<typeof createOpening>>();
   return async (url) => {
-    const planned = /^\/api\/v1\/bid-notices\/(\d+)\/bid-price-conditions$/.exec(url.pathname);
-    if (planned) return ok(priceConditions(scenario, Number(planned[1])));
+    if (url.pathname === "/api/v1/bid-analysis/bid-notices") return ok((url.searchParams.get("ids") ?? "").split(",").map(Number).map(noticeAnalysis));
+    const planned = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/(bid-price-conditions|forecast)$/.exec(url.pathname);
+    if (planned) return ok(planned[2] === "forecast" ? forecastResult(scenario, Number(planned[1])) : priceConditions(scenario, Number(planned[1])));
     const matched = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
     if (!matched) return null;
     const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams, menuNotice = findWorldOpening(bidNoticeId);
@@ -212,6 +240,10 @@ export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHa
     if (!menuNotice && (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId)))) {
       return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null, draw: null } satisfies OpeningSummary)
         : suffix === "my-company" ? ok({ company: null } satisfies MyCompanyOpening) : null;
+    }
+    if (suffix === "analysis/forecast") {
+      const forecast = menuNotice ? menuNotice.forecast && bidPriceAt(worldRuleOf(menuNotice), menuNotice.forecast.rate) : createForecastFixture(analysisRule, 3).recommended;
+      return ok({ forecast: forecast && opening().amountOutcome(forecast.bidAmount, NOT_A_BID) });
     }
     if (suffix === "analysis") return ok(scenario.includes("a-value") ? { status: "A_VALUE_UNKNOWN", competition: null, draw: null } : opening().summary);
     if (suffix === "analysis/companies") {

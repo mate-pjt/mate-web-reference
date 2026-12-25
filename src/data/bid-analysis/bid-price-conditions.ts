@@ -1,3 +1,4 @@
+import type { BidPriceRule } from "./bid-price";
 import type { ReservePriceRange } from "./reserve-price-draw";
 
 /** 투찰금액을 계산할 때 공고에서 가져오는 값이다. 공고에 없는 값은 null이고, 계산기에서 직접 넣을 수 있다. */
@@ -18,4 +19,10 @@ export type BidPriceConditions = {
 /** 추첨 확률을 정확히 계산할 수 있는 ±2%나 ±3%일 때만 그 범위를 돌려준다. 다른 범위와 모르는 범위는 null이다. */
 export function drawRangeOf({ reservePriceRangeBeginRate: begin, reservePriceRangeEndRate: end }: BidPriceConditions): ReservePriceRange | null {
   return (end === 2 || end === 3) && begin === -end ? end : null;
+}
+
+/** 투찰금액을 계산할 값이 모두 있으면 계산 규칙으로 바꾼다. 공사인데 A값을 모르면 실제 하한선보다 낮은 금액이 나오므로 null이다. */
+export function bidPriceRuleOf({ businessType, baseAmount, lowerLimitRate, aValue, pureConstructionCost }: BidPriceConditions): BidPriceRule | null {
+  if (!baseAmount || !lowerLimitRate || (businessType === "CONSTRUCTION" && aValue === null)) return null;
+  return { baseAmount, lowerLimitRate, aValue: aValue ?? 0, pureConstructionCost };
 }

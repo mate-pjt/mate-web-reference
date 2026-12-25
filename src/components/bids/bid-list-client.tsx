@@ -26,6 +26,8 @@ import {
   serializePublicBidListUrlState,
 } from "@/features/bids/personal-filter-state";
 import { usePersonalBidFilter } from "@/features/bids/use-personal-bid-filter";
+import { useMemberSection } from "@/features/bid-analysis/use-member-section";
+import { loadBidNoticeAnalyses } from "@/data/bid-analysis/notice-analysis";
 import { buildPublicBidListQuery } from "@/features/bids/personal-filter-state";
 import { serializePublicBidListQuery } from "@/data/bids/query";
 
@@ -78,6 +80,10 @@ export function BidListClient({
   const listHref = hrefFor(pathname, state.listUrlState, matched);
   const interaction = resolveBidFilterInteraction(state);
   const totalPages = Math.max(1, state.listResult.totalPages);
+  // AI 투찰가는 목록이 나온 뒤에 따로 읽는다. 실패해도 목록은 그대로 두고 값만 비운다.
+  const bidNoticeIds = [...new Set(state.listResult.items.map((bid) => bid.id))];
+  const signedIn = state.sessionStatus === "authenticated";
+  const analyses = useMemberSection(`list-analysis:${state.listView}:${bidNoticeIds.join(",")}`, (accessToken, signal) => loadBidNoticeAnalyses(accessToken, bidNoticeIds, signal), bidNoticeIds.length > 0);
 
   // 브라우저 뒤로가기·앞으로가기로 URL이 바뀌면 같은 controller가 최신 요청만 반영한다.
   useEffect(() => {
@@ -269,6 +275,7 @@ export function BidListClient({
             <div className="min-h-[600px] py-40 text-center" role="status">{state.personalStatus === "error" ? "맞춤 필터를 불러온 뒤 공고를 확인할 수 있어요." : "내 맞춤 필터를 불러오고 있어요."}</div>
           ) : state.listResult.items.length > 0 ? (
             <BidListTable
+              analyses={signedIn ? analyses.data ?? new Map() : undefined}
               bids={state.listResult.items}
               plainFirstRow={state.listView === "RESULT" && (searchActive || Boolean(state.listUrlState.keyword))}
               listHref={listHref}

@@ -30,6 +30,8 @@ export type PerformanceSummary = {
   readonly averageMultiple: number;
   readonly belowMinimumCount: number;
   readonly medianCompanyCount: number;
+  /** 같은 개찰에 AI 투찰가를 넣었다면. 개찰 전 자료로 만든 예측만 센다. bidderExpectedFirstPlaceCount는 이 업체의 금액을 같은 개찰에서만 센 값이다. */
+  readonly forecast: { readonly openingCount: number; readonly expectedFirstPlaceCount: number; readonly averageMultiple: number; readonly bidderExpectedFirstPlaceCount: number } | null;
 };
 
 export type PerformanceRateZone = { readonly fromRate: number; readonly plannedPriceShare: number; readonly bidShare: number };
@@ -53,6 +55,8 @@ export type PerformanceHistoryPoint = {
   readonly bidRate: number;
   readonly position: BidAmountPosition;
   readonly openingRank: number | null;
+  /** 같은 개찰에 AI 투찰가를 넣었을 때의 자리. 개찰 전 자료로 만든 예측이 없으면 null이다. */
+  readonly forecast: { readonly rate: number; readonly position: BidAmountPosition; readonly openingRank: number | null; readonly sameAmountCompanyCount: number } | null;
 };
 
 export type PerformanceAgency = { readonly agencyId: number; readonly agencyName: string; readonly bidCount: number; readonly firstPlaceCount: number; readonly averageMultiple: number };

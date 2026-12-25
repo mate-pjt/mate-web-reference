@@ -58,6 +58,28 @@ function button(text) { const result = [...document.querySelectorAll("button")].
 async function click(element) { await settle(() => element.dispatchEvent(new MouseEvent("click", { bubbles: true }))); }
 const cards = () => document.querySelectorAll("article").length;
 
+test("개찰이 끝난 공고에는 우리 회사와 AI 투찰가의 결과를 적고, 백 건이 넘으면 나눠 묻는다", async (t) => {
+  const h = globalThis.__alertTest = fixture([]);
+  h.list = async (token, category) => ({ category, page: 0, size: 20, totalPages: 1, totalElements: 2, counts: counts(2), content: category === "RESULT_COMPLETED" ? [alert(1), alert(2)].map(item => ({ ...item, category })) : [] });
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer token-1");
+    const ids = new URL(url, "http://localhost").searchParams.get("ids").split(",").map(Number);
+    asked.push(ids.length);
+    const forecast = { bidAmount: 1000, result: { position: "BELOW_MINIMUM", openingRank: null, belowMinimumOrder: 3, sameAmountCompanyCount: 1 } };
+    return Response.json({ isSuccess: true, code: "COMMON200", data: ids.map(bidNoticeId => ({ bidNoticeId, forecast: bidNoticeId === 1 ? forecast : null, myCompanyResult: bidNoticeId === 1 ? { position: "ELIGIBLE", openingRank: 11, belowMinimumOrder: null, sameAmountCompanyCount: 1 } : null })) });
+  });
+  const root = await mount();
+  await settle();
+  const card = id => [...document.querySelectorAll("article")].find(item => item.textContent.includes(`공고${id}`)).textContent;
+  assert.match(card(1), /우리 회사11위AI 투찰가미달 3번째/);
+  assert.doesNotMatch(card(2), /우리 회사|AI 투찰가/);
+  const { loadBidNoticeAnalyses } = await vite.ssrLoadModule("/src/data/bid-analysis/notice-analysis.ts");
+  assert.equal((await loadBidNoticeAnalyses("token-1", Array.from({ length: 120 }, (_, index) => index + 1), new AbortController().signal)).size, 120);
+  assert.deepEqual(asked, [2, 100, 20]);
+  await settle(() => root.unmount());
+});
+
 test("선택 해제는 고른 공고만 한 요청으로 해제하고 응답 counts로 배지를 바꾼다", async () => {
   const h = globalThis.__alertTest = fixture([1, 2, 3, 4]);
   h.release = async (token, target) => { h.releases.push({ token, target }); return { releasedCount: 2, counts: counts(2) }; };

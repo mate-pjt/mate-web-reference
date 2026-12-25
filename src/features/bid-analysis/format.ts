@@ -59,3 +59,10 @@ export function formatOpeningPosition({ position, openingRank, belowMinimumOrder
   if (position === "ABOVE_PLANNED_PRICE") return "예가 초과";
   return openingRank ? `${formatCount(openingRank)}위` : "-";
 }
+
+/** AI 투찰가처럼 실제로 내지 않은 금액이 놓였을 자리를 적는다. 같은 금액을 낸 업체가 있으면 1순위는 추첨으로 정하므로 1위라고 적지 않는다. */
+export function formatExpectedPosition(outcome: Parameters<typeof formatOpeningPosition>[0] & { readonly sameAmountCompanyCount: number }): string {
+  const place = formatOpeningPosition(outcome);
+  if (outcome.openingRank === null || outcome.sameAmountCompanyCount === 1) return place;
+  return outcome.openingRank === 1 ? "1위 추첨" : `공동 ${place}`;
+}

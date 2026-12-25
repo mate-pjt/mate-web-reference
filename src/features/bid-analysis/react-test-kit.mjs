@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const mocks = {
   "@/features/auth/session/auth-session-provider": "export const useAuthSession = () => ({ authentication: globalThis.__screen.account, status: globalThis.__screen.account ? 'authenticated' : 'unauthenticated' });",
   "@/data/bids/api-client": "export const fetchBidApiData = (path, init) => globalThis.__screen.request(path, init);",
-  "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon, Icon as DownArrowIcon };',
+  "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon, Icon as DownArrowIcon, Icon as ResetIcon };',
   "@/components/ui/reference-dialog": 'import React from "react"; export const ReferenceDialog = ({ title, children }) => React.createElement("section", { role: "dialog" }, title, children);',
   "@/components/ui/fixture-link": 'import React from "react"; export default ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children);',
   "@/components/ui/figma-page": 'import React from "react"; export const FigmaPageHeading = ({ title, description }) => React.createElement("header", null, title, description); export const PageTopButton = () => null;',
@@ -23,6 +23,7 @@ export function screenTests(cacheName) {
   const requests = [];
   before(async () => {
     dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
+    dom.window.HTMLElement.prototype.scrollIntoView = () => {};
     Object.defineProperties(globalThis, {
       window: { configurable: true, value: dom.window }, document: { configurable: true, value: dom.window.document },
       HTMLElement: { configurable: true, value: dom.window.HTMLElement }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },

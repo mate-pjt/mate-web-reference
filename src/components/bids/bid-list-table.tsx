@@ -2,7 +2,9 @@ import Link from "@/components/ui/fixture-link";
 
 import { ResetIcon } from "@/components/icons";
 import { Pagination } from "@/components/ui/pagination";
+import type { BidNoticeAnalysis } from "@/data/bid-analysis/notice-analysis";
 import type { PublicBidListView } from "@/data/bids/contracts";
+import { formatExpectedPosition, formatWon } from "@/features/bid-analysis/format";
 import type { PublicBidListRow } from "@/types/bid";
 
 import { presentPublicBidListRow } from "./bid-list-presentation";
@@ -23,6 +25,8 @@ type BidListTableProps = {
   readonly centeredResultCount?: boolean;
   readonly plainFirstRow?: boolean;
   readonly headerLabels?: Partial<Record<"agency" | "contract" | "close" | "base" | "estimated", string>>;
+  /** 넘기면 AI 투찰가 열을 붙인다. 아직 읽지 못한 공고는 비워 둔다. */
+  readonly analyses?: ReadonlyMap<number, BidNoticeAnalysis>;
 };
 
 export function BidListTable({
@@ -40,6 +44,7 @@ export function BidListTable({
   centeredResultCount = false,
   plainFirstRow = false,
   headerLabels = {},
+  analyses,
 }: BidListTableProps) {
   const showsResult = view === "RESULT";
   const rows = bids.map((bid) => {
@@ -56,7 +61,7 @@ export function BidListTable({
             {/* Preserve the 1860px source proportions while allowing desktop
                 scrollbar width to shrink the table within its 1800px minimum. */}
             <col style={{ width: `${168 / 1860 * 100}%` }} />
-            <col style={{ width: `${520 / 1860 * 100}%` }} />
+            <col style={{ width: `${(analyses ? 380 : 520) / 1860 * 100}%` }} />
             <col style={{ width: `${110 / 1860 * 100}%` }} />
             <col style={{ width: `${150 / 1860 * 100}%` }} />
             <col style={{ width: `${184 / 1860 * 100}%` }} />
@@ -75,6 +80,7 @@ export function BidListTable({
                 <col style={{ width: `${170 / 1860 * 100}%` }} />
               </>
             )}
+            {analyses ? <col style={{ width: `${140 / 1860 * 100}%` }} /> : null}
           </colgroup>
           <thead className="text-grayscale-600 type-body-7">
             <tr className="h-[46px]">
@@ -111,6 +117,7 @@ export function BidListTable({
                   <HeaderCell align="right">{headerLabels.estimated ?? "추정가격(원)"}</HeaderCell>
                 </>
               )}
+              {analyses ? <HeaderCell align="right">{showsResult ? "AI 투찰가 결과" : "AI 투찰가(원)"}</HeaderCell> : null}
             </tr>
           </thead>
           <tbody className="text-grayscale-700 type-body-6">
@@ -154,6 +161,7 @@ export function BidListTable({
                     <Cell align="right" emphasized>{row.estimatedPrice}</Cell>
                   </>
                 )}
+                {analyses ? <Cell align="right">{presentForecast(row.cancelled ? undefined : analyses.get(bids[index].id), showsResult)}</Cell> : null}
               </tr>
             ))}
           </tbody>
@@ -165,6 +173,13 @@ export function BidListTable({
       </div>}
     </>
   );
+}
+
+/** 개찰 전에는 추천 금액을, 개찰 뒤에는 그 금액이 몇 위였는지를 적는다. 취소된 공고처럼 투찰할 수 없으면 비운다. */
+function presentForecast(analysis: BidNoticeAnalysis | undefined, showsResult: boolean): string {
+  if (!analysis?.forecast) return "-";
+  if (!showsResult) return formatWon(analysis.forecast.bidAmount);
+  return analysis.forecast.result ? formatExpectedPosition({ ...analysis.forecast.result, belowMinimumOrder: null }) : "-";
 }
 
 function HeaderCell({

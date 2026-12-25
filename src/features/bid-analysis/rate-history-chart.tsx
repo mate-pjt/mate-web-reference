@@ -22,7 +22,7 @@ export type RateHistoryPoint = {
 };
 
 /** 개찰마다 예정가격과 견줄 금액의 사정률을 점으로 찍고 선으로 잇는다. 두 점이 가까울수록 1순위에 가깝다. */
-export function RateHistoryChart({ points, comparedLabel, highlightedLabel, band, averageOf }: {
+export function RateHistoryChart({ points, comparedLabel, highlightedLabel, band, averageOf, alsoInScale = [] }: {
   readonly points: readonly RateHistoryPoint[];
   readonly comparedLabel: string;
   /** 비우면 강조한 점을 따로 두지 않는다. */
@@ -31,9 +31,11 @@ export function RateHistoryChart({ points, comparedLabel, highlightedLabel, band
   readonly band?: { readonly from: number; readonly to: number; readonly label: string };
   /** 예정가격의 이동 평균을 낼 개찰 수. 비우면 평균선을 긋지 않는다. */
   readonly averageOf?: number;
+  /** 눈금을 정할 때 함께 볼 사정률. 견줄 금액을 바꿔 보는 화면에서 예정가격의 점이 움직이지 않게 한다. */
+  readonly alsoInScale?: readonly number[];
 }) {
   const { index, handlers } = useHoveredIndex(points.length);
-  const rates = [...points.flatMap((point) => [point.plannedPriceRate, point.comparedRate ?? point.plannedPriceRate]), ...(band ? [band.from, band.to] : [])].map(inView);
+  const rates = [...points.flatMap((point) => [point.plannedPriceRate, point.comparedRate ?? point.plannedPriceRate]), ...(band ? [band.from, band.to] : []), ...alsoInScale].map(inView);
   const lowest = Math.floor(Math.min(...rates));
   const highest = Math.ceil(Math.max(...rates));
   const top = (rate: number) => `${((highest - inView(rate)) / (highest - lowest || 1)) * 100}%`;

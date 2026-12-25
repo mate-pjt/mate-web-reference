@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { DownArrowIcon, InfoIcon } from "@/components/icons";
 import { BidDetailCard } from "@/components/bids/bid-detail-layout";
 import { bidPriceAt, chanceBelowMinimum, type BidPriceRule, type BidPriceSteps } from "@/data/bid-analysis/bid-price";
-import { drawRangeOf, type BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
+import { bidPriceRuleOf, drawRangeOf, type BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
 import { plannedPriceBounds, type ReservePriceRange } from "@/data/bid-analysis/reserve-price-draw";
 import { BidPriceTermsDialog } from "./bid-price-terms-dialog";
 import { CopyAmountButton } from "./copy-amount-button";
@@ -13,11 +13,13 @@ import { NumberField, SegmentedChoice } from "./number-field";
 import { QualificationPanel } from "./qualification-panel";
 
 /** 기초금액부터 순공사원가까지 실무 순서대로 넣으면 투찰금액과 대입한 식을 함께 보여 준다. */
-export function BidPriceCalculator({ conditions, rate, onRateChange }: {
+export function BidPriceCalculator({ conditions, rate, onRateChange, firstPlaceChanceAt }: {
   readonly conditions: BidPriceConditions;
   /** 100% 기준 사정률. 칸을 비우면 null이다. */
   readonly rate: number | null;
   readonly onRateChange: (rate: number | null) => void;
+  /** AI 예측이 있을 때 이 사정률의 1순위 확률(0~1) */
+  readonly firstPlaceChanceAt?: (rate: number) => number | null;
 }) {
   const [values, setValues] = useState(conditions);
   const [range, setRange] = useState(() => drawRangeOf(conditions));
@@ -31,9 +33,7 @@ export function BidPriceCalculator({ conditions, rate, onRateChange }: {
   const bounds = range === null ? { from: 100 + (begin ?? -3), to: 100 + (end ?? 3) } : plannedPriceBounds(range);
   // 공사인데 A값을 모르면 실제 하한선보다 낮은 금액이 나온다. A값이 없는 공사는 사용자가 0을 적는다.
   const needsAValue = isConstruction && values.aValue === null;
-  const rule: BidPriceRule | null = values.baseAmount && values.lowerLimitRate && !needsAValue
-    ? { baseAmount: values.baseAmount, lowerLimitRate: values.lowerLimitRate, aValue: values.aValue ?? 0, pureConstructionCost: values.pureConstructionCost }
-    : null;
+  const rule = bidPriceRuleOf(values);
   const usableRate = rate !== null && rate > 0 ? rate : null;
   const missing = [!values.baseAmount && "기초금액", usableRate === null && "사정률", !values.lowerLimitRate && "투찰률", needsAValue && "A값"].filter(Boolean);
   return (
@@ -83,7 +83,7 @@ export function BidPriceCalculator({ conditions, rate, onRateChange }: {
       </div>
       {rule && usableRate !== null ? (
         <CalculatedBid rate={usableRate} rule={rule}>
-          {range !== null ? <MissChance range={range} rate={usableRate} rule={rule} />
+          {range !== null ? <Chances firstPlaceChance={firstPlaceChanceAt?.(usableRate) ?? null} range={range} rate={usableRate} rule={rule} />
             : begin !== null && end !== null ? <Note>이 공고의 예비가격은 기초금액의 {100 + begin}~{100 + end}%에서 나와요. 하한선 미달 가능성은 ±2%와 ±3%일 때만 계산할 수 있어요.</Note>
               : <Note>예비가격 범위를 고르면 하한선 미달 가능성을 알려드려요.</Note>}
         </CalculatedBid>
@@ -141,19 +141,24 @@ function Step({ label, formula, value }: { readonly label: string; readonly form
   );
 }
 
-/** 예정가격 추첨의 정확한 확률로 이 금액이 얼마나 위험한지 알려 준다. */
-function MissChance({ rule, range, rate }: { readonly rule: BidPriceRule; readonly range: ReservePriceRange; readonly rate: number }) {
+/** 예정가격 추첨의 정확한 확률로 이 금액이 얼마나 위험한지 알려 준다. AI 예측이 있으면 1순위 확률도 함께 보여 준다. */
+function Chances({ rule, range, rate, firstPlaceChance }: { readonly rule: BidPriceRule; readonly range: ReservePriceRange; readonly rate: number; readonly firstPlaceChance: number | null }) {
   const bounds = plannedPriceBounds(range);
-  const chance = chanceBelowMinimum(rule, range, bidPriceAt(rule, rate).bidAmount);
-  if (rate < bounds.from && chance === 1) return <Note tone="warning">예정가격이 {bounds.from.toFixed(4)}%보다 낮게 나올 수 없어서, 이 금액은 반드시 하한선 미달이에요.</Note>;
-  if (rate > bounds.to && chance === 0) return <Note tone="warning">예정가격이 {bounds.to.toFixed(4)}%보다 높게 나올 수 없어요. 더 낮게 써도 하한선 미달이 되지 않아요.</Note>;
+  const missChance = chanceBelowMinimum(rule, range, bidPriceAt(rule, rate).bidAmount);
+  if (rate < bounds.from && missChance === 1) return <Note tone="warning">예정가격이 {bounds.from.toFixed(4)}%보다 낮게 나올 수 없어서, 이 금액은 반드시 하한선 미달이에요.</Note>;
+  if (rate > bounds.to && missChance === 0) return <Note tone="warning">예정가격이 {bounds.to.toFixed(4)}%보다 높게 나올 수 없어요. 더 낮게 써도 하한선 미달이 되지 않아요.</Note>;
+  const items = [{ label: "하한선 미달 가능성", chance: missChance }, ...(firstPlaceChance === null ? [] : [{ label: "예상 1순위 확률", chance: firstPlaceChance }])];
   // 100억 원 앞뒤의 공사는 나올 수 없는 사정률을 노린 금액이어도 순공사원가 기준 때문에 미달이 될 수도, 안 될 수도 있다.
   return (
     <>
       {rate < bounds.from || rate > bounds.to ? <Note tone="warning">예정가격은 {bounds.from.toFixed(4)}~{bounds.to.toFixed(4)}% 사이에서만 나와요. 이 사정률은 나올 수 없어요.</Note> : null}
-      <dl className="mt-4 flex items-baseline gap-2 border-t border-grayscale-200 pt-4">
-        <dt className="text-sm font-medium leading-5 text-grayscale-600">하한선 미달 가능성</dt>
-        <dd className="text-base font-semibold leading-[22px] text-grayscale-800">{formatProbability(chance)}</dd>
+      <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3 border-t border-grayscale-200 pt-4">
+        {items.map((item) => (
+          <div className="flex items-baseline gap-2" key={item.label}>
+            <dt className="text-sm font-medium leading-5 text-grayscale-600">{item.label}</dt>
+            <dd className="text-base font-semibold leading-[22px] text-grayscale-800">{formatProbability(item.chance)}</dd>
+          </div>
+        ))}
       </dl>
     </>
   );

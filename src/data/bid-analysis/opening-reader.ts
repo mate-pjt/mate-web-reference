@@ -41,6 +41,12 @@ export async function loadOpeningDrawOutcome(key: OpeningKey, numbers: readonly 
   return (await fetchBidApiData(`/api/v1${openingPath(key)}/analysis/draw-outcome?numbers=${numbers.join(",")}`, { signal })) as OpeningPlannedPrice;
 }
 
+/** 개찰 전 자료로 만든 AI 투찰가를 이 개찰에 넣어 본 결과를 업체 한 곳처럼 읽는다. 만들어 둔 예측이 없으면 null이다. */
+export async function loadOpeningForecast(key: OpeningKey, signal: AbortSignal): Promise<{ readonly forecast: OpeningCompany | null }> {
+  const { forecast } = (await fetchBidApiData(`/api/v1${openingPath(key)}/analysis/forecast`, { signal })) as { readonly forecast: BidAmountOutcome | null };
+  return { forecast: forecast && { ...forecast, openingRank: forecast.expectedRank, bidderId: null, companyName: null, ceoName: null, resultRemark: null } };
+}
+
 /** 로그인한 계정의 회사가 이 개찰에서 어땠는지 읽는다. */
 export async function loadMyCompanyOpening(accessToken: string, key: OpeningKey, signal: AbortSignal) {
   return (await fetchMemberAnalysis(accessToken, `${openingPath(key)}/my-company`, { signal })) as MyCompanyOpening;
