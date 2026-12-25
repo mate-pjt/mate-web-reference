@@ -8,6 +8,7 @@ import { emptyPersonalBidNoticeFilter, readPublicBidListUrlState, buildPublicBid
 import { previewIndustries, previewRegions, readReferenceBidDetail, readReferenceBids, readReferenceResult } from "@/data/reference-preview/bids";
 import { createFigmaBidSummaryRows, mockFigmaBidListHref } from "./figma-bid-list";
 import { withFigmaDetailValues } from "./figma-bid-detail";
+import { withAnalysisNotice } from "./bid-analysis";
 import { BID_ATTACHMENT_FIXTURE_NAME } from "@/data/reference-preview/bid-attachment-fixture";
 import { readReferenceAlerts } from "@/data/reference-preview/reader";
 
@@ -131,7 +132,7 @@ function alertCounts(rows: BidAlert[]): AlertCounts {
 }
 
 function mockBidDetail(scenario: string, id: number) {
-  const source = readReferenceBidDetail(id);
+  const source = has(scenario, "analysis") ? withAnalysisNotice(readReferenceBidDetail(id)) : readReferenceBidDetail(id);
   if (has(scenario, "detail-source")) return withFigmaDetailValues(source);
   if (scenario.startsWith("bid-alerts-")) {
     const alert = mockAlert(scenario, id);

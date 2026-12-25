@@ -11,7 +11,7 @@ import { useRouter } from "@/lib/fixture-aware-router";
 
 import { BidDetailState } from "./bid-detail-layout";
 import { formatDate } from "./bid-detail-presentation";
-import { useBidSection } from "./bid-detail-sections";
+import { useBidSection } from "./use-bid-section";
 
 export type CorrectionRound = Pick<
   BidNoticeCorrectionRoundListApiResponse["items"][number],

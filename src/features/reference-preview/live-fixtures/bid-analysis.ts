@@ -1,0 +1,138 @@
+import { bidPriceAt, bidPriceFrom, rateOfBidAmount, type BidPriceRule } from "@/data/bid-analysis/bid-price";
+import { everyDrawOutcome, firstPlaceCombinations, openingOutcomeAt, plannedPriceOf } from "./opening-calculation";
+import { COMBINATION_COUNT, type OpeningCompany, type OpeningSummary } from "@/data/bid-analysis/opening-types";
+import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
+import { readReferenceBidDetail, readReferenceResult } from "@/data/reference-preview/bids";
+import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
+
+// 공고 조건만 교육 자료의 공사 예시와 같고, 예비가격과 업체는 모두 지어낸 값이다. A값과 순공사원가가 있어서 공사 공고에만 붙인다.
+const analysisRule: BidPriceRule = { baseAmount: 656_260_000, lowerLimitRate: 89.745, aValue: 42_208_397, pureConstructionCost: 548_051_654 };
+
+const isConstruction = (detail: PublicBidDetailApiResponse) => detail.header.bidType === "CONSTRUCTION";
+
+/** 분석 미리보기에서 공고 상세의 금액도 같은 조건으로 맞춘다. */
+export function withAnalysisNotice(detail: PublicBidDetailApiResponse): PublicBidDetailApiResponse {
+  if (!isConstruction(detail)) return detail;
+  return { ...detail, amount: { ...detail.amount, basePrice: analysisRule.baseAmount, estimatedPrice: 596_600_000, budgetAmount: 720_000_000, lowerBoundRate: analysisRule.lowerLimitRate, pureConstructionCost: analysisRule.pureConstructionCost } };
+}
+
+const COMPANY_COUNT = 509;
+/** 미리보기 계정의 회사도 이 개찰에 참여한 것으로 꾸민다. */
+const MY_COMPANY = "(주)파인엠이에스";
+
+const ok = (data: unknown) => Response.json({ isSuccess: true, data });
+const round = (value: number, digits: number) => Number(value.toFixed(digits));
+
+/** 같은 씨앗이면 언제나 같은 값이 나오는 난수. 화면을 다시 열어도 자료가 바뀌지 않는다. */
+function seededRandom(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
+  const random = seededRandom(seed);
+  const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
+  const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+  // ±3% 공고의 예비가격은 100% 아래 8칸, 위 7칸에서 하나씩 나온다.
+  const prices = Array.from({ length: 15 }, (_, index) => (index < 8 ? { from: 97 + (3 * index) / 8, width: 3 / 8 } : { from: 100 + (3 * (index - 8)) / 7, width: 3 / 7 }))
+    .map(({ from, width }) => Math.round(((from + width * random()) * rule.baseAmount) / 10_000) * 100)
+    .map((price) => ({ price, order: random() })).sort((a, b) => a.order - b.order).map(({ price }) => price);
+  const drawCounts = prices.map(() => 52 + Math.floor(random() * 30));
+  const drawn = prices.map((_, index) => index).sort((a, b) => drawCounts[b] - drawCounts[a] || a - b).slice(0, 4);
+  const plannedPrice = plannedPriceOf(drawn.map((index) => prices[index]));
+
+  const amounts = Array.from({ length: COMPANY_COUNT }, () => bidPriceAt(rule, 99.93 + normal() * (random() < 0.8 ? 0.42 : 1)).lowerLimitAmount);
+  const mine = 60;
+  amounts[mine] = bidPriceAt(rule, myRate).lowerLimitAmount;
+  amounts[211] = amounts[17];
+  const outcomes = everyDrawOutcome(rule, prices, amounts);
+  const { minimumAmount } = openingOutcomeAt(rule, plannedPrice, amounts);
+  const rateOf = (amount: number) => round(rateOfBidAmount(rule, amount), 4);
+  const priceRateOf = (price: number) => round((price / rule.baseAmount) * 100, 4);
+  const names = "가온 나래 다온 라온 마루 바른 새론 아람 자람 한빛 해솔 누리 도담 미르 보람 소담 온새 이든 우람 초록 푸른 하람 예솔 참빛 늘봄".split(" ")
+    .flatMap((first) => "건설 토건 종합건설 이엔씨 산업개발 상하수도 설비 개발 기업 엔지니어링 이앤지 환경건설".split(" ").map((last) => first + last));
+  const companies = amounts.map((bidAmount, index): OpeningCompany => {
+    const combinationCount = firstPlaceCombinations(outcomes, bidAmount);
+    const sameAmountCompanyCount = amounts.filter((amount) => amount === bidAmount).length;
+    const firstPlaceProbability = combinationCount / COMBINATION_COUNT / sameAmountCompanyCount;
+    const position = bidAmount < minimumAmount ? "BELOW_MINIMUM" : bidAmount > plannedPrice ? "ABOVE_PLANNED_PRICE" : "ELIGIBLE";
+    return {
+      openingRank: null, belowMinimumOrder: null, bidAmount, bidRate: rateOf(bidAmount), position, combinationCount, sameAmountCompanyCount,
+      companyName: index === mine ? MY_COMPANY : `${index % 3 ? "(주)" : ""}${names[(index * 137) % names.length]}${index >= names.length ? " 대전지점" : ""}`,
+      ceoName: pick([..."김이박최정강조윤장임"]) + pick([..."다하서지도시예준민유"]) + pick([..."온람윤우연진솔호별결"]),
+      firstPlaceProbability: round(firstPlaceProbability, 6), averageMultiple: round(firstPlaceProbability * COMPANY_COUNT, 2),
+      resultRemark: { ELIGIBLE: "정상", BELOW_MINIMUM: "낙찰하한선 미달", ABOVE_PLANNED_PRICE: "예가초과" }[position],
+    };
+  });
+  const byRank = [
+    ...companies.filter((company) => company.position === "ELIGIBLE").sort((a, b) => a.bidAmount - b.bidAmount).map((company, index) => ({ ...company, openingRank: index + 1 })),
+    ...companies.filter((company) => company.position === "ABOVE_PLANNED_PRICE"),
+    ...companies.filter((company) => company.position === "BELOW_MINIMUM").sort((a, b) => b.bidAmount - a.bidAmount).map((company, index) => ({ ...company, belowMinimumOrder: index + 1 })),
+  ];
+  const mostFavorable = byRank.reduce((best, company) => (company.firstPlaceProbability > best.firstPlaceProbability ? company : best));
+
+  const zoneOf = (rate: number) => Math.floor(rate * 10 + 1e-6);
+  const plannedZones = outcomes.map((outcome) => zoneOf(priceRateOf(outcome.plannedPrice)));
+  const [lowestZone, highestZone] = [Math.min(...plannedZones), Math.max(...plannedZones)];
+  const steps = bidPriceFrom(rule, plannedPrice);
+  const summary: OpeningSummary = {
+    status: "AVAILABLE",
+    competition: {
+      baseAmount: rule.baseAmount, plannedPrice, plannedPriceRate: priceRateOf(plannedPrice), lowerLimitRate: rule.lowerLimitRate, aValue: rule.aValue,
+      minimumAmount, minimumAmountBasis: steps.lowerLimitAmount >= minimumAmount ? "LOWER_LIMIT" : "PURE_CONSTRUCTION_COST",
+      lowerLimitAmount: steps.lowerLimitAmount, constructionCostAmount: steps.constructionCostAmount,
+      companyCount: COMPANY_COUNT, belowMinimumCompanyCount: byRank.filter((company) => company.position === "BELOW_MINIMUM").length,
+      firstPlace: byRank[0], mostFavorable,
+      rateZones: Array.from({ length: highestZone - lowestZone + 1 }, (_, index) => {
+        const zone = lowestZone + index;
+        const combinations = (belongs: (outcome: (typeof outcomes)[number]) => boolean) => outcomes.filter(belongs).reduce((sum, outcome) => sum + outcome.combinationCount, 0);
+        return {
+          fromRate: zone / 10, companyCount: companies.filter((company) => zoneOf(company.bidRate) === zone).length,
+          plannedPriceCombinationCount: combinations((outcome) => zoneOf(priceRateOf(outcome.plannedPrice)) === zone),
+          firstPlaceCombinationCount: combinations((outcome) => outcome.firstPlaceAmount !== null && zoneOf(rateOf(outcome.firstPlaceAmount)) === zone),
+        };
+      }),
+      companyCountBelowZones: companies.filter((company) => zoneOf(company.bidRate) < lowestZone).length,
+      companyCountAboveZones: companies.filter((company) => zoneOf(company.bidRate) > highestZone).length,
+    },
+  };
+  return { summary, byRank, plannedPrice };
+}
+
+function pageOf<T>(rows: readonly T[], params: URLSearchParams) {
+  const page = Number(params.get("page")) || 0, size = Number(params.get("size")) || 20;
+  return { rows: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), hasNext: (page + 1) * size < rows.length };
+}
+
+/** 이름에 analysis가 든 상태의 공사 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
+export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
+  let created: ReturnType<typeof createOpening> | undefined;
+  const opening = () => (created ??= createOpening(analysisRule, 17, 99.8735));
+  return async (url) => {
+    const matched = /^\/api\/v1\/bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
+    if (!matched) return null;
+    const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results";
+    if (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId))) return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null } satisfies OpeningSummary) : null;
+    if (suffix === "analysis") return ok(scenario.includes("a-value") ? { status: "A_VALUE_UNKNOWN", competition: null } satisfies OpeningSummary : opening().summary);
+    const participants = opening().byRank.map((company) => ({
+      rank: company.openingRank === null ? null : String(company.openingRank), companyName: company.companyName, ceoName: company.ceoName, bidAt: "2026-10-23T09:00:00+09:00",
+      bidRate: round((company.bidAmount / opening().plannedPrice) * 100, 3), bidAmount: company.bidAmount, resultRemark: company.resultRemark,
+    }));
+    if (suffix === "participants") {
+      const { rows, ...page } = pageOf(participants, url.searchParams);
+      return ok({ ...page, bidNoticeId, participants: rows });
+    }
+    const reference = readReferenceResult().result, [first] = participants;
+    return suffix !== "bid-results" ? null : ok({
+      bidNoticeId, completeness: "RESULTS_AVAILABLE", classificationStates: [], noticeLevelState: { resultStatus: "NOT_PUBLISHED", plannedOpenAt: "2026-10-23T11:00:00+09:00", recheck: null },
+      sectionCollectionState: { status: "SUCCEEDED", reasonCode: "COLLECTION_COMPLETED", freshness: "CURRENT", lastAttemptedAt: "2026-10-23T12:00:00+09:00", lastSuccessfulAt: "2026-10-23T12:00:00+09:00", sourceVersionAt: "2026-10-23T12:00:00+09:00" },
+      results: [{ ...reference, plannedOpenAt: "2026-10-23T11:00:00+09:00", actualOpenAt: "2026-10-23T11:05:00+09:00", participantCount: participants.length, openingFirstPlace: first, openingFirstPlaceIsWinner: true,
+        winner: { ...reference.winner, companyName: first.companyName, ceoName: first.ceoName, successfulBidAmount: first.bidAmount, successfulBidRate: first.bidRate } }],
+    });
+  };
+}
