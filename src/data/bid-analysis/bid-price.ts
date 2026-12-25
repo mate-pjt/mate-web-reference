@@ -58,7 +58,7 @@ function constructionCostAt(rule: BidPriceRule, plannedPrice: number): number | 
  * 끝난 개찰에서 사정률(%)이 이 값인 투찰금액을 구한다. rateOfBidAmount로 되돌리면 같은 사정률이 나온다.
  *
  * 순공사원가 기준이 있는 개찰인지는 실제 예정가격으로 이미 정해졌으므로, 고른 사정률의 예정가격이 100억 원을 넘어도 그 기준을 쓴다.
- * 실제 예정가격은 0.01원 단위라서 여기서도 원 단위로 올리지 않는다. 올리면 실제 사정률을 골라도 공개된 하한선보다 1원 높을 수 있다.
+ * 예정가격은 실제 개찰처럼 0.01원 단위로 구한다. 원 단위로 올리면 하한선이 1원 높게 나올 수 있다.
  */
 export function openedBidAmountAt(rule: BidPriceRule, rate: number): number {
   const plannedPrice = Number(ceilDivide(hundredths(rule.baseAmount) * scaled(rate), PERCENT)) / 100;

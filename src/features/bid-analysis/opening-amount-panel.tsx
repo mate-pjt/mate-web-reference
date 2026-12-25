@@ -33,6 +33,8 @@ export function OpeningAmountPanel({ openingKey, competition, mine }: {
   const rate = rateOfBidAmount(rule, amount);
   const outcome = useBidSection(`${openingKey.bidResultId}:amount:${askedAmount}:${mine?.bidAmount}`, (signal) => loadOpeningAmountOutcome(openingKey, askedAmount, mine?.bidAmount ?? null, signal), askedAmount > 0);
   const choose = (next: number) => { setChosenAmount(next); setText(null); };
+  // 실제 사정률은 반올림해 실려 있어 곱해서는 예정가격이 꼭 맞게 나오지 않는다. 그 사정률을 고르면 공개된 하한선을 그대로 쓴다.
+  const amountAt = (next: number) => next === competition.plannedPriceRate ? competition.minimumAmount : openedBidAmountAt(rule, next);
   return (
     <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
       <div>
@@ -42,7 +44,7 @@ export function OpeningAmountPanel({ openingKey, competition, mine }: {
           <span className="absolute right-4 top-4 text-base font-semibold leading-6 text-grayscale-600">원</span>
         </div>
         <p className="mt-5 text-sm font-medium leading-5 text-grayscale-600">사정률 {amount > 0 ? formatRate(rate) : "-"}</p>
-        {zones.length > 0 ? <RateSlider from={zones[0].fromRate} onChange={(next) => choose(openedBidAmountAt(rule, next))} rate={rate} to={zones[zones.length - 1].fromRate + 0.1} /> : null}
+        {zones.length > 0 ? <RateSlider from={zones[0].fromRate} onChange={(next) => choose(amountAt(next))} rate={rate} to={zones[zones.length - 1].fromRate + 0.1} /> : null}
         <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">{mine ? "다른 업체 금액은 그대로 두고 우리 회사 금액만 바꿔 계산해요." : "참여업체 금액은 그대로 두고 한 곳이 더 참여했다고 보고 계산해요."}</p>
       </div>
       {!outcome.data ? <BidDetailState label={outcome.error ? "이 금액을 계산하지 못했어요." : amount > 0 ? "다시 계산하고 있어요." : "금액을 입력해 주세요."} onRetry={outcome.error ? outcome.retry : undefined} /> : <Outcome outcome={outcome.data} />}
