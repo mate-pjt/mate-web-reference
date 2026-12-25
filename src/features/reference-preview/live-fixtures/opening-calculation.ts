@@ -1,4 +1,5 @@
 import { bidPriceFrom, type BidPriceRule } from "@/data/bid-analysis/bid-price";
+import { forEachCombination } from "@/data/bid-analysis/reserve-price-draw";
 
 /** 예정가격 하나가 뽑혔을 때의 개찰 결과다. */
 export type DrawOutcome = {
@@ -25,11 +26,10 @@ export function openingOutcomeAt(rule: BidPriceRule, plannedPrice: number, bidAm
 /** 예비가격 15개 중 4개를 뽑는 모든 추첨의 결과를 예정가격이 낮은 순서로 돌려준다. */
 export function everyDrawOutcome(rule: BidPriceRule, reservePrices: readonly number[], bidAmounts: readonly number[]): readonly DrawOutcome[] {
   const counts = new Map<number, number>();
-  const size = reservePrices.length;
-  for (let a = 0; a < size; a += 1) for (let b = a + 1; b < size; b += 1) for (let c = b + 1; c < size; c += 1) for (let d = c + 1; d < size; d += 1) {
-    const plannedPrice = plannedPriceOf([a, b, c, d].map((index) => reservePrices[index]));
+  forEachCombination(reservePrices.length, (combination) => {
+    const plannedPrice = plannedPriceOf(combination.map((index) => reservePrices[index]));
     counts.set(plannedPrice, (counts.get(plannedPrice) ?? 0) + 1);
-  }
+  });
   return [...counts].sort(([a], [b]) => a - b)
     .map(([plannedPrice, combinationCount]) => ({ plannedPrice, combinationCount, ...openingOutcomeAt(rule, plannedPrice, bidAmounts) }));
 }

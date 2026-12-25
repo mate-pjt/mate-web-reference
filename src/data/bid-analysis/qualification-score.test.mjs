@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { constructionStandards, requiredBidRate, requiredPriceScore } from "./qualification-score.ts";
+
+test("교육 자료의 별표4와 별표5 예제와 같은 투찰률이 나온다", () => {
+  assert.equal(requiredBidRate({ passScore: 95, priceScore: 70, coefficient: 4, otherScore: 30 }), 88.745);
+  assert.equal(requiredBidRate({ passScore: 95, priceScore: 80, coefficient: 20, otherScore: 20 }), 89.745);
+});
+
+test("추정가격별 기준은 가격이 아닌 항목이 만점일 때 공고에 적히는 하한율과 같다", () => {
+  const rates = constructionStandards.map((standard) => requiredBidRate({ ...standard, otherScore: 100 - standard.priceScore }));
+  assert.deepEqual(rates, [89.745, 89.745, 88.745, 87.495]);
+});
+
+test("가격이 아닌 점수를 덜 받으면 더 높게 써야 하고, 가격 만점으로도 모자라면 통과할 수 없다", () => {
+  const score = { passScore: 95, priceScore: 80, coefficient: 20, otherScore: 18 };
+  assert.equal(requiredPriceScore(score), 77);
+  assert.equal(requiredBidRate(score), 89.845);
+  assert.equal(requiredBidRate({ ...score, otherScore: 14 }), null);
+});

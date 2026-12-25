@@ -1,6 +1,8 @@
 import { bidPriceAt, bidPriceFrom, rateOfBidAmount, type BidPriceRule } from "@/data/bid-analysis/bid-price";
+import type { BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
 import { everyDrawOutcome, firstPlaceCombinations, openingOutcomeAt, plannedPriceOf } from "./opening-calculation";
-import { COMBINATION_COUNT, type BidAmountOutcome, type MyCompanyOpening, type OpeningCompany, type OpeningLadderRow, type OpeningPlannedPrice, type OpeningSummary } from "@/data/bid-analysis/opening-types";
+import type { BidAmountOutcome, MyCompanyOpening, OpeningCompany, OpeningLadderRow, OpeningPlannedPrice, OpeningSummary } from "@/data/bid-analysis/opening-types";
+import { COMBINATION_COUNT, reservePriceIntervals } from "@/data/bid-analysis/reserve-price-draw";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 import { readReferenceBidDetail, readReferenceResult } from "@/data/reference-preview/bids";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
@@ -38,9 +40,8 @@ function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
   const random = seededRandom(seed);
   const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
   const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
-  // ±3% 공고의 예비가격은 100% 아래 8칸, 위 7칸에서 하나씩 나온다.
-  const prices = Array.from({ length: 15 }, (_, index) => (index < 8 ? { from: 97 + (3 * index) / 8, width: 3 / 8 } : { from: 100 + (3 * (index - 8)) / 7, width: 3 / 7 }))
-    .map(({ from, width }) => Math.round(((from + width * random()) * rule.baseAmount) / 10_000) * 100)
+  const prices = reservePriceIntervals(3)
+    .map(({ from, to }) => Math.round(((from + (to - from) * random()) * rule.baseAmount) / 10_000) * 100)
     .map((price) => ({ price, order: random() })).sort((a, b) => a.order - b.order).map(({ price }) => price);
   const drawCounts = prices.map(() => 52 + Math.floor(random() * 30));
   const drawn = prices.map((_, index) => index).sort((a, b) => drawCounts[b] - drawCounts[a] || a - b).slice(0, 4);
@@ -146,11 +147,25 @@ function pageOf<T>(rows: readonly T[], params: URLSearchParams) {
   return { rows: rows.slice(page * size, (page + 1) * size), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size), hasNext: (page + 1) * size < rows.length };
 }
 
+const usesAnalysisNotice = (scenario: string, bidNoticeId: number) =>
+  (scenario.includes("analysis") || scenario.includes("price")) && isConstruction(readReferenceBidDetail(bidNoticeId));
+
+function priceConditions(scenario: string, bidNoticeId: number): BidPriceConditions {
+  const detail = readReferenceBidDetail(bidNoticeId), { amount } = detail;
+  const notice = {
+    businessType: detail.header.bidType, estimatedPrice: amount.estimatedPrice, baseAmount: amount.basePrice, lowerLimitRate: amount.lowerBoundRate, reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null,
+    aValue: isConstruction(detail) ? null : 0, pureConstructionCost: isConstruction(detail) ? amount.pureConstructionCost : null,
+  };
+  return usesAnalysisNotice(scenario, bidNoticeId) ? { ...notice, ...analysisRule, estimatedPrice: 596_600_000, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3 } : notice;
+}
+
 /** 이름에 analysis가 든 상태의 공사 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
 export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
   let created: ReturnType<typeof createOpening> | undefined;
   const opening = () => (created ??= createOpening(analysisRule, 17, 99.8735));
   return async (url) => {
+    const planned = /^\/api\/v1\/bid-notices\/(\d+)\/bid-price-conditions$/.exec(url.pathname);
+    if (planned) return ok(priceConditions(scenario, Number(planned[1])));
     const matched = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
     if (!matched) return null;
     const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams;

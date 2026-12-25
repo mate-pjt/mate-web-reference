@@ -11,11 +11,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const mocks = {
   "@/features/auth/session/auth-session-provider": "export const useAuthSession = () => ({ authentication: globalThis.__screen.account, status: globalThis.__screen.account ? 'authenticated' : 'unauthenticated' });",
   "@/data/bids/api-client": "export const fetchBidApiData = (path, init) => globalThis.__screen.request(path, init);",
-  "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon };',
+  "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon, Icon as DownArrowIcon };',
   "@/components/ui/reference-dialog": 'import React from "react"; export const ReferenceDialog = ({ title, children }) => React.createElement("section", { role: "dialog" }, title, children);',
 };
 
-/** 개찰 분석 화면 테스트의 준비물. 화면이 부르는 API는 미리보기와 같은 합성 자료가 답하고, 요청은 requests에 쌓인다. */
+/** 투찰 분석 화면 테스트의 준비물. 화면이 부르는 API는 미리보기와 같은 합성 자료가 답하고, 요청은 requests에 쌓인다. */
 export function screenTests(cacheName) {
   let dom, vite, createRoot, mounted;
   const requests = [];

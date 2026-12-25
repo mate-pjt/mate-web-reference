@@ -132,7 +132,7 @@ function alertCounts(rows: BidAlert[]): AlertCounts {
 }
 
 function mockBidDetail(scenario: string, id: number) {
-  const source = has(scenario, "analysis") ? withAnalysisNotice(readReferenceBidDetail(id)) : readReferenceBidDetail(id);
+  const source = has(scenario, "analysis") || has(scenario, "price") ? withAnalysisNotice(readReferenceBidDetail(id)) : readReferenceBidDetail(id);
   if (has(scenario, "detail-source")) return withFigmaDetailValues(source);
   if (scenario.startsWith("bid-alerts-")) {
     const alert = mockAlert(scenario, id);
