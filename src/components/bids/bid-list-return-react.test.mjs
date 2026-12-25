@@ -122,21 +122,21 @@ for (const [name, session, expected] of [["로그인하지 않은 사람", guest
 }
 
 test("AI 투찰가를 못 읽으면 목록은 그대로 두고 다시 시도할 수 있고, 같은 공고가 개찰 발표 탭에도 나오면 결과를 새로 읽는다", async () => {
-  const h = fixture(member()), readFilter = globalThis.fetch, failed = /AI 투찰가를 불러오지 못했어요/;
+  const h = Object.assign(fixture(member()), { loadList: async () => list(3001) }), readFilter = globalThis.fetch, failed = /AI 투찰가를 불러오지 못했어요/;
   let readAnalyses = () => { throw new Error("offline"); };
-  const answer = result => id => Response.json({ isSuccess: true, data: [{ bidNoticeId: id, forecast: { bidAmount: 1000, result }, myCompanyResult: null }] });
+  const answer = result => id => Response.json({ isSuccess: true, data: [{ bidNoticeId: Number(id), forecast: { bidAmount: 1000, result }, myCompanyResult: null }] });
   globalThis.fetch = async (url, init) => (String(url).includes("/bid-analysis/") ? readAnalyses(new URL(url, "http://localhost").searchParams.get("ids")) : readFilter(url, init));
-  const page = await open(serverProps());
+  const page = await open(serverProps(3001));
   assert.match(page.host.textContent, failed);
-  assert.equal(page.host.querySelector("b").textContent, "CONSTRUCTION-1");
+  assert.equal(page.host.querySelector("b").textContent, "3001");
   readAnalyses = answer(null);
   await page.click("다시 시도");
   assert.doesNotMatch(page.host.textContent, failed);
-  assert.equal(h.analyses.get("CONSTRUCTION-1").forecast.result, null);
-  readAnalyses = answer("개찰 결과");
+  assert.equal(h.analyses.get(3001).forecast.result, null);
+  readAnalyses = answer({ position: "ELIGIBLE", openingRank: 3, belowMinimumOrder: null, sameAmountCompanyCount: 1 });
   await page.click("개찰 발표");
-  assert.equal(h.shown.at(-1), "CONSTRUCTION-1");
-  assert.equal(h.analyses.get("CONSTRUCTION-1").forecast.result, "개찰 결과");
+  assert.equal(h.shown.at(-1), 3001);
+  assert.equal(h.analyses.get(3001).forecast.result.openingRank, 3);
   await page.leave();
 });
 
