@@ -137,6 +137,34 @@ test("업체 랭킹은 1순위 확률의 합으로 줄을 세우고, 찾는 업�
   await submit();
   assert.equal(requests.at(-1), "/api/v1/bid-analysis/bidder-searches");
   assert.match(text(), /우람기업/);
+  await type("업체명 또는 사업자등록번호", "000-00-00005");
+  await submit();
+  assert.equal(requests.at(-1), "/api/v1/bid-analysis/bidder-searches");
+  assert.deepEqual([...document.querySelectorAll("form + ul a")].map((link) => link.getAttribute("href")), ["/analysis/companies/5"]);
+});
+
+test("미리보기의 업체 찾기도 서버처럼 최근 1년의 투찰을 세고, 응답에 사업자번호를 담지 않는다", async () => {
+  const { createLiveFixtureRuntime } = await load("/src/features/reference-preview/live-fixtures/runtime.ts");
+  const { handler } = createLiveFixtureRuntime("analysis");
+  const read = async (path, init = {}) => (await (await handler(new URL(path, "http://localhost"), init)).json()).data;
+  const search = (keyword) => read("/api/v1/bid-analysis/bidder-searches", { method: "POST", body: JSON.stringify({ keyword }) });
+  const countIn = async (bidderId, months) => (await read(`/api/v1/bid-analysis/bidders/${bidderId}/performance?months=${months}`)).summary?.openingCount ?? 0;
+  const found = await search("우람");
+  let olderBids = 0;
+  for (const bidder of found) {
+    assert.deepEqual(Object.keys(bidder), ["bidderId", "companyName", "mainRegion", "bidCount"]);
+    assert.equal(bidder.bidCount, await countIn(bidder.bidderId, 12));
+    olderBids += bidder.bidCount - await countIn(bidder.bidderId, 3);
+  }
+  assert.ok(olderBids > 0, "석 달만 세면 빠지는 투찰이 있어야 한다");
+  const { content: [company] } = await read("/api/v1/companies/search?keyword=x&page=0&size=10");
+  assert.deepEqual((await search(company.businessNumber)).map(({ companyName }) => companyName), [company.companyName]);
+});
+
+test("순위에 오른 업체가 세 곳까지면 빈 표를 그리지 않는다", async () => {
+  await mount("ranking", { respond: async (url, read) => { const ranking = await read(); return { ...ranking, bidders: ranking.bidders.slice(0, 2) }; } });
+  assert.match(text(), /업체 랭킹 TOP 2/);
+  assert.doesNotMatch(text(), /보여 드릴 자료가 없어요/);
 });
 
 test("공고 상세에서 온 기관은 처음부터 그 이름으로 찾고, 로그인하고 돌아와도 잊지 않는다", async () => {
@@ -176,6 +204,27 @@ test("개찰이 적은 기관에서도 예정가격 절반이 나오는 범위�
   } });
   const { top, height } = document.querySelector('[role="img"][aria-label*="사정률 흐름"] > .bg-primary-100').style;
   assert.ok(parseFloat(top) >= 0 && parseFloat(top) + parseFloat(height) <= 100, `위에서 ${top}, 높이 ${height}`);
+});
+
+test("평균이 두 번은 나와야 평균선을 긋고 범례에 적는다", async () => {
+  for (const [openingCount, lineCount] of [[20, 0], [21, 1]]) {
+    await mount("agency", { props: { agencyId: 1 }, respond: async (url, read) => { const analysis = await read(); return { ...analysis, history: analysis.history.slice(-openingCount) }; } });
+    const chart = document.querySelector('[role="img"][aria-label*="사정률 흐름"]');
+    assert.equal(chart.querySelectorAll("path").length, lineCount);
+    assert.equal(chart.closest("figure").querySelector("figcaption").textContent.includes("최근 20건 평균"), lineCount === 1);
+  }
+});
+
+test("기관의 투찰이 모두 나올 수 없는 구간에 있으면 몰린 곳을 꼽지 않고, 실제 예정가격의 비율은 구간을 모두 더해 100%다", async () => {
+  await mount("agency", { props: { agencyId: 1 }, respond: async (url, read) => {
+    const { summary, zones, ...analysis } = await read();
+    return { ...analysis, summary: { ...summary, openingCount: summary.openingCount * 2 }, zones: zones.map((zone) => ({ ...zone, companyShare: 0 })) };
+  } });
+  assert.match(text(), /예정가격이 나올 수 있는 구간에 넣은 투찰이 없어요/);
+  assert.doesNotMatch(text(), /가장 많이 몰렸어요/);
+  await click("실제 예정가격");
+  const shares = [...document.querySelectorAll('button[aria-label^="사정률 "]')].map((bar) => Number(/실제로 나온 비율 ([\d.]+)%/.exec(bar.getAttribute("aria-label"))[1]));
+  assert.ok(Math.abs(shares.reduce((sum, share) => sum + share, 0) - 100) < 3, `더해서 ${shares.reduce((sum, share) => sum + share, 0)}%`);
 });
 
 test("불러오지 못하면 다시 시도할 수 있다", async () => {

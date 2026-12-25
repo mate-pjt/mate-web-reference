@@ -60,7 +60,7 @@ function Ranking({ filter }: { readonly filter: AnalysisFilter }) {
     <BidDetailCard title={`업체 랭킹 TOP ${bidders.length}`}>
       <p className="-mt-3 mb-6 text-sm font-medium leading-5 text-grayscale-600">{from.replaceAll("-", ".")}~{to.replaceAll("-", ".")}에 {formatCount(minimumBidCount)}번 이상 투찰한 업체를 평균 대비 배율로 줄 세웠어요. 배율은 1배가 참여 업체 평균이에요.</p>
       <ol className="grid gap-4 md:grid-cols-3">{bidders.slice(0, PODIUM).map((bidder) => <PodiumCard bidder={bidder} key={bidder.bidderId} />)}</ol>
-      <div className="mt-6">
+      {rest.length === 0 ? null : <div className="mt-6">
         <AnalysisTable<RankedBidder> caption="업체 랭킹" columns={[
           { label: "순위", width: "w-16", align: "center", cell: (bidder) => bidder.rank },
           { label: "업체명", align: "left", cell: (bidder) => <Link className="hover:text-primary-400" href={`/analysis/companies/${bidder.bidderId}`}>{bidder.companyName}</Link> },
@@ -71,7 +71,7 @@ function Ranking({ filter }: { readonly filter: AnalysisFilter }) {
           { label: "실제 1순위", width: "w-24", cell: (bidder) => `${formatCount(bidder.firstPlaceCount)}번` },
           { label: "주력 지역", width: "w-28", cell: (bidder) => bidder.mainRegion ?? "-" },
         ]} keyOf={(bidder) => bidder.bidderId} minWidth="sm:min-w-[900px]" rows={showsAll ? rest : rest.slice(0, SHORT_LIST - PODIUM)} />
-      </div>
+      </div>}
       {bidders.length > SHORT_LIST ? <div className="mt-4 text-center"><ActionButton onClick={() => setShowsAll(!showsAll)} tone="secondary">{showsAll ? "접기" : `${formatCount(bidders.length)}위까지 보기`}</ActionButton></div> : null}
     </BidDetailCard>
   );

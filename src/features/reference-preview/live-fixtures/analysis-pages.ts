@@ -3,7 +3,7 @@ import { bidPriceAt } from "@/data/bid-analysis/bid-price";
 import type { BidderRanking, BidPerformance, PerformanceOpening, RankedBidder } from "@/data/bid-analysis/performance-types";
 import { chancePlannedPriceAtMost } from "@/data/bid-analysis/reserve-price-draw";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
-import { MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening } from "./analysis-world";
+import { businessNumberOf, MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening } from "./analysis-world";
 
 const MINIMUM_RANKED_BIDS = 25;
 const ENOUGH_OPENINGS = 20;
@@ -145,7 +145,10 @@ export const createAnalysisPagesFixtureHandler = (scenario: string, hasCompany: 
   if (path === "/api/v1/bid-analysis/bidder-rankings") return ok(rankingOf(openings));
   if (path === "/api/v1/bid-analysis/bidder-searches") {
     const { keyword } = JSON.parse(String(init.body)) as { keyword: string };
-    return ok(readAnalysisWorld().bidders.filter(({ companyName }) => companyName.includes(keyword)).slice(0, 10).map(({ bidderId, companyName, mainRegion }) => ({ bidderId, companyName, mainRegion, bidCount: entriesOf(openings, bidderId).length })));
+    // 서버처럼 숫자 열 자리면 사업자번호로, 아니면 이름으로 찾고 투찰은 최근 1년을 센다.
+    const businessNumber = keyword.replaceAll("-", ""), isNumber = /^\d{10}$/.test(businessNumber), lastYear = openingsOf(new URLSearchParams({ months: "12" }));
+    return ok(readAnalysisWorld().bidders.filter((found) => (isNumber ? businessNumberOf(found) === businessNumber : found.companyName.includes(keyword))).slice(0, 10)
+      .map(({ bidderId, companyName, mainRegion }) => ({ bidderId, companyName, mainRegion, bidCount: entriesOf(lastYear, bidderId).length })));
   }
   const agency = /^\/api\/v1\/bid-analysis\/agencies(?:\/(\d+))?$/.exec(path);
   if (agency?.[1]) {

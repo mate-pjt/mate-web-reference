@@ -44,7 +44,7 @@ function Agency({ agencyId, filter }: { readonly agencyId: number; readonly filt
     <>
       <Overview analysis={analysis.data} summary={summary} />
       <History history={history} reservePriceRange={summary.reservePriceRange} />
-      <Distribution openingCount={summary.openingCount} zones={zones} />
+      <Distribution zones={zones} />
       <BidDetailCard title="달마다 달랐나요?"><Months months={months} /></BidDetailCard>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <BidDetailCard title="예비가격 번호는 고르게 뽑혔나요?">
@@ -104,16 +104,19 @@ function History({ history, reservePriceRange }: { readonly history: readonly Ag
 
 type Compared = "company" | "opening";
 
-function Distribution({ zones, openingCount }: { readonly zones: AgencyAnalysis["zones"]; readonly openingCount: number }) {
+function Distribution({ zones }: { readonly zones: AgencyAnalysis["zones"] }) {
   const [compared, setCompared] = useState<Compared>("company");
   if (zones.length === 0) return <BidDetailCard title="업체들은 어디에 몰렸나요?"><BidDetailState label="예비가격 범위를 알 수 없어서 분포를 그리지 못했어요." /></BidDetailCard>;
   const crowded = zones.reduce((most, zone) => (zone.companyShare > most.companyShare ? zone : most));
   const outsideShare = 1 - zones.reduce((sum, zone) => sum + zone.companyShare, 0);
+  const openingCount = zones.reduce((sum, zone) => sum + zone.openingCount, 0);
+  const companyNote = crowded.companyShare === 0 ? "예정가격이 나올 수 있는 구간에 넣은 투찰이 없어요."
+    : `이 기관에서는 업체들이 ${crowded.fromRate.toFixed(1)}~${(crowded.fromRate + 0.1).toFixed(1)}%에 가장 많이 몰렸어요. 아래 막대가 짧은 구간이 덜 붐비는 자리예요.${outsideShare >= 0.0001 ? ` 예정가격이 나올 수 없는 구간에 넣은 투찰 ${formatProbability(outsideShare)}는 뺐어요.` : ""}`;
   return (
     <BidDetailCard title="업체들은 어디에 몰렸나요?">
       <div className="-mt-2 mb-4 flex justify-end"><SegmentedChoice<Compared> label="견줄 값" onChange={setCompared} options={[{ value: "company", label: "업체 투찰" }, { value: "opening", label: "실제 예정가격" }]} size="tab" value={compared} /></div>
-      <RateDistributionChart companyLabel={compared === "company" ? "업체가 넣은 비율" : "예정가격이 실제로 나온 비율"} markers={[]} zones={zones.map((zone) => ({ fromRate: zone.fromRate, plannedPriceShare: zone.expectedShare, companyShare: compared === "company" ? zone.companyShare : zone.openingCount / openingCount, notes: [`실제 개찰 ${formatCount(zone.openingCount)}건`] }))} />
-      <p className="mt-3 text-sm font-medium leading-5 text-grayscale-600">{compared === "company" ? `이 기관에서는 업체들이 ${crowded.fromRate.toFixed(1)}~${(crowded.fromRate + 0.1).toFixed(1)}%에 가장 많이 몰렸어요. 아래 막대가 짧은 구간이 덜 붐비는 자리예요.${outsideShare >= 0.0001 ? ` 예정가격이 나올 수 없는 구간에 넣은 투찰 ${formatProbability(outsideShare)}는 뺐어요.` : ""}` : "개찰이 많아질수록 아래 막대가 위 막대와 같은 모양이 돼요. 업체가 적은 공고는 예정가격이 높게 뽑히면 모두 하한선 미달로 유찰돼서, 남은 결과는 조금 낮아 보일 수 있어요."}</p>
+      <RateDistributionChart companyLabel={compared === "company" ? "업체가 넣은 비율" : "예정가격이 실제로 나온 비율"} markers={[]} zones={zones.map((zone) => ({ fromRate: zone.fromRate, plannedPriceShare: zone.expectedShare, companyShare: compared === "company" ? zone.companyShare : zone.openingCount / Math.max(openingCount, 1), notes: [`실제 개찰 ${formatCount(zone.openingCount)}건`] }))} />
+      <p className="mt-3 text-sm font-medium leading-5 text-grayscale-600">{compared === "company" ? companyNote : "개찰이 많아질수록 아래 막대가 위 막대와 같은 모양이 돼요. 업체가 적은 공고는 예정가격이 높게 뽑히면 모두 하한선 미달로 유찰돼서, 남은 결과는 조금 낮아 보일 수 있어요."}</p>
     </BidDetailCard>
   );
 }

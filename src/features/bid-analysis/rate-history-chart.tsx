@@ -39,7 +39,8 @@ export function RateHistoryChart({ points, comparedLabel, highlightedLabel, band
   const top = (rate: number) => `${((highest - inView(rate)) / (highest - lowest || 1)) * 100}%`;
   const left = (position: number) => `${((position + 0.5) / points.length) * 100}%`;
   const active = index === null ? null : points[index];
-  const averages = averageOf ? points.flatMap((_, position) => {
+  // 평균이 하나뿐이면 이을 선이 없으므로 범례도 적지 않는다.
+  const averages = averageOf && points.length > averageOf ? points.flatMap((_, position) => {
     const recent = points.slice(position + 1 - averageOf, position + 1);
     return position + 1 < averageOf ? [] : [{ position, rate: recent.reduce((sum, point) => sum + point.plannedPriceRate, 0) / averageOf }];
   }) : [];
