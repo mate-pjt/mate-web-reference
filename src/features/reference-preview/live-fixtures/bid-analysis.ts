@@ -6,11 +6,27 @@ import { COMBINATION_COUNT, reservePriceIntervals } from "@/data/bid-analysis/re
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 import { readReferenceBidDetail, readReferenceResult } from "@/data/reference-preview/bids";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
+import { findWorldOpening, worldRuleOf, type WorldOpening } from "./analysis-world";
 
 // 공고 조건만 교육 자료의 공사 예시와 같고, 예비가격과 업체는 모두 지어낸 값이다. A값과 순공사원가가 있어서 공사 공고에만 붙인다.
 const analysisRule: BidPriceRule = { baseAmount: 656_260_000, lowerLimitRate: 89.745, aValue: 42_208_397, pureConstructionCost: 548_051_654 };
 
 const isConstruction = (detail: PublicBidDetailApiResponse) => detail.header.bidType === "CONSTRUCTION";
+
+/** 투찰 분석 메뉴의 표에서 누른 공고. 그 개찰의 이름, 기관, 금액, 날짜로 답한다. 예시 공고면 undefined다. */
+export function readMenuNotice(bidNoticeId: number): PublicBidDetailApiResponse | undefined {
+  const opening = findWorldOpening(bidNoticeId);
+  if (!opening) return undefined;
+  const example = readReferenceBidDetail(), { agencyName: name, bidType } = opening.agency, { baseAmount, lowerLimitRate } = worldRuleOf(opening);
+  const daysBefore = (days: number, time: string) => `${new Date(Date.parse(opening.openedOn) - days * 86_400_000).toISOString().slice(0, 10)}T${time}:00+09:00`;
+  return {
+    ...example, id: bidNoticeId, sourceKey: { bidNtceNo: `R26BK${String(bidNoticeId).padStart(8, "0")}`, bidNtceOrd: "000" },
+    header: { ...example.header, noticeName: opening.noticeName, bidType, status: "NORMAL", noticeChangedAt: null, changeReason: null, referenceNumber: null },
+    amount: { ...example.amount, basePrice: baseAmount, estimatedPrice: Math.round(baseAmount / 1.1), budgetAmount: baseAmount, lowerBoundRate: lowerLimitRate, pureConstructionCost: null },
+    agencies: { ...example.agencies, noticeAgency: { ...example.agencies.noticeAgency, name }, demandAgency: { ...example.agencies.demandAgency, name } },
+    schedule: { noticePublishedAt: daysBefore(7, "09:00"), bidQualificationRegistrationDeadlineAt: daysBefore(1, "18:00"), bidBeginAt: daysBefore(3, "10:00"), bidCloseAt: daysBefore(0, "10:00"), openAt: daysBefore(0, "11:00") },
+  };
+}
 
 /** 분석 미리보기에서 공고 상세의 금액도 같은 조건으로 맞춘다. */
 export function withAnalysisNotice(detail: PublicBidDetailApiResponse): PublicBidDetailApiResponse {
@@ -36,27 +52,44 @@ function seededRandom(seed: number) {
   };
 }
 
-function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
-  const random = seededRandom(seed);
-  const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
+type OpeningSource = { readonly rule: BidPriceRule; readonly random: () => number; readonly prices: readonly number[]; readonly drawCounts: readonly number[]; readonly amounts: readonly number[]; readonly nameOf: (index: number) => string };
+
+/** 교육 자료와 같은 조건의 공사에 많은 업체가 참여한 개찰 */
+function exampleOpening(): OpeningSource {
+  const rule = analysisRule, random = seededRandom(17);
   const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
   const prices = reservePriceIntervals(3)
     .map(({ from, to }) => Math.round(((from + (to - from) * random()) * rule.baseAmount) / 10_000) * 100)
     .map((price) => ({ price, order: random() })).sort((a, b) => a.order - b.order).map(({ price }) => price);
   const drawCounts = prices.map(() => 52 + Math.floor(random() * 30));
-  const drawn = prices.map((_, index) => index).sort((a, b) => drawCounts[b] - drawCounts[a] || a - b).slice(0, 4);
-  const plannedPrice = plannedPriceOf(drawn.map((index) => prices[index]));
-
   const amounts = Array.from({ length: COMPANY_COUNT }, () => bidPriceAt(rule, 99.93 + normal() * (random() < 0.8 ? 0.42 : 1)).lowerLimitAmount);
   const mine = 60;
-  amounts[mine] = bidPriceAt(rule, myRate).lowerLimitAmount;
+  amounts[mine] = bidPriceAt(rule, 99.8735).lowerLimitAmount;
   amounts[211] = amounts[17];
+  const names = "가온 나래 다온 라온 마루 바른 새론 아람 자람 한빛 해솔 누리 도담 미르 보람 소담 온새 이든 우람 초록 푸른 하람 예솔 참빛 늘봄".split(" ")
+    .flatMap((first) => "건설 토건 종합건설 이엔씨 산업개발 상하수도 설비 개발 기업 엔지니어링 이앤지 환경건설".split(" ").map((last) => first + last));
+  const nameOf = (index: number) => (index === mine ? MY_COMPANY : `${index % 3 ? "(주)" : ""}${names[(index * 137) % names.length]}${index >= names.length ? " 대전지점" : ""}`);
+  return { rule, random, prices, drawCounts, amounts, nameOf };
+}
+
+/** 투찰 분석 메뉴에 나온 개찰. 표에서 본 업체와 금액이 공고 상세에서도 그대로 나온다. */
+function menuOpening(opening: WorldOpening): OpeningSource {
+  const rule = worldRuleOf(opening), random = seededRandom(opening.bidNoticeId), usualCount = Math.ceil((opening.bids.length * 2) / opening.reserveRates.length);
+  return {
+    rule, random, prices: opening.reserveRates.map((rate) => Math.round((rate / 100) * rule.baseAmount)),
+    drawCounts: opening.reserveRates.map((_, index) => (opening.drawnNumbers.includes(index + 1) ? usualCount + 1 + Math.floor(random() * 3) : Math.floor(random() * (usualCount + 1)))),
+    amounts: opening.bids.map(({ rate }) => bidPriceAt(rule, rate).bidAmount), nameOf: (index) => opening.bids[index].bidder.companyName,
+  };
+}
+
+function createOpening({ rule, random, prices, drawCounts, amounts, nameOf }: OpeningSource) {
+  const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)];
+  const drawn = prices.map((_, index) => index).sort((a, b) => drawCounts[b] - drawCounts[a] || a - b).slice(0, 4);
+  const plannedPrice = plannedPriceOf(drawn.map((index) => prices[index]));
   const outcomes = everyDrawOutcome(rule, prices, amounts);
   const { minimumAmount } = openingOutcomeAt(rule, plannedPrice, amounts);
   const rateOf = (amount: number) => round(rateOfBidAmount(rule, amount), 4);
   const priceRateOf = (price: number) => round((price / rule.baseAmount) * 100, 4);
-  const names = "가온 나래 다온 라온 마루 바른 새론 아람 자람 한빛 해솔 누리 도담 미르 보람 소담 온새 이든 우람 초록 푸른 하람 예솔 참빛 늘봄".split(" ")
-    .flatMap((first) => "건설 토건 종합건설 이엔씨 산업개발 상하수도 설비 개발 기업 엔지니어링 이앤지 환경건설".split(" ").map((last) => first + last));
   const companies = amounts.map((bidAmount, index): OpeningCompany => {
     const combinationCount = firstPlaceCombinations(outcomes, bidAmount);
     const sameAmountCompanyCount = amounts.filter((amount) => amount === bidAmount).length;
@@ -64,9 +97,9 @@ function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
     const position = bidAmount < minimumAmount ? "BELOW_MINIMUM" : bidAmount > plannedPrice ? "ABOVE_PLANNED_PRICE" : "ELIGIBLE";
     return {
       openingRank: null, belowMinimumOrder: null, bidAmount, bidRate: rateOf(bidAmount), position, combinationCount, sameAmountCompanyCount,
-      companyName: index === mine ? MY_COMPANY : `${index % 3 ? "(주)" : ""}${names[(index * 137) % names.length]}${index >= names.length ? " 대전지점" : ""}`,
+      companyName: nameOf(index),
       ceoName: pick([..."김이박최정강조윤장임"]) + pick([..."다하서지도시예준민유"]) + pick([..."온람윤우연진솔호별결"]),
-      firstPlaceProbability: round(firstPlaceProbability, 6), averageMultiple: round(firstPlaceProbability * COMPANY_COUNT, 2),
+      firstPlaceProbability: round(firstPlaceProbability, 6), averageMultiple: round(firstPlaceProbability * amounts.length, 2),
       resultRemark: { ELIGIBLE: "정상", BELOW_MINIMUM: "낙찰하한선 미달", ABOVE_PLANNED_PRICE: "예가초과" }[position],
     };
   });
@@ -94,7 +127,7 @@ function createOpening(rule: BidPriceRule, seed: number, myRate: number) {
       baseAmount: rule.baseAmount, plannedPrice, plannedPriceRate: priceRateOf(plannedPrice), lowerLimitRate: rule.lowerLimitRate, aValue: rule.aValue,
       minimumAmount, minimumAmountBasis: steps.lowerLimitAmount >= minimumAmount ? "LOWER_LIMIT" : "PURE_CONSTRUCTION_COST",
       lowerLimitAmount: steps.lowerLimitAmount, constructionCostAmount: steps.constructionCostAmount,
-      companyCount: COMPANY_COUNT, belowMinimumCompanyCount: byRank.filter((company) => company.position === "BELOW_MINIMUM").length,
+      companyCount: amounts.length, belowMinimumCompanyCount: byRank.filter((company) => company.position === "BELOW_MINIMUM").length,
       firstPlace: byRank[0], mostFavorable: byProbability[0],
       rateZones: Array.from({ length: highestZone - lowestZone + 1 }, (_, index) => {
         const zone = lowestZone + index;
@@ -159,17 +192,21 @@ function priceConditions(scenario: string, bidNoticeId: number): BidPriceConditi
   return usesAnalysisNotice(scenario, bidNoticeId) ? { ...notice, ...analysisRule, estimatedPrice: 596_600_000, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3 } : notice;
 }
 
-/** 이름에 analysis가 든 상태의 공사 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
+/** 투찰 분석 메뉴의 공고와, 이름에 analysis가 든 상태의 공사 예시 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
 export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
-  let created: ReturnType<typeof createOpening> | undefined;
-  const opening = () => (created ??= createOpening(analysisRule, 17, 99.8735));
+  const created = new Map<number, ReturnType<typeof createOpening>>();
   return async (url) => {
     const planned = /^\/api\/v1\/bid-notices\/(\d+)\/bid-price-conditions$/.exec(url.pathname);
     if (planned) return ok(priceConditions(scenario, Number(planned[1])));
     const matched = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
     if (!matched) return null;
-    const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams;
-    if (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId))) {
+    const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams, menuNotice = findWorldOpening(bidNoticeId);
+    const opening = () => {
+      const key = menuNotice ? bidNoticeId : 0, known = created.get(key) ?? createOpening(menuNotice ? menuOpening(menuNotice) : exampleOpening());
+      created.set(key, known);
+      return known;
+    };
+    if (!menuNotice && (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId)))) {
       return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null, draw: null } satisfies OpeningSummary)
         : suffix === "my-company" ? ok({ company: null } satisfies MyCompanyOpening) : null;
     }
@@ -182,8 +219,9 @@ export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHa
     if (suffix === "analysis/amount-outcome") return ok(opening().amountOutcome(Number(params.get("amount")), Number(params.get("replacedAmount"))));
     if (suffix === "analysis/draw-outcome") return ok(opening().drawOutcome((params.get("numbers") ?? "").split(",").map(Number)));
     if (suffix === "my-company") return ok({ company: scenario.includes("other") ? null : opening().mine } satisfies MyCompanyOpening);
+    const openedOn = menuNotice?.openedOn ?? "2026-10-23";
     const participants = opening().byRank.map((company) => ({
-      rank: company.openingRank === null ? null : String(company.openingRank), companyName: company.companyName, ceoName: company.ceoName, bidAt: "2026-10-23T09:00:00+09:00",
+      rank: company.openingRank === null ? null : String(company.openingRank), companyName: company.companyName, ceoName: company.ceoName, bidAt: `${openedOn}T09:00:00+09:00`,
       bidRate: round((company.bidAmount / opening().plannedPrice) * 100, 3), bidAmount: company.bidAmount, resultRemark: company.resultRemark,
     }));
     if (suffix === "participants") {
@@ -192,9 +230,9 @@ export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHa
     }
     const reference = readReferenceResult().result, [first] = participants;
     return suffix !== "bid-results" ? null : ok({
-      bidNoticeId, completeness: "RESULTS_AVAILABLE", classificationStates: [], noticeLevelState: { resultStatus: "NOT_PUBLISHED", plannedOpenAt: "2026-10-23T11:00:00+09:00", recheck: null },
-      sectionCollectionState: { status: "SUCCEEDED", reasonCode: "COLLECTION_COMPLETED", freshness: "CURRENT", lastAttemptedAt: "2026-10-23T12:00:00+09:00", lastSuccessfulAt: "2026-10-23T12:00:00+09:00", sourceVersionAt: "2026-10-23T12:00:00+09:00" },
-      results: [{ ...reference, plannedOpenAt: "2026-10-23T11:00:00+09:00", actualOpenAt: "2026-10-23T11:05:00+09:00", participantCount: participants.length, openingFirstPlace: first, openingFirstPlaceIsWinner: true,
+      bidNoticeId, completeness: "RESULTS_AVAILABLE", classificationStates: [], noticeLevelState: { resultStatus: "NOT_PUBLISHED", plannedOpenAt: `${openedOn}T11:00:00+09:00`, recheck: null },
+      sectionCollectionState: { status: "SUCCEEDED", reasonCode: "COLLECTION_COMPLETED", freshness: "CURRENT", lastAttemptedAt: `${openedOn}T12:00:00+09:00`, lastSuccessfulAt: `${openedOn}T12:00:00+09:00`, sourceVersionAt: `${openedOn}T12:00:00+09:00` },
+      results: [{ ...reference, plannedOpenAt: `${openedOn}T11:00:00+09:00`, actualOpenAt: `${openedOn}T11:05:00+09:00`, participantCount: participants.length, openingFirstPlace: first, openingFirstPlaceIsWinner: true,
         winner: { ...reference.winner, companyName: first.companyName, ceoName: first.ceoName, successfulBidAmount: first.bidAmount, successfulBidRate: first.bidRate } }],
     });
   };

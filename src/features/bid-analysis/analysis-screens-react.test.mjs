@@ -36,6 +36,29 @@ test("기간이나 업무를 바꾸면 그 조건으로 다시 계산한다", as
   assert.ok(requests.includes("/api/v1/bid-analysis/bidders/5/performance?months=3&bidType=GOODS"));
 });
 
+test("미리보기에서도 기간을 바꾸면 그 기간의 개찰만 센다", async () => {
+  await mount();
+  await click("12개월");
+  assert.match(text(), /개찰 2026\.02\.\d\d~2026\.12\.04/);
+  await click("3개월");
+  assert.match(text(), /92번 투찰해서.*개찰 2026\.10\.19~2026\.12\.04|개찰 2026\.10\.19~2026\.12\.04.*92번 투찰해서/s);
+});
+
+test("미리보기에서 공고별 결과의 공고를 누르면 같은 공고와 같은 투찰 결과가 열린다", async () => {
+  const [pages, analysis, bids] = await Promise.all(["analysis-pages", "bid-analysis", "bids"].map((name) => load(`/src/features/reference-preview/live-fixtures/${name}.ts`)));
+  const read = async (handler, path) => (await (await handler(new URL(path, "http://localhost"), {})).json()).data;
+  const { openings } = await read(pages.createAnalysisPagesFixtureHandler("analysis", () => true), "/api/v1/bid-analysis/my-company/openings?months=12&page=0&size=100");
+  const handler = analysis.createBidAnalysisFixtureHandler("analysis");
+  assert.ok(openings.length > 90);
+  for (const opening of openings) {
+    const { detail } = bids.createBidsFixtureData("analysis", opening.bidNoticeId).detailProps;
+    assert.deepEqual([detail.id, detail.header.noticeName, detail.schedule.openAt.slice(0, 10)], [opening.bidNoticeId, opening.noticeName, opening.openedOn]);
+    const { company } = await read(handler, `/api/v1/bid-analysis/bid-notices/${opening.bidNoticeId}/bid-results/1/my-company`);
+    assert.deepEqual([company.bidAmount, company.openingRank, company.belowMinimumOrder], [opening.bidAmount, opening.openingRank, opening.belowMinimumOrder]);
+    assert.ok(Math.abs(company.firstPlaceProbability - opening.firstPlaceProbability) < 0.002);
+  }
+});
+
 test("다른 업체의 성적은 긴 업체명 대신 이 업체라고 적고, 견줄 자료가 없는 표는 비었다고 알린다", async (t) => {
   const errors = t.mock.method(console, "error", () => {});
   // 물품은 한 공고를 여러 분류로 개찰해서 같은 공고가 여러 번 나올 수 있다.
@@ -54,9 +77,11 @@ test("흐름 그래프의 설명은 손가락으로 눌러 열고, 다시 누르
   await mount();
   const chart = document.querySelector('[role="img"][aria-label*="사정률 흐름"]');
   chart.getBoundingClientRect = () => ({ left: 0, width: 940 });
-  const isOpen = () => chart.textContent.includes("개찰일");
+  const isOpen = () => chart.nextElementSibling.textContent.includes("개찰일");
   await tap(chart);
   assert.ok(isOpen());
+  // 사정률은 100% 기준과 0% 기준을 함께 적는다.
+  assert.match(chart.nextElementSibling.textContent, /우리 회사 투찰\d+\.\d{4}% \([+-]\d+\.\d{4}%\)/);
   await tap(chart);
   assert.ok(!isOpen());
   await tap(chart);

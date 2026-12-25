@@ -8,7 +8,7 @@ import { emptyPersonalBidNoticeFilter, readPublicBidListUrlState, buildPublicBid
 import { previewIndustries, previewRegions, readReferenceBidDetail, readReferenceBids, readReferenceResult } from "@/data/reference-preview/bids";
 import { createFigmaBidSummaryRows, mockFigmaBidListHref } from "./figma-bid-list";
 import { withFigmaDetailValues } from "./figma-bid-detail";
-import { withAnalysisNotice } from "./bid-analysis";
+import { readMenuNotice, withAnalysisNotice } from "./bid-analysis";
 import { BID_ATTACHMENT_FIXTURE_NAME } from "@/data/reference-preview/bid-attachment-fixture";
 import { readReferenceAlerts } from "@/data/reference-preview/reader";
 
@@ -131,7 +131,11 @@ function alertCounts(rows: BidAlert[]): AlertCounts {
   };
 }
 
+const menuNoticeOf = (scenario: string, id: number) => (has(scenario, "figma") ? undefined : readMenuNotice(id));
+
 function mockBidDetail(scenario: string, id: number) {
+  const menuNotice = menuNoticeOf(scenario, id);
+  if (menuNotice) return menuNotice;
   const source = has(scenario, "analysis") || has(scenario, "price") ? withAnalysisNotice(readReferenceBidDetail(id)) : readReferenceBidDetail(id);
   if (has(scenario, "detail-source")) return withFigmaDetailValues(source);
   if (scenario.startsWith("bid-alerts-")) {
@@ -309,7 +313,7 @@ export function createBidsFixtureHandler(scenario: string, canImportCompany: () 
     const match = /^\/api\/v1\/bid-notices\/(\d+)(?:\/(.*))?$/.exec(path);
     if (!match || method !== "GET") return null;
     const id = Number(match[1]), suffix = match[2] ?? "";
-    if (id < 1 || id > (has(scenario, "figma") ? 2719 : 36)) return fail(404, "BID_NOTICE_NOT_FOUND", "공고가 없어요.");
+    if (id < 1 || (id > (has(scenario, "figma") ? 2719 : 36) && !menuNoticeOf(scenario, id))) return fail(404, "BID_NOTICE_NOT_FOUND", "공고가 없어요.");
     const source = mockBidDetail(scenario, id);
     const detail = source;
     if (!suffix) return ok(detail);

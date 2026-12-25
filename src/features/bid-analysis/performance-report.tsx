@@ -9,7 +9,7 @@ import { loadPerformanceOpenings, type AnalysisFilter, type BidderTarget } from 
 import type { BidPerformance, PerformanceAgency, PerformanceOpening, PerformanceRateBand, PerformanceRival, PerformanceSummary } from "@/data/bid-analysis/performance-types";
 import { AnalysisTable, NoticeNameCell } from "./analysis-table";
 import { ComparisonBars } from "./comparison-bars";
-import { formatCount, formatMultiple, formatOpeningPosition, formatProbability, formatWon } from "./format";
+import { formatCount, formatMultiple, formatOpeningPosition, formatProbability, formatRate, formatWon } from "./format";
 import { RateDistributionChart } from "./rate-distribution-chart";
 import { RateHistoryChart } from "./rate-history-chart";
 import { useMemberSection } from "./use-member-section";
@@ -113,7 +113,7 @@ function Openings({ target, filter }: { readonly target: BidderTarget; readonly 
               { label: "결과", width: "w-28", cell: formatOpeningPosition },
               { label: "평균 대비", width: "w-20", cell: (opening) => formatMultiple(opening.averageMultiple) },
               { label: "1순위 확률", width: "w-24", cell: (opening) => formatProbability(opening.firstPlaceProbability) },
-              { label: "투찰금액과 사정률", width: "w-36", cell: (opening) => <>{opening.bidAmount === null ? "-" : formatWon(opening.bidAmount)}<span className="block font-medium text-grayscale-600">{opening.bidRate.toFixed(4)}%</span></> },
+              { label: "투찰금액과 사정률", width: "w-48", cell: (opening) => <>{opening.bidAmount === null ? "-" : formatWon(opening.bidAmount)}<span className="block font-medium text-grayscale-600">{formatRate(opening.bidRate)}</span></> },
             ]} keyOf={(opening) => opening.bidNoticeId} minWidth="sm:min-w-[1080px]" rows={openings.data.openings} />
             {openings.data.totalPages > 1 ? <div className="mt-6 flex justify-center"><Pagination onPageChange={setPage} page={page} totalPages={openings.data.totalPages} /></div> : null}
           </>}

@@ -1,12 +1,15 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { formatRate } from "./format";
 import { useHoveredIndex } from "./use-hovered-index";
 
 const LINE_STEP = 1;
 /** 예정가격은 기초금액의 ±3% 안에서만 나온다. 금액을 잘못 넣은 투찰이 섞여도 축이 늘어나지 않게, 이보다 먼 점은 끝에 붙여 그린다. */
 const FARTHEST = { lowest: 96, highest: 104 };
 const inView = (rate: number) => Math.min(Math.max(rate, FARTHEST.lowest), FARTHEST.highest);
+/** 설명 상자(18rem)를 점 바로 옆에 둔다. 휴대폰처럼 상자가 다 들어가지 않으면 카드 끝에 맞춘다. 3.5rem은 눈금 글자 자리다. */
+const besidePoint = (share: number, axis = "0px") => `clamp(0px, ${axis} + (100% - 3.5rem) * ${share} + 14px, 100% - 18rem)`;
 
 export type RateHistoryPoint = {
   readonly date: string;
@@ -48,21 +51,21 @@ export function RateHistoryChart({ points, comparedLabel, highlightedLabel }: {
           {index === null ? null : <div className="absolute -inset-y-3 rounded bg-primary-200/60" style={{ left: `${(index / points.length) * 100}%`, width: `${100 / points.length}%` }} />}
           {points.map((point, position) => (
             <div aria-hidden className="absolute inset-y-0 w-0" key={position} style={{ left: left(position) }}>
-              <span className="absolute -left-px w-0.5 bg-grayscale-300" style={{ top: top(Math.max(point.plannedPriceRate, point.comparedRate)), height: `${(Math.abs(point.plannedPriceRate - inView(point.comparedRate)) / (highest - lowest || 1)) * 100}%` }} />
+              <span className="absolute -left-px w-0.5 bg-grayscale-300" style={{ top: top(Math.max(point.plannedPriceRate, point.comparedRate)), height: `${(Math.abs(inView(point.plannedPriceRate) - inView(point.comparedRate)) / (highest - lowest || 1)) * 100}%` }} />
               <span className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-grayscale-800 ring-1 ring-white" style={{ top: top(point.comparedRate) }} />
               <span className="absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-400 ring-1 ring-white" style={{ top: top(point.plannedPriceRate) }} />
               {point.highlighted ? <span className="absolute size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-grayscale-800" style={{ top: top(point.comparedRate) }} /> : null}
             </div>
           ))}
-          {active && index !== null ? (
-            <div className="pointer-events-none absolute top-2 z-20 w-72 rounded-xl border border-grayscale-200 bg-white p-4 text-sm leading-5 shadow-[0_8px_24px_rgba(0,0,0,0.08)]" style={index < points.length * 0.6 ? { left: `min(${left(index)} + 14px, 100% - 18rem)` } : { right: `min(${100 - ((index + 0.5) / points.length) * 100}% + 14px, 100% - 18rem)` }}>
-              <p className="line-clamp-2 font-semibold text-grayscale-800">{active.title}</p>
-              <dl className="mt-2 space-y-1 text-grayscale-600">
-                {[["개찰일", active.date.replaceAll("-", ".")], ["예정가격", `${active.plannedPriceRate.toFixed(4)}%`], [comparedLabel, `${active.comparedRate.toFixed(4)}%`], ["결과", active.result]].map(([label, value]) => <div className="flex justify-between gap-3" key={label}><dt>{label}</dt><dd className="font-semibold text-grayscale-800">{value}</dd></div>)}
-              </dl>
-            </div>
-          ) : null}
         </div>
+        {active && index !== null ? (
+          <div className="pointer-events-none absolute top-2 z-20 w-72 max-w-full rounded-xl border border-grayscale-200 bg-white p-4 text-sm leading-5 shadow-[0_8px_24px_rgba(0,0,0,0.08)]" style={index < points.length * 0.6 ? { left: besidePoint((index + 0.5) / points.length, "3.5rem") } : { right: besidePoint(1 - (index + 0.5) / points.length) }}>
+            <p className="line-clamp-2 font-semibold text-grayscale-800">{active.title}</p>
+            <dl className="mt-2 space-y-1 text-grayscale-600">
+              {[["개찰일", active.date.replaceAll("-", ".")], ["예정가격", formatRate(active.plannedPriceRate)], [comparedLabel, formatRate(active.comparedRate)], ["결과", active.result]].map(([label, value]) => <div className="flex justify-between gap-3" key={label}><dt>{label}</dt><dd className="shrink-0 font-semibold text-grayscale-800">{value}</dd></div>)}
+            </dl>
+          </div>
+        ) : null}
         <div aria-hidden className="mt-4 flex justify-between text-xs font-medium leading-[17px] text-grayscale-600">
           <span>{points[0]?.date.replaceAll("-", ".")}</span>
           <span>{points[points.length - 1]?.date.replaceAll("-", ".")}</span>

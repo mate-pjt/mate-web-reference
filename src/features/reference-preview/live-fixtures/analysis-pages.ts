@@ -2,9 +2,7 @@ import { bidPriceAt } from "@/data/bid-analysis/bid-price";
 import type { BidPerformance, PerformanceOpening } from "@/data/bid-analysis/performance-types";
 import { chancePlannedPriceAtMost } from "@/data/bid-analysis/reserve-price-draw";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
-import { MY_BIDDER_ID, readAnalysisWorld, type WorldBid, type WorldOpening } from "./analysis-world";
-
-const LOWER_LIMIT_RATE = 89.745;
+import { MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldBid, type WorldOpening } from "./analysis-world";
 
 type Entry = { readonly opening: WorldOpening; readonly bid: WorldBid };
 const ok = (data: unknown) => Response.json({ isSuccess: true, data });
@@ -15,13 +13,15 @@ const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[
 const expectedCount = (entries: readonly Entry[]) => sum(entries.map(({ bid }) => bid.probability));
 const averageCount = (entries: readonly Entry[]) => sum(entries.map(({ opening }) => 1 / opening.bids.length));
 const multipleOf = (entries: readonly Entry[]) => round(expectedCount(entries) / Math.max(averageCount(entries), 1e-9), 2);
-const amountAt = (opening: WorldOpening, rate: number) => bidPriceAt({ baseAmount: opening.baseAmount, lowerLimitRate: LOWER_LIMIT_RATE, aValue: 0, pureConstructionCost: null }, rate).bidAmount;
+const amountAt = (opening: WorldOpening, rate: number) => bidPriceAt(worldRuleOf(opening), rate).bidAmount;
 const isFirst = ({ bid }: Entry) => bid.openingRank === 1;
 const groupBy = <T, K>(values: readonly T[], keyOf: (value: T) => K) => values.reduce((groups, value) => groups.set(keyOf(value), [...(groups.get(keyOf(value)) ?? []), value]), new Map<K, T[]>());
 
 const openingsOf = (params: URLSearchParams) => {
-  const bidType = params.get("bidType");
-  return readAnalysisWorld().openings.filter((opening) => !bidType || bidType === "ALL" || opening.agency.bidType === bidType);
+  const bidType = params.get("bidType"), months = Number(params.get("months")) || 3;
+  // 서버는 몇 달 전 같은 날부터 센다. 미리보기의 오늘은 마지막 개찰 다음 날이다.
+  const openedFrom = new Date(Date.UTC(2026, 11 - months, 5)).toISOString().slice(0, 10);
+  return readAnalysisWorld().openings.filter((opening) => opening.openedOn >= openedFrom && (!bidType || bidType === "ALL" || opening.agency.bidType === bidType));
 };
 const entriesOf = (openings: readonly WorldOpening[], bidderId: number): Entry[] => openings.flatMap((opening) => {
   const bid = opening.bids.find((candidate) => candidate.bidder.bidderId === bidderId);
@@ -80,6 +80,7 @@ const openingRow = ({ opening, bid }: Entry): PerformanceOpening => ({
 
 /** 투찰 분석 메뉴의 응답을 가상의 개찰 세계에서 센다. analysis-empty 화면에서는 우리 회사가 아직 한 번도 투찰하지 않았다. */
 export const createAnalysisPagesFixtureHandler = (scenario: string, hasCompany: () => boolean): LiveFixtureHandler => async (url) => {
+  if (!url.pathname.startsWith("/api/v1/bid-analysis/")) return null;
   const params = url.searchParams, openings = openingsOf(params);
   const bidder = /^\/api\/v1\/bid-analysis\/(?:my-company|bidders\/(\d+))\/(performance|openings)$/.exec(url.pathname);
   if (bidder) {
