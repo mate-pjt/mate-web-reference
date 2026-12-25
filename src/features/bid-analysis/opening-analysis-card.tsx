@@ -44,7 +44,7 @@ export function OpeningAnalysis({ competition, draw, mine, openingKey }: {
           {tab === "distribution" ? <Distribution asTable={asTable} competition={competition} mine={mine} openingKey={openingKey} /> : null}
           {tab === "companies" ? <OpeningCompanyPanel mine={mine} mostCombinationCount={competition.mostFavorable.combinationCount} openingKey={openingKey} /> : null}
           {tab === "reserve-prices" && draw ? <OpeningReservePrices draw={draw} mine={mine} openingKey={openingKey} plannedPriceRate={competition.plannedPriceRate} /> : null}
-          {tab === "amount" ? <OpeningAmountPanel competition={competition} key={mine?.bidAmount} mine={mine} openingKey={openingKey} /> : null}
+          {tab === "amount" ? <OpeningAmountPanel competition={competition} mine={mine} openingKey={openingKey} /> : null}
         </div>
       </div>
       <p className="text-sm font-medium leading-5 text-grayscale-600">
@@ -62,7 +62,7 @@ function Verdict({ competition, mine }: { readonly competition: OpeningCompetiti
   return (
     <div>
       <p className="text-xl font-bold leading-7 text-grayscale-800">
-        {isAverage ? "우리 회사는 참여 업체 평균과 비슷한 금액을 넣었어요." : mine
+        {isAverage ? "우리 회사의 1순위 확률은 참여 업체 평균과 비슷했어요." : mine
           ? mine.averageMultiple > 1
             ? <>우리 회사는 평균보다 <strong className="font-bold text-primary-400">{formatMultiple(mine.averageMultiple)}</strong> 유리한 금액을 넣었어요.</>
             : <>우리 회사 금액은 평균보다 불리했어요. 1순위 확률이 평균의 <strong className="font-bold text-primary-400">{formatMultiple(mine.averageMultiple)}</strong>예요.</>

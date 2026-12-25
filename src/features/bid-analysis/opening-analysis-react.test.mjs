@@ -15,6 +15,8 @@ const withCompetition = (changesOf) => async (url, read) => {
   const { status, competition } = await read();
   return { status, competition: { ...competition, ...(typeof changesOf === "function" ? changesOf(competition) : changesOf) } };
 };
+/** 맨 아래 표의 줄. 그 위에는 언제나 실제 1순위와 견주는 표가 있다. */
+const lastRows = () => [...[...document.querySelectorAll("table")].at(-1).tBodies[0].rows];
 
 test("로그인하지 않으면 가장 유리했던 금액과 실제 1순위를 견주고 회사 결과는 부르지 않는다", async () => {
   await mount();
@@ -33,7 +35,7 @@ test("참여한 회사에는 우리 금액이 평균보다 얼마나 유리했�
   assert.match(text(), /이번 개찰에서 가장 유리했던 금액은/);
   // 반올림해 1.0배로 보이면 유리하거나 불리했다고 말하지 않는다.
   await mount({ account: member, respond: async (url, read) => (url.endsWith("/my-company") ? { company: { ...(await read()).company, averageMultiple: 0.97 } } : undefined) });
-  assert.match(text(), /우리 회사는 참여 업체 평균과 비슷한 금액을 넣었어요/);
+  assert.match(text(), /우리 회사의 1순위 확률은 참여 업체 평균과 비슷했어요/);
 });
 
 test("계산할 수 없는 회차는 숫자 대신 이유를 보여 준다", async () => {
@@ -50,15 +52,19 @@ test("계산할 수 없는 회차는 숫자 대신 이유를 보여 준다", asy
   assert.match(text(), /예비가격 15개가 공개되지 않아/);
 });
 
-test("동가 때문에 1순위 금액의 조합 수가 더 많아도 막대 길이로 견줄 수 있다", async () => {
+test("동가 때문에 확률이 낮은 금액의 조합 수가 더 많아도 막대 길이로 견줄 수 있다", async () => {
   const withCount = (company, combinationCount, sameAmountCompanyCount, chance = combinationCount / 1365 / sameAmountCompanyCount) => ({ ...company, combinationCount, sameAmountCompanyCount, firstPlaceProbability: chance, averageMultiple: chance * 509 });
   await mount({
-    respond: async (_url, read) => {
-      const { status, competition, draw } = await read();
+    respond: async (url, read) => {
+      const { status, competition, draw, companies, ...page } = await read();
+      if (url.includes("/companies")) return { ...page, companies: [withCount(companies[0], 60, 3), withCount(companies[1], 30, 1)] };
       return { status, draw, competition: { ...competition, firstPlace: withCount(competition.firstPlace, 60, 3), mostFavorable: withCount(competition.mostFavorable, 30, 1) } };
     },
   });
-  assert.deepEqual([...document.querySelectorAll("table td:nth-child(6)")].map((cell) => [cell.querySelector("[style]").style.width, cell.textContent]), [["100%", "60가지 (1.5%)"], ["50%", "30가지 (2.2%)"]]);
+  for (const tab of ["사정률 분포", "업체별 순위"]) {
+    await click(tab);
+    assert.deepEqual(lastRows().map(({ cells }) => [cells[5].querySelector("[style]").style.width, cells[5].textContent]), [["100%", "60가지 (1.5%)"], ["50%", "30가지 (2.2%)"]]);
+  }
 });
 
 test("손가락으로 누른 구간은 설명을 열고, 다시 누르거나 그래프 바깥을 누르면 닫는다", async () => {
@@ -146,23 +152,27 @@ test("분포의 막대를 누르면 그 구간의 예정가격 후보와 업체�
   assert.equal(document.querySelector('section[aria-label="구간 자세히 보기"]'), null);
 });
 
-test("업체 목록은 개찰 순위로 시작해 1순위 확률이 높은 순서로 바꿀 수 있다", async () => {
+test("업체 목록은 개찰 순위로 시작하고, 1순위 확률이 높은 순서로 바꾸면 첫 쪽부터 보여 준다", async () => {
   await mount();
   await click("업체별 순위");
-  assert.match(requests.at(-1), /companies\?sort=RANK&page=0&size=10$/);
-  const firstRow = () => document.querySelector("tbody tr:first-child td:first-child", document).textContent;
-  await click("1순위 확률 높은 순");
-  assert.match(requests.at(-1), /companies\?sort=PROBABILITY&page=0&size=10$/);
-  assert.ok(firstRow());
   assert.match(text(), /가격으로 겨룬 업체 509곳/);
+  for (const [button, query, first] of [["개찰 순위순", "sort=RANK&page=0", "1위"], ["다음 페이지", "sort=RANK&page=1", "11위"], ["1순위 확률 높은 순", "sort=PROBABILITY&page=0", "미달"]]) {
+    await click(button);
+    assert.ok(requests.at(-1).endsWith(`companies?${query}&size=10`), requests.at(-1));
+    assert.ok(lastRows().length === 10 && lastRows()[0].textContent.startsWith(first), lastRows()[0].textContent);
+  }
+});
+
+test("우리 회사 줄은 이름·금액·순위가 모두 같을 때만 표시하고, 이름이 없으면 표시하지 않는다", async () => {
+  const { isSameCompany } = await load("/src/features/bid-analysis/format.ts");
+  const mine = { companyName: "한빛건설", bidAmount: 100, openingRank: 3 }, unnamed = { ...mine, companyName: null };
+  assert.deepEqual([[mine, mine], [{ ...mine, openingRank: 4 }, mine], [{ ...mine, bidAmount: 101 }, mine], [unnamed, unnamed]].map((pair) => isSameCompany(...pair)), [true, false, false, false]);
 });
 
 test("금액을 바꿔 볼 때 참여한 회사는 실제로 낸 금액을 빼고 계산한다", async () => {
   await mount({ account: member });
   await click("금액 바꿔 보기");
-  assert.match(requests.at(-1), /amount-outcome\?amount=592543974&replacedAmount=592543974$/);
-  assert.match(text(), /우리 회사 금액만 바꿔 계산해요/);
-  assert.match(text(), /17가지/);
+  assert.match(text(), /우리 회사 금액만 바꿔 계산해요.*17가지/);
   assert.doesNotMatch(text(), /확률을 똑같이 나눴어요/);
   await mount();
   await click("금액 바꿔 보기");
@@ -185,6 +195,28 @@ test("금액을 바꾸는 동안에는 묻지 않고, 멈춘 금액만 계산한
   assert.match(text(), /590,000,000원을 넣었다면/);
 });
 
+test("금액이 같은 업체가 있으면 순위를 하나로 정하지 않고 추첨이나 공동 순위라고 적는다", async () => {
+  await mount({ respond: async (url, read) => (url.includes("amount=600000000") ? { ...(await read()), position: "ELIGIBLE", expectedRank: 3, sameAmountCompanyCount: 2 } : undefined) });
+  await click("금액 바꿔 보기");
+  for (const [amount, sentence] of [["594951032", "이번에는 금액이 같은 2곳이 1순위를 두고 추첨해요."], ["594951031", "이번 추첨에서는 1순위예요."], ["600000000", "이번 추첨에서는 공동 3순위예요."]]) {
+    await type("투찰금액", amount);
+    await wait(400);
+    assert.ok(text().includes(sentence), sentence);
+  }
+});
+
+test("우리 회사 결과가 늦게 와도 이미 넣은 금액은 지우지 않고, 넣기 전이면 우리 금액에서 시작한다", async () => {
+  for (const [typed, shown] of [["590000000", "590,000,000"], ["", "592,543,974"]]) {
+    const myCompany = Promise.withResolvers();
+    await mount({ account: member, respond: (url) => (url.endsWith("/my-company") ? myCompany.promise : undefined) });
+    await click("금액 바꿔 보기");
+    if (typed) await type("투찰금액", typed);
+    myCompany.resolve();
+    await wait(400);
+    assert.deepEqual([document.querySelector("#opening-amount").value, requests.at(-1).split("?")[1]], [shown, `amount=${shown.replaceAll(",", "")}&replacedAmount=592543974`]);
+  }
+});
+
 test("예비가격은 실제로 뽑힌 번호에서 시작하고 네 개를 새로 고르면 그 결과를 계산한다", async () => {
   await mount();
   await click("예비가격 15개");
@@ -197,6 +229,9 @@ test("예비가격은 실제로 뽑힌 번호에서 시작하고 네 개를 새�
   assert.match(text(), /1, 6, 9, 14번이 뽑혔다면 1순위는/);
   await click("실제 번호로");
   assert.doesNotMatch(text(), /뽑혔다면/);
+  await mount({ respond: async (url, read) => { const data = await read(); return url.endsWith("/analysis") ? { ...data, draw: { ...data.draw, lowerCombinationCount: 682, sameCombinationCount: 1 } } : data; } });
+  await click("예비가격 15개");
+  assert.match(text(), /이번 예정가격은 한가운데였어요\. 이보다 낮게 나올 추첨과 높게 나올 추첨이 682가지\(50\.0%\)로 같았어요/);
   for (const [firstPlaceCompanyName, sentence] of [["(주)대한건설", "1순위는 (주)대한건설이에요."], ["한빛(주)", "1순위는 한빛(주)예요."]]) {
     await mount({ respond: async (url, read) => (url.includes("draw-outcome") ? { ...(await read()), firstPlaceCompanyCount: 1, firstPlaceCompanyName } : undefined) });
     for (const name of ["예비가격 15개", "4번", "1번"]) await click(name);

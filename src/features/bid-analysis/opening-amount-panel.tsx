@@ -17,25 +17,28 @@ export function OpeningAmountPanel({ openingKey, competition, mine }: {
   readonly competition: OpeningCompetition;
   readonly mine: OpeningCompany | null;
 }) {
-  const initialAmount = mine?.bidAmount ?? competition.mostFavorable.bidAmount;
   const rule = { baseAmount: competition.baseAmount, lowerLimitRate: competition.lowerLimitRate, aValue: competition.aValue, pureConstructionCost: null };
   const zones = competition.rateZones;
-  const [amount, setAmount] = useState(initialAmount);
-  const [settledAmount, setSettledAmount] = useState(initialAmount);
-  const [text, setText] = useState(formatCount(initialAmount));
+  // 직접 고르기 전에는 null이다. 우리 회사 결과가 늦게 와도 이미 넣은 금액은 지우지 않고, 처음 보여 줄 금액만 바뀐다.
+  const [chosenAmount, setChosenAmount] = useState<number | null>(null);
+  const [settledAmount, setSettledAmount] = useState<number | null>(null);
+  const [text, setText] = useState<string | null>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setSettledAmount(amount), SETTLE_MILLISECONDS);
+    const timer = setTimeout(() => setSettledAmount(chosenAmount), SETTLE_MILLISECONDS);
     return () => clearTimeout(timer);
-  }, [amount]);
+  }, [chosenAmount]);
+  const initialAmount = mine?.bidAmount ?? competition.mostFavorable.bidAmount;
+  const amount = chosenAmount ?? initialAmount;
+  const askedAmount = settledAmount ?? initialAmount;
   const rate = rateOfBidAmount(rule, amount);
-  const outcome = useBidSection(`${openingKey.bidResultId}:amount:${settledAmount}:${mine?.bidAmount}`, (signal) => loadOpeningAmountOutcome(openingKey, settledAmount, mine?.bidAmount ?? null, signal), settledAmount > 0);
-  const choose = (next: number) => { setAmount(next); setText(formatCount(next)); };
+  const outcome = useBidSection(`${openingKey.bidResultId}:amount:${askedAmount}:${mine?.bidAmount}`, (signal) => loadOpeningAmountOutcome(openingKey, askedAmount, mine?.bidAmount ?? null, signal), askedAmount > 0);
+  const choose = (next: number) => { setChosenAmount(next); setText(null); };
   return (
     <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
       <div>
         <label className="block text-sm font-medium leading-5 text-grayscale-600" htmlFor="opening-amount">투찰금액</label>
         <div className="relative mt-2">
-          <input className="h-14 w-full rounded-xl border border-grayscale-200 bg-white pl-4 pr-10 text-xl font-bold leading-7 text-grayscale-800 outline-none focus:border-primary-400" id="opening-amount" inputMode="numeric" onBlur={() => setText(formatCount(amount))} onChange={(event) => { const digits = event.target.value.replace(/\D/g, "").slice(0, 15); setText(digits ? formatCount(Number(digits)) : ""); setAmount(Number(digits)); }} value={text} />
+          <input className="h-14 w-full rounded-xl border border-grayscale-200 bg-white pl-4 pr-10 text-xl font-bold leading-7 text-grayscale-800 outline-none focus:border-primary-400" id="opening-amount" inputMode="numeric" onBlur={() => setText(null)} onChange={(event) => { const digits = event.target.value.replace(/\D/g, "").slice(0, 15); setText(digits ? formatCount(Number(digits)) : ""); setChosenAmount(Number(digits)); }} value={text ?? formatCount(amount)} />
           <span className="absolute right-4 top-4 text-base font-semibold leading-6 text-grayscale-600">원</span>
         </div>
         <p className="mt-5 text-sm font-medium leading-5 text-grayscale-600">사정률 {amount > 0 ? formatRate(rate) : "-"}</p>
@@ -58,7 +61,10 @@ function RateSlider({ from, to, rate, onChange }: { readonly from: number; reado
 }
 
 function Outcome({ outcome }: { readonly outcome: BidAmountOutcome }) {
-  const result = outcome.position === "BELOW_MINIMUM" ? "이번 추첨에서는 하한선 미달이에요." : outcome.position === "ABOVE_PLANNED_PRICE" ? "이번 추첨에서는 예정가격을 넘어요." : `이번 추첨에서는 ${formatCount(outcome.expectedRank ?? 0)}순위예요.`;
+  // 금액이 같으면 순위도 같고, 1순위가 여럿이면 추첨으로 한 곳을 정한다.
+  const isTied = outcome.sameAmountCompanyCount > 1;
+  const result = outcome.position === "BELOW_MINIMUM" ? "이번 추첨에서는 하한선 미달이에요." : outcome.position === "ABOVE_PLANNED_PRICE" ? "이번 추첨에서는 예정가격을 넘어요."
+    : isTied && outcome.expectedRank === 1 ? `이번에는 금액이 같은 ${formatCount(outcome.sameAmountCompanyCount)}곳이 1순위를 두고 추첨해요.` : `이번 추첨에서는 ${isTied ? "공동 " : ""}${formatCount(outcome.expectedRank ?? 0)}순위예요.`;
   const items = [
     { label: "1순위 조합", value: `${formatCount(outcome.combinationCount)}가지` },
     { label: "1순위 확률", value: formatProbability(outcome.firstPlaceProbability) },
@@ -70,7 +76,7 @@ function Outcome({ outcome }: { readonly outcome: BidAmountOutcome }) {
       <dl className="mt-5 grid grid-cols-3 gap-4">
         {items.map((item) => <div key={item.label}><dt className="text-sm font-medium leading-5 text-grayscale-600">{item.label}</dt><dd className="mt-1 text-xl font-bold leading-7 text-grayscale-800">{item.value}</dd></div>)}
       </dl>
-      {outcome.sameAmountCompanyCount > 1 ? <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">같은 금액을 낸 업체가 {formatCount(outcome.sameAmountCompanyCount - 1)}곳 있어서 확률을 똑같이 나눴어요. 1원이라도 다르게 넣으면 나누지 않아요.</p> : null}
+      {isTied ? <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">같은 금액을 낸 업체가 {formatCount(outcome.sameAmountCompanyCount - 1)}곳 있어서 확률을 똑같이 나눴어요. 1원이라도 다르게 넣으면 나누지 않아요.</p> : null}
     </div>
   );
 }

@@ -40,9 +40,10 @@ export function formatMultiple(value: number): string {
   return `${value.toFixed(value < 0.1 ? 2 : 1)}배`;
 }
 
-/** 목록에서 우리 회사 줄을 찾는다. 응답에 사업자번호가 없어서 이름과 금액이 모두 같을 때만 같은 업체로 본다. */
+/** 목록에서 우리 회사 줄을 찾는다. 응답에 사업자번호가 없어서 이름·금액·순위가 모두 같을 때만 같은 업체로 본다. 이름이 없으면 구별할 수 없어 표시하지 않는다. */
 export function isSameCompany(company: OpeningCompany, mine: OpeningCompany | null): boolean {
-  return mine !== null && company.companyName === mine.companyName && company.bidAmount === mine.bidAmount;
+  return mine !== null && mine.companyName !== null && company.companyName === mine.companyName
+    && company.bidAmount === mine.bidAmount && company.openingRank === mine.openingRank;
 }
 
 /** 업체명 뒤에 붙일 말을 받침에 맞춰 고른다. 끝의 괄호와 영문은 건너뛴다. 예: 대한건설이에요, 한빛(주)예요 */

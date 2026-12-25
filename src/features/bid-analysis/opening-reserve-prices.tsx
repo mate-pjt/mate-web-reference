@@ -72,13 +72,15 @@ function ReservePriceRow({ price, isChosen, onToggle }: { readonly price: Openin
 /** 실제 예정가격이 나올 수 있던 값 중 어디쯤이었는지 막대 위에 찍는다. */
 function ActualDraw({ draw, plannedPriceRate, triedRate }: { readonly draw: OpeningDraw; readonly plannedPriceRate: number; readonly triedRate: number | null }) {
   const higherCount = COMBINATION_COUNT - draw.lowerCombinationCount - draw.sameCombinationCount;
-  const isHigh = draw.lowerCombinationCount > higherCount;
-  const count = isHigh ? draw.lowerCombinationCount : higherCount;
+  const side = draw.lowerCombinationCount - higherCount;
+  const count = Math.max(draw.lowerCombinationCount, higherCount);
+  const share = `${formatCount(count)}가지(${formatProbability(count / COMBINATION_COUNT)})`;
   const percentOf = (rate: number) => `${((rate - draw.lowestRate) / (draw.highestRate - draw.lowestRate || 1)) * 100}%`;
   return (
     <div>
       <p className="text-base font-semibold leading-[22px] text-grayscale-800">
-        이번 예정가격은 <strong className="font-semibold text-primary-400">{isHigh ? "높은 쪽" : "낮은 쪽"}</strong>이었어요. 이보다 {isHigh ? "낮게" : "높게"} 나올 추첨이 {formatCount(count)}가지({formatProbability(count / COMBINATION_COUNT)})였어요.
+        이번 예정가격은 <strong className="font-semibold text-primary-400">{side === 0 ? "한가운데" : side > 0 ? "높은 쪽" : "낮은 쪽"}</strong>
+        {side === 0 ? `였어요. 이보다 낮게 나올 추첨과 높게 나올 추첨이 ${share}로 같았어요.` : `이었어요. 이보다 ${side > 0 ? "낮게" : "높게"} 나올 추첨이 ${share}였어요.`}
       </p>
       <div aria-hidden className="relative mb-9 mt-11 h-2 rounded-full bg-grayscale-200 text-sm font-semibold leading-5">
         <span className="absolute inset-y-0 left-0 rounded-full bg-primary-300" style={{ width: percentOf(plannedPriceRate) }} />

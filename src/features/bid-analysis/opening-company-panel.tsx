@@ -20,6 +20,8 @@ export function OpeningCompanyPanel({ openingKey, mostCombinationCount, mine }: 
   const [page, setPage] = useState(0);
   const resource = useBidSection(`${openingKey.bidResultId}:${sort}:${page}`, (signal) => loadOpeningCompanies(openingKey, sort, page, signal));
   const data = resource.data;
+  // 같은 금액이 여럿이면 확률을 나눠 가지므로, 확률이 가장 높은 업체보다 조합 수가 많은 업체가 있을 수 있다.
+  const max = Math.max(mostCombinationCount, ...(data?.companies ?? []).map((company) => company.combinationCount));
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -33,7 +35,7 @@ export function OpeningCompanyPanel({ openingKey, mostCombinationCount, mine }: 
               <li className={`rounded-lg p-4 ${isSameCompany(company, mine) ? "bg-primary-100" : "bg-grayscale-50"}`} key={`${company.companyName}-${index}`}>
                 <p className="flex justify-between gap-3"><span className="truncate">{company.companyName ?? "업체명 미제공"}{isSameCompany(company, mine) ? <span className="ml-1 text-xs text-primary-500">우리 회사</span> : null} <span className="font-medium text-grayscale-600">{company.ceoName}</span></span><span className="shrink-0 text-grayscale-600">{formatOpeningPosition(company)}</span></p>
                 <p className="mt-1 flex justify-between gap-3"><span>{formatWon(company.bidAmount)}{company.sameAmountCompanyCount > 1 ? <span className="font-medium text-grayscale-600"> 같은 금액 {company.sameAmountCompanyCount}곳</span> : null}</span><span className="font-medium">{company.bidRate.toFixed(4)}%</span></p>
-                <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} max={mostCombinationCount} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
+                <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
               </li>
             ))}
           </ul>
@@ -53,7 +55,7 @@ export function OpeningCompanyPanel({ openingKey, mostCombinationCount, mine }: 
                       <td className="truncate px-3 font-medium">{company.ceoName ?? "-"}</td>
                       <td className="px-3 text-right">{formatWon(company.bidAmount)}{company.sameAmountCompanyCount > 1 ? <span className="block text-xs font-medium text-grayscale-600">같은 금액 {company.sameAmountCompanyCount}곳</span> : null}</td>
                       <td className="px-3 text-right font-medium">{formatRate(company.bidRate)}</td>
-                      <td className="px-3"><CombinationBar count={company.combinationCount} max={mostCombinationCount} probability={company.firstPlaceProbability} /></td>
+                      <td className="px-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /></td>
                       <td className="px-3 text-right">{formatMultiple(company.averageMultiple)}</td>
                     </tr>
                   );

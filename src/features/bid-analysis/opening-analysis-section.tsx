@@ -21,10 +21,7 @@ const unavailableReason: Partial<Record<OpeningAnalysisStatus, string>> = {
 } satisfies Record<Exclude<OpeningAnalysisStatus, "AVAILABLE">, string>;
 
 /** 개찰 결과 아래의 분석 카드. 분류나 재입찰로 회차가 여러 개면 하나를 골라 본다. */
-export function OpeningAnalysisSection({ bidNoticeId, results }: {
-  readonly bidNoticeId: number;
-  readonly results: BidResultSectionApiResponse["results"];
-}) {
+export function OpeningAnalysisSection({ bidNoticeId, results }: { readonly bidNoticeId: number; readonly results: BidResultSectionApiResponse["results"] }) {
   const [bidResultId, setBidResultId] = useState(results[0].bidResultId);
   const [guideOpen, setGuideOpen] = useState(false);
   const openingKey = { bidNoticeId, bidResultId };

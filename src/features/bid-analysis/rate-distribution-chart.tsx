@@ -31,13 +31,7 @@ const markerTone = {
 } as const;
 
 /** 위에는 예정가격이 나올 확률, 아래에는 업체들이 넣은 비율을 같은 눈금으로 그려 어디에 몰렸는지 비교한다. */
-export function RateDistributionChart({ zones, markers, companyLabel, selectedRate, onSelect }: {
-  readonly zones: readonly RateChartZone[];
-  readonly markers: readonly RateMarker[];
-  readonly companyLabel: string;
-  readonly selectedRate: number | null;
-  readonly onSelect: (fromRate: number) => void;
-}) {
+export function RateDistributionChart({ zones, markers, companyLabel, selectedRate, onSelect }: { readonly zones: readonly RateChartZone[]; readonly markers: readonly RateMarker[]; readonly companyLabel: string; readonly selectedRate: number | null; readonly onSelect: (fromRate: number) => void }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
   const closesOnTap = useRef(false);
