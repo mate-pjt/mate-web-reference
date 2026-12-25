@@ -32,14 +32,19 @@ export function requiredPriceScore({ passScore, otherScore }: QualificationScore
   return Math.max(passScore - otherScore, 0);
 }
 
+/** 투찰률을 구할 수 없는 이유다. 뒤의 둘은 값은 맞지만 통과에 필요한 가장 낮은 투찰률이 없는 경우다. */
+export type BidRateProblem = "INVALID_COEFFICIENT" | "INVALID_BASE_RATE" | "CANNOT_PASS" | "NO_LIMIT";
+
 /**
- * 가격이 아닌 점수를 알 때 통과에 필요한 가장 낮은 투찰률(%)을 구한다.
+ * 가격이 아닌 점수를 알 때 통과에 필요한 가장 낮은 투찰률(%)을 구한다. 구할 수 없으면 그 이유를 돌려준다.
  *
  * 산식은 `배점 − 계수 × |기준 비율 − 투찰률|`이고, 투찰률은 소수점 다섯째 자리에서 반올림하므로 0.005%p만큼 더 낮아도 통과한다.
- * 가격에서 만점을 받아도 통과 점수에 못 미치거나 계수가 0이면 null이다.
  */
-export function requiredBidRate(score: QualificationScore): number | null {
+export function requiredBidRate(score: QualificationScore): number | BidRateProblem {
+  if (score.coefficient <= 0) return "INVALID_COEFFICIENT";
+  if (score.baseRate <= 0 || score.baseRate > 100) return "INVALID_BASE_RATE";
   const allowedLoss = score.priceScore - requiredPriceScore(score);
-  if (allowedLoss < 0 || score.coefficient <= 0) return null;
-  return Math.round((score.baseRate - allowedLoss / score.coefficient - 0.005) * 100_000) / 100_000;
+  if (allowedLoss < 0) return "CANNOT_PASS";
+  const rate = Math.round((score.baseRate - allowedLoss / score.coefficient - 0.005) * 100_000) / 100_000;
+  return rate > 0 ? rate : "NO_LIMIT";
 }

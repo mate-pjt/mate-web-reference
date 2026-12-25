@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ActionButton } from "@/components/ui/reference-controls";
-import { constructionStandards, requiredBidRate, requiredPriceScore, type QualificationScore, type QualificationStandard } from "@/data/bid-analysis/qualification-score";
+import { type BidRateProblem, constructionStandards, requiredBidRate, requiredPriceScore, type QualificationScore, type QualificationStandard } from "@/data/bid-analysis/qualification-score";
 import { NumberField } from "./number-field";
 
 /** 아직 넣지 않은 값이 있는 점수 */
@@ -16,6 +16,13 @@ const customFields = [
   { field: "passScore", label: "통과 점수", unit: "점" },
 ] as const;
 
+const problems: Record<BidRateProblem, string> = {
+  INVALID_COEFFICIENT: "계수는 0보다 커야 해요.",
+  INVALID_BASE_RATE: "기준 비율은 0보다 크고 100 이하여야 해요.",
+  CANNOT_PASS: "가격에서 만점을 받아도 통과 점수에 못 미쳐요.",
+  NO_LIMIT: "이 값이면 투찰률이 0%여도 통과해요. 넣은 값을 다시 확인해 주세요.",
+};
+
 /** 적격심사 점수로 통과에 필요한 가장 낮은 투찰률을 구해 계산기에 넣는다. */
 export function QualificationPanel({ isConstruction, estimatedPrice, onApply }: {
   readonly isConstruction: boolean;
@@ -25,7 +32,7 @@ export function QualificationPanel({ isConstruction, estimatedPrice, onApply }: 
   const suggested = isConstruction ? constructionStandards.find((standard) => estimatedPrice !== null && estimatedPrice < standard.below) : undefined;
   const [selected, setSelected] = useState(suggested?.key ?? CUSTOM);
   const [score, setScore] = useState(() => draftOf(suggested));
-  const rate = isComplete(score) ? requiredBidRate(score) : null;
+  const required = isComplete(score) ? requiredBidRate(score) : null;
   const choose = (key: string) => {
     setSelected(key);
     setScore(draftOf(constructionStandards.find((standard) => standard.key === key)));
@@ -52,7 +59,7 @@ export function QualificationPanel({ isConstruction, estimatedPrice, onApply }: 
         <p aria-live="polite" className="text-sm font-medium leading-5 text-grayscale-700">
           <Answer isCustom={selected === CUSTOM} score={score} />
         </p>
-        <ActionButton disabled={rate === null} onClick={() => rate !== null && onApply(rate)} tone="secondary">이 투찰률 쓰기</ActionButton>
+        <ActionButton disabled={typeof required !== "number"} onClick={() => typeof required === "number" && onApply(required)} tone="secondary">이 투찰률 쓰기</ActionButton>
       </div>
     </div>
   );
@@ -61,9 +68,8 @@ export function QualificationPanel({ isConstruction, estimatedPrice, onApply }: 
 /** 필요한 투찰률이나, 아직 구할 수 없는 이유를 적는다. */
 function Answer({ score, isCustom }: { readonly score: ScoreDraft; readonly isCustom: boolean }) {
   if (!isComplete(score)) return isCustom ? "공고의 적격심사 기준을 보고 모두 넣어 주세요. 가격 산식이 60 − 4 × |88 − 투찰률|이면 배점은 60, 계수는 4, 기준 비율은 88이에요." : "가격이 아닌 점수를 넣어 주세요.";
-  if (score.coefficient <= 0) return "계수는 0보다 커야 해요.";
   const rate = requiredBidRate(score);
-  if (rate === null) return "가격에서 만점을 받아도 통과 점수에 못 미쳐요.";
+  if (typeof rate !== "number") return problems[rate];
   return <>가격에서 {Number(requiredPriceScore(score).toFixed(2))}점을 받아야 해요. 통과하려면 투찰률이 <strong className="font-semibold text-primary-500">{rate}%</strong> 이상이어야 해요.</>;
 }
 

@@ -27,7 +27,7 @@ const RATE_SCALE = 1_000_000;
 const PERCENT = BigInt(100 * RATE_SCALE);
 const CONSTRUCTION_COST_RULE_LIMIT = 10_000_000_000;
 /** 예정가격 100억 원 미만 공사는 순공사원가의 이 비율보다 낮게 투찰하면 탈락한다. */
-export const CONSTRUCTION_COST_SHARE = 0.98;
+const CONSTRUCTION_COST_SHARE = 0.98;
 
 const scaled = (rate: number) => BigInt(Math.round(rate * RATE_SCALE));
 // 0.01원 단위인 예정가격을 정수로 계산하려고 금액을 100배 한다.
@@ -43,15 +43,35 @@ export function bidPriceAt(rule: BidPriceRule, rate: number): BidPriceSteps {
 export function bidPriceFrom(rule: BidPriceRule, plannedPrice: number): BidPriceSteps {
   const aboveAValue = hundredths(plannedPrice) - hundredths(rule.aValue);
   const lowerLimitAmount = Number(ceilDivide(aboveAValue * scaled(rule.lowerLimitRate), PERCENT * BigInt(100))) + rule.aValue;
-  const constructionCostAmount = constructionCostAt(rule, plannedPrice);
+  const constructionCostAmount = plannedPrice < CONSTRUCTION_COST_RULE_LIMIT ? constructionCostAt(rule, plannedPrice) : null;
   return { plannedPrice, lowerLimitAmount, constructionCostAmount, bidAmount: Math.max(lowerLimitAmount, constructionCostAmount ?? 0) };
 }
 
 /** 예정가격에 든 순공사원가와 그 98%를 공식 기준대로 각각 원 단위로 올린다. */
 function constructionCostAt(rule: BidPriceRule, plannedPrice: number): number | null {
-  if (rule.pureConstructionCost === null || plannedPrice >= CONSTRUCTION_COST_RULE_LIMIT) return null;
+  if (rule.pureConstructionCost === null) return null;
   const cost = ceilDivide(BigInt(Math.round(rule.pureConstructionCost)) * hundredths(plannedPrice), hundredths(rule.baseAmount));
   return Number(ceilDivide(cost * BigInt(98), BigInt(100)));
+}
+
+/**
+ * 끝난 개찰에서 사정률(%)이 이 값인 투찰금액을 구한다. rateOfBidAmount로 되돌리면 같은 사정률이 나온다.
+ *
+ * 순공사원가 기준이 있는 개찰인지는 실제 예정가격으로 이미 정해졌으므로, 고른 사정률의 예정가격이 100억 원을 넘어도 그 기준을 쓴다.
+ */
+export function openedBidAmountAt(rule: BidPriceRule, rate: number): number {
+  const { plannedPrice, lowerLimitAmount } = bidPriceAt(rule, rate);
+  return Math.max(lowerLimitAmount, constructionCostAt(rule, plannedPrice) ?? 0);
+}
+
+/**
+ * 개찰 결과에 실린 순공사원가의 98%에서 기초금액에 든 순공사원가를 되돌려 구한다.
+ *
+ * 98%는 원 단위로 올린 금액이라 원래 값이 하나로 정해지지 않는다. 그중 가장 큰 값을 쓰면 실제 예정가격에서는 실린 금액이 그대로 나오고, 다른 예정가격에서는 몇 원까지 높을 수 있다.
+ */
+export function pureConstructionCostOf(constructionCostAmount: number, plannedPrice: number, baseAmount: number): number {
+  const costInPlannedPrice = (BigInt(Math.round(constructionCostAmount)) * BigInt(100)) / BigInt(98);
+  return Number((costInPlannedPrice * hundredths(baseAmount)) / hundredths(plannedPrice));
 }
 
 /**

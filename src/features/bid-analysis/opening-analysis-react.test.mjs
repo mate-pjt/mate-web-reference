@@ -187,13 +187,25 @@ test("금액을 바꿔 볼 때 참여한 회사는 실제로 낸 금액을 빼�
 });
 
 test("순공사원가의 98%가 탈락선이 된 공사는 그 기준으로 사정률과 금액을 바꾼다", async () => {
-  // 예정가격이 기초금액과 같게 정해졌고, 그때 순공사원가의 98%가 낙찰하한가보다 높다.
-  await mount({ respond: withCompetition(({ baseAmount }) => ({ plannedPrice: baseAmount, plannedPriceRate: 100, constructionCostAmount: 620_000_000 })) });
+  // 예정가격이 기초금액과 같게 정해졌고, 순공사원가 95,000,030원의 98%를 원 단위로 올린 금액이 낙찰하한가보다 높다.
+  await mount({ respond: withCompetition({ baseAmount: 100_000_000, aValue: 0, plannedPrice: 100_000_000, plannedPriceRate: 100, constructionCostAmount: 93_100_030 }) });
   await click("금액 바꿔 보기");
-  await type("투찰금액", "620000000");
+  await type("투찰금액", "93100030");
   assert.match(text(), /사정률 100\.0000%/);
   await type("사정률 밀대", "99");
-  assert.equal(document.querySelector("#opening-amount").value, "613,800,001");
+  assert.equal(document.querySelector("#opening-amount").value, "92,169,030");
+  // 다시 실제 예정가격으로 돌아오면 공개된 탈락선과 1원도 다르지 않다.
+  await type("사정률 밀대", "100");
+  assert.equal(document.querySelector("#opening-amount").value, "93,100,030");
+});
+
+test("실제 예정가격이 100억 원 미만인 공사는 밀대를 100억 원 위로 옮겨도 고른 사정률에 머문다", async () => {
+  await mount({ respond: withCompetition({ baseAmount: 10_000_000_000, lowerLimitRate: 90, aValue: 0, plannedPrice: 9_900_000_000, plannedPriceRate: 99, constructionCostAmount: 9_216_900_000 }) });
+  await click("금액 바꿔 보기");
+  await type("사정률 밀대", "100");
+  assert.equal(document.querySelector("#opening-amount").value, "9,310,000,000");
+  assert.match(text(), /사정률 100\.0000%/);
+  assert.equal(document.querySelector('input[aria-label="사정률 밀대"]').value, "100");
 });
 
 test("금액을 바꾸는 동안에는 묻지 않고, 멈춘 금액만 계산한다", async () => {

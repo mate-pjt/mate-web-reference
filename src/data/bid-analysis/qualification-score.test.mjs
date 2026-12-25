@@ -21,5 +21,13 @@ test("가격이 아닌 점수를 덜 받으면 더 높게 써야 하고, 가격 
   const score = { passScore: 95, priceScore: 80, coefficient: 20, baseRate: 90, otherScore: 18 };
   assert.equal(requiredPriceScore(score), 77);
   assert.equal(requiredBidRate(score), 89.845);
-  assert.equal(requiredBidRate({ ...score, otherScore: 14 }), null);
+  assert.equal(requiredBidRate({ ...score, otherScore: 14 }), "CANNOT_PASS");
+});
+
+test("값을 잘못 넣어 0% 아래나 100% 위의 투찰률이 나오면 그 투찰률을 주지 않는다", () => {
+  const score = { passScore: 85, priceScore: 60, coefficient: 4, baseRate: 88, otherScore: 40 };
+  assert.equal(requiredBidRate({ ...score, baseRate: 0 }), "INVALID_BASE_RATE");
+  assert.equal(requiredBidRate({ ...score, baseRate: 880 }), "INVALID_BASE_RATE");
+  assert.equal(requiredBidRate({ ...score, coefficient: 0 }), "INVALID_COEFFICIENT");
+  assert.equal(requiredBidRate({ ...score, coefficient: 0.1 }), "NO_LIMIT");
 });

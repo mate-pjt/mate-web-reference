@@ -59,7 +59,18 @@ test("예정가격이 나올 수 없는 사정률이면 확률 대신 이유를 
   await type("사정률", "97.1");
   assert.match(text(), /예정가격이 97\.5625%보다 낮게 나올 수 없어서, 이 금액은 반드시 하한선 미달이에요/);
   await type("사정률", "102.9");
-  assert.match(text(), /예정가격이 102\.3571%보다 높게 나올 수 없어요/);
+  assert.match(text(), /예정가격이 102\.3571%보다 높게 나올 수 없어요\. 더 낮게 써도 하한선 미달이 되지 않아요/);
+  assert.doesNotMatch(text(), /하한선 미달 가능성\d/);
+});
+
+test("나올 수 없는 사정률이어도 하한선 미달이 될 수 있는 금액이면 경고와 확률을 함께 보여 준다", async () => {
+  // 예정가격이 100억 원 아래면 순공사원가의 98%가 하한선이라, 102%를 노린 91억 8천만 원도 예정가격이 98.6~100%로 정해지면 미달이다.
+  await mount({ respond: async (_url, read) => ({ ...(await read()), baseAmount: 10_000_000_000, lowerLimitRate: 90, aValue: 0, pureConstructionCost: 9_500_000_000, reservePriceRangeBeginRate: -2, reservePriceRangeEndRate: 2 }) });
+  await type("사정률", "102");
+  assert.equal(paidAmount(), "9,180,000,000원");
+  assert.match(text(), /예정가격은 98\.4000~101\.6000% 사이에서만 나와요/);
+  assert.match(text(), /하한선 미달 가능성\d/);
+  assert.doesNotMatch(text(), /미달이 되지 않아요/);
 });
 
 test("확률을 계산할 수 없는 예비가격 범위면 공고의 범위를 알려 준다", async () => {
@@ -91,6 +102,10 @@ test("쓸 적격심사 기준을 모르면 칸을 비워 두고, 모두 넣어�
   await type("가격이 아닌 점수", "40");
   assert.match(text(), /계수는 0보다 커야 해요/);
   await type("계수", "4");
+  await type("기준 비율", "0");
+  assert.match(text(), /기준 비율은 0보다 크고 100 이하여야 해요/);
+  assert.equal(button("이 투찰률 쓰기").disabled, true);
+  await type("기준 비율", "88");
   assert.equal(button("이 투찰률 쓰기").disabled, false);
   await click("이 투찰률 쓰기");
   assert.match(text(), /× 84\.245%/);

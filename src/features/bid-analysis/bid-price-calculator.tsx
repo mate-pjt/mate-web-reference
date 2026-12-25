@@ -147,11 +147,15 @@ function MissChance({ rule, range, rate }: { readonly rule: BidPriceRule; readon
   const chance = chanceBelowMinimum(rule, range, bidPriceAt(rule, rate).bidAmount);
   if (rate < bounds.from && chance === 1) return <Note tone="warning">예정가격이 {bounds.from.toFixed(4)}%보다 낮게 나올 수 없어서, 이 금액은 반드시 하한선 미달이에요.</Note>;
   if (rate > bounds.to && chance === 0) return <Note tone="warning">예정가격이 {bounds.to.toFixed(4)}%보다 높게 나올 수 없어요. 더 낮게 써도 하한선 미달이 되지 않아요.</Note>;
+  // 100억 원 앞뒤의 공사는 나올 수 없는 사정률을 노린 금액이어도 순공사원가 기준 때문에 미달이 될 수도, 안 될 수도 있다.
   return (
-    <dl className="mt-4 flex items-baseline gap-2 border-t border-grayscale-200 pt-4">
-      <dt className="text-sm font-medium leading-5 text-grayscale-600">하한선 미달 가능성</dt>
-      <dd className="text-base font-semibold leading-[22px] text-grayscale-800">{formatProbability(chance)}</dd>
-    </dl>
+    <>
+      {rate < bounds.from || rate > bounds.to ? <Note tone="warning">예정가격은 {bounds.from.toFixed(4)}~{bounds.to.toFixed(4)}% 사이에서만 나와요. 이 사정률은 나올 수 없어요.</Note> : null}
+      <dl className="mt-4 flex items-baseline gap-2 border-t border-grayscale-200 pt-4">
+        <dt className="text-sm font-medium leading-5 text-grayscale-600">하한선 미달 가능성</dt>
+        <dd className="text-base font-semibold leading-[22px] text-grayscale-800">{formatProbability(chance)}</dd>
+      </dl>
+    </>
   );
 }
 
