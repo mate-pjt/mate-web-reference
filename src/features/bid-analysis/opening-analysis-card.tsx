@@ -5,7 +5,7 @@ import { TabMenu } from "@/components/ui/tab-menu";
 import type { OpeningKey } from "@/data/bid-analysis/opening-reader";
 import type { OpeningCompany, OpeningCompetition, OpeningDraw } from "@/data/bid-analysis/opening-types";
 import { COMBINATION_COUNT } from "@/data/bid-analysis/reserve-price-draw";
-import { formatCount, formatMultiple, formatOpeningPosition, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
+import { formatCount, formatExpectedPosition, formatMultiple, formatOpeningPosition, formatPlannedPrice, formatProbability, formatRate, formatWon } from "./format";
 import { CombinationBar } from "./combination-bar";
 import { CompanyName } from "./company-name";
 import { OpeningAmountPanel } from "./opening-amount-panel";
@@ -22,11 +22,13 @@ const tabs = [
 ];
 
 /** 끝난 개찰을 1,365가지 추첨으로 다시 계산해, 어떤 금액이 유리했는지와 이번 결과가 운이었는지를 보여 준다. */
-export function OpeningAnalysis({ competition, draw, mine, openingKey }: {
+export function OpeningAnalysis({ competition, draw, mine, forecast, openingKey }: {
   readonly competition: OpeningCompetition;
   readonly draw: OpeningDraw | null;
   /** 우리 회사가 참여했으면 그 결과 */
   readonly mine: OpeningCompany | null;
+  /** 개찰 전 자료로 만든 AI 투찰가를 넣어 본 결과 */
+  readonly forecast: OpeningCompany | null;
   readonly openingKey: OpeningKey;
 }) {
   const [tab, setTab] = useState("distribution");
@@ -35,7 +37,7 @@ export function OpeningAnalysis({ competition, draw, mine, openingKey }: {
   return (
     <div className="flex flex-col gap-6 break-keep">
       <Verdict competition={competition} mine={mine} />
-      <Comparison competition={competition} mine={mine} />
+      <Comparison competition={competition} forecast={forecast} mine={mine} />
       <Facts competition={competition} />
       <div>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -78,20 +80,22 @@ function Verdict({ competition, mine }: { readonly competition: OpeningCompetiti
   );
 }
 
-/** 실제 1순위와 가장 유리했던 금액을 견준다. 참여한 회사면 우리 금액을 함께 둔다. 좁은 화면에서는 표 대신 카드로 쌓는다. */
-function Comparison({ competition, mine }: { readonly competition: OpeningCompetition; readonly mine: OpeningCompany | null }) {
+/** 실제 1순위와 가장 유리했던 금액을 견준다. 참여한 회사면 우리 금액을, 예측했던 공고면 AI 투찰가를 함께 둔다. 좁은 화면에서는 표 대신 카드로 쌓는다. */
+function Comparison({ competition, mine, forecast }: { readonly competition: OpeningCompetition; readonly mine: OpeningCompany | null; readonly forecast: OpeningCompany | null }) {
   const rows = [
-    mine ? { label: "우리 회사", company: mine, mine: true } : null,
-    competition.firstPlace ? { label: "실제 1순위", company: competition.firstPlace, mine: false } : null,
-    { label: "가장 유리한 금액", company: competition.mostFavorable, mine: false },
+    mine ? { label: "우리 회사", company: mine, place: formatOpeningPosition(mine), mine: true } : null,
+    forecast ? { label: "AI 투찰가", company: { ...forecast, companyName: "개찰 전 자료로 예측한 금액" }, place: formatExpectedPosition(forecast), mine: false } : null,
+    competition.firstPlace ? { label: "실제 1순위", company: competition.firstPlace, place: formatOpeningPosition(competition.firstPlace), mine: false } : null,
+    { label: "가장 유리한 금액", company: competition.mostFavorable, place: formatOpeningPosition(competition.mostFavorable), mine: false },
   ].filter((row) => row !== null);
-  const highest = competition.mostFavorable.firstPlaceProbability;
+  // AI 투찰가는 아무도 내지 않은 금액이라, 실제로 낸 금액 중 가장 유리했던 것보다 확률이 높을 수 있다.
+  const highest = Math.max(competition.mostFavorable.firstPlaceProbability, forecast?.firstPlaceProbability ?? 0);
   return (
     <>
     <ul className="space-y-2 text-sm font-semibold leading-5 text-grayscale-700 md:hidden">
-      {rows.map(({ label, company, mine: isMine }) => (
+      {rows.map(({ label, company, place, mine: isMine }) => (
         <li className={`rounded-lg p-4 ${isMine ? "bg-primary-100" : "bg-grayscale-50"}`} key={label}>
-          <p className="flex justify-between gap-3"><span className={isMine ? "text-primary-500" : "text-grayscale-600"}>{label}</span><span>{formatOpeningPosition(company)}</span></p>
+          <p className="flex justify-between gap-3"><span className={isMine ? "text-primary-500" : "text-grayscale-600"}>{label}</span><span>{place}</span></p>
           <p className="mt-2 truncate font-medium"><CompanyName company={company} /></p>
           <p className="mt-1 text-base font-semibold leading-[22px] text-grayscale-800">{formatWon(company.bidAmount)}</p>
           <p className="mt-1 font-medium">사정률 {formatRate(company.bidRate)}</p>
@@ -106,13 +110,13 @@ function Comparison({ competition, mine }: { readonly competition: OpeningCompet
           <tr>{["구분", "업체명", "투찰금액", "사정률", "이번 결과", "1순위 조합", "평균 대비"].map((label, index) => <th className={`px-3 font-medium ${index > 1 && index !== 5 ? "text-right" : "text-left"}`} key={label} scope="col">{label}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map(({ label, company, mine: isMine }) => (
+          {rows.map(({ label, company, place, mine: isMine }) => (
             <tr className={`h-14 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg ${isMine ? "[&>td]:bg-primary-100" : "odd:[&>td]:bg-grayscale-50"}`} key={label}>
               <td className={`px-3 ${isMine ? "text-primary-500" : "text-grayscale-600"}`}>{label}</td>
               <td className="truncate px-3" title={company.companyName ?? undefined}><CompanyName company={company} /></td>
               <td className="px-3 text-right">{formatWon(company.bidAmount)}</td>
               <td className="px-3 text-right">{formatRate(company.bidRate)}</td>
-              <td className="px-3 text-right">{formatOpeningPosition(company)}</td>
+              <td className="px-3 text-right">{place}</td>
               <td className="px-3"><CombinationBar count={company.combinationCount} highest={highest} probability={company.firstPlaceProbability} /></td>
               <td className="px-3 text-right">{formatMultiple(company.averageMultiple)}</td>
             </tr>

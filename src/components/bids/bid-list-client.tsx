@@ -26,6 +26,7 @@ import {
   serializePublicBidListUrlState,
 } from "@/features/bids/personal-filter-state";
 import { usePersonalBidFilter } from "@/features/bids/use-personal-bid-filter";
+import { useNoticeAnalyses } from "@/features/bid-analysis/use-notice-analyses";
 import { buildPublicBidListQuery } from "@/features/bids/personal-filter-state";
 import { serializePublicBidListQuery } from "@/data/bids/query";
 
@@ -78,6 +79,9 @@ export function BidListClient({
   const listHref = hrefFor(pathname, state.listUrlState, matched);
   const interaction = resolveBidFilterInteraction(state);
   const totalPages = Math.max(1, state.listResult.totalPages);
+  // AI 투찰가는 목록이 나온 뒤에 따로 읽는다. 실패해도 목록은 그대로 두고 값만 비운다.
+  const signedIn = state.sessionStatus === "authenticated";
+  const forecasts = useNoticeAnalyses(state.listResult, [...new Set(state.listResult.items.map((bid) => bid.id))]);
 
   // 브라우저 뒤로가기·앞으로가기로 URL이 바뀌면 같은 controller가 최신 요청만 반영한다.
   useEffect(() => {
@@ -256,6 +260,12 @@ export function BidListClient({
             </button>
           </div>
         )}
+        {forecasts.failed && (
+          <div className="mt-4 flex items-center justify-between rounded-[10px] bg-red-50 px-4 py-3 text-red-600 type-body-7" role="alert">
+            <span>AI 투찰가를 불러오지 못했어요. 공고 목록은 그대로 볼 수 있어요.</span>
+            <button className="font-semibold underline" onClick={forecasts.retry} type="button">다시 시도</button>
+          </div>
+        )}
 
         <div
           aria-busy={state.listStatus === "loading"}
@@ -269,6 +279,7 @@ export function BidListClient({
             <div className="min-h-[600px] py-40 text-center" role="status">{state.personalStatus === "error" ? "맞춤 필터를 불러온 뒤 공고를 확인할 수 있어요." : "내 맞춤 필터를 불러오고 있어요."}</div>
           ) : state.listResult.items.length > 0 ? (
             <BidListTable
+              analyses={signedIn ? forecasts.analyses : undefined}
               bids={state.listResult.items}
               plainFirstRow={state.listView === "RESULT" && (searchActive || Boolean(state.listUrlState.keyword))}
               listHref={listHref}

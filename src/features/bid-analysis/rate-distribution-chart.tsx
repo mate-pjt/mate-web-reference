@@ -62,19 +62,7 @@ export function RateDistributionChart({ zones, markers, companyLabel, isMine = f
         <span className="flex items-center gap-1.5"><i aria-hidden className={`size-2.5 rounded-sm ${isMine ? "bg-grayscale-800" : "bg-grayscale-500"}`} />{companyLabel}</span>
       </figcaption>
       <div className="relative mt-4">
-        {layouts.map(({ width, className }) => {
-          const flags = placeFlags(markers, percentOf, width);
-          return (
-            <div aria-hidden className={className} key={width} style={{ height: 32 * Math.max(0, ...flags.map((flag) => flag.lane + 1)) }}>
-              {flags.map(({ marker, lane, left }) => <span className={`pointer-events-none absolute bottom-0 z-10 w-0.5 -translate-x-1/2 ${markerTone[marker.tone].line}`} key={marker.label} style={{ left: `${left}%`, top: lane * 32 }} />)}
-              {flags.map(({ marker, lane, left, width, flip }) => (
-                <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: flip ? `${left}%` : `min(${left}%, 100% - ${width}px)`, top: lane * 32 }}>
-                  {marker.label} {marker.rate.toFixed(4)}%
-                </span>
-              ))}
-            </div>
-          );
-        })}
+        <RateFlags markers={markers} percentOf={percentOf} />
         <div className="relative h-[264px]">
           {[1, -1].filter((side) => side > 0 || step <= companyPeak).map((side) => (
             <div aria-hidden className="absolute inset-x-0 border-t border-dashed border-grayscale-200" key={side} style={{ top: `${baseline * (1 - (side * step) / plannedPeak)}%` }}>
@@ -129,13 +117,30 @@ export function RateDistributionChart({ zones, markers, companyLabel, isMine = f
 }
 
 /** 사정률 눈금. 좁은 화면에서는 정수만 적고, 양 끝 눈금은 그래프 밖으로 나가지 않게 안쪽으로 붙인다. */
-function RateTicks({ rates, percentOf }: { readonly rates: readonly number[]; readonly percentOf: (rate: number) => number }) {
+export function RateTicks({ rates, percentOf }: { readonly rates: readonly number[]; readonly percentOf: (rate: number) => number }) {
   const anchorOf = (left: number) => (left < 2 ? "" : left > 98 ? "-translate-x-full" : "-translate-x-1/2");
   return (
     <div aria-hidden className="relative mt-2 h-5 text-xs font-medium leading-[17px] text-grayscale-600">
       {rates.map((rate) => <span className={`absolute ${anchorOf(percentOf(rate))} ${Number.isInteger(rate) ? "" : "hidden sm:inline"}`} key={rate} style={{ left: `${percentOf(rate)}%` }}>{rate.toFixed(1)}%</span>)}
     </div>
   );
+}
+
+/** 사정률 축 위에 세우는 이름표. 폭에 따라 겹치지 않는 줄이 달라서 넓은 화면과 좁은 화면을 따로 놓는다. */
+export function RateFlags({ markers, percentOf }: { readonly markers: readonly RateMarker[]; readonly percentOf: (rate: number) => number }) {
+  return layouts.map(({ width, className }) => {
+    const flags = placeFlags(markers, percentOf, width);
+    return (
+      <div aria-hidden className={className} key={width} style={{ height: 32 * Math.max(0, ...flags.map((flag) => flag.lane + 1)) }}>
+        {flags.map(({ marker, lane, left }) => <span className={`pointer-events-none absolute bottom-0 z-10 w-0.5 -translate-x-1/2 ${markerTone[marker.tone].line}`} key={marker.label} style={{ left: `${left}%`, top: lane * 32 }} />)}
+        {flags.map(({ marker, lane, left, width, flip }) => (
+          <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: flip ? `${left}%` : `min(${left}%, 100% - ${width}px)`, top: lane * 32 }}>
+            {marker.label} {marker.rate.toFixed(4)}%
+          </span>
+        ))}
+      </div>
+    );
+  });
 }
 
 /** 같은 자료를 표로 보여 준다. 막대 높이를 눈으로 비교하기 어려운 사람도 같은 값을 읽을 수 있다. */

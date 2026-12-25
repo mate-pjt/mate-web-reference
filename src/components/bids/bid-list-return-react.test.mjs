@@ -14,10 +14,10 @@ const stubs = {
   "@/data/bids/browser-reader": "export function loadPublicBidList(query, signal) { return globalThis.__returnTest.loadList(query, signal); }",
   "./bid-filter-toolbar": "export function BidFilterToolbar() { return null; }",
   "./bid-list-search": "export function BidListSearch() { return null; } export function shouldDimBidFilters() { return false; }",
-  "./bid-view-selector": 'import React from "react"; export function BidViewSelector({ onMatchedSelect }) { return React.createElement("button", { onClick: onMatchedSelect }, "맞춤"); }',
+  "./bid-view-selector": 'import React from "react"; export function BidViewSelector({ onMatchedSelect, onValueChange }) { return [["맞춤", onMatchedSelect], ["개찰 발표", () => onValueChange("RESULT")]].map(([name, onClick]) => React.createElement("button", { key: name, onClick }, name)); }',
   "./bid-list-table": `import React from "react";
-    export function BidListTable({ bids, onPageChange, onReset, resetDisabled }) {
-      globalThis.__returnTest.shown.push(bids[0].id);
+    export function BidListTable({ analyses, bids, onPageChange, onReset, resetDisabled }) {
+      Object.assign(globalThis.__returnTest, { analyses }).shown.push(bids[0].id);
       return React.createElement("div", null, React.createElement("b", null, bids[0].id), React.createElement("button", { onClick: () => onPageChange(2) }, "2쪽"), React.createElement("button", { onClick: onReset, disabled: resetDisabled }, "초기화"));
     }`,
 };
@@ -120,6 +120,25 @@ for (const [name, session, expected] of [["로그인하지 않은 사람", guest
     await page.leave();
   });
 }
+
+test("AI 투찰가를 못 읽으면 목록은 그대로 두고 다시 시도할 수 있고, 같은 공고가 개찰 발표 탭에도 나오면 결과를 새로 읽는다", async () => {
+  const h = Object.assign(fixture(member()), { loadList: async () => list(3001) }), readFilter = globalThis.fetch, failed = /AI 투찰가를 불러오지 못했어요/;
+  let readAnalyses = () => { throw new Error("offline"); };
+  const answer = result => id => Response.json({ isSuccess: true, data: [{ bidNoticeId: Number(id), forecast: { bidAmount: 1000, result }, myCompanyResult: null }] });
+  globalThis.fetch = async (url, init) => (String(url).includes("/bid-analysis/") ? readAnalyses(new URL(url, "http://localhost").searchParams.get("ids")) : readFilter(url, init));
+  const page = await open(serverProps(3001));
+  assert.match(page.host.textContent, failed);
+  assert.equal(page.host.querySelector("b").textContent, "3001");
+  readAnalyses = answer(null);
+  await page.click("다시 시도");
+  assert.doesNotMatch(page.host.textContent, failed);
+  assert.equal(h.analyses.get(3001).forecast.result, null);
+  readAnalyses = answer({ position: "ELIGIBLE", openingRank: 3, belowMinimumOrder: null, sameAmountCompanyCount: 1 });
+  await page.click("개찰 발표");
+  assert.equal(h.shown.at(-1), 3001);
+  assert.equal(h.analyses.get(3001).forecast.result.openingRank, 3);
+  await page.leave();
+});
 
 test("맞춤 공고에서 단건을 보고 뒤로 오면 필터를 다시 확인하는 동안에도 목록이 그대로 보인다", async () => {
   const h = fixture(member()), props = serverProps();

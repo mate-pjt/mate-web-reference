@@ -58,6 +58,58 @@ function button(text) { const result = [...document.querySelectorAll("button")].
 async function click(element) { await settle(() => element.dispatchEvent(new MouseEvent("click", { bubbles: true }))); }
 const cards = () => document.querySelectorAll("article").length;
 
+test("개찰이 끝난 공고에는 우리 회사와 AI 투찰가의 결과를 적고, 백 건이 넘으면 나눠 물어 일부를 못 읽어도 읽은 값은 돌려준다", async (t) => {
+  const h = globalThis.__alertTest = fixture([]);
+  h.list = async (token, category) => ({ category, page: 0, size: 20, totalPages: 1, totalElements: 2, counts: counts(2), content: category === "RESULT_COMPLETED" ? [alert(1), alert(2)].map(item => ({ ...item, category })) : [] });
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer token-1");
+    const ids = new URL(url, "http://localhost").searchParams.get("ids").split(",").map(Number);
+    asked.push(ids.length);
+    if (ids.length === 20) throw new Error("offline");
+    const forecast = { bidAmount: 1000, result: { position: "BELOW_MINIMUM", openingRank: null, belowMinimumOrder: 3, sameAmountCompanyCount: 1 } };
+    return Response.json({ isSuccess: true, code: "COMMON200", data: ids.map(bidNoticeId => ({ bidNoticeId, forecast: bidNoticeId === 1 ? forecast : null, myCompanyResult: bidNoticeId === 1 ? { position: "ELIGIBLE", openingRank: 11, belowMinimumOrder: null, sameAmountCompanyCount: 1 } : null })) });
+  });
+  const root = await mount();
+  await settle();
+  const card = id => [...document.querySelectorAll("article")].find(item => item.textContent.includes(`공고${id}`)).textContent;
+  assert.match(card(1), /우리 회사11위AI 투찰가미달 3번째/);
+  assert.doesNotMatch(card(2), /우리 회사|AI 투찰가/);
+  const { loadBidNoticeAnalyses } = await vite.ssrLoadModule("/src/data/bid-analysis/notice-analysis.ts");
+  const loaded = await loadBidNoticeAnalyses("token-1", Array.from({ length: 120 }, (_, index) => index + 1), new AbortController().signal);
+  assert.deepEqual([loaded.analyses.size, loaded.failure.status], [100, "rejected"]);
+  assert.deepEqual(asked, [2, 100, 20]);
+  await settle(() => root.unmount());
+});
+
+test("더 본 공고의 개찰 결과를 못 읽어도 읽은 결과는 남기고, 다시 시도하면 못 읽은 공고만 묻는다", async (t) => {
+  const h = globalThis.__alertTest = fixture([]);
+  // 개찰이 끝난 공고 40건을 20건씩 나눠 준다.
+  h.list = async (token, category, page = 0) => ({ category, page, size: 20, totalPages: 2, totalElements: 40, counts: counts(40), content: category === "RESULT_COMPLETED" ? Array.from({ length: 20 }, (_, index) => ({ ...alert(40 - page * 20 - index), category })) : [] });
+  const asked = [];
+  let failing = false;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const ids = new URL(url, "http://localhost").searchParams.get("ids").split(",").map(Number);
+    asked.push(ids.length);
+    if (failing) throw new Error("offline");
+    return Response.json({ isSuccess: true, code: "COMMON200", data: ids.map(bidNoticeId => ({ bidNoticeId, forecast: null, myCompanyResult: { position: "ELIGIBLE", openingRank: 11, belowMinimumOrder: null, sameAmountCompanyCount: 1 } })) });
+  });
+  const failed = /우리 회사와 AI 투찰가의 개찰 결과를 불러오지 못했어요/;
+  const ranked = () => [...document.querySelectorAll("article")].filter(card => card.textContent.includes("우리 회사11위")).length;
+  const press = async name => { await click(button(name)); await settle(); };
+  const root = await mount();
+  await settle();
+  failing = true;
+  await press("더 보기");
+  assert.deepEqual([cards(), ranked(), asked], [40, 20, [20, 20]]);
+  assert.match(document.body.textContent, failed);
+  failing = false;
+  await press("다시 시도");
+  assert.deepEqual([ranked(), asked], [40, [20, 20, 20]]);
+  assert.doesNotMatch(document.body.textContent, failed);
+  await settle(() => root.unmount());
+});
+
 test("선택 해제는 고른 공고만 한 요청으로 해제하고 응답 counts로 배지를 바꾼다", async () => {
   const h = globalThis.__alertTest = fixture([1, 2, 3, 4]);
   h.release = async (token, target) => { h.releases.push({ token, target }); return { releasedCount: 2, counts: counts(2) }; };

@@ -1,16 +1,20 @@
 import type { BidPriceRule } from "@/data/bid-analysis/bid-price";
 import type { BidAmountPosition } from "@/data/bid-analysis/opening-types";
-import { COMBINATION_COUNT, forEachCombination, reservePriceIntervals, type ReservePriceRange } from "@/data/bid-analysis/reserve-price-draw";
+import { COMBINATION_COUNT, forEachCombination, plannedPriceBounds, reservePriceIntervals, type ReservePriceRange } from "@/data/bid-analysis/reserve-price-draw";
 
 type BidType = "CONSTRUCTION" | "SERVICE" | "GOODS";
 export type WorldBidder = { readonly bidderId: number; readonly companyName: string; readonly mainRegion: string; readonly usualRate: number; readonly spread: number; readonly activity: number };
 export type WorldAgency = { readonly agencyId: number; readonly agencyName: string; readonly bidType: BidType; readonly range: ReservePriceRange; readonly usualCompanyCount: number };
-export type WorldBid = { readonly bidder: WorldBidder; readonly rate: number; readonly position: BidAmountPosition; readonly openingRank: number | null; readonly belowMinimumOrder: number | null; readonly probability: number };
+/** 어느 개찰에 금액 하나를 넣었을 때의 결과 */
+export type WorldResult = { readonly rate: number; readonly position: BidAmountPosition; readonly openingRank: number | null; readonly belowMinimumOrder: number | null; readonly probability: number };
+export type WorldBid = WorldResult & { readonly bidder: WorldBidder };
 export type WorldOpening = {
   readonly bidNoticeId: number; readonly openedOn: string; readonly noticeName: string; readonly agency: WorldAgency; readonly baseAmount: number;
   readonly plannedPriceRate: number; readonly bids: readonly WorldBid[];
   /** 예비가격 15개의 사정률. 번호 순서대로고, drawnNumbers의 네 번호가 뽑혔다. */
   readonly reserveRates: readonly number[]; readonly drawnNumbers: readonly number[];
+  /** 업체가 아니라 AI 투찰가를 한 곳 더 넣어 본 결과다. */
+  readonly forecast: WorldResult | null;
 };
 
 export const MY_BIDDER_ID = 1;
@@ -23,6 +27,8 @@ const FIRST_NOTICE_ID = 10_000;
 const OPENING_COUNT = 220;
 /** 조회 기간을 바꾸면 결과도 달라지게, 열두 달을 골라야 보이는 개찰을 몇 건 더 둔다. */
 const OLDER_OPENING_COUNT = 30;
+const CANDIDATE_STEP = 0.05;
+const LEARNING_OPENINGS = 12;
 /** 평소와 달리 멀리 벗어난 금액을 넣는 비율과 그 폭(%p). 실제 개찰에도 이런 투찰이 섞여 있다. */
 const FAR_BIDS = { share: 0.1, spread: 1.2 };
 
@@ -58,6 +64,7 @@ function createWorld() {
     usualRate: 99.92 + normal() * 0.35, spread: 0.2 + random() * 0.5, activity: index + 1 === MY_BIDDER_ID ? 0.35 : random() ** 3 + 0.05,
   }));
   const openings: WorldOpening[] = [];
+  const candidateChances = new Map<WorldOpening, readonly number[]>();
   for (let index = 0; index < OPENING_COUNT + OLDER_OPENING_COUNT; index += 1) {
     const agency = agencies[Math.floor(random() ** 1.5 * agencies.length)];
     const reserveRates = reservePriceIntervals(agency.range).map(({ from, to }) => from + (to - from) * random()).map((rate) => ({ rate, order: random() })).sort((a, b) => a.order - b.order).map(({ rate }) => rate);
@@ -76,19 +83,27 @@ function createWorld() {
     };
     const sorted = rates.map(({ rate }) => rate);
     const missed = lowerBound(sorted, plannedPriceRate);
-    const bidAt = (bidder: WorldBidder, rate: number, probability: number): WorldBid => {
+    const resultAt = (rate: number): WorldResult => {
       const eligible = rate >= plannedPriceRate;
       const place = lowerBound(sorted, rate);
-      return { bidder, rate, probability, position: eligible ? "ELIGIBLE" : "BELOW_MINIMUM", openingRank: eligible ? place - missed + 1 : null, belowMinimumOrder: eligible ? null : Math.max(missed - place, 1) };
+      return { rate, probability: evaluate(rate, sorted), position: eligible ? "ELIGIBLE" : "BELOW_MINIMUM", openingRank: eligible ? place - missed + 1 : null, belowMinimumOrder: eligible ? null : Math.max(missed - place, 1) };
     };
-    const bids = rates.map(({ bidder, rate }) => bidAt(bidder, rate, evaluate(rate, sorted)));
+    const bids = rates.map(({ bidder, rate }) => ({ bidder, ...resultAt(rate) }));
+    const bounds = plannedPriceBounds(agency.range);
+    const candidates = Array.from({ length: Math.floor((bounds.to - bounds.from) / CANDIDATE_STEP) }, (_, step) => bounds.from + (step + 0.5) * CANDIDATE_STEP);
+    const past = openings.filter((opening) => opening.agency.bidType === agency.bidType && opening.agency.range === agency.range);
+    const scores = candidates.map((_, step) => past.reduce((sum, opening) => sum + (candidateChances.get(opening)?.[step] ?? 0), 0));
+    const forecastRate = index >= OPENING_COUNT || past.length < LEARNING_OPENINGS ? null : candidates[scores.indexOf(Math.max(...scores))];
     const day = new Date(index < OPENING_COUNT ? Date.UTC(2026, 9, 19 + Math.floor((index / OPENING_COUNT) * 47)) : Date.UTC(2026, 1, 2 + index - OPENING_COUNT));
     // 토요일과 일요일의 개찰은 다음 월요일로 옮긴다.
     if (day.getUTCDay() % 6 === 0) day.setUTCDate(day.getUTCDate() + (day.getUTCDay() ? 2 : 1));
-    openings.push({
+    const opening: WorldOpening = {
       bidNoticeId: FIRST_NOTICE_ID + index, openedOn: day.toISOString().slice(0, 10), agency, plannedPriceRate, reserveRates, drawnNumbers, bids,
       noticeName: `2026년 ${agency.agencyName} ${pick(works[agency.bidType])}`, baseAmount: Math.round(Math.exp(17.5 + random() * 3) / 10_000) * 10_000,
-    });
+      forecast: forecastRate === null ? null : resultAt(forecastRate),
+    };
+    candidateChances.set(opening, candidates.map((rate) => evaluate(rate, sorted)));
+    openings.push(opening);
   }
   return { bidders, agencies, openings: openings.sort((a, b) => a.openedOn.localeCompare(b.openedOn)) };
 }

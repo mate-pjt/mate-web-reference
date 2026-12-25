@@ -3,20 +3,23 @@ import { bidPriceAt } from "@/data/bid-analysis/bid-price";
 import type { BidderRanking, BidPerformance, PerformanceOpening, RankedBidder } from "@/data/bid-analysis/performance-types";
 import { chancePlannedPriceAtMost } from "@/data/bid-analysis/reserve-price-draw";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
-import { businessNumberOf, MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening } from "./analysis-world";
+import { businessNumberOf, MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening, type WorldResult } from "./analysis-world";
 
 const MINIMUM_RANKED_BIDS = 25;
 const ENOUGH_OPENINGS = 20;
 
-type Entry = { readonly opening: WorldOpening; readonly bid: WorldBid };
+type Scored = { readonly opening: WorldOpening; readonly bid: WorldResult };
+type Entry = Scored & { readonly bid: WorldBid };
 const ok = (data: unknown) => Response.json({ isSuccess: true, data });
 const round = (value: number, digits = 4) => Number(value.toFixed(digits));
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const average = (values: readonly number[]) => sum(values) / Math.max(values.length, 1);
 const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
-const expectedCount = (entries: readonly Entry[]) => sum(entries.map(({ bid }) => bid.probability));
-const averageCount = (entries: readonly Entry[]) => sum(entries.map(({ opening }) => 1 / opening.bids.length));
-const multipleOf = (entries: readonly Entry[]) => round(expectedCount(entries) / Math.max(averageCount(entries), 1e-9), 2);
+/** 1순위를 겨룬 수. AI 투찰가는 참여 업체에 한 곳을 더 넣고 채점한다. */
+const competitorsOf = ({ opening, bid }: Scored) => opening.bids.length + ("bidder" in bid ? 0 : 1);
+const expectedCount = (entries: readonly Scored[]) => sum(entries.map(({ bid }) => bid.probability));
+const averageCount = (entries: readonly Scored[]) => sum(entries.map((entry) => 1 / competitorsOf(entry)));
+const multipleOf = (entries: readonly Scored[]) => round(expectedCount(entries) / Math.max(averageCount(entries), 1e-9), 2);
 const amountAt = (opening: WorldOpening, rate: number) => bidPriceAt(worldRuleOf(opening), rate).bidAmount;
 const isFirst = ({ bid }: Entry) => bid.openingRank === 1;
 const groupBy = <T, K>(values: readonly T[], keyOf: (value: T) => K) => values.reduce((groups, value) => groups.set(keyOf(value), [...(groups.get(keyOf(value)) ?? []), value]), new Map<K, T[]>());
@@ -52,6 +55,7 @@ function performanceOf(openings: readonly WorldOpening[], bidderId: number): Bid
   const entries = entriesOf(openings, bidderId);
   const rates = entries.map(({ bid }) => bid.rate);
   const everyRate = entries.flatMap(({ opening }) => opening.bids.map(({ rate }) => rate));
+  const forecasts = entries.flatMap(({ opening }) => (opening.forecast ? [{ opening, bid: opening.forecast }] : []));
   const { companyName, mainRegion } = readAnalysisWorld().bidders[bidderId - 1];
   const met = groupBy(entries.flatMap(({ opening, bid }) => opening.bids.filter((other) => other !== bid).map((other) => ({ other, bid }))), ({ other }) => other.bidder);
   // 하한선을 넘긴 쪽이 먼저고, 둘 다 넘겼으면 낮은 쪽, 둘 다 미달이면 하한선에 가까운 쪽이 앞선다.
@@ -62,6 +66,7 @@ function performanceOf(openings: readonly WorldOpening[], bidderId: number): Bid
       openingCount: entries.length, excludedOpeningCount: bidderId === MY_BIDDER_ID ? 3 : 0, firstPlaceCount: entries.filter(isFirst).length,
       expectedFirstPlaceCount: round(expectedCount(entries)), averageFirstPlaceCount: round(averageCount(entries)),
       averageMultiple: multipleOf(entries), belowMinimumCount: entries.filter(({ bid }) => bid.position === "BELOW_MINIMUM").length, medianCompanyCount: median(entries.map(({ opening }) => opening.bids.length)),
+      forecast: forecasts.length ? { openingCount: forecasts.length, expectedFirstPlaceCount: round(expectedCount(forecasts)), averageMultiple: multipleOf(forecasts), bidderExpectedFirstPlaceCount: round(expectedCount(entries.filter(({ opening }) => opening.forecast))) } : null,
     },
     rateZones: zonesOf(entries.map(({ opening }) => opening), rates).map((fromRate) => ({ fromRate, plannedPriceShare: expectedShare(entries.map(({ opening }) => opening), fromRate), bidShare: rates.filter((rate) => inZone(rate, fromRate)).length / Math.max(rates.length, 1) })),
     rateBands: entries.length === 0 ? [] : ([[null, 99], [99, 100], [100, 101], [101, null]] as const).map(([fromRate, toRate]) => {
@@ -69,17 +74,20 @@ function performanceOf(openings: readonly WorldOpening[], bidderId: number): Bid
       const inBand = entries.filter(({ bid }) => isIn(bid.rate));
       return { fromRate, toRate, bidCount: inBand.length, companyShare: everyRate.filter(isIn).length / everyRate.length, averageMultiple: inBand.length ? multipleOf(inBand) : null, belowMinimumCount: inBand.filter(({ bid }) => bid.position === "BELOW_MINIMUM").length };
     }),
-    history: entries.slice(-100).map(({ opening, bid }) => ({ bidNoticeId: opening.bidNoticeId, openedOn: opening.openedOn, noticeName: opening.noticeName, plannedPriceRate: round(opening.plannedPriceRate), bidRate: round(bid.rate), position: bid.position, openingRank: bid.openingRank })),
+    history: entries.slice(-100).map(({ opening, bid }) => ({ bidNoticeId: opening.bidNoticeId, openedOn: opening.openedOn, noticeName: opening.noticeName, plannedPriceRate: round(opening.plannedPriceRate), bidRate: round(bid.rate), position: bid.position, openingRank: bid.openingRank, forecast: forecastOf(opening) })),
     // 횟수가 같으면 최근에 투찰한 기관이 먼저다.
     agencies: [...groupBy([...entries].reverse(), ({ opening }) => opening.agency)].sort(([, a], [, b]) => b.length - a.length).slice(0, 5).map(([agency, group]) => ({ agencyId: agency.agencyId, agencyName: agency.agencyName, bidCount: group.length, firstPlaceCount: group.filter(isFirst).length, averageMultiple: multipleOf(group) })),
     rivals: [...met].sort(([rivalA, a], [rivalB, b]) => b.length - a.length || rivalA.bidderId - rivalB.bidderId).slice(0, 5).map(([rival, group]) => ({ bidderId: rival.bidderId, companyName: rival.companyName, metCount: group.length, aheadCount: group.filter(({ bid, other }) => isAhead(bid, other)).length })),
   };
 }
 
+const forecastOf = ({ forecast }: WorldOpening) => forecast && { rate: round(forecast.rate), position: forecast.position, openingRank: forecast.openingRank, sameAmountCompanyCount: 1 };
+
 const openingRow = ({ opening, bid }: Entry): PerformanceOpening => ({
   bidNoticeId: opening.bidNoticeId, openedOn: opening.openedOn, noticeName: opening.noticeName, agencyName: opening.agency.agencyName, companyCount: opening.bids.length,
   plannedPriceRate: round(opening.plannedPriceRate), bidRate: round(bid.rate), bidAmount: amountAt(opening, bid.rate), position: bid.position, openingRank: bid.openingRank, belowMinimumOrder: bid.belowMinimumOrder,
   firstPlaceProbability: round(bid.probability, 6), averageMultiple: round(bid.probability * opening.bids.length, 2),
+  forecast: forecastOf(opening),
 });
 
 function rankingOf(openings: readonly WorldOpening[]): BidderRanking {

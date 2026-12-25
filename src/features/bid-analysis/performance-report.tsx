@@ -6,10 +6,11 @@ import { BidDetailCard, BidDetailState } from "@/components/bids/bid-detail-layo
 import { Pagination } from "@/components/ui/pagination";
 import { Switch } from "@/components/ui/reference-controls";
 import { loadPerformanceOpenings, type AnalysisFilter, type BidderTarget } from "@/data/bid-analysis/performance-reader";
-import type { BidPerformance, PerformanceAgency, PerformanceOpening, PerformanceRateBand, PerformanceRival, PerformanceSummary } from "@/data/bid-analysis/performance-types";
+import type { BidPerformance, PerformanceAgency, PerformanceHistoryPoint, PerformanceOpening, PerformanceRateBand, PerformanceRival, PerformanceSummary } from "@/data/bid-analysis/performance-types";
 import { AnalysisTable, NoticeNameCell } from "./analysis-table";
 import { ComparisonBars } from "./comparison-bars";
-import { formatCount, formatMultiple, formatOpeningPosition, formatProbability, formatRate, formatWon } from "./format";
+import { formatCount, formatExpectedPosition, formatMultiple, formatOpeningPosition, formatProbability, formatRate, formatWon } from "./format";
+import { SegmentedChoice } from "./number-field";
 import { RateDistributionChart } from "./rate-distribution-chart";
 import { RateHistoryChart } from "./rate-history-chart";
 import { useMemberSection } from "./use-member-section";
@@ -25,10 +26,7 @@ export function PerformanceReport({ performance, target, filter }: { readonly pe
   return (
     <>
       <Overview summary={summary} who={who} />
-      <BidDetailCard title="예정가격과 투찰 금액의 흐름">
-        <RateHistoryChart comparedLabel={`${who} 투찰`} highlightedLabel="1순위" points={performance.history.map((point) => ({ date: point.openedOn, title: point.noticeName, plannedPriceRate: point.plannedPriceRate, comparedRate: point.bidRate, highlighted: point.openingRank === 1, result: formatOpeningPosition(point) }))} />
-        <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">검은 점이 파란 점 바로 위에 있을수록 1순위에 가까워요. 아래에 있으면 하한선 미달이에요.</p>
-      </BidDetailCard>
+      <History forecast={summary.forecast} history={performance.history} who={who} />
       <BidDetailCard title="어느 금액대에 넣었을까요?">
         {performance.rateZones.length === 0 ? <BidDetailState label="예비가격 범위를 알 수 없어서 분포를 그리지 못했어요." />
           : <RateDistributionChart companyLabel={`${who} 투찰 비율`} isMine markers={[]} zones={performance.rateZones.map((zone) => ({ fromRate: zone.fromRate, plannedPriceShare: zone.plannedPriceShare, companyShare: zone.bidShare }))} />}
@@ -44,6 +42,7 @@ export function PerformanceReport({ performance, target, filter }: { readonly pe
 }
 
 function Overview({ summary, who }: { readonly summary: PerformanceSummary; readonly who: string }) {
+  const { forecast } = summary;
   const facts = [
     { label: "1순위가 될 만한 횟수", value: `${summary.expectedFirstPlaceCount.toFixed(1)}번`, note: `참여 업체 평균은 ${summary.averageFirstPlaceCount.toFixed(1)}번이에요` },
     { label: "하한선 미달", value: `${formatCount(summary.belowMinimumCount)}번`, note: `투찰의 ${formatProbability(summary.belowMinimumCount / summary.openingCount)}` },
@@ -67,8 +66,9 @@ function Overview({ summary, who }: { readonly summary: PerformanceSummary; read
         <ComparisonBars bars={[
           { label: "참여 업체 평균", value: 1, text: formatMultiple(1) },
           { label: who, value: summary.averageMultiple, text: formatMultiple(summary.averageMultiple), emphasized: true },
+          ...(forecast ? [{ label: "AI 투찰가", value: forecast.averageMultiple, text: formatMultiple(forecast.averageMultiple) }] : []),
         ]} label="참여 업체 평균과 견준 배율" />
-        <p className="mt-5 text-sm font-medium leading-5 text-grayscale-600">개찰마다 1,365가지 추첨을 모두 계산해 1순위 확률을 견줬어요.</p>
+        <p className="mt-5 text-sm font-medium leading-5 text-grayscale-600">개찰마다 1,365가지 추첨을 모두 계산해 1순위 확률을 견줬어요.{forecast ? ` AI 투찰가는 개찰 전 자료로 예측한 ${formatCount(forecast.openingCount)}건만 셌어요.` : null}</p>
       </div>
     </section>
   );
@@ -81,6 +81,29 @@ function verdictOf({ averageMultiple, expectedFirstPlaceCount, firstPlaceCount }
   const spread = Math.sqrt(Math.max(expectedFirstPlaceCount, 1));
   const luck = firstPlaceCount > expectedFirstPlaceCount + spread ? "실제 1순위는 이 금액으로 기대할 수 있는 횟수보다 많았어요." : firstPlaceCount < expectedFirstPlaceCount - spread ? "실제 1순위는 기대보다 적었어요. 금액보다 추첨 운이 나빴어요." : "실제 1순위도 이 금액으로 기대할 수 있는 만큼 나왔어요.";
   return `${amount} ${luck}`;
+}
+
+type Compared = "bid" | "forecast";
+
+/** 최근 100건의 예정가격에 실제로 넣은 금액을 견준다. 예측이 있으면 같은 개찰에 AI 투찰가를 넣었을 때로 바꿔 볼 수 있다. */
+function History({ history, forecast, who }: { readonly history: readonly PerformanceHistoryPoint[]; readonly forecast: PerformanceSummary["forecast"]; readonly who: string }) {
+  const [compared, setCompared] = useState<Compared>("bid");
+  const labels = { bid: `${who} 투찰`, forecast: "AI 투찰가" };
+  const points = history.map((point) => ({
+    date: point.openedOn, title: point.noticeName, plannedPriceRate: point.plannedPriceRate,
+    ...(compared === "bid" ? { comparedRate: point.bidRate, highlighted: point.openingRank === 1, result: formatOpeningPosition(point) }
+      : { comparedRate: point.forecast?.rate ?? null, highlighted: point.forecast?.openingRank === 1 && point.forecast.sameAmountCompanyCount === 1, result: point.forecast ? formatExpectedPosition(point.forecast) : "예측 없음" }),
+  }));
+  return (
+    <BidDetailCard title="예정가격과 투찰 금액의 흐름">
+      {forecast ? <div className="-mt-2 mb-4 flex justify-end"><SegmentedChoice<Compared> label="견줄 금액" onChange={setCompared} options={[{ value: "bid", label: labels.bid }, { value: "forecast", label: labels.forecast }]} size="tab" value={compared} /></div> : null}
+      <RateHistoryChart alsoInScale={history.flatMap((point) => [point.bidRate, point.forecast?.rate ?? point.bidRate])} comparedLabel={labels[compared]} highlightedLabel="1순위" points={points} />
+      <p className="mt-4 text-sm font-medium leading-5 text-grayscale-600">
+        검은 점이 파란 점 바로 위에 있을수록 1순위에 가까워요. 아래에 있으면 하한선 미달이에요.
+        {forecast ? ` AI 투찰가가 있는 ${formatCount(forecast.openingCount)}건만 세면 1순위가 될 만한 횟수는 ${who} ${forecast.bidderExpectedFirstPlaceCount.toFixed(1)}번, AI 투찰가 ${forecast.expectedFirstPlaceCount.toFixed(1)}번이에요.` : null}
+      </p>
+    </BidDetailCard>
+  );
 }
 
 const bandName = ({ fromRate, toRate }: PerformanceRateBand) => (fromRate === null ? `${toRate}% 미만` : toRate === null ? `${fromRate}% 이상` : `${fromRate}~${toRate}%`);
@@ -114,6 +137,7 @@ function Openings({ target, filter }: { readonly target: BidderTarget; readonly 
               { label: "평균 대비", width: "w-20", cell: (opening) => formatMultiple(opening.averageMultiple) },
               { label: "1순위 확률", width: "w-24", cell: (opening) => formatProbability(opening.firstPlaceProbability) },
               { label: "투찰금액과 사정률", width: "w-48", cell: (opening) => <>{opening.bidAmount === null ? "-" : formatWon(opening.bidAmount)}<span className="block font-medium text-grayscale-600">{formatRate(opening.bidRate)}</span></> },
+              { label: "AI 투찰가였다면", width: "w-32", cell: (opening) => (opening.forecast ? formatExpectedPosition(opening.forecast) : "-") },
             ]} keyOf={(opening) => opening.bidNoticeId} minWidth="sm:min-w-[1080px]" rows={openings.data.openings} />
             {openings.data.totalPages > 1 ? <div className="mt-6 flex justify-center"><Pagination onPageChange={setPage} page={page} totalPages={openings.data.totalPages} /></div> : null}
           </>}
