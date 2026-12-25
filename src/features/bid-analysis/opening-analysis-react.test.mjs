@@ -52,7 +52,7 @@ test("계산할 수 없는 회차는 숫자 대신 이유를 보여 준다", asy
   assert.match(text(), /예비가격 15개가 공개되지 않아/);
 });
 
-test("동가 때문에 확률이 낮은 금액의 조합 수가 더 많아도 막대 길이로 견줄 수 있다", async () => {
+test("막대 길이는 조합 수가 아니라 확률로 견준다. 같은 금액이 여럿이면 조합이 많아도 확률은 낮을 수 있다", async () => {
   const withCount = (company, combinationCount, sameAmountCompanyCount, chance = combinationCount / 1365 / sameAmountCompanyCount) => ({ ...company, combinationCount, sameAmountCompanyCount, firstPlaceProbability: chance, averageMultiple: chance * 509 });
   await mount({
     respond: async (url, read) => {
@@ -63,7 +63,7 @@ test("동가 때문에 확률이 낮은 금액의 조합 수가 더 많아도 �
   });
   for (const tab of ["사정률 분포", "업체별 순위"]) {
     await click(tab);
-    assert.deepEqual(lastRows().map(({ cells }) => [cells[5].querySelector("[style]").style.width, cells[5].textContent]), [["100%", "60가지 (1.5%)"], ["50%", "30가지 (2.2%)"]]);
+    assert.deepEqual(lastRows().map(({ cells }) => [cells[5].querySelector("[style]").style.width.replace(/(\.\d\d)\d+/, "$1"), cells[5].textContent]), [["66.66%", "60가지 (1.5%)"], ["100%", "30가지 (2.2%)"]]);
   }
 });
 
@@ -163,10 +163,13 @@ test("업체 목록은 개찰 순위로 시작하고, 1순위 확률이 높은 �
   }
 });
 
-test("우리 회사 줄은 이름·금액·순위가 모두 같을 때만 표시하고, 이름이 없으면 표시하지 않는다", async () => {
+test("우리 회사 줄은 금액으로 찾고, 같은 금액이 더 있으면 업체명과 대표자명까지 같을 때만 표시한다", async () => {
   const { isSameCompany } = await load("/src/features/bid-analysis/format.ts");
-  const mine = { companyName: "한빛건설", bidAmount: 100, openingRank: 3 }, unnamed = { ...mine, companyName: null };
-  assert.deepEqual([[mine, mine], [{ ...mine, openingRank: 4 }, mine], [{ ...mine, bidAmount: 101 }, mine], [unnamed, unnamed]].map((pair) => isSameCompany(...pair)), [true, false, false, false]);
+  const alone = { companyName: null, ceoName: null, bidAmount: 100, sameAmountCompanyCount: 1 };
+  const tied = { companyName: "한빛건설", ceoName: "김한빛", bidAmount: 100, sameAmountCompanyCount: 2 }, unknownCeo = { ...tied, ceoName: null };
+  assert.deepEqual([[alone, alone], [tied, tied]].map((pair) => isSameCompany(...pair)), [true, true]);
+  const others = [[{ ...alone, bidAmount: 101 }, alone], [{ ...tied, companyName: "두빛건설" }, tied], [{ ...tied, ceoName: "이한빛" }, tied], [unknownCeo, unknownCeo], [tied, null]];
+  assert.deepEqual(others.filter((pair) => isSameCompany(...pair)), []);
 });
 
 test("금액을 바꿔 볼 때 참여한 회사는 실제로 낸 금액을 빼고 계산한다", async () => {

@@ -42,7 +42,7 @@ export function OpeningAnalysis({ competition, draw, mine, openingKey }: {
         </div>
         <div className="mt-6">
           {tab === "distribution" ? <Distribution asTable={asTable} competition={competition} mine={mine} openingKey={openingKey} /> : null}
-          {tab === "companies" ? <OpeningCompanyPanel mine={mine} mostCombinationCount={competition.mostFavorable.combinationCount} openingKey={openingKey} /> : null}
+          {tab === "companies" ? <OpeningCompanyPanel mine={mine} highestProbability={competition.mostFavorable.firstPlaceProbability} openingKey={openingKey} /> : null}
           {tab === "reserve-prices" && draw ? <OpeningReservePrices draw={draw} mine={mine} openingKey={openingKey} plannedPriceRate={competition.plannedPriceRate} /> : null}
           {tab === "amount" ? <OpeningAmountPanel competition={competition} mine={mine} openingKey={openingKey} /> : null}
         </div>
@@ -83,8 +83,7 @@ function Comparison({ competition, mine }: { readonly competition: OpeningCompet
     competition.firstPlace ? { label: "실제 1순위", company: competition.firstPlace, mine: false } : null,
     { label: "가장 유리한 금액", company: competition.mostFavorable, mine: false },
   ].filter((row) => row !== null);
-  // 같은 금액이 여럿이면 확률을 나눠 가지므로, 확률이 가장 높은 금액의 조합 수가 가장 많다고 볼 수 없다.
-  const max = Math.max(...rows.map(({ company }) => company.combinationCount));
+  const highest = competition.mostFavorable.firstPlaceProbability;
   return (
     <>
     <ul className="space-y-2 text-sm font-semibold leading-5 text-grayscale-700 md:hidden">
@@ -94,7 +93,7 @@ function Comparison({ competition, mine }: { readonly competition: OpeningCompet
           <p className="mt-2 truncate font-medium">{company.companyName ?? "업체명 미제공"}</p>
           <p className="mt-1 text-base font-semibold leading-[22px] text-grayscale-800">{formatWon(company.bidAmount)}</p>
           <p className="mt-1 font-medium">사정률 {formatRate(company.bidRate)}</p>
-          <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
+          <div className="mt-2 flex justify-between gap-3"><CombinationBar count={company.combinationCount} highest={highest} probability={company.firstPlaceProbability} /><span>{formatMultiple(company.averageMultiple)}</span></div>
         </li>
       ))}
     </ul>
@@ -112,7 +111,7 @@ function Comparison({ competition, mine }: { readonly competition: OpeningCompet
               <td className="px-3 text-right">{formatWon(company.bidAmount)}</td>
               <td className="px-3 text-right">{formatRate(company.bidRate)}</td>
               <td className="px-3 text-right">{formatOpeningPosition(company)}</td>
-              <td className="px-3"><CombinationBar count={company.combinationCount} max={max} probability={company.firstPlaceProbability} /></td>
+              <td className="px-3"><CombinationBar count={company.combinationCount} highest={highest} probability={company.firstPlaceProbability} /></td>
               <td className="px-3 text-right">{formatMultiple(company.averageMultiple)}</td>
             </tr>
           ))}
