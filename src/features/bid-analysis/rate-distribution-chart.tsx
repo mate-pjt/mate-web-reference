@@ -63,8 +63,8 @@ export function RateDistributionChart({ zones, markers, companyLabel }: { readon
           return (
             <div aria-hidden className={className} key={width} style={{ height: 32 * Math.max(0, ...flags.map((flag) => flag.lane + 1)) }}>
               {flags.map(({ marker, lane, left }) => <span className={`pointer-events-none absolute bottom-0 z-10 w-0.5 -translate-x-1/2 ${markerTone[marker.tone].line}`} key={marker.label} style={{ left: `${left}%`, top: lane * 32 }} />)}
-              {flags.map(({ marker, lane, left, width, flip, from: start }) => (
-                <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : start < left ? "rounded-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: flip ? `${left}%` : `min(${left}%, 100% - ${width}px)`, top: lane * 32 }}>
+              {flags.map(({ marker, lane, left, width, flip }) => (
+                <span className={`pointer-events-none absolute z-10 whitespace-nowrap px-2 py-1 text-xs font-semibold leading-[17px] ${markerTone[marker.tone].flag} ${flip ? "-translate-x-full rounded-l-md rounded-tr-md" : "rounded-r-md rounded-tl-md"}`} key={marker.label} style={{ left: flip ? `${left}%` : `min(${left}%, 100% - ${width}px)`, top: lane * 32 }}>
                   {marker.label} {marker.rate.toFixed(4)}%
                 </span>
               ))}
