@@ -208,13 +208,11 @@ test("쓸 적격심사 기준을 모르면 칸을 비워 두고, 모두 넣어�
 test("만들 수 없는 공고는 이유를 말하고, 기초금액이 없으면 계산기가 입력을 기다린다", async () => {
   await mount({ account: member, respond: (url) => (url.endsWith("/forecast") ? { status: "NOT_ENOUGH_OPENINGS", forecast: null } : undefined) });
   assert.match(text(), /조건이 비슷한 개찰 결과가 모자라서 AI 투찰가를 만들 수 없어요/);
-  // 미리보기의 공사 공고는 기초금액은 있고 A값을 모른다.
-  await mount({ account: member, scenario: "default" });
-  assert.match(text(), /A값이 공개되면 AI 투찰가를 보여드려요/);
-  await mount({ account: member, respond: async (url, read) => (url.endsWith("/forecast") ? { status: "BASE_AMOUNT_MISSING", forecast: null } : { ...(await read()), reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null }) });
-  assert.match(text(), /예비가격 범위가 공개되면 AI 투찰가를 보여드려요/);
-  await mount({ account: member, respond: (url) => (url.endsWith("/forecast") ? { status: "BASE_AMOUNT_MISSING", forecast: null } : { businessType: "SERVICE", baseAmount: null, estimatedPrice: null, lowerLimitRate: null, aValue: null, pureConstructionCost: null, reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null }) });
-  assert.match(text(), /기초금액이 공개되면 AI 투찰가를 보여드려요/);
+  const range = { reservePriceRangeBeginRate: null, reservePriceRangeEndRate: null }, empty = { ...range, businessType: "SERVICE", baseAmount: null, estimatedPrice: null, lowerLimitRate: null, aValue: null, pureConstructionCost: null };
+  for (const [missing, conditions] of [["금액 조건이 모두", {}], ["예비가격 범위가", range], ["낙찰하한율이", { ...range, lowerLimitRate: null }], ["A값이", { ...range, aValue: null }], ["기초금액이", empty]]) {
+    await mount({ account: member, respond: async (url, read) => (url.endsWith("/forecast") ? { status: "BASE_AMOUNT_MISSING", forecast: null } : { ...(await read()), ...conditions }) });
+    assert.ok(text().includes(`${missing} 공개되면 AI 투찰가를 보여드려요.`), missing);
+  }
   assert.match(text(), /기초금액, 투찰률을 넣으면 투찰금액을 계산해 드려요/);
   assert.equal(field("A값"), null);
 });
@@ -231,11 +229,16 @@ test("공고 금액을 읽지 못하면 두 카드 모두 알리고, 다시 시�
   assert.equal(paidAmount(), "601,976,177원");
 });
 
-test("미리보기의 공고 목록은 상세와 같은 AI 투찰가를 적고, A값을 모르는 공사는 비운다", async () => {
+test("미리보기의 공고 목록과 알림은 상세와 같은 AI 투찰가와 개찰 결과를 적고, A값을 모르는 공사는 비운다", async () => {
   const { createBidAnalysisFixtureHandler } = await load("/src/features/reference-preview/live-fixtures/bid-analysis.ts");
-  const handler = createBidAnalysisFixtureHandler("default");
-  const read = async (path) => (await (await handler(new URL(`/api/v1/bid-analysis/bid-notices${path}`, "http://localhost"))).json()).data;
-  const listed = await read("?ids=1,2,3,4");
-  assert.deepEqual(listed.map(({ forecast }) => forecast !== null), [false, false, true, true]);
-  for (const { bidNoticeId, forecast } of listed) assert.equal(forecast?.bidAmount, (await read(`/${bidNoticeId}/forecast`)).forecast?.recommended.bidAmount);
+  const placeOf = (result) => result && [result.position, result.openingRank ?? result.expectedRank ?? null, result.belowMinimumOrder, result.sameAmountCompanyCount];
+  // 1·2번이 공사다. 개찰 결과는 이름에 analysis가 든 상태의 공사에만 있다.
+  for (const [scenario, forecasted, opened] of [["default", [3, 4], []], ["bid-alerts-analysis", [1, 2, 3, 4], [1, 2]]]) {
+    const handler = createBidAnalysisFixtureHandler(scenario), read = async (path) => (await (await handler(new URL(`/api/v1/bid-analysis/bid-notices${path}`, "http://localhost")))?.json())?.data;
+    for (const { bidNoticeId: id, forecast, myCompanyResult } of await read("?ids=1,2,3,4")) {
+      const planned = (await read(`/${id}/forecast`)).forecast?.recommended, outcome = (await read(`/${id}/bid-results/7/analysis/forecast`))?.forecast ?? null, { company } = await read(`/${id}/bid-results/7/my-company`);
+      assert.deepEqual([planned, outcome, company].map(Boolean), [forecasted, opened, opened].map((ids) => ids.includes(id)));
+      assert.deepEqual([forecast?.bidAmount, forecast?.bidAmount, placeOf(forecast?.result ?? null), placeOf(myCompanyResult)], [planned?.bidAmount, (outcome ?? planned)?.bidAmount, placeOf(outcome), placeOf(company)]);
+    }
+  }
 });

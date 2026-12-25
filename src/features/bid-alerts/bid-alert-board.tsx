@@ -90,7 +90,7 @@ function AlertPage({ token, hasCompany, category, onCategory, notice }: { token:
   const request = useRef<AbortController | null>(null);
   const mutation = useRef<AbortController | null>(null);
   const keys = category === "ALL" ? alertCategories : [category];
-  const openings = useNoticeAnalyses(items.filter(item => item.category === "RESULT_COMPLETED").map(item => item.bidNoticeId));
+  const openings = useNoticeAnalyses(attempt, items.filter(item => item.category === "RESULT_COMPLETED").map(item => item.bidNoticeId));
 
   useEffect(() => {
     const controller = new AbortController(); request.current = controller;

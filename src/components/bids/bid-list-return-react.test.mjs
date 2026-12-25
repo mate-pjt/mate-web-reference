@@ -14,10 +14,10 @@ const stubs = {
   "@/data/bids/browser-reader": "export function loadPublicBidList(query, signal) { return globalThis.__returnTest.loadList(query, signal); }",
   "./bid-filter-toolbar": "export function BidFilterToolbar() { return null; }",
   "./bid-list-search": "export function BidListSearch() { return null; } export function shouldDimBidFilters() { return false; }",
-  "./bid-view-selector": 'import React from "react"; export function BidViewSelector({ onMatchedSelect }) { return React.createElement("button", { onClick: onMatchedSelect }, "맞춤"); }',
+  "./bid-view-selector": 'import React from "react"; export function BidViewSelector({ onMatchedSelect, onValueChange }) { return [["맞춤", onMatchedSelect], ["개찰 발표", () => onValueChange("RESULT")]].map(([name, onClick]) => React.createElement("button", { key: name, onClick }, name)); }',
   "./bid-list-table": `import React from "react";
-    export function BidListTable({ bids, onPageChange, onReset, resetDisabled }) {
-      globalThis.__returnTest.shown.push(bids[0].id);
+    export function BidListTable({ analyses, bids, onPageChange, onReset, resetDisabled }) {
+      Object.assign(globalThis.__returnTest, { analyses }).shown.push(bids[0].id);
       return React.createElement("div", null, React.createElement("b", null, bids[0].id), React.createElement("button", { onClick: () => onPageChange(2) }, "2쪽"), React.createElement("button", { onClick: onReset, disabled: resetDisabled }, "초기화"));
     }`,
 };
@@ -121,17 +121,22 @@ for (const [name, session, expected] of [["로그인하지 않은 사람", guest
   });
 }
 
-test("AI 투찰가를 못 읽으면 목록은 그대로 두고 다시 시도할 수 있다", async () => {
-  fixture(member());
-  const readFilter = globalThis.fetch, failed = /AI 투찰가를 불러오지 못했어요/;
+test("AI 투찰가를 못 읽으면 목록은 그대로 두고 다시 시도할 수 있고, 같은 공고가 개찰 발표 탭에도 나오면 결과를 새로 읽는다", async () => {
+  const h = fixture(member()), readFilter = globalThis.fetch, failed = /AI 투찰가를 불러오지 못했어요/;
   let readAnalyses = () => { throw new Error("offline"); };
-  globalThis.fetch = async (url, init) => (String(url).includes("/bid-analysis/") ? readAnalyses(new URL(url, "http://localhost").searchParams.get("ids").split(",").map(Number)) : readFilter(url, init));
+  const answer = result => id => Response.json({ isSuccess: true, data: [{ bidNoticeId: id, forecast: { bidAmount: 1000, result }, myCompanyResult: null }] });
+  globalThis.fetch = async (url, init) => (String(url).includes("/bid-analysis/") ? readAnalyses(new URL(url, "http://localhost").searchParams.get("ids")) : readFilter(url, init));
   const page = await open(serverProps());
   assert.match(page.host.textContent, failed);
   assert.equal(page.host.querySelector("b").textContent, "CONSTRUCTION-1");
-  readAnalyses = ids => Response.json({ isSuccess: true, data: ids.map(bidNoticeId => ({ bidNoticeId, forecast: null, myCompanyResult: null })) });
+  readAnalyses = answer(null);
   await page.click("다시 시도");
   assert.doesNotMatch(page.host.textContent, failed);
+  assert.equal(h.analyses.get("CONSTRUCTION-1").forecast.result, null);
+  readAnalyses = answer("개찰 결과");
+  await page.click("개찰 발표");
+  assert.equal(h.shown.at(-1), "CONSTRUCTION-1");
+  assert.equal(h.analyses.get("CONSTRUCTION-1").forecast.result, "개찰 결과");
   await page.leave();
 });
 

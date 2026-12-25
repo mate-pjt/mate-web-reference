@@ -81,7 +81,7 @@ export function BidListClient({
   const totalPages = Math.max(1, state.listResult.totalPages);
   // AI 투찰가는 목록이 나온 뒤에 따로 읽는다. 실패해도 목록은 그대로 두고 값만 비운다.
   const signedIn = state.sessionStatus === "authenticated";
-  const forecasts = useNoticeAnalyses([...new Set(state.listResult.items.map((bid) => bid.id))]);
+  const forecasts = useNoticeAnalyses(state.listResult, [...new Set(state.listResult.items.map((bid) => bid.id))]);
 
   // 브라우저 뒤로가기·앞으로가기로 URL이 바뀌면 같은 controller가 최신 요청만 반영한다.
   useEffect(() => {

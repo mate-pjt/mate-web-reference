@@ -68,9 +68,10 @@ function NoticeBidPrice({ bidNoticeId }: { readonly bidNoticeId: number }) {
 }
 
 /** 금액이 모자라서 만들지 못한 공고는 무엇이 공개되지 않았는지 공고의 조건에서 찾아 적는다. */
-function unavailableMessage(status: BidForecastStatus, { businessType, baseAmount, aValue, lowerLimitRate }: BidPriceConditions): string {
+function unavailableMessage(status: BidForecastStatus, { businessType, baseAmount, aValue, lowerLimitRate, reservePriceRangeBeginRate, reservePriceRangeEndRate }: BidPriceConditions): string {
   if (status !== "AVAILABLE" && status !== "BASE_AMOUNT_MISSING") return unavailableMessages[status];
-  const missing = !baseAmount ? "기초금액이" : businessType === "CONSTRUCTION" && aValue === null ? "A값이" : !lowerLimitRate ? "낙찰하한율이" : "예비가격 범위가";
+  const missing = !baseAmount ? "기초금액이" : businessType === "CONSTRUCTION" && aValue === null ? "A값이" : !lowerLimitRate ? "낙찰하한율이"
+    : reservePriceRangeBeginRate === null || reservePriceRangeEndRate === null ? "예비가격 범위가" : "금액 조건이 모두";
   return `${missing} 공개되면 AI 투찰가를 보여드려요.`;
 }
 

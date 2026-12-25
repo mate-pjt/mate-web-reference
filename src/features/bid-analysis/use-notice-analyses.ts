@@ -5,17 +5,16 @@ import { loadBidNoticeAnalyses, type BidNoticeAnalysis } from "@/data/bid-analys
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { useMemberSection } from "./use-member-section";
 
-/** 화면에 보이는 공고들의 분석을 읽는다. 목록이 늘어나거나 일부를 못 읽어도 읽은 값은 그대로 두고, 아직 못 읽은 공고만 다시 묻는다. */
-export function useNoticeAnalyses(bidNoticeIds: readonly number[]) {
+/** 화면에 보이는 공고들의 분석을 읽는다. 같은 목록(list)이 늘어나거나 일부를 못 읽으면 읽은 값은 두고 못 읽은 공고만 묻고, 목록을 새로 받으면 모두 다시 읽는다. */
+export function useNoticeAnalyses(list: unknown, bidNoticeIds: readonly number[]) {
   const accountId = useAuthSession().authentication?.account.id;
-  const [read, setRead] = useState<{ readonly accountId?: number; readonly analyses: ReadonlyMap<number, BidNoticeAnalysis> }>({ analyses: new Map() });
-  const analyses = new Map([...(read.accountId === accountId ? read.analyses : [])].filter(([id]) => bidNoticeIds.includes(id)));
-  const unread = bidNoticeIds.filter((id) => !analyses.has(id));
-  const { error, retry } = useMemberSection(`notice-analyses:${unread.join(",")}`, async (accessToken, signal) => {
+  const [read, setRead] = useState<{ readonly list: unknown; readonly accountId?: number; readonly turn: number; readonly analyses: ReadonlyMap<number, BidNoticeAnalysis> }>({ list, accountId, turn: 0, analyses: new Map() });
+  if (read.list !== list || read.accountId !== accountId) setRead({ list, accountId, turn: read.turn + 1, analyses: new Map() });
+  const unread = bidNoticeIds.filter((id) => !read.analyses.has(id));
+  const { error, retry } = useMemberSection(`notice-analyses:${read.turn}:${unread.join(",")}`, async (accessToken, signal) => {
     const loaded = await loadBidNoticeAnalyses(accessToken, unread, signal);
-    signal.throwIfAborted();
-    setRead({ accountId, analyses: new Map([...analyses, ...loaded.analyses]) });
+    setRead((current) => (current.turn === read.turn ? { ...current, analyses: new Map([...current.analyses, ...loaded.analyses]) } : current));
     if (loaded.failure) throw loaded.failure.reason;
   }, unread.length > 0);
-  return { analyses, failed: error, retry };
+  return { analyses: read.analyses, failed: error, retry };
 }

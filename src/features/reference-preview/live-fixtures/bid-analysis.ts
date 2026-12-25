@@ -206,45 +206,41 @@ function forecastResult(scenario: string, bidNoticeId: number): BidForecastResul
   return rule && range ? { status: "AVAILABLE", forecast: createForecastFixture(rule, range) } : { status: "BASE_AMOUNT_MISSING", forecast: null };
 }
 
-const samplePositions: readonly OpeningPosition[] = [
-  { position: "ELIGIBLE", openingRank: 4, belowMinimumOrder: null, sameAmountCompanyCount: 1 },
-  { position: "BELOW_MINIMUM", openingRank: null, belowMinimumOrder: 9, sameAmountCompanyCount: 1 },
-  { position: "ELIGIBLE", openingRank: 27, belowMinimumOrder: null, sameAmountCompanyCount: 1 },
-  { position: "ELIGIBLE", openingRank: 1, belowMinimumOrder: null, sameAmountCompanyCount: 1 },
-];
-
-/** 목록과 알림 카드에 붙는 값. AI 투찰가는 공고 상세와 같다. 미리보기에서는 같은 공고가 개찰 전과 뒤 목록에 모두 나와서 결과를 늘 함께 준다. */
-function noticeAnalysis(scenario: string, bidNoticeId: number): BidNoticeAnalysis {
-  const { forecast } = forecastResult(scenario, bidNoticeId);
-  return {
-    bidNoticeId, myCompanyResult: bidNoticeId % 3 ? null : samplePositions[(bidNoticeId + 2) % samplePositions.length],
-    forecast: forecast && { bidAmount: forecast.recommended.bidAmount, result: samplePositions[bidNoticeId % samplePositions.length] },
-  };
-}
+const positionOf = ({ position, openingRank, belowMinimumOrder, sameAmountCompanyCount }: OpeningPosition): OpeningPosition => ({ position, openingRank, belowMinimumOrder, sameAmountCompanyCount });
 
 /** 투찰 분석 메뉴의 공고와, 이름에 analysis가 든 상태의 공사 예시 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
 export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
   const created = new Map<number, ReturnType<typeof createOpening>>();
+  const hasOpening = (bidNoticeId: number) => Boolean(findWorldOpening(bidNoticeId)) || (scenario.includes("analysis") && isConstruction(readReferenceBidDetail(bidNoticeId)));
+  const openingOf = (bidNoticeId: number) => {
+    const menuNotice = findWorldOpening(bidNoticeId), key = menuNotice ? bidNoticeId : 0, known = created.get(key) ?? createOpening(menuNotice ? menuOpening(menuNotice) : exampleOpening());
+    created.set(key, known);
+    return known;
+  };
+  const mineOf = (bidNoticeId: number) => (scenario.includes("other") ? null : openingOf(bidNoticeId).mine);
+  /** AI 투찰가를 그 개찰에 넣어 본 결과. 예측이 없던 개찰은 null이다. */
+  const forecastOutcomeOf = (bidNoticeId: number) => {
+    const menuNotice = findWorldOpening(bidNoticeId), forecast = menuNotice ? menuNotice.forecast && bidPriceAt(worldRuleOf(menuNotice), menuNotice.forecast.rate) : createForecastFixture(analysisRule, 3).recommended;
+    return forecast && openingOf(bidNoticeId).amountOutcome(forecast.bidAmount, NOT_A_BID);
+  };
+  /** 목록과 알림 카드에 붙는 값. AI 투찰가와 개찰 결과가 공고 상세와 같다. */
+  const noticeAnalysis = (bidNoticeId: number): BidNoticeAnalysis => {
+    const { forecast } = forecastResult(scenario, bidNoticeId), isOpened = hasOpening(bidNoticeId), mine = isOpened ? mineOf(bidNoticeId) : null, outcome = isOpened ? forecastOutcomeOf(bidNoticeId) : null;
+    return { bidNoticeId, forecast: forecast && { bidAmount: forecast.recommended.bidAmount, result: outcome && positionOf({ ...outcome, openingRank: outcome.expectedRank }) }, myCompanyResult: mine && positionOf(mine) };
+  };
   return async (url) => {
-    if (url.pathname === "/api/v1/bid-analysis/bid-notices") return ok((url.searchParams.get("ids") ?? "").split(",").map((id) => noticeAnalysis(scenario, Number(id))));
+    if (url.pathname === "/api/v1/bid-analysis/bid-notices") return ok((url.searchParams.get("ids") ?? "").split(",").map((id) => noticeAnalysis(Number(id))));
     const planned = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/(bid-price-conditions|forecast)$/.exec(url.pathname);
     if (planned) return ok(planned[2] === "forecast" ? forecastResult(scenario, Number(planned[1])) : priceConditions(scenario, Number(planned[1])));
     const matched = /^\/api\/v1\/(?:bid-analysis\/)?bid-notices\/(\d+)\/bid-results(?:\/\d+\/(.+))?$/.exec(url.pathname);
     if (!matched) return null;
     const bidNoticeId = Number(matched[1]), suffix = matched[2] ?? "bid-results", params = url.searchParams, menuNotice = findWorldOpening(bidNoticeId);
-    const opening = () => {
-      const key = menuNotice ? bidNoticeId : 0, known = created.get(key) ?? createOpening(menuNotice ? menuOpening(menuNotice) : exampleOpening());
-      created.set(key, known);
-      return known;
-    };
-    if (!menuNotice && (!scenario.includes("analysis") || !isConstruction(readReferenceBidDetail(bidNoticeId)))) {
+    const opening = () => openingOf(bidNoticeId);
+    if (!hasOpening(bidNoticeId)) {
       return suffix === "analysis" ? ok({ status: "RESERVE_PRICE_MISSING", competition: null, draw: null } satisfies OpeningSummary)
         : suffix === "my-company" ? ok({ company: null } satisfies MyCompanyOpening) : null;
     }
-    if (suffix === "analysis/forecast") {
-      const forecast = menuNotice ? menuNotice.forecast && bidPriceAt(worldRuleOf(menuNotice), menuNotice.forecast.rate) : createForecastFixture(analysisRule, 3).recommended;
-      return ok({ forecast: forecast && opening().amountOutcome(forecast.bidAmount, NOT_A_BID) });
-    }
+    if (suffix === "analysis/forecast") return ok({ forecast: forecastOutcomeOf(bidNoticeId) });
     if (suffix === "analysis") return ok(scenario.includes("a-value") ? { status: "A_VALUE_UNKNOWN", competition: null, draw: null } : opening().summary);
     if (suffix === "analysis/companies") {
       const { rows, ...page } = pageOf(params.get("sort") === "PROBABILITY" ? opening().byProbability : opening().byRank, params);
@@ -253,7 +249,7 @@ export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHa
     if (suffix === "analysis/ladder") return ok(pageOf(opening().ladder(Number(params.get("fromRate"))), params));
     if (suffix === "analysis/amount-outcome") return ok(opening().amountOutcome(Number(params.get("amount")), Number(params.get("replacedAmount"))));
     if (suffix === "analysis/draw-outcome") return ok(opening().drawOutcome((params.get("numbers") ?? "").split(",").map(Number)));
-    if (suffix === "my-company") return ok({ company: scenario.includes("other") ? null : opening().mine } satisfies MyCompanyOpening);
+    if (suffix === "my-company") return ok({ company: mineOf(bidNoticeId) } satisfies MyCompanyOpening);
     const openedOn = menuNotice?.openedOn ?? "2026-10-23";
     const participants = opening().byRank.map((company) => ({
       rank: company.openingRank === null ? null : String(company.openingRank), companyName: company.companyName, ceoName: company.ceoName, bidAt: `${openedOn}T09:00:00+09:00`,

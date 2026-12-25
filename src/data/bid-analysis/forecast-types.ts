@@ -1,12 +1,5 @@
 /** 예측을 만들 수 없는 이유까지 성공 응답의 status로 구분한다. */
-export type BidForecastStatus =
-  | "AVAILABLE"
-  | "PREPARING"
-  | "BID_CLOSED"
-  | "BASE_AMOUNT_MISSING"
-  | "RESERVE_PRICE_NOT_USED"
-  | "LOWER_LIMIT_MISSING"
-  | "NOT_ENOUGH_OPENINGS";
+export type BidForecastStatus = "AVAILABLE" | "PREPARING" | "BID_CLOSED" | "BASE_AMOUNT_MISSING" | "RESERVE_PRICE_NOT_USED" | "LOWER_LIMIT_MISSING" | "NOT_ENOUGH_OPENINGS";
 
 export type BidForecastResult = { readonly status: BidForecastStatus; readonly forecast: BidForecast | null };
 
@@ -38,11 +31,7 @@ export type ForecastBid = {
   readonly belowMinimumProbability: number;
 };
 
-export type ForecastZone = {
-  readonly fromRate: number;
-  readonly plannedPriceShare: number;
-  readonly companyShare: number;
-};
+export type ForecastZone = { readonly fromRate: number; readonly plannedPriceShare: number; readonly companyShare: number };
 
 export type ForecastChance = { readonly fromRate: number; readonly firstPlaceProbability: number };
 
