@@ -197,6 +197,11 @@ test("순공사원가의 98%가 탈락선이 된 공사는 그 기준으로 사�
   // 다시 실제 예정가격으로 돌아오면 공개된 탈락선과 1원도 다르지 않다.
   await type("사정률 밀대", "100");
   assert.equal(document.querySelector("#opening-amount").value, "93,100,030");
+  // 예정가격이 원 단위로 떨어지지 않는 개찰도 같다.
+  await mount({ respond: withCompetition({ baseAmount: 100_005_000, lowerLimitRate: 90, aValue: 0, plannedPrice: 99_994_999.5, plannedPriceRate: 99.99, constructionCostAmount: 93_090_690 }) });
+  await click("금액 바꿔 보기");
+  for (const rate of ["99", "99.99"]) await type("사정률 밀대", rate);
+  assert.equal(document.querySelector("#opening-amount").value, "93,090,690");
 });
 
 test("실제 예정가격이 100억 원 미만인 공사는 밀대를 100억 원 위로 옮겨도 고른 사정률에 머문다", async () => {

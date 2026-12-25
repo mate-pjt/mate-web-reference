@@ -52,6 +52,12 @@ test("끝난 개찰은 실제 예정가격이 100억 원 미만이면 100억 원
   for (const rate of [98.5, 99.999, 100, 101.5]) assert.equal(rateOfBidAmount(opening, openedBidAmountAt(opening, rate)).toFixed(4), rate.toFixed(4));
 });
 
+test("끝난 개찰은 예정가격의 0.01원 단위까지 살려, 실제 사정률에서 공개된 탈락선과 1원도 다르지 않다", () => {
+  const opening = rule({ baseAmount: 100_005_000, lowerLimitRate: 90, pureConstructionCost: 95_000_000 });
+  assert.equal(bidPriceFrom(opening, 99_994_999.5).bidAmount, 93_090_690);
+  assert.equal(openedBidAmountAt(opening, 99.99), 93_090_690);
+});
+
 test("하한선 미달 확률은 100억 원 아래와 위의 하한선을 따로 견줘 구한다", () => {
   const ordinary = rule({ aValue: 1_000_000 });
   assert.equal(chanceBelowMinimum(ordinary, 3, bidPriceAt(ordinary, 99.5).bidAmount).toFixed(6), (1 - chancePlannedPriceAtMost(3, 99.5)).toFixed(6));
