@@ -2,32 +2,33 @@ import { bidPriceAt, bidPriceFrom, rateOfBidAmount, type BidPriceRule } from "@/
 import { bidPriceRuleOf, drawRangeOf, type BidPriceConditions } from "@/data/bid-analysis/bid-price-conditions";
 import type { BidForecastResult } from "@/data/bid-analysis/forecast-types";
 import type { BidNoticeAnalysis, OpeningPosition } from "@/data/bid-analysis/notice-analysis";
-import { createForecastFixture } from "./bid-forecast";
+import { createForecastFixture, forecastOfNotice } from "./bid-forecast";
 import { everyDrawOutcome, firstPlaceCombinations, openingOutcomeAt, plannedPriceOf } from "./opening-calculation";
 import type { BidAmountOutcome, MyCompanyOpening, OpeningCompany, OpeningLadderRow, OpeningPlannedPrice, OpeningSummary } from "@/data/bid-analysis/opening-types";
 import { COMBINATION_COUNT, reservePriceIntervals } from "@/data/bid-analysis/reserve-price-draw";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 import { readReferenceBidDetail, readReferenceResult } from "@/data/reference-preview/bids";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
-import { findWorldOpening, readAnalysisWorld, worldRuleOf, type WorldOpening } from "./analysis-world";
+import { findWorldNotice, findWorldOpening, readAnalysisWorld, worldRuleOf, type WorldNotice, type WorldOpening } from "./analysis-world";
 
 // 공고 조건만 교육 자료의 공사 예시와 같고, 예비가격과 업체는 모두 지어낸 값이다. A값과 순공사원가가 있어서 공사 공고에만 붙인다.
 const analysisRule: BidPriceRule = { baseAmount: 656_260_000, lowerLimitRate: 89.745, aValue: 42_208_397, pureConstructionCost: 548_051_654 };
 
 const isConstruction = (detail: PublicBidDetailApiResponse) => detail.header.bidType === "CONSTRUCTION";
 
-/** 투찰 분석 메뉴의 표에서 누른 공고. 그 개찰의 이름, 기관, 금액, 날짜로 답한다. 예시 공고면 undefined다. */
+/** 투찰 분석과 AI 예측 메뉴의 표에서 누른 공고. 그 공고의 이름, 기관, 금액, 날짜로 답한다. 예시 공고면 undefined다. */
 export function readMenuNotice(bidNoticeId: number): PublicBidDetailApiResponse | undefined {
-  const opening = findWorldOpening(bidNoticeId);
-  if (!opening) return undefined;
-  const example = readReferenceBidDetail(), { agencyName: name, bidType } = opening.agency, { baseAmount, lowerLimitRate } = worldRuleOf(opening);
-  const daysBefore = (days: number, time: string) => `${new Date(Date.parse(opening.openedOn) - days * 86_400_000).toISOString().slice(0, 10)}T${time}:00+09:00`;
+  const opening = findWorldOpening(bidNoticeId), notice: WorldOpening | WorldNotice | undefined = opening ?? findWorldNotice(bidNoticeId);
+  if (!notice) return undefined;
+  const example = readReferenceBidDetail(), { agencyName: name, bidType } = notice.agency, { baseAmount, lowerLimitRate } = worldRuleOf(notice);
+  const closesAt = "closesAt" in notice ? notice.closesAt : `${notice.openedOn}T10:00:00+09:00`, closingHour = Number(closesAt.slice(11, 13));
+  const daysBefore = (days: number, hour: number) => `${new Date(Date.parse(closesAt.slice(0, 10)) - days * 86_400_000).toISOString().slice(0, 10)}T${String(hour).padStart(2, "0")}:00:00+09:00`;
   return {
     ...example, id: bidNoticeId, sourceKey: { bidNtceNo: `R26BK${String(bidNoticeId).padStart(8, "0")}`, bidNtceOrd: "000" },
-    header: { ...example.header, noticeName: opening.noticeName, bidType, status: "NORMAL", noticeChangedAt: null, changeReason: null, referenceNumber: null },
+    header: { ...example.header, noticeName: notice.noticeName, bidType, status: "NORMAL", noticeChangedAt: null, changeReason: null, referenceNumber: null },
     amount: { ...example.amount, basePrice: baseAmount, estimatedPrice: Math.round(baseAmount / 1.1), budgetAmount: baseAmount, lowerBoundRate: lowerLimitRate, pureConstructionCost: null },
     agencies: { ...example.agencies, noticeAgency: { ...example.agencies.noticeAgency, name }, demandAgency: { ...example.agencies.demandAgency, name } },
-    schedule: { noticePublishedAt: daysBefore(7, "09:00"), bidQualificationRegistrationDeadlineAt: daysBefore(1, "18:00"), bidBeginAt: daysBefore(3, "10:00"), bidCloseAt: daysBefore(0, "10:00"), openAt: daysBefore(0, "11:00") },
+    schedule: { noticePublishedAt: daysBefore(opening ? 7 : 14, 9), bidQualificationRegistrationDeadlineAt: daysBefore(1, 18), bidBeginAt: daysBefore(3, 10), bidCloseAt: closesAt, openAt: daysBefore(0, closingHour + 1) },
   };
 }
 
@@ -192,6 +193,11 @@ const usesAnalysisNotice = (scenario: string, bidNoticeId: number) =>
 
 /** 참고 화면에 없는 예비가격 범위는 ±3%로 꾸미고, 공사의 A값은 모르는 것으로 둔다. */
 function priceConditions(scenario: string, bidNoticeId: number): BidPriceConditions {
+  const upcoming = findWorldNotice(bidNoticeId);
+  if (upcoming) {
+    const { bidType, range } = upcoming.agency;
+    return { ...worldRuleOf(upcoming), businessType: bidType, estimatedPrice: Math.round(upcoming.baseAmount / 1.1), reservePriceRangeBeginRate: -range, reservePriceRangeEndRate: range };
+  }
   const detail = readReferenceBidDetail(bidNoticeId), { amount } = detail;
   const notice = {
     businessType: detail.header.bidType, estimatedPrice: amount.estimatedPrice, baseAmount: amount.basePrice, lowerLimitRate: amount.lowerBoundRate, reservePriceRangeBeginRate: -3, reservePriceRangeEndRate: 3,
@@ -202,6 +208,8 @@ function priceConditions(scenario: string, bidNoticeId: number): BidPriceConditi
 
 function forecastResult(scenario: string, bidNoticeId: number): BidForecastResult {
   if (scenario.includes("preparing")) return { status: "PREPARING", forecast: null };
+  const upcoming = findWorldNotice(bidNoticeId);
+  if (upcoming) return { status: "AVAILABLE", forecast: forecastOfNotice(upcoming) };
   const conditions = priceConditions(scenario, bidNoticeId), rule = bidPriceRuleOf(conditions), range = drawRangeOf(conditions);
   return rule && range ? { status: "AVAILABLE", forecast: createForecastFixture(rule, range) } : { status: "BASE_AMOUNT_MISSING", forecast: null };
 }
@@ -211,7 +219,7 @@ const positionOf = ({ position, openingRank, belowMinimumOrder, sameAmountCompan
 /** 투찰 분석 메뉴의 공고와, 이름에 analysis가 든 상태의 공사 예시 공고만 개찰 결과와 분석을 함께 꾸민다. 다른 개찰은 예비가격이 없는 회차로 답한다. */
 export function createBidAnalysisFixtureHandler(scenario: string): LiveFixtureHandler {
   const created = new Map<number, ReturnType<typeof createOpening>>();
-  const hasOpening = (bidNoticeId: number) => Boolean(findWorldOpening(bidNoticeId)) || (scenario.includes("analysis") && isConstruction(readReferenceBidDetail(bidNoticeId)));
+  const hasOpening = (bidNoticeId: number) => Boolean(findWorldOpening(bidNoticeId)) || (scenario.includes("analysis") && !findWorldNotice(bidNoticeId) && isConstruction(readReferenceBidDetail(bidNoticeId)));
   const openingOf = (bidNoticeId: number) => {
     const menuNotice = findWorldOpening(bidNoticeId), key = menuNotice ? bidNoticeId : 0, known = created.get(key) ?? createOpening(menuNotice ? menuOpening(menuNotice) : exampleOpening());
     created.set(key, known);

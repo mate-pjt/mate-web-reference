@@ -11,6 +11,12 @@ export const bidTypeLabels = {
   GOODS: "물품",
 } as const;
 
+export const bidTypeTones = {
+  CONSTRUCTION: "bg-primary-100 text-primary-400",
+  SERVICE: "bg-[#eeffeb] text-[#24c304]",
+  GOODS: "bg-[#fff7ec] text-[#ea570b]",
+} as const;
+
 export const bidStatusLabels = {
   NORMAL: "일반",
   MODIFIED: "변경",

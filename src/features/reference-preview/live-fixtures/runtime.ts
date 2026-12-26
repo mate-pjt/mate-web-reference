@@ -1,4 +1,5 @@
 import type { AuthenticationResponse } from "@/data/auth/api-types";
+import { mapPersonalBidNoticeFilterResponse } from "@/data/bids/api-mapper";
 import { LIVE_FIXTURE_TOKEN, type LiveFixtureHandler } from "@/data/reference-preview/live-transport";
 import { createNotificationFixtureHandler } from "./notifications";
 import { createAccountFixtureHandler } from "./account";
@@ -28,7 +29,9 @@ export function createLiveFixtureRuntime(scenario: string) {
     Boolean(authentication?.companyContext && company.requiresManagerTransfer(authentication.account.id)));
   const hasCompany = () => authentication?.companyContext != null;
   const bids = createBidsFixtureHandler(scenario, hasCompany);
-  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidAnalysisFixtureHandler(scenario), createAnalysisPagesFixtureHandler(scenario, hasCompany), bids];
+  /** 같은 미리보기의 입찰공고에 저장한 맞춤 조건 */
+  const readPersonalFilter = async () => mapPersonalBidNoticeFilterResponse((await (await bids(new URL("/api/v1/bid-notice-filters/current", "http://localhost"), {}))!.json()).data);
+  const handlers = [createNotificationFixtureHandler(scenario), account, company, createBidAnalysisFixtureHandler(scenario), createAnalysisPagesFixtureHandler(scenario, hasCompany, readPersonalFilter), bids];
   const handler: LiveFixtureHandler = async (url, init) => {
     for (const handle of handlers) {
       const response = await handle(url, init);

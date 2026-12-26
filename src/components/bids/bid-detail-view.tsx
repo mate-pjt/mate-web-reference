@@ -16,6 +16,7 @@ import { BidDetailCard, BidDetailInfoGrid } from "./bid-detail-layout";
 import {
   bidStatusLabels,
   bidTypeLabels,
+  bidTypeTones,
   buildBidDetailTitle,
   contractMethodLabels,
   formatDate,
@@ -56,11 +57,6 @@ function BidDetailContent({ detail, returnTo, preview = false, previewAlert, sup
   const contractMethod = detail.procedure.contractMethod
     ? contractMethodLabels[detail.procedure.contractMethod]
     : "미제공";
-  const typeTone = {
-    CONSTRUCTION: "bg-primary-100 text-primary-400",
-    SERVICE: "bg-[#eeffeb] text-[#24c304]",
-    GOODS: "bg-[#fff7ec] text-[#ea570b]",
-  }[detail.header.bidType];
   // 개찰 분석은 수요기관 이름으로 모은다. 수요기관이 없는 공고만 공고기관 이름을 쓴다.
   const analyzedAgency = detail.agencies.demandAgency.name || detail.agencies.noticeAgency.name;
   const lastCollectedAt = latestDate([
@@ -106,7 +102,7 @@ function BidDetailContent({ detail, returnTo, preview = false, previewAlert, sup
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
-                <span className={`rounded-[6px] px-2 py-1 text-sm font-semibold leading-5 ${typeTone}`}>
+                <span className={`rounded-[6px] px-2 py-1 text-sm font-semibold leading-5 ${bidTypeTones[detail.header.bidType]}`}>
                   {bidTypeLabels[detail.header.bidType]}
                 </span>
                 {detail.header.status === "MODIFIED" ? (

@@ -1,18 +1,28 @@
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, beforeEach } from "node:test";
+import { after, afterEach, before, beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createServer } from "vite";
 
+/** 시계를 멈춘 테스트에서도 화면이 다시 그려지기를 기다릴 수 있게, 바뀌기 전의 타이머를 쓴다. */
+const laterFor = setTimeout;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const mocks = {
   "@/features/auth/session/auth-session-provider": "export const useAuthSession = () => ({ authentication: globalThis.__screen.account, status: globalThis.__screen.account ? 'authenticated' : 'unauthenticated', ...globalThis.__screen.session });",
   "@/data/bids/api-client": "export const fetchBidApiData = (path, init) => globalThis.__screen.request(path, init);",
-  "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon, Icon as DownArrowIcon, Icon as ResetIcon };',
+  "@/components/icons": 'const Icon = () => null; export { Icon as InfoIcon, Icon as CloseIcon, Icon as LeftArrowIcon, Icon as RightArrowIcon, Icon as DownArrowIcon, Icon as ResetIcon, Icon as SearchIcon, Icon as CheckIcon, Icon as LimitIcon };',
   "@/components/ui/reference-dialog": 'import React from "react"; export const ReferenceDialog = ({ title, children }) => React.createElement("section", { role: "dialog" }, title, children);',
+  "next/image": "export default () => null;",
+  // Next.js처럼 pushState로 주소를 먼저 바꾸고, 화면은 조금 뒤에 새 주소로 다시 그린다.
+  "next/navigation": `import { useSyncExternalStore } from "react";
+    const listeners = new Set(), push = window.history.pushState.bind(window.history);
+    window.history.pushState = (...args) => { push(...args); setTimeout(() => listeners.forEach((listener) => listener()), 0); };
+    const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
+    export const usePathname = () => useSyncExternalStore(subscribe, () => window.location.pathname);
+    export const useSearchParams = () => new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search));`,
   "@/components/ui/fixture-link": 'import React from "react"; export default ({ href, children, ...props }) => React.createElement("a", { href, ...props }, children);',
   "@/components/ui/figma-page": 'import React from "react"; export const FigmaPageHeading = ({ title, description }) => React.createElement("header", null, title, description); export const PageTopButton = () => null;',
 };
@@ -26,7 +36,7 @@ export function screenTests(cacheName) {
     dom.window.HTMLElement.prototype.scrollIntoView = () => {};
     Object.defineProperties(globalThis, {
       window: { configurable: true, value: dom.window }, document: { configurable: true, value: dom.window.document },
-      HTMLElement: { configurable: true, value: dom.window.HTMLElement }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
+      HTMLElement: { configurable: true, value: dom.window.HTMLElement }, Event: { configurable: true, value: dom.window.Event }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
     });
     ({ createRoot } = await import("react-dom/client"));
     vite = await createServer({
@@ -41,8 +51,11 @@ export function screenTests(cacheName) {
   });
   after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__screen; });
   beforeEach(() => { requests.length = 0; });
+  const unmount = async () => { await act(async () => mounted?.unmount()); mounted = undefined; };
+  // 시계를 멈춘 테스트의 타이머를 그 테스트 안에서 치운다. 다음 테스트로 넘어가면 새 타이머까지 함께 지워진다.
+  afterEach(unmount);
 
-  const settle = () => act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setTimeout(resolve)); });
+  const settle = () => act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => laterFor(resolve)); });
   return {
     requests,
     member: { accessToken: "test-token", account: { id: 1 } },
@@ -64,7 +77,7 @@ export function screenTests(cacheName) {
       Component = (await vite.ssrLoadModule(screen))[component];
       const host = document.createElement("div");
       document.body.replaceChildren(host);
-      if (mounted) await act(async () => mounted.unmount());
+      await unmount();
       mounted = createRoot(host);
       await act(async () => mounted.render(React.createElement(Component, props)));
       await settle();
@@ -75,11 +88,20 @@ export function screenTests(cacheName) {
       await settle();
     },
     load: (module) => vite.ssrLoadModule(module),
+    /** t.mock.timers로 멈춘 시계를 앞으로 돌린다. */
+    async passTime(timers, milliseconds) {
+      await act(async () => timers.tick(milliseconds));
+      await settle();
+    },
     wait: (milliseconds) => act(async () => { await new Promise((resolve) => setTimeout(resolve, milliseconds)); }),
-    async click(name) {
-      const element = [...document.querySelectorAll("button")].find((button) => button.textContent === name || button.getAttribute("aria-label")?.startsWith(name));
-      assert.ok(element, `${name} 버튼이 없어요`);
-      await act(async () => element.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+    /** 이름을 여럿 주면 화면이 다시 그려지기를 기다리지 않고 잇달아 누른다. */
+    async click(...names) {
+      const elements = names.map((name) => {
+        const element = [...document.querySelectorAll("button")].find((button) => button.textContent === name || button.getAttribute("aria-label")?.startsWith(name));
+        assert.ok(element, `${name} 버튼이 없어요`);
+        return element;
+      });
+      await act(async () => { for (const element of elements) element.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
       await settle();
     },
     /** 손가락으로 누른다. iOS Safari는 버튼을 눌러도 포커스를 주지 않아 누름과 클릭만 온다. */
