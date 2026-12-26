@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { screenTests } from "./react-test-kit.mjs";
 
-const { mount: mountScreen, load, click, type, submit, text, requests, member } = screenTests("forecast-screens-tests");
+const { mount: mountScreen, load, click, type, submit, text, requests, member, passTime } = screenTests("forecast-screens-tests");
 
 const fixture = (name) => load(`/src/features/reference-preview/live-fixtures/${name}.ts`);
+const createRuntime = async (scenario = "analysis") => (await fixture("runtime")).createLiveFixtureRuntime(scenario);
 /** AI 예측 목록을 주소에 적은 조건으로 연다. */
-async function mountList({ search = "", account = member, scenario = "analysis", respond } = {}) {
+async function mountList({ search = "", account = member, scenario, runtime, respond } = {}) {
   window.history.replaceState(null, "", `/forecasts${search}`);
-  const { handler } = (await fixture("runtime")).createLiveFixtureRuntime(scenario);
+  const { handler } = runtime ?? await createRuntime(scenario);
   await mountScreen({ screen: "/src/features/bid-analysis/forecast-list-screen.tsx", component: "ForecastListScreen", account, handler, respond });
 }
 const rows = () => [...document.querySelectorAll("tbody tr")];
@@ -32,7 +33,7 @@ test("로그인하기 전에는 성적만 보여 주고, 로그인하면 보던 
 test("먼저 마감하는 공고부터 보여 주고, 금액은 그 공고를 열었을 때와 같다", async () => {
   await mountList();
   assert.deepEqual(Object.fromEntries(lastList()), { matchedOnly: "false", sort: "CLOSING_SOON", page: "0", size: "20" });
-  const { notices } = (await fixture("analysis-world")).readAnalysisWorld(), { handler } = (await fixture("runtime")).createLiveFixtureRuntime("analysis");
+  const { notices } = (await fixture("analysis-world")).readAnalysisWorld(), { handler } = await createRuntime();
   assert.match(text(), new RegExp(`마감 전 공고${notices.length}건`));
   assert.deepEqual(names(), notices.slice(0, 20).map(({ noticeName }) => noticeName));
   for (const [index, row] of rows().entries()) {
@@ -113,6 +114,63 @@ test("보여 줄 공고가 없으면 이유에 맞는 말을 한다", async () =
   assert.deepEqual([address(), rows().length], [{}, 20]);
 });
 
+test("새 조건의 목록이 오기 전에는 앞 목록이 비었던 까닭을 그대로 둔다", async () => {
+  const neverArrives = new Promise(() => {});
+  await mountList({ search: "?keyword=없는공고", respond: (url) => (url.includes("/forecasts?") && !url.includes("keyword") ? neverArrives : undefined) });
+  await click("검색어 지우기");
+  assert.deepEqual(address(), {});
+  assert.match(text(), /'없는공고'에 맞는 공고가 없어요/);
+});
+
+test("열어 둔 사이에 마감된 공고는 마감됐다고 적고, 목록을 다시 읽어 뺀다", async (t) => {
+  const { notices } = (await fixture("analysis-world")).readAnalysisWorld(), [first, second] = notices;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse(first.closesAt) - 90_000 });
+  let offline = false;
+  const lists = () => requests.filter((url) => url.includes("/forecasts?")).length;
+  await mountList({ respond: (url) => { if (offline && url.includes("/forecasts?")) throw new Error("offline"); } });
+  assert.match(cell(rows()[0], "마감"), /2분 남음$/);
+  // 분이 바뀌는 순간마다 새로 계산한다.
+  await passTime(t.mock.timers, 30_000);
+  assert.match(cell(rows()[0], "마감"), /1분 남음$/);
+  assert.equal(lists(), 1);
+  // 다시 읽지 못하면 보던 목록을 그대로 두고 다음 분에 또 읽는다.
+  offline = true;
+  await passTime(t.mock.timers, 60_000);
+  assert.match(cell(rows()[0], "마감"), /마감됨$/);
+  assert.deepEqual([lists(), rows().length], [2, 20]);
+  offline = false;
+  await passTime(t.mock.timers, 60_000);
+  assert.deepEqual([lists(), names()[0]], [3, second.noticeName]);
+  assert.match(text(), new RegExp(`마감 전 공고${notices.length - 1}건`));
+  // 마감된 공고가 없으면 다시 읽지 않는다.
+  await passTime(t.mock.timers, 60_000);
+  assert.equal(lists(), 3);
+});
+
+test("공고 상세에 적힌 공고번호나 발주기관으로도 찾는다", async () => {
+  const { sourceKey, header } = (await fixture("bids")).createBidsFixtureData("analysis", 20_003).detailProps.detail;
+  await mountList({ search: `?keyword=${sourceKey.bidNtceNo}` });
+  assert.deepEqual(names(), [header.noticeName]);
+  await mountList({ search: "?keyword=누리도 소방본부" });
+  assert.ok(rows().length > 0 && rows().every((row) => row.cells[0].textContent.includes("물품 · 누리도 소방본부")));
+});
+
+test("내 맞춤 공고는 같은 미리보기의 입찰공고에 저장한 조건으로 고른다", async () => {
+  const runtime = await createRuntime(), current = new URL("http://localhost/api/v1/bid-notice-filters/current");
+  const read = async (init = {}) => (await (await runtime.handler(current, init)).json()).data;
+  // 저장한 조건이 없으면 서버처럼 모든 공고가 맞는다.
+  await mountList({ search: "?matched=1", runtime });
+  assert.match(text(), /마감 전 공고26건/);
+  const { filter, version } = await read();
+  await read({ method: "PUT", body: JSON.stringify({ expectedVersion: version, filter: { ...filter, bidTypes: ["CONSTRUCTION"], amountType: "BASE_PRICE", amountMin: 100_000_000 } }) });
+  await mountList({ search: "?matched=1", runtime });
+  const { notices } = (await fixture("analysis-world")).readAnalysisWorld();
+  assert.deepEqual(names(), notices.filter(({ agency, baseAmount }) => agency.bidType === "CONSTRUCTION" && baseAmount >= 100_000_000).map(({ noticeName }) => noticeName));
+  assert.ok(rows().length > 0 && rows().length < 20);
+  await click("전체 공고");
+  assert.match(text(), /마감 전 공고26건/);
+});
+
 test("목록을 읽지 못하면 다시 시도할 수 있고, 성적을 읽지 못해도 목록은 보여 준다", async () => {
   let failing = true;
   await mountList({ respond: (url) => { if (url.includes("scorecard") || failing) throw new Error("offline"); } });
@@ -124,8 +182,7 @@ test("목록을 읽지 못하면 다시 시도할 수 있고, 성적을 읽지 �
 });
 
 test("공고 예측은 공고 정보와 그 업무의 성적을 함께 보여 주고, 로그인하면 이 화면으로 돌아온다", async () => {
-  const [{ createLiveFixtureRuntime }, { createBidsFixtureData }] = [await fixture("runtime"), await fixture("bids")];
-  const { detail } = createBidsFixtureData("analysis", 20_000).detailProps, { handler } = createLiveFixtureRuntime("analysis");
+  const { detail } = (await fixture("bids")).createBidsFixtureData("analysis", 20_000).detailProps, { handler } = await createRuntime();
   const mount = (account) => mountScreen({ screen: "/src/features/bid-analysis/forecast-notice-screen.tsx", component: "ForecastNoticeScreen", props: { detail }, account, handler });
   await mount(null);
   assert.equal(document.querySelector("h1").textContent, detail.header.noticeName);
@@ -143,7 +200,7 @@ test("AI 예측과 투찰 분석은 저마다 자기 화면만 탭으로 보여 
   await mountList();
   assert.deepEqual(tabs(), ["AI 예측", "AI 투찰가", "AI 성적표"]);
   assert.equal(document.querySelector("a[aria-current=page]").textContent, "AI 투찰가");
-  const { handler } = (await fixture("runtime")).createLiveFixtureRuntime("analysis");
+  const { handler } = await createRuntime();
   await mountScreen({ screen: "/src/features/bid-analysis/agency-list-screen.tsx", component: "AgencyListScreen", handler });
   assert.deepEqual(tabs(), ["투찰 분석", "투찰 성적", "업체 랭킹", "발주기관"]);
 });

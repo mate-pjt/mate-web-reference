@@ -86,8 +86,10 @@ function mockSummaryRows(scenario: string, resultView = has(scenario, "result"))
   }));
 }
 
-function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiResponse {
-  let rows = mockSummaryRows(scenario, params.get("view") === "RESULT");
+type FilteredRow = Pick<BidNoticeSummaryApiResponse, "noticeName" | "bidNtceNo" | "noticeAgencyName" | "demandAgencyName" | "bidType" | "contractMethod" | "participationRegionDisplayName" | "participationRegionCount" | "basePrice" | "estimatedPrice" | "bidQualificationRegistrationDeadlineAt" | "bidBeginAt" | "bidCloseAt" | "openAt" | "resultSummary"> & { readonly representativeIndustry: { readonly code: string | null } | null };
+
+/** 공고 목록의 조건에 맞는 공고. AI 예측 목록도 서버처럼 이 조건을 같이 쓴다. */
+export function filterBidRows<Row extends FilteredRow>(rows: Row[], params: URLSearchParams): Row[] {
   const values = (key: string) => params.getAll(key).flatMap(value => value.split(",")).filter(Boolean);
   const keyword = (params.get("keyword") ?? "").trim().toLowerCase();
   if (keyword) rows = rows.filter(row => [row.noticeName, row.bidNtceNo, row.noticeAgencyName, row.demandAgencyName, ...(params.get("view") === "RESULT" ? [row.resultSummary?.openingFirstPlace?.companyName] : [])].some(value => value?.toLowerCase().includes(keyword)));
@@ -105,7 +107,11 @@ function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiRe
   if (params.has("successfulBidAmountMax")) rows = rows.filter(row => row.resultSummary?.successfulBidAmount != null && row.resultSummary.successfulBidAmount <= Number(params.get("successfulBidAmountMax")));
   // Fixtures use a fixed procurement window. No Date.now-dependent data changes.
   if (params.get("regionOnly") === "true") rows = rows.filter(row => row.participationRegionCount === 1);
-  if (params.get("jointContract") && params.get("jointContract") !== "ALL") rows = [];
+  return params.get("jointContract") && params.get("jointContract") !== "ALL" ? [] : rows;
+}
+
+function listPage(scenario: string, params: URLSearchParams): BidNoticeListApiResponse {
+  const rows = filterBidRows(mockSummaryRows(scenario, params.get("view") === "RESULT"), params);
   const page = Math.max(0, Number(params.get("page")) || 0), size = Math.max(1, Math.min(100, Number(params.get("size")) || 10));
   const view = params.get("view") ?? "ALL";
   rows.sort((a, b) => {

@@ -22,8 +22,6 @@ export type WorldNotice = {
   readonly bidNoticeId: number; readonly closesAt: string; readonly noticeName: string; readonly agency: WorldAgency; readonly baseAmount: number;
   /** 예측을 공고마다 다르게 꾸미는 값. 예상 참여 업체 수, 금액에 따라 1순위 확률이 갈리는 정도, 좋은 금액이 옮겨 간 칸 수다. */
   readonly companyCount: number; readonly contrast: number; readonly shift: number;
-  /** 맞춤 조건에 맞는다고 정해 둔 공고 */
-  readonly isMatched: boolean;
 };
 
 export const MY_BIDDER_ID = 1;
@@ -133,7 +131,7 @@ function createWorld() {
   const notices = Array.from({ length: UPCOMING_COUNT }, (_, index): WorldNotice => {
     const agency = pick(agencies), day = new Date(Date.parse(today) + (1 + Math.floor(index / 3)) * 86_400_000).toISOString().slice(0, 10);
     return {
-      bidNoticeId: FIRST_UPCOMING_ID + index, closesAt: `${day}T${CLOSING_HOURS[index % CLOSING_HOURS.length]}:00:00+09:00`, agency, isMatched: index % 4 === 1,
+      bidNoticeId: FIRST_UPCOMING_ID + index, closesAt: `${day}T${CLOSING_HOURS[index % CLOSING_HOURS.length]}:00:00+09:00`, agency,
       noticeName: `${day.slice(0, 4)}년 ${agency.agencyName} ${pick(firstNames)}지구 ${pick(works[agency.bidType])}`, baseAmount: Math.round(Math.exp(17.5 + random() * 3) / 10_000) * 10_000,
       companyCount: Math.max(Math.round(agency.usualCompanyCount * Math.exp(normal() * 0.35)), 3), contrast: 0.7 + random() * 1.1, shift: (agency.range === 2 ? -13 : -4) + Math.round((random() - 0.5) * 12),
     };

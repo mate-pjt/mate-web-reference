@@ -7,6 +7,8 @@ import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createServer } from "vite";
 
+/** 시계를 멈춘 테스트에서도 화면이 다시 그려지기를 기다릴 수 있게, 바뀌기 전의 타이머를 쓴다. */
+const laterFor = setTimeout;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const mocks = {
   "@/features/auth/session/auth-session-provider": "export const useAuthSession = () => ({ authentication: globalThis.__screen.account, status: globalThis.__screen.account ? 'authenticated' : 'unauthenticated', ...globalThis.__screen.session });",
@@ -50,7 +52,7 @@ export function screenTests(cacheName) {
   after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__screen; });
   beforeEach(() => { requests.length = 0; });
 
-  const settle = () => act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setTimeout(resolve)); });
+  const settle = () => act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => laterFor(resolve)); });
   return {
     requests,
     member: { accessToken: "test-token", account: { id: 1 } },
@@ -83,6 +85,11 @@ export function screenTests(cacheName) {
       await settle();
     },
     load: (module) => vite.ssrLoadModule(module),
+    /** t.mock.timers로 멈춘 시계를 앞으로 돌린다. */
+    async passTime(timers, milliseconds) {
+      await act(async () => timers.tick(milliseconds));
+      await settle();
+    },
     wait: (milliseconds) => act(async () => { await new Promise((resolve) => setTimeout(resolve, milliseconds)); }),
     /** 이름을 여럿 주면 화면이 다시 그려지기를 기다리지 않고 잇달아 누른다. */
     async click(...names) {

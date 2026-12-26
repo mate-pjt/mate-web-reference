@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from "react";
 import { BidDetailCard, BidDetailState } from "@/components/bids/bid-detail-layout";
 import { bidTypeLabels, formatDateTime } from "@/components/bids/bid-detail-presentation";
 import { useBidSection } from "@/components/bids/use-bid-section";
@@ -60,13 +60,18 @@ function TrackRecord() {
 }
 
 function ForecastList({ query, onChange }: { readonly query: ForecastListQuery; readonly onChange: (next: Partial<ForecastListQuery>) => void }) {
-  const list = useMemberSection(`forecasts:${JSON.stringify(query)}`, async (accessToken, signal) => ({ page: await loadForecasts(accessToken, query, signal), readAt: Date.now() }));
-  // 조건을 바꾸는 동안 앞서 읽은 목록을 흐리게 남겨 화면이 출렁이지 않게 한다.
+  const list = useMemberSection(`forecasts:${JSON.stringify(query)}`, async (accessToken, signal) => ({ page: await loadForecasts(accessToken, query, signal), query }));
+  // 조건을 바꾸는 동안 앞서 읽은 목록을 흐리게 남겨 화면이 출렁이지 않게 한다. 남긴 목록에는 그 목록을 읽은 조건의 말을 붙인다.
   const [shown, setShown] = useState(list.data);
   if (list.data && list.data !== shown) setShown(list.data);
+  // 보는 동안 마감된 공고가 있으면 목록을 다시 읽는다. 읽지 못하면 앞서 읽은 목록을 두고 다음 분에 다시 읽는다.
+  const now = useCurrentMinute();
+  const refreshClosed = useEffectEvent(() => { if (shown?.page.notices.some(({ closesAt }) => Date.parse(closesAt) <= now)) list.retry(); });
+  useEffect(() => refreshClosed(), [now]);
+  const hasFailed = list.error && !list.data;
   const { matchedOnly, keyword, sort } = query;
   return (
-    <BidDetailCard title={<>마감 전 공고{shown && !list.error ? <span className="ml-1.5 text-primary-400">{formatCount(shown.page.totalElements)}건</span> : null}</>}>
+    <BidDetailCard title={<>마감 전 공고{shown && !hasFailed ? <span className="ml-1.5 text-primary-400">{formatCount(shown.page.totalElements)}건</span> : null}</>}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <SegmentedChoice<"all" | "matched"> label="공고 범위" onChange={(scope) => onChange({ matchedOnly: scope === "matched" })} options={[{ value: "all", label: "전체 공고" }, { value: "matched", label: "내 맞춤 공고" }]} size="tab" value={matchedOnly ? "matched" : "all"} />
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
@@ -75,11 +80,21 @@ function ForecastList({ query, onChange }: { readonly query: ForecastListQuery; 
         </div>
       </div>
       {matchedOnly ? <p className="mb-4 text-sm font-medium leading-5 text-grayscale-600">입찰공고에 저장한 맞춤 조건으로 골랐어요. <Link className="font-semibold text-primary-500" href="/bids">조건 바꾸기</Link></p> : null}
-      {list.error ? <BidDetailState label="AI 투찰가를 불러오지 못했어요." onRetry={list.retry} />
+      {hasFailed ? <BidDetailState label="AI 투찰가를 불러오지 못했어요." onRetry={list.retry} />
         : !shown ? <BidDetailState label="AI 투찰가를 불러오고 있어요." />
-          : <div aria-busy={list.loading} className={`transition-opacity ${list.loading ? "opacity-60" : ""}`}><Forecasts onChange={onChange} page={shown.page} query={query} readAt={shown.readAt} /></div>}
+          : <div aria-busy={list.loading} className={`transition-opacity ${list.loading ? "opacity-60" : ""}`}><Forecasts {...shown} now={now} onChange={onChange} /></div>}
     </BidDetailCard>
   );
+}
+
+/** 분이 바뀔 때마다 새 시각을 돌려준다. 화면을 열어 두어도 남은 시간이 멈추지 않는다. */
+function useCurrentMinute(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setTimeout(() => setNow(Date.now()), 60_000 - (now % 60_000));
+    return () => clearTimeout(timer);
+  }, [now]);
+  return now;
 }
 
 function KeywordSearch({ initialValue, onSearch }: { readonly initialValue: string; readonly onSearch: (keyword: string) => void }) {
@@ -92,7 +107,7 @@ function KeywordSearch({ initialValue, onSearch }: { readonly initialValue: stri
   );
 }
 
-function Forecasts({ page, readAt, query, onChange }: { readonly page: ForecastListPage; readonly readAt: number; readonly query: ForecastListQuery; readonly onChange: (next: Partial<ForecastListQuery>) => void }) {
+function Forecasts({ page, query, now, onChange }: { readonly page: ForecastListPage; readonly query: ForecastListQuery; readonly now: number; readonly onChange: (next: Partial<ForecastListQuery>) => void }) {
   if (page.notices.length === 0) {
     // 보는 동안 공고가 마감되면 뒤쪽이 빌 수 있다.
     if (page.page > 0) return <div className="flex min-h-24 flex-wrap items-center justify-center gap-3 rounded-[12px] bg-grayscale-50 px-5 text-grayscale-600 type-body-7"><p>이 쪽에 있던 공고는 마감됐어요.</p><button className="font-semibold text-primary-500 underline underline-offset-2" onClick={() => onChange({ page: 0 })} type="button">처음부터 보기</button></div>;
@@ -101,8 +116,8 @@ function Forecasts({ page, readAt, query, onChange }: { readonly page: ForecastL
   return (
     <>
       <AnalysisTable<ForecastListItem> caption="AI 투찰가가 나온 공고" columns={[
-        { label: "공고", align: "left", cell: (notice) => <Notice notice={notice} readAt={readAt} /> },
-        { label: "마감", width: "w-32", wideOnly: true, cell: ({ closesAt }) => <>{formatClosing(closesAt)}<Second>{formatRemaining(closesAt, readAt)}</Second></> },
+        { label: "공고", align: "left", cell: (notice) => <Notice notice={notice} now={now} /> },
+        { label: "마감", width: "w-32", wideOnly: true, cell: ({ closesAt }) => <>{formatClosing(closesAt)}<Second>{formatRemaining(closesAt, now)}</Second></> },
         { label: "AI 투찰가", width: "w-48", cell: forecastCell(({ recommended }) => <><strong className="font-bold text-primary-400">{formatWon(recommended.bidAmount)}</strong><Second>{formatRate(recommended.rate)}</Second></>, <>금액 없음<Second>공고 조건이 바뀌었어요</Second></>) },
         { label: "1순위 확률", width: "w-28", cell: forecastCell(({ recommended }) => <>{formatProbability(recommended.firstPlaceProbability)}<Second>평균의 {formatMultiple(recommended.averageMultiple)}</Second></>) },
         { label: "기초금액", width: "w-36", wideOnly: true, cell: forecastCell(({ baseAmount }) => formatWon(baseAmount)) },
@@ -119,13 +134,13 @@ function Forecasts({ page, readAt, query, onChange }: { readonly page: ForecastL
 const forecastCell = (cell: (forecast: ForecastSummary) => ReactNode, missing: ReactNode = "-") => ({ forecast }: ForecastListItem) => (forecast ? cell(forecast) : missing);
 
 /** 휴대폰에서 감춘 마감과 기초금액은 공고명 아래에 적는다. */
-function Notice({ notice, readAt }: { readonly notice: ForecastListItem; readonly readAt: number }) {
+function Notice({ notice, now }: { readonly notice: ForecastListItem; readonly now: number }) {
   const { bidNoticeId, noticeName, bidType, agencyName, closesAt, forecast } = notice;
   return (
     <>
       <Link className="line-clamp-2 whitespace-normal break-keep wrap-anywhere hover:text-primary-400" href={`/forecasts/${bidNoticeId}`} title={noticeName}>{noticeName}</Link>
       <span className="block truncate font-medium text-grayscale-600 max-sm:whitespace-normal">{[bidTypeLabels[bidType], agencyName].filter(Boolean).join(" · ")}</span>
-      <span className="block font-medium text-grayscale-600 sm:hidden">{formatClosing(closesAt)} 마감 · {formatRemaining(closesAt, readAt)}{forecast ? <><br />기초금액 {formatWon(forecast.baseAmount)}</> : null}</span>
+      <span className="block font-medium text-grayscale-600 sm:hidden">{formatClosing(closesAt)} 마감 · {formatRemaining(closesAt, now)}{forecast ? <><br />기초금액 {formatWon(forecast.baseAmount)}</> : null}</span>
     </>
   );
 }
