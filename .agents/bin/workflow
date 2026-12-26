@@ -125,7 +125,7 @@ guard_commit() {
   python3 "$ROOT_DIR/.agents/bin/pr-size.py" --root "$ROOT_DIR" --base "$base" --type "$type" --exception "$(plan_value size_exception)"
   python3 "$ROOT_DIR/.agents/bin/pr-evidence.py" --manifest "${MATE_PR_EVIDENCE_FILE:-$ROOT_DIR/build/reports/pr-evidence/$key.json}" \
     --issue "$key" --head "$(git -C "$ROOT_DIR" rev-parse HEAD)" --root "$ROOT_DIR"
-  echo "Commit guard passed: workflow=$workflow key=$key"
+  echo "Commit guard passed: workflow=$workflow key=$key base=$BASE_REF"
 }
 
 start_workflow() {
@@ -141,7 +141,7 @@ start_workflow() {
 
 case "${1:-}" in
   feature|bug-fix|refactoring|perf-issue|investigation|multi-phase-plan|harness-maintenance) start_workflow "$1" ;;
-  status) echo "workflow: $(current_workflow)"; echo "plan: $PLAN_FILE"; echo "key: $(plan_key)" ;;
+  status) echo "workflow: $(current_workflow)"; echo "plan: $PLAN_FILE"; echo "key: $(plan_key)"; echo "base: $BASE_REF" ;;
   check) check_workflow ;;
   guard)
     [[ "${2:-}" == "commit" ]] || { usage; exit 2; }
