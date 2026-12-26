@@ -6,7 +6,7 @@
 1 Plane issue(MATEP-n) 또는 task key = 1 branch = 1 PR
 ```
 
-PR은 독립적으로 merge, test, review, revert 가능한 최소 단위다. 작업은 origin/main 기준 worktree에서 한다.
+PR은 독립적으로 merge, test, review, revert 가능한 최소 단위다. 작업은 origin/dev 기준 worktree에서 한다.
 
 규칙은 이 파일에만 쓴다. `CLAUDE.md`는 Claude Code가 이 파일을 읽도록 `@AGENTS.md` 한 줄만 둔다.
 
@@ -25,10 +25,22 @@ PR은 독립적으로 merge, test, review, revert 가능한 최소 단위다. �
 
 ## Repository Purpose
 
-- 이 저장소는 Mate 기획 화면과 Backend API 연동을 빠르게 확인하는 실행 가능한 테스트·참고 구현이다. Backend 변경을 화면으로 보여 주는 곳이기도 하다.
-- 제품 Frontend를 대체하거나 원본 `mate-frontend`로 자동 병합하기 위한 저장소가 아니다.
+- 이 저장소는 Mate의 운영 화면(`https://mate-bid.com`)이다. 저장소 이름의 reference는 참고 구현으로 시작한 흔적이다.
+- `mate-frontend`는 이 저장소가 시작한 원본이며 더 고치지 않는다.
 - 모든 변경은 이 저장소에서만 수행한다. 원본 `mate-frontend`에는 commit, push, PR을 만들지 않는다.
 - `upstream`은 원본 비교용 읽기 전용 remote이며 push 대상은 항상 이 저장소의 `origin`이다.
+
+## 브랜치와 배포
+
+| 브랜치 | 화면 | 연결하는 Backend |
+| --- | --- | --- |
+| `dev` | 테스트 화면 | `https://api-test.mate-bid.com` |
+| `main` | 운영 화면 `https://mate-bid.com` | `https://api.mate-bid.com` |
+
+- 작업 PR의 base는 `dev`다. 리뷰와 CI를 통과하면 리뷰 봇이 합친다.
+- 운영에는 `dev`를 `main`으로 합치는 배포 PR로만 내보낸다. 두 브랜치의 이력이 갈라지지 않게 squash하지 않고 merge commit으로 합친다. 이 PR의 merge와 운영 배포는 사용자가 정한다.
+- 새 API를 쓰는 화면은 그 Backend가 운영에 나간 뒤에 운영에 배포한다.
+- merge만으로는 배포되지 않는다. `mate-infra`의 `ops/web/deploy-web.sh`로 배포한다.
 
 ## PR 크기
 
@@ -40,7 +52,7 @@ PR은 독립적으로 merge, test, review, revert 가능한 최소 단위다. �
 | `refactor`, `harness`, `docs` | 약 400줄 |
 
 - 삭제 줄, 생성 파일(`pnpm-lock.yaml` 같은 lock 파일), 통째로 삭제한 파일은 세지 않는다.
-- 넘으면 각각 단독 merge 가능한 PR로 나눈다. 앞 PR이 merge된 뒤 다음 PR을 origin/main에서 시작한다.
+- 넘으면 각각 단독 merge 가능한 PR로 나눈다. 앞 PR이 merge된 뒤 다음 PR을 origin/dev에서 시작한다.
 - 나눌 수 없으면 plan에 `size_exception: <이유>`를 적고 PR 본문 첫 줄에 같은 이유를 밝힌다.
 - `.agents/bin/workflow guard commit`이 이 상한을 검사한다.
 
@@ -76,10 +88,10 @@ pstack과 이 문서가 충돌하면 이 문서를 따른다.
 
 ## 승인
 
-- 사용자는 착수 범위(Plane 이슈·작업 지시서)와 merge를 결정한다. Plane 이슈를 새로 쓰거나 고칠 때는 `.agents/docs/user-explanation.md`의 이슈 틀을 쓴다.
+- 사용자는 착수 범위(Plane 이슈·작업 지시서)와 `main`으로 가는 merge를 결정한다. `dev`로 가는 작업 PR은 리뷰와 CI를 통과하면 리뷰 봇이 합친다. 작성 세션은 직접 합치지 않는다. Plane 이슈를 새로 쓰거나 고칠 때는 `.agents/docs/user-explanation.md`의 이슈 틀을 쓴다.
 - 승인된 범위 안의 설계 세부, 구현 단계, 테스트, 리뷰 반영, commit·push·PR은 단계별 승인 없이 진행한다.
 - 범위·요구사항이 바뀌거나 코드로 답할 수 없는 결정이 생기면 그 결정만 모아 사용자에게 묻는다.
-- merge, 배포, 실제 데이터 변경, 비밀정보·권한·보안 설정은 사용자 승인 없이 하지 않는다.
+- `main` merge, 배포, 실제 데이터 변경, 비밀정보·권한·보안 설정은 사용자 승인 없이 하지 않는다.
 
 ## Backend 짝 작업
 
@@ -101,7 +113,7 @@ Backend PR이 API를 바꾸면 그 변경을 보여 줄 화면 변경을 이 저
 ## Implementation Rules
 
 - 원본 Frontend가 만든 폴더 구조, Next.js·TypeScript·React 스타일, Tailwind 토큰과 컴포넌트 패턴을 우선해서 따른다.
-- 이미 있는 컴포넌트와 데이터 접근 패턴을 재사용하고, 참고 구현에 불필요한 새 아키텍처나 라이브러리를 만들지 않는다.
+- 이미 있는 컴포넌트와 데이터 접근 패턴을 재사용하고, 요청한 기능에 불필요한 새 아키텍처나 라이브러리를 만들지 않는다.
 - API, DTO, 조회·변경 흐름을 수정하기 전에는 `docs/ai-context/data-access.md`를 참고한다.
 - 가능하면 mock 대신 실제 Mate Backend를 연결한다. 격리 테스트에 mock이 필요하면 실제 계약과 동일하게 유지한다.
 - 테스트용이라고 해도 실제 Backend API 계약과 화면 동작을 왜곡하는 임시 추론은 하지 않는다.
