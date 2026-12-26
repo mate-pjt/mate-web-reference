@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, beforeEach } from "node:test";
+import { after, afterEach, before, beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
@@ -19,7 +19,7 @@ const mocks = {
   // Next.js처럼 pushState로 주소를 먼저 바꾸고, 화면은 조금 뒤에 새 주소로 다시 그린다.
   "next/navigation": `import { useSyncExternalStore } from "react";
     const listeners = new Set(), push = window.history.pushState.bind(window.history);
-    window.history.pushState = (...args) => { push(...args); setTimeout(() => listeners.forEach((listener) => listener())); };
+    window.history.pushState = (...args) => { push(...args); setTimeout(() => listeners.forEach((listener) => listener()), 0); };
     const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
     export const usePathname = () => useSyncExternalStore(subscribe, () => window.location.pathname);
     export const useSearchParams = () => new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search));`,
@@ -51,6 +51,9 @@ export function screenTests(cacheName) {
   });
   after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__screen; });
   beforeEach(() => { requests.length = 0; });
+  const unmount = async () => { await act(async () => mounted?.unmount()); mounted = undefined; };
+  // 시계를 멈춘 테스트의 타이머를 그 테스트 안에서 치운다. 다음 테스트로 넘어가면 새 타이머까지 함께 지워진다.
+  afterEach(unmount);
 
   const settle = () => act(async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => laterFor(resolve)); });
   return {
@@ -74,7 +77,7 @@ export function screenTests(cacheName) {
       Component = (await vite.ssrLoadModule(screen))[component];
       const host = document.createElement("div");
       document.body.replaceChildren(host);
-      if (mounted) await act(async () => mounted.unmount());
+      await unmount();
       mounted = createRoot(host);
       await act(async () => mounted.render(React.createElement(Component, props)));
       await settle();

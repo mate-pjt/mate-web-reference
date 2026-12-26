@@ -147,6 +147,20 @@ test("열어 둔 사이에 마감된 공고는 마감됐다고 적고, 목록을
   assert.equal(lists(), 3);
 });
 
+test("새 조건의 목록을 읽는 사이에 앞 목록의 공고가 마감돼도 하던 요청을 그대로 기다린다", async (t) => {
+  const [first] = (await fixture("analysis-world")).readAnalysisWorld().notices, neverArrives = new Promise(() => {});
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse(first.closesAt) - 10_000 });
+  await mountList({ respond: (url) => (url.includes("keyword") ? neverArrives : undefined) });
+  await type("공고 검색", "한빛시");
+  await submit();
+  await passTime(t.mock.timers, 1_000);
+  assert.equal(lastList().get("keyword"), "한빛시");
+  const sent = requests.length;
+  await passTime(t.mock.timers, 10_000);
+  assert.match(cell(rows()[0], "마감"), /마감됨$/);
+  assert.equal(requests.length, sent);
+});
+
 test("공고 상세에 적힌 공고번호나 발주기관으로도 찾는다", async () => {
   const { sourceKey, header } = (await fixture("bids")).createBidsFixtureData("analysis", 20_003).detailProps.detail;
   await mountList({ search: `?keyword=${sourceKey.bidNtceNo}` });

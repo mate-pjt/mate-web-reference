@@ -64,9 +64,9 @@ function ForecastList({ query, onChange }: { readonly query: ForecastListQuery; 
   // 조건을 바꾸는 동안 앞서 읽은 목록을 흐리게 남겨 화면이 출렁이지 않게 한다. 남긴 목록에는 그 목록을 읽은 조건의 말을 붙인다.
   const [shown, setShown] = useState(list.data);
   if (list.data && list.data !== shown) setShown(list.data);
-  // 보는 동안 마감된 공고가 있으면 목록을 다시 읽는다. 읽지 못하면 앞서 읽은 목록을 두고 다음 분에 다시 읽는다.
+  // 보는 동안 마감된 공고가 있으면 목록을 다시 읽는다. 이미 읽는 중이면 그 답을 기다리고, 읽지 못하면 앞서 읽은 목록을 두고 다음 분에 다시 읽는다.
   const now = useCurrentMinute();
-  const refreshClosed = useEffectEvent(() => { if (shown?.page.notices.some(({ closesAt }) => Date.parse(closesAt) <= now)) list.retry(); });
+  const refreshClosed = useEffectEvent(() => { if (!list.loading && list.data?.page.notices.some(({ closesAt }) => Date.parse(closesAt) <= now)) list.retry(); });
   useEffect(() => refreshClosed(), [now]);
   const hasFailed = list.error && !list.data;
   const { matchedOnly, keyword, sort } = query;
