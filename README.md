@@ -1,8 +1,13 @@
 # Mate Web Reference
 
-`mate-frontend`의 화면 구조를 기반으로 Mate Backend API 연동을 실제로 실행하고 검증하는 private 참고 구현입니다.
+Mate의 운영 화면입니다. `mate-frontend`의 화면 구조에서 시작했고, 2026-12-25부터 [mate-bid.com](https://mate-bid.com)으로 공개하고 있습니다.
 
-이 저장소는 제품 Frontend를 대체하거나 원본 저장소로 병합하기 위한 저장소가 아닙니다. 페이지별 API 요청·응답 처리, 화면 상태 분기와 E2E 흐름을 이후 Frontend 개발자가 확인할 수 있는 실행 가능한 예제로 유지합니다.
+| 브랜치 | 화면 | 연결하는 Backend |
+| --- | --- | --- |
+| `dev` | 테스트 화면 | `https://api-test.mate-bid.com` |
+| `main` | 운영 화면 `https://mate-bid.com` | `https://api.mate-bid.com` |
+
+작업 PR은 `dev`로 보내고, 테스트 화면에서 확인한 뒤 `dev`를 `main`으로 합쳐 운영에 배포합니다. 배포는 `mate-infra`의 `ops/web/deploy-web.sh`로 합니다. 합치기만 해서는 배포되지 않습니다.
 
 - 기준 원본: `mate-pjt/mate-frontend`
 - 기준 commit: `71a109975f12a38ddf6e84a118389308c3321241`

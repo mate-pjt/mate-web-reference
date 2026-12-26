@@ -9,7 +9,11 @@ STATE_BASE="/tmp"
 STATE_DIR="${MATE_WORKFLOW_STATE_DIR:-$STATE_BASE/mate-web-reference-workflow-$ROOT_KEY}"
 STATE_FILE="$STATE_DIR/current-workflow"
 PLAN_FILE="${MATE_IMPLEMENTATION_PLAN_FILE:-$ROOT_DIR/.agents/local/plan.md}"
-BASE_REF="${MATE_WORKFLOW_BASE_REF:-origin/main}"
+BASE_REF="${MATE_WORKFLOW_BASE_REF:-origin/dev}"
+# 원격에 dev를 만들기 전까지는 main을 기준으로 쓴다.
+if [[ -z "${MATE_WORKFLOW_BASE_REF:-}" ]] && ! git -C "$ROOT_DIR" rev-parse --verify --quiet origin/dev >/dev/null; then
+  BASE_REF=origin/main
+fi
 
 usage() {
   cat >&2 <<'USAGE'
