@@ -45,6 +45,14 @@ export function formatMultiple(value: number): string {
   return `${value.toFixed(value < 0.1 ? 2 : 1)}배`;
 }
 
+/** 마감까지 남은 시간을 큰 단위 하나로 적는다. 예: 2일 남음, 5시간 남음 */
+export function formatRemaining(closesAt: string, now: number): string {
+  const minutes = Math.ceil((Date.parse(closesAt) - now) / 60_000);
+  if (minutes <= 0) return "마감됨";
+  if (minutes < 60) return `${minutes}분 남음`;
+  return minutes < 24 * 60 ? `${Math.floor(minutes / 60)}시간 남음` : `${Math.floor(minutes / (24 * 60))}일 남음`;
+}
+
 /** 배율이 참여 업체 평균보다 나은지 고른다. 화면에 적는 숫자로 견주어, 1.1배라고 적고 비슷하다고 말하지 않게 한다. */
 export function compareWithAverage(multiple: number): "BETTER" | "SIMILAR" | "WORSE" {
   if (formatMultiple(multiple) === formatMultiple(1)) return "SIMILAR";

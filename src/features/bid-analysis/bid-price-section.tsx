@@ -24,13 +24,19 @@ const unavailableMessages: Record<Exclude<BidForecastStatus, "AVAILABLE" | "BASE
   NOT_ENOUGH_OPENINGS: "조건이 비슷한 개찰 결과가 모자라서 AI 투찰가를 만들 수 없어요.",
 };
 
+type BidPriceSectionProps = {
+  readonly bidNoticeId: number;
+  /** 로그인한 뒤 돌아올 화면. 비우면 공고 상세다. */
+  readonly returnTo?: string;
+};
+
 /** 개찰 전 공고에서 AI 투찰가와 계산기를 함께 보여 준다. 다른 공고로 옮기면 계산기에 적은 값을 버린다. */
-export function BidPriceSection({ bidNoticeId }: { readonly bidNoticeId: number }) {
-  return <NoticeBidPrice bidNoticeId={bidNoticeId} key={bidNoticeId} />;
+export function BidPriceSection(props: BidPriceSectionProps) {
+  return <NoticeBidPrice key={props.bidNoticeId} {...props} />;
 }
 
 /** 두 카드는 같은 사정률을 쓴다. */
-function NoticeBidPrice({ bidNoticeId }: { readonly bidNoticeId: number }) {
+function NoticeBidPrice({ bidNoticeId, returnTo = `/bids/${bidNoticeId}` }: BidPriceSectionProps) {
   const session = useAuthSession();
   // 아직 고르지 않았으면 undefined, 계산기의 사정률 칸을 비웠으면 null이다.
   const [chosenRate, setChosenRate] = useState<number | null>();
@@ -51,7 +57,7 @@ function NoticeBidPrice({ bidNoticeId }: { readonly bidNoticeId: number }) {
   return (
     <div className="space-y-4 break-keep">
       <BidDetailCard title="AI 투찰가">
-        {session.status === "unauthenticated" ? <SignInPrompt bidNoticeId={bidNoticeId} />
+        {session.status === "unauthenticated" ? <SignInPrompt returnTo={returnTo} />
           : session.status === "error" ? <BidDetailState label="로그인 정보를 확인하지 못했어요." onRetry={() => void session.refreshAuthentication().catch(() => undefined)} />
             : forecast.error || conditions.error ? <BidDetailState label="AI 투찰가를 불러오지 못했어요." onRetry={retryFailed} />
               : !forecast.data || !conditions.data ? <BidDetailState label="AI 투찰가를 불러오고 있어요." />
@@ -75,11 +81,11 @@ function unavailableMessage(status: BidForecastStatus, { businessType, baseAmoun
   return `${missing} 공개되면 AI 투찰가를 보여드려요.`;
 }
 
-function SignInPrompt({ bidNoticeId }: { readonly bidNoticeId: number }) {
+function SignInPrompt({ returnTo }: { readonly returnTo: string }) {
   return (
     <div className="flex min-h-24 flex-wrap items-center justify-between gap-4 rounded-xl bg-grayscale-50 p-6">
       <p className="text-base font-medium leading-[22px] text-grayscale-700">로그인하면 1순위 확률이 가장 높은 금액과 그 이유를 볼 수 있어요.</p>
-      <Link className="inline-flex min-h-10 items-center rounded-lg bg-primary-400 px-5 py-2 text-sm font-medium text-white hover:bg-primary-500" href={`/auth?returnTo=${encodeURIComponent(`/bids/${bidNoticeId}`)}`}>로그인하기</Link>
+      <Link className="inline-flex min-h-10 items-center rounded-lg bg-primary-400 px-5 py-2 text-sm font-medium text-white hover:bg-primary-500" href={`/auth?returnTo=${encodeURIComponent(returnTo)}`}>로그인하기</Link>
     </div>
   );
 }

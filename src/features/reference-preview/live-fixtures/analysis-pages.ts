@@ -1,9 +1,10 @@
 import type { AgencyAnalysis, AgencySummary } from "@/data/bid-analysis/agency-types";
 import { bidPriceAt } from "@/data/bid-analysis/bid-price";
+import type { ForecastListItem, ForecastListPage } from "@/data/bid-analysis/forecast-types";
 import type { BidderRanking, BidPerformance, PerformanceOpening, RankedBidder } from "@/data/bid-analysis/performance-types";
-import { chancePlannedPriceAtMost } from "@/data/bid-analysis/reserve-price-draw";
 import type { ForecastScorecard } from "@/data/bid-analysis/scorecard-types";
 import type { LiveFixtureHandler } from "@/data/reference-preview/live-transport";
+import { forecastOfNotice, zoneShare } from "./bid-forecast";
 import { businessNumberOf, FORECAST_STARTED_ON, mondayOf, MY_BIDDER_ID, readAnalysisWorld, worldRuleOf, type WorldAgency, type WorldBid, type WorldOpening, type WorldResult } from "./analysis-world";
 
 const MINIMUM_RANKED_BIDS = 25;
@@ -38,13 +39,6 @@ const entriesOf = (openings: readonly WorldOpening[], bidderId: number): Entry[]
 });
 const periodOf = (openings: readonly WorldOpening[]) => ({ from: openings[0]?.openedOn ?? "2026-10-19", to: openings.at(-1)?.openedOn ?? "2026-12-04" });
 const expectedShare = (openings: readonly WorldOpening[], fromRate: number) => average(openings.map(({ agency }) => zoneShare(agency.range, fromRate)));
-const zoneShares = new Map<string, number>();
-function zoneShare(range: 2 | 3, fromRate: number) {
-  const key = `${range}:${fromRate}`;
-  const known = zoneShares.get(key) ?? round(chancePlannedPriceAtMost(range, fromRate + 0.1) - chancePlannedPriceAtMost(range, fromRate), 6);
-  zoneShares.set(key, known);
-  return known;
-}
 const inZone = (rate: number, fromRate: number) => rate >= fromRate && rate < fromRate + 0.1;
 const everyZone = Array.from({ length: 60 }, (_, index) => round(97 + index * 0.1, 1));
 /** 서버처럼 예정가격이 나올 수 있는 구간과 rates가 든 구간을 모두 담아 끊기지 않게 잇는다. */
@@ -167,11 +161,31 @@ function scorecardOf(openings: readonly WorldOpening[]): ForecastScorecard {
   };
 }
 
-/** 투찰 분석 메뉴의 응답을 가상의 개찰 세계에서 센다. analysis-empty 화면에서는 우리 회사가 아직 한 번도 투찰하지 않았다. */
+/** 마감 전 공고의 AI 투찰가를 서버처럼 고르고 세운다. analysis-empty 화면에서는 아직 예측이 하나도 없다. */
+function forecastListOf(params: URLSearchParams, scenario: string): ForecastListPage {
+  const bidType = params.get("bidType"), keyword = params.get("keyword") ?? "", page = Number(params.get("page")), size = Number(params.get("size"));
+  const found = (scenario === "analysis-empty" ? [] : readAnalysisWorld().notices)
+    .filter(({ agency, isMatched, noticeName }) => (!bidType || agency.bidType === bidType) && (params.get("matchedOnly") !== "true" || isMatched) && noticeName.includes(keyword))
+    .map((notice) => ({ notice, forecast: forecastOfNotice(notice) }));
+  const sort = params.get("sort");
+  if (sort === "AVERAGE_MULTIPLE" || sort === "FIRST_PLACE_PROBABILITY") {
+    const key = sort === "AVERAGE_MULTIPLE" ? "averageMultiple" : "firstPlaceProbability";
+    found.sort((a, b) => b.forecast.recommended[key] - a.forecast.recommended[key]);
+  }
+  const notices = found.slice(page * size, (page + 1) * size).map(({ notice, forecast }): ForecastListItem => {
+    const { bidNoticeId, noticeName, closesAt, baseAmount, agency: { agencyName, bidType: noticeBidType } } = notice;
+    const { recommended, expectedCompanyCount, expectedCompanyCountLow, expectedCompanyCountHigh } = forecast;
+    return { bidNoticeId, noticeName, bidType: noticeBidType, agencyName, closesAt, forecast: { baseAmount, recommended, expectedCompanyCount, expectedCompanyCountLow, expectedCompanyCountHigh } };
+  });
+  return { notices, page, size, totalElements: found.length, totalPages: Math.ceil(found.length / size) };
+}
+
+/** 투찰 분석과 AI 예측 메뉴의 응답을 가상의 개찰 세계에서 센다. analysis-empty 화면에서는 우리 회사가 아직 한 번도 투찰하지 않았다. */
 export const createAnalysisPagesFixtureHandler = (scenario: string, hasCompany: () => boolean): LiveFixtureHandler => async (url, init) => {
   if (url.pathname === "/api/v1/bid-notices/forecast-scorecard") return ok(scorecardOf(readAnalysisWorld().openings));
   if (!url.pathname.startsWith("/api/v1/bid-analysis/")) return null;
   const path = url.pathname, params = url.searchParams, openings = openingsOf(params);
+  if (path === "/api/v1/bid-analysis/forecasts") return ok(forecastListOf(params, scenario));
   const bidder = /^\/api\/v1\/bid-analysis\/(?:my-company|bidders\/(\d+))\/(performance|openings)$/.exec(path);
   if (bidder) {
     const bidderId = bidder[1] ? Number(bidder[1]) : MY_BIDDER_ID;
