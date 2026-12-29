@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import test, { before, after } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,8 @@ before(async () => {
   Object.defineProperties(globalThis, { window: { configurable: true, value: dom.window }, document: { configurable: true, value: dom.window.document }, HTMLElement: { configurable: true, value: dom.window.HTMLElement }, MouseEvent: { configurable: true, value: dom.window.MouseEvent }, IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true } });
   const virtual = id => "virtual:round-test:" + id;
   vite = await createServer({ root: rootPath, appType: "custom", logLevel: "silent", resolve: { alias: [...Object.keys(mocks).map(find => ({ find, replacement: virtual(find) })), { find: "@", replacement: path.join(rootPath, "src") }] }, server: { middlewareMode: true }, plugins: [{ name: "round-tests", enforce: "pre", resolveId(id) { if (id.startsWith("virtual:round-test:")) return "\0" + id; }, load(id) { if (id.startsWith("\0virtual:round-test:")) return mocks[id.slice("\0virtual:round-test:".length)]; } }] });
-  ({ BidDetailCorrectionRounds: CorrectionRounds, correctionRoundLabel, correctionBadgeLabel } = await vite.ssrLoadModule("/src/components/bids/bid-detail-correction-rounds.tsx"));
+  ({ BidDetailCorrectionRounds: CorrectionRounds, correctionRoundLabel } = await vite.ssrLoadModule("/src/components/bids/bid-detail-correction-rounds.tsx"));
+  ({ correctionBadgeLabel } = await vite.ssrLoadModule("/src/components/bids/bid-detail-presentation.ts"));
 });
 after(async () => { await vite?.close(); dom?.window.close(); delete globalThis.__roundTest; });
 
@@ -42,6 +44,21 @@ test("labels keep the leading-zero source order and treat 000 as the first notic
   assert.equal(correctionBadgeLabel("000"), "정정");
   assert.equal(correctionBadgeLabel("A1"), "정정");
   assert.equal(correctionRoundLabel("A1"), "A1차 입찰공고");
+});
+
+test("the server-rendered detail view only takes components from client files", () => {
+  // 서버 화면이 "use client" 파일의 일반 함수를 부르면 운영에서 페이지 전체가 500이 된다.
+  const directory = path.join(rootPath, "src/components/bids");
+  const view = readFileSync(path.join(directory, "bid-detail-view.tsx"), "utf8");
+  assert.doesNotMatch(view, /^"use client"/);
+  for (const [, names, file] of view.matchAll(/^import \{([^}]*)\} from "\.\/([^"]+)";/gm)) {
+    const source = [".tsx", ".ts"].map(ext => path.join(directory, file + ext)).flatMap(name => { try { return [readFileSync(name, "utf8")]; } catch { return []; } })[0];
+    assert.ok(source, `${file} 파일을 찾지 못했다`);
+    if (!source.startsWith('"use client"')) continue;
+    for (const name of names.split(",").map(item => item.trim()).filter(Boolean)) {
+      assert.match(name, /^(type )?[A-Z]/, `${name}은 컴포넌트가 아니므로 "use client"가 없는 파일로 옮긴다`);
+    }
+  }
 });
 
 test("several public rounds show the count and open another round's detail from the dialog", async () => {
