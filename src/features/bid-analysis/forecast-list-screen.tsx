@@ -36,9 +36,9 @@ export function ForecastListScreen() {
     window.history.pushState(null, "", withQuery(pathname, writeQuery(params, { ...readQuery(params), page: 0, ...next })));
   };
   return (
-    <AnalysisShell current="forecasts" description="마감 전 공고마다 1순위 확률이 가장 높은 금액을 알려드려요." filter={<BidTypeChoice onChange={(bidType) => change({ bidType })} value={query.bidType} />} title="AI 예측">
+    <AnalysisShell current="forecasts" description="마감 전 공고마다 1순위 확률이 높으면서 하한선에 덜 미달하는 금액을 알려드려요." filter={<BidTypeChoice onChange={(bidType) => change({ bidType })} value={query.bidType} />} title="AI 예측">
       <TrackRecord />
-      <SignedInOnly message="로그인하면 공고마다 1순위 확률이 가장 높은 금액을 볼 수 있어요." returnTo={withQuery("/forecasts", writeQuery(new URLSearchParams(), query))}>
+      <SignedInOnly message="로그인하면 공고마다 1순위 확률이 높으면서 하한선에 덜 미달하는 금액을 볼 수 있어요." returnTo={withQuery("/forecasts", writeQuery(new URLSearchParams(), query))}>
         <ForecastList onChange={change} query={query} />
       </SignedInOnly>
     </AnalysisShell>
