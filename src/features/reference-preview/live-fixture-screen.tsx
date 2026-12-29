@@ -31,6 +31,8 @@ import { BidAlertBoard } from "@/features/bid-alerts/bid-alert-board";
 import { AgencyListScreen } from "@/features/bid-analysis/agency-list-screen";
 import { AgencyScreen } from "@/features/bid-analysis/agency-screen";
 import { CompanyRankingScreen } from "@/features/bid-analysis/company-ranking-screen";
+import { ForecastListScreen } from "@/features/bid-analysis/forecast-list-screen";
+import { ForecastNoticeScreen } from "@/features/bid-analysis/forecast-notice-screen";
 import { PerformanceScreen } from "@/features/bid-analysis/performance-screen";
 import { ScorecardScreen } from "@/features/bid-analysis/scorecard-screen";
 
@@ -89,6 +91,9 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
     : article ? <NewsArticleScreen article={article} />
     : screen === "bids" ? <BidListClient {...bidData.listProps} />
     : /^bids\/\d+$/.test(screen) ? <BidDetailView {...bidData.detailProps} />
+    : /^forecasts\/\d+$/.test(screen) ? <ForecastNoticeScreen detail={bidData.detailProps.detail} />
+    : screen === "forecasts" ? <ForecastListScreen />
+    : screen === "forecasts/scorecard" ? <ScorecardScreen />
     : screen.startsWith("analysis") ? <LiveAnalysisScreen keyword={new URLSearchParams(query).get("keyword") ?? ""} screen={screen} />
     : screen === "my/alerts" ? <BidAlertBoard />
     : screen === "my/settings/notifications" ? <NotificationEmailSettings />
@@ -119,7 +124,9 @@ export function LiveFixtureScreen({ screen, scenario, query = "" }: { screen: st
             ["투찰 분석 · 우리 회사 투찰 성적", "analysis?state=analysis"],
             ["투찰 분석 · 업체 랭킹과 업체 찾기", "analysis/companies?state=analysis"],
             ["투찰 분석 · 발주기관", "analysis/agencies?state=analysis"],
-            ["투찰 분석 · AI 성적표", "analysis/scorecard?state=analysis"],
+            ["AI 예측 · 공고마다 AI 투찰가", "forecasts?state=analysis"],
+            ["AI 예측 · 공고 하나 자세히", "forecasts/20000?state=analysis"],
+            ["AI 예측 · AI 성적표", "forecasts/scorecard?state=analysis"],
             ["회사 정보 · 변경 제안 있음", "my/company?state=company-updates"],
             ["팀원 · 초대와 합류 요청", "my/team/requests?state=team-mixed"],
             ["회사 통합 · 대표자와 팀원 검토", "my/company-merge/3?companyId=77&state=merge"],
@@ -149,5 +156,5 @@ function LiveAnalysisScreen({ screen, keyword }: { readonly screen: string; read
   const [, section, id] = screen.split("/");
   if (section === "companies") return id ? <PerformanceScreen target={Number(id)} /> : <CompanyRankingScreen />;
   if (section === "agencies") return id ? <AgencyScreen agencyId={Number(id)} /> : <AgencyListScreen initialKeyword={keyword} key={keyword} />;
-  return section === "scorecard" ? <ScorecardScreen /> : <PerformanceScreen target={null} />;
+  return <PerformanceScreen target={null} />;
 }

@@ -1,3 +1,5 @@
+import type { PublicBidType } from "@/data/bids/contracts";
+
 /** 예측을 만들 수 없는 이유까지 성공 응답의 status로 구분한다. */
 export type BidForecastStatus = "AVAILABLE" | "PREPARING" | "BID_CLOSED" | "BASE_AMOUNT_MISSING" | "RESERVE_PRICE_NOT_USED" | "LOWER_LIMIT_MISSING" | "NOT_ENOUGH_OPENINGS";
 
@@ -36,6 +38,31 @@ export type ForecastZone = { readonly fromRate: number; readonly plannedPriceSha
 export type ForecastChance = { readonly fromRate: number; readonly firstPlaceProbability: number };
 
 export type ForecastTopZone = ForecastBid & { readonly rank: number; readonly fromRate: number; readonly companyShare: number };
+
+export type ForecastSort = "CLOSING_SOON" | "AVERAGE_MULTIPLE" | "FIRST_PLACE_PROBABILITY";
+
+/** 예측이 있는 마감 전 공고 하나 */
+export type ForecastListItem = {
+  readonly bidNoticeId: number;
+  readonly noticeName: string;
+  readonly bidType: PublicBidType;
+  readonly agencyName: string | null;
+  readonly closesAt: string;
+  /** 예측을 만든 뒤 조건이 바뀌어 지금은 투찰금액을 계산할 수 없으면 null이다. */
+  readonly forecast: ForecastSummary | null;
+};
+
+/** 공고 하나를 볼 때와 같은 금액이다. */
+export type ForecastSummary = {
+  readonly baseAmount: number;
+  readonly recommended: ForecastBid;
+  readonly expectedCompanyCount: number;
+  readonly expectedCompanyCountLow: number;
+  readonly expectedCompanyCountHigh: number;
+};
+
+/** page는 0부터 센다. */
+export type ForecastListPage = { readonly notices: readonly ForecastListItem[]; readonly page: number; readonly size: number; readonly totalElements: number; readonly totalPages: number };
 
 export const CHANCE_WIDTH = 0.05;
 // 지난 개찰 18,096건으로 확인했다. 2,679건에 이런 구간이 있었고, 그리로 옮기면 실제 1순위 확률은 낮아지지 않으면서 하한선 미달은 83%에서 6%로 줄었다.

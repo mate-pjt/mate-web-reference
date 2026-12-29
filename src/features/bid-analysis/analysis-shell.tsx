@@ -9,16 +9,21 @@ import type { AnalysisFilter } from "@/data/bid-analysis/performance-reader";
 import { useAuthSession } from "@/features/auth/session/auth-session-provider";
 import { SegmentedChoice } from "./number-field";
 
-const sections = [
-  { key: "performance", label: "투찰 성적", href: "/analysis" },
-  { key: "companies", label: "업체 랭킹", href: "/analysis/companies" },
-  { key: "agencies", label: "발주기관", href: "/analysis/agencies" },
-  { key: "scorecard", label: "AI 성적표", href: "/analysis/scorecard" },
+const menus = [
+  { label: "투찰 분석", sections: [
+    { key: "performance", label: "투찰 성적", href: "/analysis" },
+    { key: "companies", label: "업체 랭킹", href: "/analysis/companies" },
+    { key: "agencies", label: "발주기관", href: "/analysis/agencies" },
+  ] },
+  { label: "AI 예측", sections: [
+    { key: "forecasts", label: "AI 투찰가", href: "/forecasts" },
+    { key: "scorecard", label: "AI 성적표", href: "/forecasts/scorecard" },
+  ] },
 ] as const;
 
-export type AnalysisSection = (typeof sections)[number]["key"];
+export type AnalysisSection = (typeof menus)[number]["sections"][number]["key"];
 
-/** 투찰 분석 메뉴의 네 화면이 함께 쓰는 제목과 탭이다. */
+/** 투찰 분석과 AI 예측 메뉴의 화면이 함께 쓰는 제목과 탭이다. 탭은 지금 화면이 속한 메뉴의 것만 보여 준다. */
 export function AnalysisShell({ current, title, description, filter, children }: {
   readonly current: AnalysisSection;
   readonly title: ReactNode;
@@ -26,12 +31,13 @@ export function AnalysisShell({ current, title, description, filter, children }:
   readonly filter?: ReactNode;
   readonly children: ReactNode;
 }) {
+  const { label, sections } = menus.find((menu) => menu.sections.some(({ key }) => key === current)) ?? menus[0];
   return (
     <div className="min-h-[calc(100dvh-56px)] flex-1 bg-grayscale-50 px-6 pb-20 pt-[30px]">
       <main className="mx-auto max-w-[1180px] break-keep">
         <FigmaPageHeading description={description} title={title} />
         <div className="mb-6 mt-8 flex flex-wrap items-center justify-between gap-4">
-          <nav aria-label="투찰 분석" className="flex flex-wrap gap-2">
+          <nav aria-label={label} className="flex flex-wrap gap-2">
             {sections.map((section) => (
               <Link aria-current={section.key === current ? "page" : undefined} className={`flex h-[45px] items-center rounded-xl px-[18px] text-lg font-bold leading-[25px] ${section.key === current ? "bg-grayscale-800 text-white" : "bg-white text-grayscale-700"}`} href={section.href} key={section.key}>{section.label}</Link>
             ))}
@@ -50,9 +56,13 @@ export function AnalysisFilters({ value, onChange }: { readonly value: AnalysisF
   return (
     <div className="flex flex-wrap gap-2">
       <SegmentedChoice<AnalysisMonths> label="기간" onChange={(months) => onChange({ ...value, months })} options={[{ value: 3, label: "3개월" }, { value: 6, label: "6개월" }, { value: 12, label: "12개월" }]} size="tab" value={value.months} />
-      <SegmentedChoice<AnalysisBidType> label="업무" onChange={(bidType) => onChange({ ...value, bidType })} options={[{ value: "ALL", label: "전체" }, { value: "CONSTRUCTION", label: "공사" }, { value: "SERVICE", label: "용역" }, { value: "GOODS", label: "물품" }]} size="tab" value={value.bidType} />
+      <BidTypeChoice onChange={(bidType) => onChange({ ...value, bidType })} value={value.bidType} />
     </div>
   );
+}
+
+export function BidTypeChoice({ value, onChange }: { readonly value: AnalysisBidType; readonly onChange: (value: AnalysisBidType) => void }) {
+  return <SegmentedChoice<AnalysisBidType> label="업무" onChange={onChange} options={[{ value: "ALL", label: "전체" }, { value: "CONSTRUCTION", label: "공사" }, { value: "SERVICE", label: "용역" }, { value: "GOODS", label: "물품" }]} size="tab" value={value} />;
 }
 
 /** 로그인한 사람에게만 보여 주는 분석을 감싼다. */

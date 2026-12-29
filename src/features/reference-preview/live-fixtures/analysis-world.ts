@@ -17,11 +17,18 @@ export type WorldOpening = {
   readonly forecast: (WorldResult & { readonly predictedProbability: number }) | null;
 };
 
+/** 아직 투찰을 마감하지 않은 공고. AI 예측 화면에 나온다. */
+export type WorldNotice = {
+  readonly bidNoticeId: number; readonly closesAt: string; readonly noticeName: string; readonly agency: WorldAgency; readonly baseAmount: number;
+  /** 예측을 공고마다 다르게 꾸미는 값. 예상 참여 업체 수, 금액에 따라 1순위 확률이 갈리는 정도, 좋은 금액이 옮겨 간 칸 수다. */
+  readonly companyCount: number; readonly contrast: number; readonly shift: number;
+};
+
 export const MY_BIDDER_ID = 1;
 /** 업체를 찾을 때 쓰는 가상의 사업자번호. 우리 회사는 회사 화면의 번호이고, 나머지는 실제 번호와 겹치지 않게 000으로 시작한다. 서버처럼 응답에는 담지 않는다. */
 export const businessNumberOf = ({ bidderId }: WorldBidder) => (bidderId === MY_BIDDER_ID ? "3058178663" : String(bidderId).padStart(10, "0"));
-/** 가상 개찰의 투찰 조건. A값과 순공사원가 규칙이 없는 개찰로 꾸민다. */
-export const worldRuleOf = ({ baseAmount }: WorldOpening): BidPriceRule => ({ baseAmount, lowerLimitRate: 89.745, aValue: 0, pureConstructionCost: null });
+/** 가상 공고의 투찰 조건. A값과 순공사원가 규칙이 없는 공고로 꾸민다. */
+export const worldRuleOf = ({ baseAmount }: Pick<WorldOpening, "baseAmount">): BidPriceRule => ({ baseAmount, lowerLimitRate: 89.745, aValue: 0, pureConstructionCost: null });
 /** 이날부터는 개찰 전에 예측했고, 그 전 개찰은 개찰이 끝난 뒤에 예측했다고 본다. */
 export const FORECAST_STARTED_ON = "2026-11-23";
 export const mondayOf = (day: string) => {
@@ -34,6 +41,9 @@ const FIRST_NOTICE_ID = 10_000;
 const OPENING_COUNT = 220;
 /** 조회 기간을 바꾸면 결과도 달라지게, 열두 달을 골라야 보이는 개찰을 몇 건 더 둔다. */
 const OLDER_OPENING_COUNT = 30;
+const FIRST_UPCOMING_ID = 20_000;
+const UPCOMING_COUNT = 26;
+const CLOSING_HOURS = [10, 11, 14, 17];
 const CANDIDATE_STEP = 0.05;
 const LEARNING_OPENINGS = 12;
 /** 평소와 달리 멀리 벗어난 금액을 넣는 비율과 그 폭(%p). 실제 개찰에도 이런 투찰이 섞여 있다. */
@@ -116,7 +126,17 @@ function createWorld() {
     candidateChances.set(opening, candidates.map((rate) => evaluate(rate, sorted)));
     openings.push(opening);
   }
-  return { bidders, agencies, openings: openings.sort((a, b) => a.openedOn.localeCompare(b.openedOn)) };
+  // 내일부터 하루에 세 건씩 낮 시간에 마감한다.
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  const notices = Array.from({ length: UPCOMING_COUNT }, (_, index): WorldNotice => {
+    const agency = pick(agencies), day = new Date(Date.parse(today) + (1 + Math.floor(index / 3)) * 86_400_000).toISOString().slice(0, 10);
+    return {
+      bidNoticeId: FIRST_UPCOMING_ID + index, closesAt: `${day}T${CLOSING_HOURS[index % CLOSING_HOURS.length]}:00:00+09:00`, agency,
+      noticeName: `${day.slice(0, 4)}년 ${agency.agencyName} ${pick(firstNames)}지구 ${pick(works[agency.bidType])}`, baseAmount: Math.round(Math.exp(17.5 + random() * 3) / 10_000) * 10_000,
+      companyCount: Math.max(Math.round(agency.usualCompanyCount * Math.exp(normal() * 0.35)), 3), contrast: 0.7 + random() * 1.1, shift: (agency.range === 2 ? -13 : -4) + Math.round((random() - 0.5) * 12),
+    };
+  }).sort((a, b) => a.closesAt.localeCompare(b.closesAt));
+  return { bidders, agencies, openings: openings.sort((a, b) => a.openedOn.localeCompare(b.openedOn)), notices };
 }
 
 /** 정렬된 값에서 target 이상이 처음 나오는 자리 */
@@ -135,3 +155,5 @@ let world: ReturnType<typeof createWorld> | undefined;
 export const readAnalysisWorld = () => (world ??= createWorld());
 /** 투찰 분석 메뉴에 나온 공고면 그 개찰을, 다른 미리보기의 공고면 undefined를 돌려준다. */
 export const findWorldOpening = (bidNoticeId: number) => (bidNoticeId < FIRST_NOTICE_ID ? undefined : readAnalysisWorld().openings.find((opening) => opening.bidNoticeId === bidNoticeId));
+/** AI 예측 목록에 나온 공고면 그 공고를, 다른 미리보기의 공고면 undefined를 돌려준다. */
+export const findWorldNotice = (bidNoticeId: number) => (bidNoticeId < FIRST_UPCOMING_ID ? undefined : readAnalysisWorld().notices.find((notice) => notice.bidNoticeId === bidNoticeId));

@@ -36,7 +36,7 @@ export function BidForecastContent({ forecast, amountAt, onSelect }: {
       <TopZones onSelect={onSelect} zones={forecast.topZones} />
       <p className="text-sm font-medium leading-5 text-grayscale-600">
         예정가격은 추첨으로 정해져서 누구도 맞힐 수 없어요. AI 투찰가는 예정가격이 자주 나오면서 다른 업체가 덜 몰리는 금액을 골라요. 여러 회사가 같은 금액을 넣지 않도록 회사마다 조금씩 다르게 추천해요. 비슷한 공고 {formatCount(forecast.similarOpeningCount)}건의 개찰 결과({formatDay(forecast.learnedFrom)}~{formatDay(forecast.learnedUntil)})로 계산했어요.{" "}
-        <Link className="font-semibold text-primary-500" href="/analysis/scorecard">AI 성적표 보기</Link>
+        <Link className="font-semibold text-primary-500" href="/forecasts/scorecard">AI 성적표 보기</Link>
       </p>
     </div>
   );

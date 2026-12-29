@@ -9,7 +9,8 @@ import { AnalysisShell } from "./analysis-shell";
 import { AnalysisTable, NoticeNameCell } from "./analysis-table";
 import { ColumnBars } from "./column-bars";
 import { ComparisonBars } from "./comparison-bars";
-import { compareWithAverage, formatCount, formatExpectedPosition, formatMultiple, formatProbability, formatRate, formatTimes, formatWon } from "./format";
+import { formatCount, formatExpectedPosition, formatMultiple, formatProbability, formatRate, formatTimes, formatWon } from "./format";
+import { ScorecardVerdict } from "./scorecard-verdict";
 
 /** 휴대폰에서도 막대 이름이 겹치지 않을 만큼만 최근 주를 보여 준다. */
 const SHOWN_WEEKS = 6;
@@ -46,12 +47,10 @@ function Scorecard({ scorecard }: { readonly scorecard: ForecastScorecard }) {
 }
 
 function Summary({ summary }: { readonly summary: ScorecardSummary }) {
-  const multiple = <strong className="font-bold text-primary-400">{formatMultiple(summary.averageMultiple)}</strong>;
-  const verdict = { BETTER: <>보다 {multiple} 유리했어요.</>, SIMILAR: "과 비슷했어요.", WORSE: <>의 {multiple}로 불리했어요.</> }[compareWithAverage(summary.averageMultiple)];
   return (
     <section className="grid gap-8 rounded-[20px] bg-white p-6 shadow-[0_0_20px_rgba(0,0,0,0.02)] lg:grid-cols-[1fr_460px]">
       <div>
-        <p className="text-xl font-bold leading-7 text-grayscale-800">개찰 {formatCount(summary.openingCount)}건에서 참여 업체 평균{verdict}</p>
+        <p className="text-xl font-bold leading-7 text-grayscale-800"><ScorecardVerdict summary={summary} /></p>
         <p className="mt-2 text-base font-medium leading-[22px] text-grayscale-600">{summary.from.replaceAll("-", ".")}~{summary.to.replaceAll("-", ".")}에 열린 개찰 가운데 AI 투찰가를 넣어 볼 수 있던 개찰을 모두 채점했어요.{summary.actualFirstPlaceMultiple === null ? null : ` 실제 1순위 업체들이 넣은 금액의 1순위 확률은 참여 업체 평균의 ${formatMultiple(summary.actualFirstPlaceMultiple)}였어요.`}</p>
         <div className="mt-6 rounded-xl bg-grayscale-50 p-6 text-sm font-medium leading-5 text-grayscale-700">
           <p className="text-base font-semibold leading-[22px] text-grayscale-800">이렇게 채점해요</p>
