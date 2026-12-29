@@ -28,6 +28,12 @@ export function buildBidDetailTitle(detail: PublicBidDetailApiResponse): string 
   return detail.header.noticeName;
 }
 
+/** 공고 제목 아래 배지. 차수를 알 수 없는 정정 공고는 "정정"으로만 표시한다. 서버가 그리는 상세 화면에서 부르므로 "use client" 파일로 옮기면 안 된다. */
+export function correctionBadgeLabel(bidNtceOrd: string): string {
+  const round = Number(bidNtceOrd);
+  return Number.isInteger(round) && round > 0 ? `${round}차 정정` : "정정";
+}
+
 export function formatAmount(value: number | null): string {
   return value === null ? "-" : `${numberFormatter.format(value)}원`;
 }

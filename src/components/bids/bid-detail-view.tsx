@@ -11,13 +11,14 @@ import { PageTopButton } from "@/components/ui/figma-page";
 import { BidAlertSidebar } from "./bid-alert-sidebar";
 import type { PublicBidDetailApiResponse } from "@/data/bids/detail-api-types";
 
-import { BidDetailCorrectionRounds, correctionBadgeLabel } from "./bid-detail-correction-rounds";
+import { BidDetailCorrectionRounds } from "./bid-detail-correction-rounds";
 import { BidDetailCard, BidDetailInfoGrid } from "./bid-detail-layout";
 import {
   bidStatusLabels,
   bidTypeLabels,
   buildBidDetailTitle,
   contractMethodLabels,
+  correctionBadgeLabel,
   formatDate,
   formatDateTime,
   hasClassificationBaseAmount,
