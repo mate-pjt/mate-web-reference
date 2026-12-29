@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test, { before, after } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -50,11 +50,12 @@ test("the server-rendered detail view only takes components from client files", 
   // 서버 화면이 "use client" 파일의 일반 함수를 부르면 운영에서 페이지 전체가 500이 된다.
   const directory = path.join(rootPath, "src/components/bids");
   const view = readFileSync(path.join(directory, "bid-detail-view.tsx"), "utf8");
-  assert.doesNotMatch(view, /^"use client"/);
-  for (const [, names, file] of view.matchAll(/^import \{([^}]*)\} from "\.\/([^"]+)";/gm)) {
-    const source = [".tsx", ".ts"].map(ext => path.join(directory, file + ext)).flatMap(name => { try { return [readFileSync(name, "utf8")]; } catch { return []; } })[0];
-    assert.ok(source, `${file} 파일을 찾지 못했다`);
-    if (!source.startsWith('"use client"')) continue;
+  assert.doesNotMatch(view, /^["']use client["']/);
+  for (const [, names, file] of view.matchAll(/^import \{([^}]*)\} from ["']((?:\.|@)\/[^"']+)["'];/gm)) {
+    const base = file.startsWith("@/") ? path.join(rootPath, "src", file.slice(2)) : path.join(directory, file);
+    const found = [".tsx", ".ts", "/index.tsx", "/index.ts"].map(ext => base + ext).find(name => existsSync(name));
+    assert.ok(found, `${file} 파일을 찾지 못했다`);
+    if (!/^["']use client["']/.test(readFileSync(found, "utf8"))) continue;
     for (const name of names.split(",").map(item => item.trim()).filter(Boolean)) {
       assert.match(name, /^(type )?[A-Z]/, `${name}은 컴포넌트가 아니므로 "use client"가 없는 파일로 옮긴다`);
     }
