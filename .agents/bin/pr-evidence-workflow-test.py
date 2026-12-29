@@ -164,6 +164,18 @@ with tempfile.TemporaryDirectory() as tmp:
     call("check", ok=False)
     del env["MATE_WORKFLOW_BRANCH_NAME"]
 
+    # 기준 브랜치: origin/dev가 없으면 origin/main, 있으면 origin/dev, 직접 정하면 그 값을 쓴다.
+    def base_of(**override):
+        base_env = {k: v for k, v in env.items() if k != "MATE_WORKFLOW_BASE_REF"} | override
+        out = subprocess.run([str(repo / ".agents/bin/workflow"), "status"], env=base_env, capture_output=True, text=True, check=True).stdout
+        return out.split("base: ")[1].strip()
+
+    git(repo, "update-ref", "refs/remotes/origin/main", "base")
+    assert base_of() == "origin/main"
+    git(repo, "update-ref", "refs/remotes/origin/dev", "base")
+    assert base_of() == "origin/dev"
+    assert base_of(MATE_WORKFLOW_BASE_REF="base") == "base"
+
     # evidence-upload: 가짜 rclone으로 key 폴더에 올리고 파일별 경로·sha256·Drive 링크를 출력한다.
     fake = tmp / "fake-rclone"
     store = tmp / "drive"

@@ -9,7 +9,11 @@ STATE_BASE="/tmp"
 STATE_DIR="${MATE_WORKFLOW_STATE_DIR:-$STATE_BASE/mate-web-reference-workflow-$ROOT_KEY}"
 STATE_FILE="$STATE_DIR/current-workflow"
 PLAN_FILE="${MATE_IMPLEMENTATION_PLAN_FILE:-$ROOT_DIR/.agents/local/plan.md}"
-BASE_REF="${MATE_WORKFLOW_BASE_REF:-origin/main}"
+BASE_REF="${MATE_WORKFLOW_BASE_REF:-origin/dev}"
+# 원격에 dev를 만들기 전까지는 main을 기준으로 쓴다.
+if [[ -z "${MATE_WORKFLOW_BASE_REF:-}" ]] && ! git -C "$ROOT_DIR" rev-parse --verify --quiet origin/dev >/dev/null; then
+  BASE_REF=origin/main
+fi
 
 usage() {
   cat >&2 <<'USAGE'
@@ -121,7 +125,7 @@ guard_commit() {
   python3 "$ROOT_DIR/.agents/bin/pr-size.py" --root "$ROOT_DIR" --base "$base" --type "$type" --exception "$(plan_value size_exception)"
   python3 "$ROOT_DIR/.agents/bin/pr-evidence.py" --manifest "${MATE_PR_EVIDENCE_FILE:-$ROOT_DIR/build/reports/pr-evidence/$key.json}" \
     --issue "$key" --head "$(git -C "$ROOT_DIR" rev-parse HEAD)" --root "$ROOT_DIR"
-  echo "Commit guard passed: workflow=$workflow key=$key"
+  echo "Commit guard passed: workflow=$workflow key=$key base=$BASE_REF"
 }
 
 start_workflow() {
@@ -137,7 +141,7 @@ start_workflow() {
 
 case "${1:-}" in
   feature|bug-fix|refactoring|perf-issue|investigation|multi-phase-plan|harness-maintenance) start_workflow "$1" ;;
-  status) echo "workflow: $(current_workflow)"; echo "plan: $PLAN_FILE"; echo "key: $(plan_key)" ;;
+  status) echo "workflow: $(current_workflow)"; echo "plan: $PLAN_FILE"; echo "key: $(plan_key)"; echo "base: $BASE_REF" ;;
   check) check_workflow ;;
   guard)
     [[ "${2:-}" == "commit" ]] || { usage; exit 2; }
