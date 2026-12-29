@@ -13,7 +13,7 @@ import { RateDistributionChart, RateDistributionTable, type RateMarker } from ".
 const SHORT_TOP_ZONES = 3;
 const COMPANY_LABEL = "업체가 넣을 비율";
 
-/** 1순위가 될 확률이 가장 높은 금액과, 왜 그 금액인지를 보여 준다. 사정률을 고르면 계산기로 넘긴다. */
+/** 1순위 확률이 높으면서 하한선에 덜 미달하는 금액과, 왜 그 금액인지를 보여 준다. 사정률을 고르면 계산기로 넘긴다. */
 export function BidForecastContent({ forecast, amountAt, onSelect }: {
   readonly forecast: BidForecast;
   /** 이 공고의 조건으로 사정률을 투찰금액으로 바꾼다. */

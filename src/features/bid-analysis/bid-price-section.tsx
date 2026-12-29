@@ -84,7 +84,7 @@ function unavailableMessage(status: BidForecastStatus, { businessType, baseAmoun
 function SignInPrompt({ returnTo }: { readonly returnTo: string }) {
   return (
     <div className="flex min-h-24 flex-wrap items-center justify-between gap-4 rounded-xl bg-grayscale-50 p-6">
-      <p className="text-base font-medium leading-[22px] text-grayscale-700">로그인하면 1순위 확률이 가장 높은 금액과 그 이유를 볼 수 있어요.</p>
+      <p className="text-base font-medium leading-[22px] text-grayscale-700">로그인하면 1순위 확률이 높으면서 하한선에 덜 미달하는 금액과 그 이유를 볼 수 있어요.</p>
       <Link className="inline-flex min-h-10 items-center rounded-lg bg-primary-400 px-5 py-2 text-sm font-medium text-white hover:bg-primary-500" href={`/auth?returnTo=${encodeURIComponent(returnTo)}`}>로그인하기</Link>
     </div>
   );

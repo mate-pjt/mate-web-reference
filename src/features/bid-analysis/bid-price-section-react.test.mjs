@@ -99,7 +99,7 @@ test("확률이 비슷하면서 하한선 미달이 훨씬 적은 금액이 있�
 
 test("로그인하지 않아도 계산기는 쓰고, AI 투찰가는 로그인하도록 안내한다", async () => {
   await mount();
-  assert.match(text(), /로그인하면 1순위 확률이 가장 높은 금액과 그 이유를 볼 수 있어요/);
+  assert.match(text(), /로그인하면 1순위 확률이 높으면서 하한선에 덜 미달하는 금액과 그 이유를 볼 수 있어요/);
   assert.deepEqual(requests, ["/api/v1/bid-notices/2/bid-price-conditions"]);
   // (656,260,000 − 42,208,397) × 89.745% + 42,208,397 = 593,289,008.1 → 원 단위로 올린다.
   assert.equal(paidAmount(), "593,289,009원");
