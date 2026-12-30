@@ -119,9 +119,11 @@ export function BidDetailResults({ bidNoticeId, selectedBidClsfcNo, beforeResult
     // 상세 화면은 이 표시로 개찰이 끝난 공고를 알아보고 알림·자격사항 카드를 감춘다.
     return <div data-bid-results="true"><OpeningAnalysisSection bidNoticeId={bidNoticeId} key={`${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}`} results={results.data.results} /></div>;
   }
+  // 요청은 성공했어도 서버가 수집 실패를 알려 주면 결과가 없는 것과 구분해 다시 확인할 수 있게 한다.
+  const collectionFailed = ["FAILED", "PARTIALLY_FAILED"].includes(results.data?.sectionCollectionState.status ?? "");
   return (
     <>
-      {results.error ? <BidDetailCard title="개찰 분석"><BidDetailState label="개찰 결과를 불러오지 못했어요." onRetry={results.retry} /></BidDetailCard> : null}
+      {results.error || collectionFailed ? <BidDetailCard title="개찰 분석"><BidDetailState label="개찰 결과를 불러오지 못했어요." onRetry={results.retry} /></BidDetailCard> : null}
       {beforeResults}
     </>
   );

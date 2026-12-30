@@ -353,6 +353,18 @@ test("개찰 결과 조회가 실패하면 다시 시도할 수 있고, 성공�
   } finally { await settle(() => root.unmount()); }
 });
 
+test("상세 화면은 개찰 결과 수집이 실패하면 다시 시도할 수 있고, 아직 결과가 없을 뿐이면 안내하지 않는다", async () => {
+  for (const status of ["FAILED", "PARTIALLY_FAILED"]) {
+    const { root } = await mountDetailAmount({ results: { sectionCollectionState: { ...collectedState, status } } });
+    try {
+      assert.match(document.body.textContent, /개찰 결과를 불러오지 못했어요/);
+      globalThis.__bidTest.results = { ...globalThis.__bidTest.results, sectionCollectionState: collectedState };
+      await click(button("다시 시도"));
+      assert.doesNotMatch(document.body.textContent, /개찰 결과를 불러오지 못했어요/);
+    } finally { await settle(() => root.unmount()); }
+  }
+});
+
 test("데이터 수집안내는 수집이 늦거나 실패해도 노란 안내 없이 기준일·수집일·참조번호만 보여 준다", async () => {
   const { root } = await mountDetailAmount({ amount: { baseAmountCollectionState: { ...collectedState, status: "FAILED", freshness: "STALE" } } });
   try {
@@ -665,7 +677,7 @@ const baseAmountItem = (bidClsfcNo, baseAmount, availability = "PROVIDED") => ({
   laborCostBaseRate: null, environmentConservationCost: null, subcontractPaymentGuaranteeFee: null, remark1: null, remark2: null,
 });
 /** 상세 응답과 분류별 기초금액 응답으로 화면을 띄우고 맨 위 기초금액 카드의 글자를 읽는다. */
-async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount, items = [], load }) {
+async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount, items = [], load, results }) {
   const { BidDetailView } = await vite.ssrLoadModule("/src/components/bids/bid-detail-view.tsx");
   const { readReferenceBidDetail } = await vite.ssrLoadModule("/src/data/reference-preview/bids.ts");
   const detail = readReferenceBidDetail();
@@ -676,7 +688,7 @@ async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount,
   h.baseCalls = [];
   h.baseLoad = (...args) => { h.baseCalls.push(args.slice(0, 2)); return load ? load() : Promise.resolve({ sectionCollectionState: collectedState, items }); };
   h.related = { items: [] };
-  h.results = { results: [], noticeLevelState: null, sectionCollectionState: collectedState, completeness: "NOT_PUBLISHED" };
+  h.results = { results: [], noticeLevelState: null, sectionCollectionState: collectedState, completeness: "NOT_PUBLISHED", ...results };
   h.purchase = { status: "NO_ROWS", sectionCollectionState: collectedState, items: [], totalElements: 0, summary: { itemCount: 0 } };
   h.capability = async () => ({ bidNoticeId: detail.id, limits: [] });
   const root = await mount(BidDetailView, { detail, returnTo: "/bids" });

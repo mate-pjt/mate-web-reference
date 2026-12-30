@@ -204,8 +204,8 @@ test("capability proposals disclose year and representative-license changes even
  ];profile.proposals=[p];const decisions=[];
  await mounted(t,React.createElement(Screen,{data:profile,view:"detail",updatesOpen:true,onDecide:async(...args)=>decisions.push(args)}));
  const labels=[...document.querySelectorAll('[role="dialog"] label')];
- assert.match(labels[0].textContent,/평가연도 2025년2026년/);assert.match(labels[0].textContent,/대표면허 미해당/);
- assert.match(labels[1].textContent,/평가연도 미확인2026년/);assert.match(labels[1].textContent,/대표면허 미확인해당/);
+ assert.match(labels[0].textContent,/평가연도 2025년2026년/);assert.match(labels[0].textContent,/대표면허 미보유/);
+ assert.match(labels[1].textContent,/평가연도 미확인2026년/);assert.match(labels[1].textContent,/대표면허 미확인보유/);
  assert.match(labels[1].textContent,/99,999,999,999,999,999,999/);
  await click(labels[0].querySelector('input'));await click(labels[1].querySelector('input'));await click(button("선택한 정보 업데이트"));
  assert.deepEqual(decisions.map(([,ids,decision])=>({ids,decision})),[{ids:["year","license"],decision:"ACCEPT"}]);
@@ -331,6 +331,7 @@ test("기업 유형과 실적이 차례로 실패하면 편집을 보존하고 �
   assert.match(document.body.textContent, /일부 정보를 불러오지 못/);
   assert.deepEqual(["여성기업", "해당 없어요", "사회적기업"].map(name => button(name).getAttribute("aria-pressed")), ["false", "false", "true"]);
   assert.equal(button("저장하기").disabled, true);
+  assert.ok(button("다시 불러오기").closest("footer"), "안내와 같은 고정 바 안에서 바로 누를 수 있어야 한다");
   await inputValue(amount(), "177");
   await clickButtons("저장하기", "다시 불러오기");
   assert.equal(button("불러오는 중…").disabled && button("저장하기").disabled, true);

@@ -6,7 +6,7 @@ export { amountInputLabel, moneyLabel } from "@/data/company-profile/money";
 import Image from "@/components/ui/figma-image";
 import Link from "@/components/ui/fixture-link";
 import { RightArrowIcon, CheckIcon } from "@/components/icons";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useRouter } from "@/lib/fixture-aware-router";
 import { CompanyProfileEditDialog } from "./company-profile-dialogs";
 import { CompanyCapabilityManager, type AssessmentChange } from "./company-profile-extra";
@@ -63,7 +63,9 @@ export function profileDraft(data: ProfileScreenData, preview = false): ProfileD
     preference: data.preference,
   };
 }
-export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onAssessmentsChanged, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onUploadPhoto, tallMetrics = false, presentationLabels = {}, editConfirmationOpen: controlledEditOpen, onEditConfirmationOpenChange, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses }: {
+export function CompanyProfileScreen({ data, view = "dashboard", preview = false, busy = false, canEdit = true, canRefresh = true, canReview = true, message, onSave, onAssessmentsChanged, onSearchIndustries, onRefresh, onDecide, banner, onEditRequest, onUploadPhoto, tallMetrics = false, presentationLabels = {}, editConfirmationOpen: controlledEditOpen, onEditConfirmationOpenChange, updatesOpen: controlledUpdatesOpen, onUpdatesOpenChange, onDecisionsComplete, dataStatuses, reloadAction }: {
+  /** 편집 화면에서 안내 문구 옆에 둘 "다시 불러오기" 버튼. */
+  reloadAction?: ReactNode;
   onAssessmentsChanged?: (change?: AssessmentChange) => Promise<boolean>;
   data: ProfileScreenData; view?: "dashboard" | "detail" | "edit"; preview?: boolean; busy?: boolean; tallMetrics?: boolean;
   presentationLabels?: { refreshBanner?: string; refresh?: string; preferredAmount?: string; certificationTitles?: Record<string, string> };
@@ -101,7 +103,7 @@ export function CompanyProfileScreen({ data, view = "dashboard", preview = false
     ? assessments[0]
     : assessments.find(a => a.assessmentId === data.capabilities?.representativeAssessmentId);
   const pending = data.proposals.filter(p => p.items.some(i => i.status === "PENDING"));
-  if (view === "edit") return <ProfileEditor key={data.basic.companyId} onAssessmentsChanged={onAssessmentsChanged} data={data} busy={busy} preview={preview} message={message} onSave={onSave} onSearchIndustries={onSearchIndustries} onUploadPhoto={onUploadPhoto} />;
+  if (view === "edit") return <ProfileEditor key={data.basic.companyId} onAssessmentsChanged={onAssessmentsChanged} data={data} busy={busy} preview={preview} message={message} reloadAction={reloadAction} onSave={onSave} onSearchIndustries={onSearchIndustries} onUploadPhoto={onUploadPhoto} />;
   const openingDate = data.presentation
     ? `${data.presentation.year}.${data.presentation.month.padStart(2, "0")}`
     : basic.openingDate;
@@ -187,8 +189,8 @@ function sameAssessment(value: CapabilityWrite, other: CapabilityWrite, reloaded
   return amount(value.amountKrw) === amount(other.amountKrw) && value.assessmentYear === other.assessmentYear && value.representativeLicense === other.representativeLicense;
 }
 
-function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustries, onUploadPhoto, onAssessmentsChanged }: {
-  data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; onAssessmentsChanged?: (change?: AssessmentChange) => Promise<boolean>;
+function ProfileEditor({ data, preview, busy, message, reloadAction, onSave, onSearchIndustries, onUploadPhoto, onAssessmentsChanged }: {
+  data: ProfileScreenData; preview: boolean; busy: boolean; message?: string; reloadAction?: ReactNode; onAssessmentsChanged?: (change?: AssessmentChange) => Promise<boolean>;
   onSave?: SaveProfile; onSearchIndustries?: IndustrySearch; onUploadPhoto?: (file: File) => Promise<string>;
 }) {
   const [editedBasic, setEditedBasic] = useState<{ source: CompanyBasicProfileResponse; input: BasicInformationDraft; changes: Partial<BasicInformationDraft> }>();
@@ -375,9 +377,13 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
           </div>
         </EditorCard>
       </fieldset>
-      <footer className={`sticky bottom-0 z-20 bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.04)] ${verified ? "mt-[14px]" : "mt-[38px]"}`}>
+      {/* 펼친 선택 목록(z-10, z-20)이 바에 가리지 않도록 더 낮은 순서를 쓴다. */}
+      <footer className={`sticky bottom-0 z-[5] bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.04)] ${verified ? "mt-[14px]" : "mt-[38px]"}`}>
         {/* 어디서 저장을 눌러도 결과가 보이도록 안내도 고정된 바 안에 둔다. */}
-        {message && <div className="mx-auto max-w-[800px] px-5 pt-4"><p role="status" className="rounded-lg bg-primary-100 p-4 text-sm">{message}</p></div>}
+        {(message || reloadAction) && <div className="mx-auto flex max-w-[800px] flex-wrap items-center gap-2 px-5 pt-4">
+          {message && <p role="status" className="min-w-0 flex-1 basis-60 rounded-lg bg-primary-100 p-4 text-sm">{message}</p>}
+          {reloadAction}
+        </div>}
         <div className="mx-auto flex min-h-[110px] max-w-[800px] flex-wrap items-center justify-between gap-2 px-5 py-[23px]">
           <div className="flex items-center gap-6 max-sm:hidden">
             <Image src="/icon/figma/save-emoji.png" unoptimized loading="eager" width={64} height={64} alt="" />
@@ -555,7 +561,7 @@ function proposalComparisons(before: ProfileProposalValue | null, after: Profile
     if (value[field] === undefined || value[field] === null) return "미확인";
     if (field === "amountKrw") return moneyLabel(value.amountKrw!).replaceAll(" ", "");
     if (field === "assessmentYear") return `${value.assessmentYear}년`;
-    return value.representativeLicense ? "해당" : "미해당";
+    return value.representativeLicense ? "보유" : "미보유";
   }
   return fields.map(field => ({ label: labels[field], before: valueFor(before, field), after: valueFor(after, field) }));
 }
