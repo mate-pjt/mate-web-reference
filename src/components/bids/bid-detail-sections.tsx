@@ -115,11 +115,14 @@ export function BidDetailResults({ bidNoticeId, selectedBidClsfcNo, beforeResult
     `${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}:results`,
     signal => loadBidResults(bidNoticeId, selectedBidClsfcNo, signal),
   );
-  const nothingToShow = !results.loading && !results.error && results.data?.results.length === 0 && !collectionStatusText(results.data.sectionCollectionState);
+  if (results.data?.results.length) {
+    // 상세 화면은 이 표시로 개찰이 끝난 공고를 알아보고 알림·자격사항 카드를 감춘다.
+    return <div data-bid-results="true"><OpeningAnalysisSection bidNoticeId={bidNoticeId} key={`${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}`} results={results.data.results} /></div>;
+  }
   return (
     <>
-      {nothingToShow ? null : <ResultCard resource={results} />}
-      {results.data?.results.length ? <OpeningAnalysisSection bidNoticeId={bidNoticeId} key={`${bidNoticeId}:${selectedBidClsfcNo ?? "NOTICE"}`} results={results.data.results} /> : beforeResults}
+      {results.error ? <BidDetailCard title="개찰 분석"><BidDetailState label="개찰 결과를 불러오지 못했어요." onRetry={results.retry} /></BidDetailCard> : null}
+      {beforeResults}
     </>
   );
 }
@@ -297,7 +300,8 @@ function AttachmentCard({ bidNoticeId, resource }: { readonly bidNoticeId: numbe
   );
 }
 
-function ResultCard({ resource }: { readonly resource: Resource<BidResultSectionApiResponse> }) {
+/** 2026-12-30 디자인 수정으로 공고 상세에서 뺐다. 다시 넣거나 옮길 수 있게 카드와 결과 조회는 남겨 둔다. */
+export function ResultCard({ resource }: { readonly resource: Resource<BidResultSectionApiResponse> }) {
   const data = resource.data;
   const singleAward = data?.results.length === 1 &&
     data.completeness === "RESULTS_AVAILABLE" && data.classificationStates.length <= 1 &&

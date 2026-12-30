@@ -315,7 +315,7 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
             disabled={locked || !onSave || Boolean(draft.firstAssessment)} onClick={() => setDialog("manage")}>실적 항목 추가·삭제</button>;
   return <>
     <form className="text-grayscale-700" onSubmit={save}>
-      <fieldset className="mx-auto flex w-full max-w-[800px] min-w-0 flex-col gap-4 px-5" disabled={busy}>
+      <fieldset className="mx-auto flex w-full max-w-[800px] min-w-0 flex-col gap-4 px-5 [&_:is(button,input,select)]:scroll-mb-32" disabled={busy}>
         <legend className="sr-only">회사 정보 직접 편집</legend>
         <EditorCard title="기본 정보" heading>
           <div className="flex flex-wrap items-center gap-6">
@@ -375,10 +375,11 @@ function ProfileEditor({ data, preview, busy, message, onSave, onSearchIndustrie
           </div>
         </EditorCard>
       </fieldset>
-      {message && <p role="status" className="mx-auto mt-5 max-w-[760px] rounded-lg bg-primary-100 p-4 text-sm">{message}</p>}
-      <footer className={`bg-white ${verified ? "mt-[14px]" : "mt-[38px]"}`}>
+      <footer className={`sticky bottom-0 z-20 bg-white shadow-[0_-4px_20px_rgba(0,0,0,0.04)] ${verified ? "mt-[14px]" : "mt-[38px]"}`}>
+        {/* 어디서 저장을 눌러도 결과가 보이도록 안내도 고정된 바 안에 둔다. */}
+        {message && <div className="mx-auto max-w-[800px] px-5 pt-4"><p role="status" className="rounded-lg bg-primary-100 p-4 text-sm">{message}</p></div>}
         <div className="mx-auto flex min-h-[110px] max-w-[800px] flex-wrap items-center justify-between gap-2 px-5 py-[23px]">
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-6 max-sm:hidden">
             <Image src="/icon/figma/save-emoji.png" unoptimized loading="eager" width={64} height={64} alt="" />
             <p className="text-xl font-bold leading-7 text-[#343a40]">바꾼내용을 저장할까요?<br />저장하기를 눌러야 반영돼요.</p>
           </div>

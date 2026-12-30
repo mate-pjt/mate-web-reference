@@ -9,8 +9,8 @@ export function collectionStatusText(state: Pick<BidNoticeSectionCollectionState
   return null;
 }
 
-export function BidCollectionStatus({ state, label, onRetry }: { state: BidNoticeSectionCollectionStateApiResponse; label?: string; onRetry?: () => void }) {
+export function BidCollectionStatus({ state, onRetry }: { state: BidNoticeSectionCollectionStateApiResponse; onRetry?: () => void }) {
   const message = collectionStatusText(state);
   if (!message) return null;
-  return <div role="status" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-grayscale-700">{label ? <strong>{label} · </strong> : null}{message}{state.lastSuccessfulAt ? <span className="mt-1 block text-xs">마지막 확인 {formatDateTime(state.lastSuccessfulAt)}</span> : null}{onRetry ? <button className="ml-2 underline" onClick={onRetry}>다시 확인</button> : null}</div>;
+  return <div role="status" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-grayscale-700">{message}{state.lastSuccessfulAt ? <span className="mt-1 block text-xs">마지막 확인 {formatDateTime(state.lastSuccessfulAt)}</span> : null}{onRetry ? <button className="ml-2 underline" onClick={onRetry}>다시 확인</button> : null}</div>;
 }
