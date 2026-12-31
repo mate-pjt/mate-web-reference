@@ -204,11 +204,23 @@ test("capability proposals disclose year and representative-license changes even
  ];profile.proposals=[p];const decisions=[];
  await mounted(t,React.createElement(Screen,{data:profile,view:"detail",updatesOpen:true,onDecide:async(...args)=>decisions.push(args)}));
  const labels=[...document.querySelectorAll('[role="dialog"] label')];
- assert.match(labels[0].textContent,/평가연도 2025년2026년/);assert.match(labels[0].textContent,/대표면허 미보유/);
- assert.match(labels[1].textContent,/평가연도 미확인2026년/);assert.match(labels[1].textContent,/대표면허 미확인보유/);
- assert.match(labels[1].textContent,/99,999,999,999,999,999,999/);
+ assert.deepEqual(labels.map(label=>label.textContent),["연도만 변경평가연도2025년2026년","면허만 변경평가연도미확인2026년대표면허미확인보유"]);
  await click(labels[0].querySelector('input'));await click(labels[1].querySelector('input'));await click(button("선택한 정보 업데이트"));
  assert.deepEqual(decisions.map(([,ids,decision])=>({ids,decision})),[{ids:["year","license"],decision:"ACCEPT"}]);
+});
+
+test("새 업종 제안은 업종 이름 아래에 평가액과 대표면허를 한 줄씩 보여 주고 한 번에 선택한다",async t=>{
+ const profile=data(),p=proposal(1);
+ const added=(itemId,name,afterValue)=>({...p.items[0],itemId,target:{assessmentSubjectName:name},beforeValue:null,afterValue});
+ p.items=[
+  added("no-year","포장공사",{amountKrw:"898086000",assessmentYear:null,representativeLicense:false}),
+  added("year","토공사",{amountKrw:"500000000",assessmentYear:2026,representativeLicense:null}),
+ ];profile.proposals=[p];const decisions=[];
+ await mounted(t,React.createElement(Screen,{data:profile,view:"detail",updatesOpen:true,onDecide:async(...args)=>decisions.push(args)}));
+ const labels=[...document.querySelectorAll('[role="dialog"] label')];
+ assert.deepEqual(labels.map(label=>label.textContent),["포장공사시공능력평가액정보 없음8.98억원대표면허정보 없음미보유","토공사26년 시공능력평가액정보 없음5억원"]);
+ await click(labels[0].querySelector("input"));await click(button("선택한 정보 업데이트"));
+ assert.deepEqual(decisions.map(([,ids])=>ids),[["no-year"]]);
 });
 
 async function inputValue(input,value){await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new window.Event("input",{bubbles:true}));});}
@@ -2825,7 +2837,7 @@ test("두 업종 중 한 업종의 대표면허만 변경돼도 선택 창에 �
   p.items = [{ ...item, canSelectCapabilityFields: false, target: { assessmentSubjectName: "건축공사업" },
     beforeValue: { ...item.beforeValue, amountKrw: item.afterValue.amountKrw } }];
   await mounted(t, React.createElement(Screen, { data: { ...profile, proposals: [p] }, view: "detail", updatesOpen: true }));
-  assert.deepEqual(changes().map(row => row.textContent), ["건축공사업 · 대표면허미보유보유"]);
+  assert.deepEqual(changes().map(row => row.textContent), ["건축공사업대표면허미보유보유"]);
 });
 
 test("평가액을 수락한 후 직접 고친 금액은 남은 대표면허를 수락해도 유지된다", async t => {

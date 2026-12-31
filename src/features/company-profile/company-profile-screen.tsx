@@ -410,11 +410,8 @@ export function BooleanChoice({ label, value, onChange }: { label: string; value
 
 type ProposalItem = ProfileProposal["items"][number];
 type DecisionHandler = (proposal: ProfileProposal, ids: string[], decision: "ACCEPT" | "REJECT", fields: ReadonlyMap<string, CapabilityField>) => Promise<void>;
-type UpdateRow = {
-  title: string;
-  comparisons: { label: string; before: string; after: string }[];
-  field?: CapabilityField;
-};
+type Comparison = { label: string; before: string; after: string };
+type UpdateRow = { subject?: string; comparisons: Comparison[]; field?: CapabilityField };
 
 export function capabilityDifferences({ beforeValue, afterValue }: ProposalItem) {
   return {
@@ -425,45 +422,31 @@ export function capabilityDifferences({ beforeValue, afterValue }: ProposalItem)
 
 function updateRows(item: ProposalItem, showSubject: boolean): UpdateRow[] {
   const { beforeValue: before, afterValue: after, target } = item;
-  const subject = target.assessmentSubjectName ?? target.industryName;
+  const name = target.assessmentSubjectName ?? target.industryName;
   if (item.fieldType === "PUBLIC_CERTIFICATION") {
     const certification = (value: ProfileProposalValue | null) => {
       if (!value) return "정보 없음";
       if (value.status === "NO") return target.type === "DISABLED_OWNED" ? "해당없어요" : "해당 없어요";
       return value.status === "YES" ? "해당" : "미확인";
     };
-    return [{ title: certificationLabels[target.type ?? ""] ?? "회사 정보", comparisons: [{ label: "", before: certification(before), after: certification(after) }] }];
+    return [{ comparisons: [{ label: certificationLabels[target.type ?? ""] ?? "회사 정보", before: certification(before), after: certification(after) }] }];
   }
-  if (item.fieldType === "CAPABILITY_AMOUNT" && before && after && before.assessmentYear === after.assessmentYear) {
-    const { amountChanged, licenseChanged } = capabilityDifferences(item);
-    const split = item.canSelectCapabilityFields === true && amountChanged && licenseChanged;
-    // 구버전 서버가 두 값을 한꺼번에 저장할 때는 선택도 하나만 제공한다.
-    if (split || amountChanged !== licenseChanged) {
-      const rows: UpdateRow[] = [];
-      const prefix = showSubject && subject ? `${subject} · ` : "";
-      if (amountChanged) {
-        const title = after.assessmentYear ? `${String(after.assessmentYear).slice(-2)}년 시공능력평가액` : "시공능력평가액";
-        const [oldAmount, newAmount] = [proposalValue(before), proposalValue(after)];
-        // 억 단위 반올림으로 차이가 사라지는 경우 원 단위로 비교한다.
-        const amount = (label: string, value: ProfileProposalValue) => {
-          if (oldAmount !== newAmount || value.amountKrw === undefined) return label;
-          const krw = wholeKrw(value.amountKrw);
-          return krw === null ? label : `${krw.toLocaleString("ko-KR")}원`;
-        };
-        rows.push({
-          title: !after.assessmentYear && subject && !showSubject ? subject : prefix + title,
-          field: split ? "AMOUNT_KRW" : undefined,
-          comparisons: [{ label: "", before: amount(oldAmount, before), after: amount(newAmount, after) }],
-        });
-      }
-      if (licenseChanged) {
-        const license = (value: ProfileProposalValue) => value.representativeLicense == null ? "미확인" : value.representativeLicense ? "보유" : "미보유";
-        rows.push({ title: prefix + "대표면허", field: split ? "REPRESENTATIVE_LICENSE" : undefined, comparisons: [{ label: "", before: license(before), after: license(after) }] });
-      }
-      return rows;
-    }
+  if (item.fieldType !== "CAPABILITY_AMOUNT") {
+    return [{ comparisons: [{ label: name ?? "회사 정보", before: proposalValue(before), after: proposalValue(after) }] }];
   }
-  return [{ title: subject ?? "회사 정보", comparisons: proposalComparisons(before, after) }];
+  // 업종이 하나이고 평가연도를 알면 시안처럼 업종 이름을 생략한다.
+  const subject = name && (showSubject || !before || !after?.assessmentYear) ? name : undefined;
+  const { amountChanged, licenseChanged } = capabilityDifferences(item);
+  const sameYear = before && after && before.assessmentYear === after.assessmentYear;
+  // 구버전 서버가 두 값을 한꺼번에 저장할 때는 선택도 하나만 제공한다.
+  if (sameYear && item.canSelectCapabilityFields === true && amountChanged && licenseChanged) {
+    const [amount, license] = capabilityComparisons(before, after);
+    return [
+      { subject, field: "AMOUNT_KRW", comparisons: [amount] },
+      { subject, field: "REPRESENTATIVE_LICENSE", comparisons: [license] },
+    ];
+  }
+  return [{ subject, comparisons: capabilityComparisons(before, after) }];
 }
 
 export function ProfileUpdates({ proposals, multipleAssessments = false, busy, onClose, onDecide, onComplete, initiallySelected = false }: {
@@ -518,17 +501,20 @@ export function ProfileUpdates({ proposals, multipleAssessments = false, busy, o
       <ActionButton aria-label="선택한 정보 업데이트" disabled={disabled || !onDecide || !batches.length} onClick={() => void decide("ACCEPT")}>{disabled ? "적용 중…" : "업데이트하기"}</ActionButton>
     </>}>
     <div className="h-[260px] space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl bg-grayscale-50 p-4">
-      {rows.map(({ title, comparisons, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-5 text-grayscale-700 shadow-[0_0_24px_#f1f3f5]">
+      {rows.map(({ subject, comparisons, key }) => <label key={key} className="flex min-h-14 cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm leading-[1.4] shadow-[0_0_12px_#f1f3f5]">
         <input type="checkbox" disabled={disabled} className="peer sr-only" checked={selected.includes(key)} onChange={e => {
           const checked = e.target.checked;
           setError("");
           setSelected(current => checked ? [...current, key] : current.filter(value => value !== key));
         }} />
         <span aria-hidden className="grid size-6 shrink-0 place-items-center peer-focus-visible:outline-2 peer-focus-visible:outline-primary-400"><span className={`grid size-5 place-items-center rounded-full text-white ${selected.includes(key) ? "bg-primary-400" : "bg-grayscale-100"}`}><CheckIcon className="size-3.5 stroke-current stroke-1" /></span></span>
-        <strong className="min-w-0">{title}</strong>
-        <span className="ml-auto flex min-w-0 flex-col gap-1 font-medium text-grayscale-700">
-          {comparisons.map(comparison => <span key={comparison.label} className="flex flex-wrap items-center gap-1">
-            <span>{comparison.label ? `${comparison.label} ` : ""}{comparison.before}</span><RightArrowIcon className="size-4 shrink-0" /><span className="font-bold text-primary-400">{comparison.after}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1 break-keep">
+          {subject && <span className="text-xs font-medium text-grayscale-600">{subject}</span>}
+          {comparisons.map(({ label, before, after }) => <span key={label} className="flex flex-wrap items-center justify-between gap-x-2">
+            <strong className="text-grayscale-800">{label}</strong>
+            <span className="ml-auto flex flex-wrap items-center justify-end gap-x-1 font-medium text-grayscale-700">
+              <span>{before}</span><RightArrowIcon className="size-4 shrink-0" /><span className="font-bold text-primary-400">{after}</span>
+            </span>
           </span>)}
         </span>
       </label>)}
@@ -551,17 +537,29 @@ function proposalValue(value: ProfileProposalValue | null): string {
   return value.status === "YES" ? "Y" : value.status === "NO" ? "N" : "미확인";
 }
 
-function proposalComparisons(before: ProfileProposalValue | null, after: ProfileProposalValue | null) {
-  const fields = (["amountKrw", "assessmentYear", "representativeLicense"] as const)
-    .filter(field => before?.[field] !== undefined || after?.[field] !== undefined);
-  if (!fields.length) return [{ label: "", before: proposalValue(before), after: proposalValue(after) }];
-  const labels = { amountKrw: "평가액", assessmentYear: "평가연도", representativeLicense: "대표면허" };
-  function valueFor(value: ProfileProposalValue | null, field: typeof fields[number]) {
-    if (!value) return "정보 없음";
-    if (value[field] === undefined || value[field] === null) return "미확인";
-    if (field === "amountKrw") return moneyLabel(value.amountKrw!).replaceAll(" ", "");
-    if (field === "assessmentYear") return `${value.assessmentYear}년`;
-    return value.representativeLicense ? "보유" : "미보유";
-  }
-  return fields.map(field => ({ label: labels[field], before: valueFor(before, field), after: valueFor(after, field) }));
+// 바뀐 값만 평가액, 평가연도, 대표면허 순서로 한 줄씩 보여 준다.
+function capabilityComparisons(before: ProfileProposalValue | null, after: ProfileProposalValue | null): Comparison[] {
+  const [oldAmount, newAmount] = [proposalValue(before), proposalValue(after)];
+  // 억 단위 반올림으로 차이가 사라지는 경우 원 단위로 비교한다.
+  const amount = (label: string, value: ProfileProposalValue | null) => {
+    const krw = oldAmount === newAmount && value?.amountKrw !== undefined ? wholeKrw(value.amountKrw) : null;
+    return krw === null ? label : `${krw.toLocaleString("ko-KR")}원`;
+  };
+  const known = <T,>(value: ProfileProposalValue | null, field: T | null | undefined, label: (field: T) => string) =>
+    !value ? "정보 없음" : field == null ? "미확인" : label(field);
+  const year = (value: ProfileProposalValue | null) => known(value, value?.assessmentYear, year => `${year}년`);
+  const license = (value: ProfileProposalValue | null) => known(value, value?.representativeLicense, held => held ? "보유" : "미보유");
+  const [oldYear, newYear] = [before?.assessmentYear ?? null, after?.assessmentYear ?? null];
+  // 연도가 바뀌면 따로 한 줄로 알리고, 아니면 평가액 이름에 붙인다.
+  const yearChanged = Boolean(before && after) && oldYear !== newYear;
+  const labelYear = yearChanged ? null : newYear ?? oldYear;
+  const lines = [
+    { label: `${labelYear ? `${String(labelYear).slice(-2)}년 ` : ""}시공능력평가액`, before: amount(oldAmount, before), after: amount(newAmount, after),
+      changed: String(before?.amountKrw) !== String(after?.amountKrw) },
+    { label: "평가연도", before: year(before), after: year(after), changed: yearChanged },
+    { label: "대표면허", before: license(before), after: license(after),
+      changed: (before?.representativeLicense ?? null) !== (after?.representativeLicense ?? null) },
+  ];
+  const changed = lines.filter(line => line.changed);
+  return (changed.length ? changed : lines.slice(0, 1)).map(({ label, before, after }) => ({ label, before, after }));
 }
