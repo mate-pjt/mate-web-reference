@@ -413,10 +413,12 @@ type DecisionHandler = (proposal: ProfileProposal, ids: string[], decision: "ACC
 type Comparison = { label: string; before: string; after: string };
 type UpdateRow = { subject?: string; comparisons: Comparison[]; field?: CapabilityField };
 
-export function capabilityDifferences({ beforeValue, afterValue }: ProposalItem) {
+// 값이 빠진 것과 null은 둘 다 "모름"이라 같은 값으로 본다.
+export function capabilityDifferences({ beforeValue, afterValue }: Pick<ProposalItem, "beforeValue" | "afterValue">) {
   return {
-    amountChanged: String(beforeValue?.amountKrw) !== String(afterValue?.amountKrw),
-    licenseChanged: beforeValue?.representativeLicense !== afterValue?.representativeLicense,
+    amountChanged: String(beforeValue?.amountKrw ?? null) !== String(afterValue?.amountKrw ?? null),
+    yearChanged: (beforeValue?.assessmentYear ?? null) !== (afterValue?.assessmentYear ?? null),
+    licenseChanged: (beforeValue?.representativeLicense ?? null) !== (afterValue?.representativeLicense ?? null),
   };
 }
 
@@ -436,10 +438,9 @@ function updateRows(item: ProposalItem, showSubject: boolean): UpdateRow[] {
   }
   // 업종이 하나이고 평가연도를 알면 시안처럼 업종 이름을 생략한다.
   const subject = name && (showSubject || !before || !after?.assessmentYear) ? name : undefined;
-  const { amountChanged, licenseChanged } = capabilityDifferences(item);
-  const sameYear = before && after && before.assessmentYear === after.assessmentYear;
+  const { amountChanged, yearChanged, licenseChanged } = capabilityDifferences(item);
   // 구버전 서버가 두 값을 한꺼번에 저장할 때는 선택도 하나만 제공한다.
-  if (sameYear && item.canSelectCapabilityFields === true && amountChanged && licenseChanged) {
+  if (before && after && !yearChanged && item.canSelectCapabilityFields === true && amountChanged && licenseChanged) {
     const [amount, license] = capabilityComparisons(before, after);
     return [
       { subject, field: "AMOUNT_KRW", comparisons: [amount] },
@@ -551,14 +552,13 @@ function capabilityComparisons(before: ProfileProposalValue | null, after: Profi
   const license = (value: ProfileProposalValue | null) => known(value, value?.representativeLicense, held => held ? "보유" : "미보유");
   const [oldYear, newYear] = [before?.assessmentYear ?? null, after?.assessmentYear ?? null];
   // 연도가 바뀌면 따로 한 줄로 알리고, 아니면 평가액 이름에 붙인다.
-  const yearChanged = Boolean(before && after) && oldYear !== newYear;
+  const { amountChanged, licenseChanged, ...differences } = capabilityDifferences({ beforeValue: before, afterValue: after });
+  const yearChanged = Boolean(before && after) && differences.yearChanged;
   const labelYear = yearChanged ? null : newYear ?? oldYear;
   const lines = [
-    { label: `${labelYear ? `${String(labelYear).slice(-2)}년 ` : ""}시공능력평가액`, before: amount(oldAmount, before), after: amount(newAmount, after),
-      changed: String(before?.amountKrw) !== String(after?.amountKrw) },
+    { label: `${labelYear ? `${String(labelYear).slice(-2)}년 ` : ""}시공능력평가액`, before: amount(oldAmount, before), after: amount(newAmount, after), changed: amountChanged },
     { label: "평가연도", before: year(before), after: year(after), changed: yearChanged },
-    { label: "대표면허", before: license(before), after: license(after),
-      changed: (before?.representativeLicense ?? null) !== (after?.representativeLicense ?? null) },
+    { label: "대표면허", before: license(before), after: license(after), changed: licenseChanged },
   ];
   const changed = lines.filter(line => line.changed);
   return (changed.length ? changed : lines.slice(0, 1)).map(({ label, before, after }) => ({ label, before, after }));

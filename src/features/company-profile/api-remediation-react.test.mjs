@@ -223,6 +223,14 @@ test("새 업종 제안은 업종 이름 아래에 평가액과 대표면허를 
  assert.deepEqual(decisions.map(([,ids])=>ids),[["no-year"]]);
 });
 
+test("대표면허나 평가연도가 빠진 값과 null은 같은 값으로 보고 팝업에 평가액만 보여 준다",async t=>{
+ const profile=data(),p=proposal(1);
+ p.items=[{...p.items[0],canSelectCapabilityFields:true,target:{assessmentSubjectName:"포장공사"},beforeValue:{amountKrw:"500000000"},afterValue:{amountKrw:"432000000",assessmentYear:null,representativeLicense:null}}];
+ profile.proposals=[p];
+ await mounted(t,React.createElement(Screen,{data:profile,view:"detail",updatesOpen:true,onDecide:async()=>{}}));
+ assert.deepEqual([...document.querySelectorAll('[role="dialog"] label')].map(label=>label.textContent),["포장공사시공능력평가액5억원4.32억원"]);
+});
+
 async function inputValue(input,value){await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(input,value);input.dispatchEvent(new window.Event("input",{bubbles:true}));});}
 function recordReplacements(t){globalThis.__companyReplacements=[];t.after(()=>{delete globalThis.__companyReplacements;window.history.replaceState(null,"","/my/company");});return globalThis.__companyReplacements;}
 
