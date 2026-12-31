@@ -7,7 +7,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createServer } from "vite";
 
-let dom, vite, Board, Sidebar, ResultPanel, OfficePreview, DetailSections, DetailResults, DetailItems, MoneyMode;
+let dom, vite, Board, Sidebar, ResultPanel, OfficePreview, DetailSections, DetailResults, ResultCard, DetailItems, MoneyMode;
 const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const mocks = {
   "server-only": "export {};",
@@ -40,7 +40,7 @@ before(async () => {
   const { BidBaseAmountsProvider, BidDetailSections } = await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx");
   // 상세 화면처럼 기초금액 조회를 감싼 상태로 띄운다.
   DetailSections = function DetailSectionsWithBaseAmounts(props) { return React.createElement(BidBaseAmountsProvider, props, React.createElement(BidDetailSections, props)); };
-  DetailResults = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailResults;
+  ({ BidDetailResults: DetailResults, ResultCard } = await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx"));
   DetailItems = (await vite.ssrLoadModule("/src/components/bids/bid-detail-sections.tsx")).BidDetailItemSection;
   MoneyMode = (await vite.ssrLoadModule("/src/components/bids/bid-detail-money.tsx")).BidDetailMoneyMode;
   OfficePreview = (await vite.ssrLoadModule("/src/components/bids/bid-office-preview.tsx")).BidOfficePreview;
@@ -295,9 +295,9 @@ function awardedResult() {
 test("같은 1순위 낙찰자는 실제 낙찰금액과 개찰금액을 구분하고 2~5위 순위를 펼치고 접는다", async () => {
   const h = globalThis.__bidTest = fixture();
   const { participants, result } = awardedResult();
-  h.results = { bidNoticeId: 1, sectionCollectionState: {status:"SUCCEEDED",freshness:"CURRENT"}, results: [result], classificationStates: [], completeness: "RESULTS_AVAILABLE" };
+  const data = { bidNoticeId: 1, sectionCollectionState: {status:"SUCCEEDED",freshness:"CURRENT"}, results: [result], classificationStates: [], completeness: "RESULTS_AVAILABLE" };
   h.participants = async () => ({ participants, totalElements: 5, hasNext: false });
-  const root = await mount(DetailResults, { bidNoticeId: 1 });
+  const root = await mount(ResultCard, { resource: { data, loading: false, error: false, retry() {} } });
   try {
     assert.equal(document.querySelector("h2").textContent, "낙찰결과");
     assert.match(document.body.textContent, /이번 입찰의 1순위 낙찰금액은110,000,000원/);
@@ -329,9 +329,48 @@ test("개찰 결과가 늦게 와도 결과 전에만 보이는 카드와 그 �
     assert.ok(document.querySelector('[role="dialog"]'));
     assert.equal(document.body.style.overflow, "hidden");
     await settle(() => late.resolve({ bidNoticeId: 1, sectionCollectionState: { status: "SUCCEEDED", freshness: "CURRENT" }, results: [result], classificationStates: [], completeness: "RESULTS_AVAILABLE" }));
-    assert.equal(document.querySelector("h2").textContent, "낙찰결과");
     assert.equal(document.querySelector('[role="dialog"]'), null);
+    // 개찰·낙찰 결과 카드는 상세에서 뺐지만, 개찰이 끝난 공고라는 표시는 남아야 한다.
+    assert.doesNotMatch(document.body.textContent, /낙찰결과|개찰·낙찰 결과/);
+    assert.ok(document.querySelector('[data-bid-results="true"]'));
     assert.equal(document.body.style.overflow, "");
+  } finally { await settle(() => root.unmount()); }
+});
+
+test("개찰 결과 조회가 실패하면 다시 시도할 수 있고, 성공하면 결과 전 카드를 걷어낸다", async () => {
+  const h = globalThis.__bidTest = fixture();
+  const { result } = awardedResult();
+  h.results = Promise.reject(new Error("offline"));
+  h.results.catch(() => {});
+  const root = await mount(DetailResults, { bidNoticeId: 1, beforeResults: "투찰 전 카드" });
+  try {
+    await settle();
+    assert.match(document.body.textContent, /개찰 결과를 불러오지 못했어요/);
+    h.results = { bidNoticeId: 1, sectionCollectionState: collectedState, results: [result], classificationStates: [], completeness: "RESULTS_AVAILABLE" };
+    await click(button("다시 시도"));
+    assert.doesNotMatch(document.body.textContent, /개찰 결과를 불러오지 못했어요|투찰 전 카드/);
+    assert.ok(document.querySelector('[data-bid-results="true"]'));
+  } finally { await settle(() => root.unmount()); }
+});
+
+test("상세 화면은 개찰 결과 수집이 실패하면 다시 시도할 수 있고, 아직 결과가 없을 뿐이면 안내하지 않는다", async () => {
+  for (const status of ["FAILED", "PARTIALLY_FAILED"]) {
+    const { root } = await mountDetailAmount({ results: { sectionCollectionState: { ...collectedState, status } } });
+    try {
+      assert.match(document.body.textContent, /개찰 결과를 불러오지 못했어요/);
+      globalThis.__bidTest.results = { ...globalThis.__bidTest.results, sectionCollectionState: collectedState };
+      await click(button("다시 시도"));
+      assert.doesNotMatch(document.body.textContent, /개찰 결과를 불러오지 못했어요/);
+    } finally { await settle(() => root.unmount()); }
+  }
+});
+
+test("데이터 수집안내는 수집이 늦거나 실패해도 노란 안내 없이 기준일·수집일·참조번호만 보여 준다", async () => {
+  const { root } = await mountDetailAmount({ amount: { baseAmountCollectionState: { ...collectedState, status: "FAILED", freshness: "STALE" } } });
+  try {
+    const card = [...document.querySelectorAll("section")].find(section => section.querySelector("h2")?.textContent === "데이터 수집안내");
+    assert.equal(card.querySelector('[role="status"]'), null);
+    assert.match(card.textContent, /기준일.*수집일.*참조번호/);
   } finally { await settle(() => root.unmount()); }
 });
 
@@ -412,7 +451,7 @@ test("detail sections consume base amounts, expose collection failure, and label
   h.base={sectionCollectionState:state,items:[{bidClsfcNo:"1",availability:"PROVIDED",baseAmount:1234,evaluationBaseAmount:null,pureConstructionCost:null,availableAmount:null,reservePriceRangeBeginRate:null,reservePriceRangeEndRate:null,difficultyCoefficient:null,otherGeneralExpenseBaseRate:null,generalManagementBaseRate:null,profitBaseRate:null,laborCostBaseRate:null,environmentConservationCost:null,subcontractPaymentGuaranteeFee:null,baseAmountOpenedAt:null,sourceInputAt:null,observedAt:null}]};
   h.results={results:[],noticeLevelState:null,sectionCollectionState:{...state,status:"FAILED",freshness:"STALE"},completeness:"NOT_EVALUATED"};
   h.related={relationType:"DETAILED_ITEM",items:[{bidNoticeId:9,bidClsfcNo:null,knownClassificationCount:0,noticeName:"관련 품목",bidType:"GOODS",participationRegionDisplayName:null,noticePublishedAt:null,projectAmount:null,projectAmountAvailability:"SOURCE_NOT_PROVIDED"}]};
-  const root=await mount(() => React.createElement(React.Fragment,null,React.createElement(DetailResults,{bidNoticeId:1}),React.createElement(DetailSections,{bidNoticeId:1,noticeStatus:"NORMAL",returnTo:"/bids"})));
+  const root=await mount(() => React.createElement(React.Fragment,null,React.createElement(ResultCard,{resource:{data:h.results,loading:false,error:false,retry(){}}}),React.createElement(DetailSections,{bidNoticeId:1,noticeStatus:"NORMAL",returnTo:"/bids"})));
   assert.match(document.body.textContent,/기초금액 세부정보/);assert.match(document.body.textContent,/1,234원/);
   assert.match(document.body.textContent,/일부 정보를 수집하지 못했어요/);
   assert.match(document.body.textContent,/같은 세부품목 최근공고/);assert.doesNotMatch(document.body.textContent,/같은업종 최근공고/);
@@ -638,7 +677,7 @@ const baseAmountItem = (bidClsfcNo, baseAmount, availability = "PROVIDED") => ({
   laborCostBaseRate: null, environmentConservationCost: null, subcontractPaymentGuaranteeFee: null, remark1: null, remark2: null,
 });
 /** 상세 응답과 분류별 기초금액 응답으로 화면을 띄우고 맨 위 기초금액 카드의 글자를 읽는다. */
-async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount, items = [], load }) {
+async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount, items = [], load, results }) {
   const { BidDetailView } = await vite.ssrLoadModule("/src/components/bids/bid-detail-view.tsx");
   const { readReferenceBidDetail } = await vite.ssrLoadModule("/src/data/reference-preview/bids.ts");
   const detail = readReferenceBidDetail();
@@ -649,7 +688,7 @@ async function mountDetailAmount({ bidType = "SERVICE", selected = null, amount,
   h.baseCalls = [];
   h.baseLoad = (...args) => { h.baseCalls.push(args.slice(0, 2)); return load ? load() : Promise.resolve({ sectionCollectionState: collectedState, items }); };
   h.related = { items: [] };
-  h.results = { results: [], noticeLevelState: null, sectionCollectionState: collectedState, completeness: "NOT_PUBLISHED" };
+  h.results = { results: [], noticeLevelState: null, sectionCollectionState: collectedState, completeness: "NOT_PUBLISHED", ...results };
   h.purchase = { status: "NO_ROWS", sectionCollectionState: collectedState, items: [], totalElements: 0, summary: { itemCount: 0 } };
   h.capability = async () => ({ bidNoticeId: detail.id, limits: [] });
   const root = await mount(BidDetailView, { detail, returnTo: "/bids" });

@@ -1,6 +1,5 @@
 import Link from "@/components/ui/fixture-link";
 import { BidDetailMoneyMode, BidMoneyAmount } from "./bid-detail-money";
-import { BidCollectionStatus } from "./bid-collection-status";
 
 import {
   CompanyIcon,
@@ -214,7 +213,6 @@ function BidDetailContent({ detail, returnTo, preview = false, previewAlert, sup
             />}
 
             <BidDetailCard title="데이터 수집안내">
-              {!preview ? <><BidCollectionStatus state={detail.amount.baseAmountCollectionState} label="기초금액" /><BidCollectionStatus state={detail.eligibility.licenseLimitCollectionState} label="업종" /><BidCollectionStatus state={detail.eligibility.participationRegionCollectionState} label="지역" /></> : null}
               <BidDetailInfoGrid
                 items={[
                   { label: "기준일", value: formatDate(detail.header.noticeChangedAt ?? detail.schedule.noticePublishedAt) },

@@ -10,7 +10,7 @@ import { JSDOM } from "jsdom";
 import { createServer } from "vite";
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const cacheDir = mkdtempSync(path.join(tmpdir(), "mate-company-remediation-"));
-let dom, vite, Controller, Screen, Leave, Access, Detail, CapabilityManager, DigitAmount, createRoot;
+let dom, vite, Controller, Screen, Leave, Access, Detail, CapabilityManager, Performance, DigitAmount, createRoot;
 const virtual = {
  "next/navigation": 'export function useRouter(){return {push:(href)=>globalThis.__companyNavigation?.push(href),replace:(href)=>globalThis.__companyReplacements?.push(href),refresh:()=>{}}} export function useSearchParams(){return new URLSearchParams()}',
  "next/link": 'import React from "react"; export default function Link({children,...p}) {return React.createElement("a",p,children)}',
@@ -29,7 +29,7 @@ before(async () => {
  ({CompanyProfileScreen:Screen}=await vite.ssrLoadModule("/src/features/company-profile/company-profile-screen.tsx"));
  ({CompanyMembershipLeave:Leave}=await vite.ssrLoadModule("/src/features/team-preview/company-membership-leave.tsx"));
  ({CompanyTeamAccess:Access}=await vite.ssrLoadModule("/src/features/team-preview/company-team-access.tsx"));
- ({CompanyCapabilityManager:CapabilityManager}=await vite.ssrLoadModule("/src/features/company-profile/company-profile-extra.tsx"));
+ ({CompanyCapabilityManager:CapabilityManager,CompanyProcurementPerformance:Performance}=await vite.ssrLoadModule("/src/features/company-profile/company-profile-extra.tsx"));
  ({CompanyDocumentDetail:Detail}=await vite.ssrLoadModule("/src/features/company-documents/company-document-detail.tsx"));
  ({DigitAmountInput:DigitAmount}=await vite.ssrLoadModule("/src/components/ui/digit-amount-input.tsx"));
 });
@@ -57,23 +57,23 @@ function button(text){const el=[...document.querySelectorAll("button")].find(b=>
 async function click(el){await act(async()=>el.dispatchEvent(new window.MouseEvent("click",{bubbles:true})));await settle();}
 function profileServer(t,{decision,contact,partial=false,dataStatuses,performances=()=>[]}={}){let p=1;let basicReads=0;let certReads=0;t.mock.method(globalThis,"fetch",async(url,init={})=>{const path=new URL(url).pathname;if(path==="/api/v1/regions")return ok({items:regions});if(path.endsWith("/decisions")){p=2;return decision?.(JSON.parse(init.body))??ok({proposal:proposal(2),conflictReason:null});}if(path.endsWith("/contact-information"))return contact?.(JSON.parse(init.body))??ok({telephoneNumber:"new"});if(path.endsWith("/companies/77")){basicReads++;return ok({...basic(),telephoneNumber:basicReads>1?"051-999-8888":basic().telephoneNumber});}if(path.endsWith("construction-capability-assessments"))return ok(capabilities());if(path.endsWith("public-certifications"))return partial && certReads++===0 ? Response.json({isSuccess:false},{status:503}) : ok({items:[]});if(path.endsWith("bid-notice-preferences"))return ok({preferredBidNoticeAmountRange:null});if(path.endsWith("profile-change-proposals"))return ok({items:[proposal(p)],page:0,size:2,totalPages:1,totalElements:1});if(path.endsWith("public-procurement-performances"))return ok({fromYear:2021,toYear:2026,items:performances(new URL(url))});if(path.endsWith("profile-data-statuses"))return dataStatuses?.()??ok({constructionCapability:"NONE",publicCertification:"NONE",publicProcurementPerformance:"NONE"});throw new Error(path)});return ()=>basicReads;}
 
-test("company detail shows one server-decided data status next to capability, certification and performance",async t=>{
+test("company detail shows one server-decided data status next to capability and certification",async t=>{
  const responses=[ok({constructionCapability:"COLLECTING",publicCertification:"NEW_DATA_PENDING",publicProcurementPerformance:"FETCH_FAILED"}),ok({constructionCapability:"NO_DATA_THIS_YEAR",publicCertification:"NONE",publicProcurementPerformance:"NONE"})];
  profileServer(t,{dataStatuses:()=>responses.shift()});
  await mounted(t,React.createElement(Controller,{view:"detail"}));
  const badges=()=>[...document.querySelectorAll("[data-data-status]")].map(el=>{const owner=el.closest("h2")??(el.parentElement.tagName==="SPAN"?el.parentElement.parentElement:el.parentElement);return [owner.textContent.replace(el.textContent,""),el.textContent];});
- assert.deepEqual(badges(),[["25년 시공능력평가액","수집 중"],["공공 인증","새 자료 도착"],["공공조달 공사실적","조회 실패"]]);
+ assert.deepEqual(badges(),[["25년 시공능력평가액","수집 중"],["공공 인증","새 자료 도착"]]);
  // 제안을 결정하면 회사 정보를 다시 읽고, 자료 상태도 서버 값으로 다시 맞춘다.
  await click(button("확인하기"));await click(document.querySelector('[role="dialog"] label input'));await click(button("선택한 정보 업데이트"));
  assert.deepEqual(badges(),[["25년 시공능력평가액","올해 자료 없음"]]);
- // 실적도 없고 알릴 자료 상태도 없으면 시안에 없는 공공조달 영역을 감춘다.
+ // 공공조달 공사실적은 회사 정보 관리 화면에서 뺐다. 자료 상태가 있어도 보이지 않는다.
  assert.doesNotMatch(document.body.textContent,/공공조달 공사실적/);
 });
 
 test("공공조달 실적 조회가 실패하면 영역을 유지하고 다시 조회해 실적이 없으면 감춘다",async t=>{
  let fail=true;
  profileServer(t,{performances:()=>{if(fail)throw new Error("offline");return [];}});
- await mounted(t,React.createElement(Controller,{view:"detail"}));
+ await mounted(t,React.createElement(Performance));
  assert.match(document.body.textContent,/공공조달 공사실적/);assert.match(document.body.textContent,/공공조달 실적을 불러오지 못했어요/);
  fail=false;await click(button("다시 조회"));
  assert.doesNotMatch(document.body.textContent,/공공조달 공사실적/);
@@ -82,7 +82,7 @@ test("공공조달 실적 조회가 실패하면 영역을 유지하고 다시 �
 test("공공조달 실적이 있으면 영역을 보여 주고 연도를 바꿔 실적이 없어져도 다시 조회할 수 있다",async t=>{
  const row={basisYear:2025,periodType:"YEAR",periodStart:"2025-01-01",periodEnd:"2025-12-31",constructionContractCount:3,constructionContractAmountKrw:120000000,linkSystemName:"나라장터",observedAt:"2026-10-19T00:00:00Z"};
  profileServer(t,{performances:url=>[...url.searchParams.values()].includes("2010")?[]:[row]});
- await mounted(t,React.createElement(Controller,{view:"detail"}));
+ await mounted(t,React.createElement(Performance));
  assert.match(document.body.textContent,/공공조달 공사실적/);assert.match(document.body.textContent,/나라장터/);
  const from=document.querySelector('form input[type="number"]');
  await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set.call(from,"2010");from.dispatchEvent(new window.Event("input",{bubbles:true}));});
@@ -331,6 +331,7 @@ test("기업 유형과 실적이 차례로 실패하면 편집을 보존하고 �
   assert.match(document.body.textContent, /일부 정보를 불러오지 못/);
   assert.deepEqual(["여성기업", "해당 없어요", "사회적기업"].map(name => button(name).getAttribute("aria-pressed")), ["false", "false", "true"]);
   assert.equal(button("저장하기").disabled, true);
+  assert.ok(button("다시 불러오기").closest("footer"), "안내와 같은 고정 바 안에서 바로 누를 수 있어야 한다");
   await inputValue(amount(), "177");
   await clickButtons("저장하기", "다시 불러오기");
   assert.equal(button("불러오는 중…").disabled && button("저장하기").disabled, true);

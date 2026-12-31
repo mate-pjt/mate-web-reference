@@ -128,6 +128,7 @@ export function CompanyCapabilityManager({ data, onChanged, open = true, onClose
   return onClose ? <ReferenceDialog title="시공능력평가" wide onClose={() => { if (!lock.current) onClose(); }}>{content}</ReferenceDialog> : content;
 }
 
+/** 2026-12-30 디자인 수정으로 회사 정보 관리 화면에서 뺐다. 다시 넣거나 옮길 수 있게 남겨 둔다. */
 export function CompanyProcurementPerformance({ dataStatus }: { dataStatus?: CompanyProfileDataStatus | null } = {}) {
   const { accessToken, companyId } = useCompanyTeamSession();
   const [range, setRange] = useState<{ from?: number; to?: number }>({});
